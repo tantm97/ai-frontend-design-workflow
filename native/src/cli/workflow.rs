@@ -23,8 +23,8 @@ use crate::core::level::{self, finding as finding_key, Level};
 use crate::core::paths::{file, project_paths, rel};
 use crate::core::process::{is_alive, Pid};
 use crate::core::util::{
-    append_jsonl_inside, now_iso, out, parse_value, read_json, to_json_compact, to_json_pretty,
-    write_atomic_inside, write_json_inside, Args,
+    now_iso, out, parse_value, read_json, to_json_compact, to_json_pretty, write_atomic_inside,
+    write_json_inside, Args,
 };
 use crate::design::compose::{build_system, load_components};
 use crate::design::dsaudit::audit_design_system;
@@ -35,8 +35,10 @@ use crate::review::comments::{add_comment, all_comments};
 use crate::review::inbox::{is_listening, WAIT_COMMAND};
 use crate::review::status::{self, field as comment, Status};
 use crate::tools::check::{format_report, run_checks, CheckOptions};
-use crate::workflow::decisions::field as decision;
-use crate::workflow::decisions::{decide, format_decisions, read_decisions};
+use crate::workflow::decisions::{
+    decide, format_decisions, read_decisions, record_override, Accepted, Override, Place,
+    MAX_FINDINGS,
+};
 use crate::workflow::freeze::{freeze_design, reopen_design, verify_snapshot};
 use crate::workflow::lang::{language_status, set_language};
 use crate::workflow::server::field as record;
@@ -376,16 +378,57 @@ fn phase(ctx: &Ctx) -> Result<i32, DfwError> {
         &root,
         &mut state,
         a.pos(1),
-        a.truthy("force"),
+        a.truthy(Override::Blockers.flag()),
         arg_raw(a, "reason"),
     )?;
     out(&summarize(Some(&state))?);
     Ok(0)
 }
 
+/// What a gate's checks found and the user's flags let through: one override, recorded once the
+/// gate is (`record_override`).
+struct Overridden {
+    kind: Override,
+    count: usize,
+    items: Vec<Value>,
+}
+
+/// Record each override of `gate` with the user's note, after the gate is recorded.
+fn record_overrides(
+    root: &Path,
+    gate: &str,
+    note: &Value,
+    overridden: Vec<Overridden>,
+) -> Result<(), DfwError> {
+    for o in overridden {
+        record_override(
+            root,
+            &Accepted {
+                kind: o.kind,
+                place: Place::Gate(gate),
+                count: o.count,
+                items: o.items,
+                note: Some(note),
+            },
+        )?;
+    }
+    Ok(())
+}
+
+/// The MUST findings of a report, as an override keeps them.
+fn must_findings(findings: &[Value]) -> Vec<Value> {
+    findings
+        .iter()
+        .filter(|f| level::of(f) == Some(Level::Error))
+        .take(MAX_FINDINGS)
+        .cloned()
+        .collect()
+}
+
 /// The checks of gate DS: the design system exists, lints clean and passes the audit, with the
-/// rationale and the inventory rules as MUST; no preset option is left undecided.
-fn approve_ds(root: &Path, a: &Args) -> Result<(), DfwError> {
+/// rationale and the inventory rules as MUST; no preset option is left undecided. Returns what
+/// the user's flags let through.
+fn approve_ds(root: &Path, a: &Args) -> Result<Vec<Overridden>, DfwError> {
     if load_components(root)?.is_empty() {
         return Err(DfwError::new(format!("DS needs a design system: component masters in {}/, designed from {} (start with \"dfw system init\").", rel::COMPONENTS, rel::INVENTORY)));
     }
@@ -412,17 +455,32 @@ fn approve_ds(root: &Path, a: &Args) -> Result<(), DfwError> {
         json!({ (check::TOOL): "dfw-ds-audit", (check::STATUS): "ran", (check::FINDINGS): audit }),
     );
     let report = format_report(&results, 30);
-    if report.errors > 0 && !a.truthy("accept-findings") {
+    if report.errors > 0 && !a.truthy(Override::Findings.flag()) {
         return Err(DfwError::new(format!(
             "DS blocked: {} MUST finding(s) in the design system.\n{}",
             report.errors, report.text
         )));
     }
-    let options = dir_names(&p.themes)?.iter().any(|f| option::is_option(f));
-    if options && !a.truthy("force") {
+    let options: Vec<Value> = dir_names(&p.themes)?
+        .into_iter()
+        .filter(|f| option::is_option(f))
+        .map(Value::from)
+        .collect();
+    if !options.is_empty() && !a.truthy(Override::Options.flag()) {
         return Err(DfwError::new(format!("Preset options are still active ({}* themes). Promote the chosen one first: dfw system choose <preset>.", option::PREFIX)));
     }
-    Ok(())
+    Ok(vec![
+        Overridden {
+            kind: Override::Findings,
+            count: report.errors,
+            items: must_findings(&report.findings),
+        },
+        Overridden {
+            kind: Override::Options,
+            count: options.len(),
+            items: options,
+        },
+    ])
 }
 
 /// Gate G2: every check, the rendered accessibility check with states included, must pass (or
@@ -443,7 +501,7 @@ fn approve_g2(root: &Path, a: &Args, state: &mut Value, note: Value) -> Result<i
     };
     results.push(a11y_check(root, &a11y)?.to_json());
     let report = format_report(&results, 30);
-    if report.errors > 0 && !a.truthy("accept-findings") {
+    if report.errors > 0 && !a.truthy(Override::Findings.flag()) {
         return Err(DfwError::new(format!("G2 blocked: {} MUST finding(s) in the design.\n{}\nFix them, or if the user explicitly accepts them, re-run with --accept-findings (it is recorded).", report.errors, report.text)));
     }
     // A configured check that did not run is not a pass: freezing without it is the user's call.
@@ -452,7 +510,7 @@ fn approve_g2(root: &Path, a: &Args, state: &mut Value, note: Value) -> Result<i
         .lines()
         .filter(|l| l.starts_with("NOT VERIFIED"))
         .collect();
-    if !report.unverified.is_empty() && !a.truthy("accept-unverified") {
+    if !report.unverified.is_empty() && !a.truthy(Override::Unverified.flag()) {
         return Err(DfwError::new(format!("G2 blocked: {} configured check(s) did not run ({}), so the design is not verified.\n{}\nInstall what is missing (\"dfw doctor\" lists it; \"dfw setup --a11y\" downloads axe) or turn the check off in the config. If the user explicitly accepts freezing without these checks, re-run with --accept-unverified (it is recorded).", report.unverified.len(), report.unverified.join(", "), not_verified.join("\n"))));
     }
     let open: Vec<String> = all_comments(root)?
@@ -462,10 +520,10 @@ fn approve_g2(root: &Path, a: &Args, state: &mut Value, note: Value) -> Result<i
         .filter(|c| status::of(c).is_none_or(|s| s.is_active() || s == Status::Fixed))
         .map(|c| js::to_string(c.get(comment::ID)))
         .collect();
-    if !open.is_empty() && !a.truthy("accept-open-comments") {
-        return Err(DfwError::new(format!("G2 blocked: {} review comment(s) are not resolved or dismissed ({}). Resolve them with the user, or pass --accept-open-comments if the user says so.", open.len(), open.join(", "))));
+    if !open.is_empty() && !a.truthy(Override::OpenComments.flag()) {
+        return Err(DfwError::new(format!("G2 blocked: {} review comment(s) are not resolved or dismissed ({}). Resolve them with the user, or pass --accept-open-comments if the user says so (it is recorded).", open.len(), open.join(", "))));
     }
-    freeze_design(root, state, Some(note))?;
+    freeze_design(root, state, Some(note.clone()))?;
     let last = approved_versions(state)
         .and_then(Value::as_array)
         .and_then(|list| list.last())
@@ -473,41 +531,34 @@ fn approve_g2(root: &Path, a: &Args, state: &mut Value, note: Value) -> Result<i
     let hash = js::to_string(last.get(field::HASH));
     let version = js::to_string(last.get(field::VERSION));
     // Recorded only once the design is frozen: a refusal after the checks records nothing.
-    if report.errors > 0 {
-        let musts: Vec<Value> = report
-            .findings
-            .iter()
-            .filter(|f| level::of(f) == Some(Level::Error))
-            .take(50)
-            .cloned()
-            .collect();
-        append_jsonl_inside(
-            root,
-            &project_paths(root).decisions,
-            &json!({
-                (decision::AT): now_iso(),
-                (decision::LEVEL): 1,
-                (decision::TOPIC): "gate:G2:accepted-findings",
-                (decision::DECISION): format!("User accepted {} MUST finding(s) at freeze.", report.errors),
-                (decision::FINDINGS): musts,
-                (decision::BY): "user",
-            }),
-        )?;
-    }
-    if !report.unverified.is_empty() {
-        append_jsonl_inside(
-            root,
-            &project_paths(root).decisions,
-            &json!({
-                (decision::AT): now_iso(),
-                (decision::LEVEL): 1,
-                (decision::TOPIC): "gate:G2:accepted-unverified",
-                (decision::DECISION): format!("User accepted freezing {version} with {} check(s) not run: {}.", report.unverified.len(), report.unverified.join(", ")),
-                (decision::UNVERIFIED): report.unverified,
-                (decision::BY): "user",
-            }),
-        )?;
-    }
+    let unverified: Vec<Value> = report
+        .unverified
+        .iter()
+        .map(|u| Value::from(u.as_str()))
+        .collect();
+    let open: Vec<Value> = open.into_iter().map(Value::from).collect();
+    record_overrides(
+        root,
+        gate::G2,
+        &note,
+        vec![
+            Overridden {
+                kind: Override::Findings,
+                count: report.errors,
+                items: must_findings(&report.findings),
+            },
+            Overridden {
+                kind: Override::Unverified,
+                count: unverified.len(),
+                items: unverified,
+            },
+            Overridden {
+                kind: Override::OpenComments,
+                count: open.len(),
+                items: open,
+            },
+        ],
+    )?;
     let mut lines = vec![format!(
         "Design frozen as {version} (sha256 {}).",
         js::slice16(&hash, 0, 12)
@@ -526,9 +577,11 @@ fn approve(ctx: &Ctx) -> Result<i32, DfwError> {
     let Some(note) = arg_truthy(a, "note") else {
         return Err(DfwError::new("Approvals record what the user approved: pass --note \"<summary of what was approved>\"."));
     };
-    if gate == gate::DS {
-        approve_ds(&root, a)?;
-    }
+    let overridden = if gate == gate::DS {
+        approve_ds(&root, a)?
+    } else {
+        Vec::new()
+    };
     if gate == gate::G2 {
         return approve_g2(&root, a, &mut state, note);
     }
@@ -540,7 +593,8 @@ fn approve(ctx: &Ctx) -> Result<i32, DfwError> {
             return Err(DfwError::new(format!("G3 needs a stack proposal: {} must hold a JSON object (run: dfw stack set ... or dfw stack detect --write).", rel::STACK)));
         }
     }
-    approve_gate(&root, &mut state, &gate, Some(note), Map::new())?;
+    approve_gate(&root, &mut state, &gate, Some(note.clone()), Map::new())?;
+    record_overrides(&root, &gate, &note, overridden)?;
     // The stack is marked approved only once the gate is recorded.
     if let Value::Object(map) = &mut stack {
         map.insert(stack_key::STATUS.into(), "approved".into());

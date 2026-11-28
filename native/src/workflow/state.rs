@@ -15,7 +15,7 @@ use crate::core::util::{
     append_jsonl_inside, now_iso, read_json, write_json_inside, ArgValue, Args,
 };
 
-use super::decisions::gate_entry;
+use super::decisions::{gate_entry, record_override, Accepted, Override, Place};
 
 /// The names of the phases and of the modes (their home is `workflow::names`, which the binary
 /// tests include).
@@ -457,9 +457,12 @@ pub fn set_phase(
         )));
     }
     let from = state.get(field::PHASE).cloned();
+    let to_name = to.unwrap_or_default();
     let to = to.map(|t| Value::String(t.to_string()));
     set_field(state, field::PHASE, to.clone())?;
-    let forced = (!blockers.is_empty()).then(|| Value::from(blockers));
+    let reason = reason.filter(|v| js::truthy(v));
+    let blockers: Vec<Value> = blockers.into_iter().map(Value::from).collect();
+    let forced = (!blockers.is_empty()).then(|| Value::Array(blockers.clone()));
     push_history(
         state,
         js::object(vec![
@@ -468,10 +471,21 @@ pub fn set_phase(
             (field::FROM, from),
             (field::TO, to),
             (field::FORCED, forced),
-            (field::REASON, reason.filter(|v| js::truthy(v))),
+            (field::REASON, reason.clone()),
         ]),
     )?;
-    save_state(root, state)
+    save_state(root, state)?;
+    // Recorded once the move is saved; a move without blockers forced nothing.
+    record_override(
+        root,
+        &Accepted {
+            kind: Override::Blockers,
+            place: Place::Phase(to_name),
+            count: blockers.len(),
+            items: blockers,
+            note: reason.as_ref(),
+        },
+    )
 }
 
 /// `approveGate(root, state, gate, { note, extra })`: records the approval in the state, the
@@ -909,6 +923,47 @@ mod tests {
             CONCEPTS,
             "--force still overrides gate blockers"
         );
+    }
+
+    /// A forced move is the user's decision: its blockers and reason are in the decision log,
+    /// after the state is saved; a move without blockers and a refused move record nothing.
+    #[test]
+    fn a_forced_phase_move_is_recorded_as_the_users_decision() {
+        use crate::workflow::decisions::{field as decision, read_decisions};
+        let root = test_dir("state-forced");
+        let mut s = fresh(NEW_PRODUCT);
+        set_phase(&root, &mut s, Some(DIRECTION), true, None).unwrap();
+        assert!(set_phase(&root, &mut s, Some("bogus"), true, None).is_err());
+        assert!(
+            read_decisions(&root).unwrap().is_empty(),
+            "nothing was forced"
+        );
+        const REASON: &str = "the user said so";
+        set_phase(&root, &mut s, Some(SYSTEM), true, Some(REASON.into())).unwrap();
+        let log = read_decisions(&root).unwrap();
+        assert_eq!(log.len(), 1);
+        let e = &log[0];
+        assert_eq!(e[decision::TOPIC], "phase:system:forced");
+        assert_eq!(e[decision::FLAG], "--force");
+        assert_eq!(e[decision::COUNT], 1);
+        assert_eq!(
+            e[decision::BLOCKERS],
+            json!(["G1 (design direction) is not approved yet."])
+        );
+        assert_eq!(e[decision::NOTE], REASON);
+        assert_eq!(e[decision::BY], "user");
+        assert_eq!(
+            e[decision::DECISION],
+            "User accepted 1 phase blocker(s) at phase system."
+        );
+        // The state history still holds the blockers.
+        let last = s[field::HISTORY]
+            .as_array()
+            .unwrap()
+            .last()
+            .unwrap()
+            .clone();
+        assert_eq!(last[field::FORCED], e[decision::BLOCKERS]);
     }
 
     /// j: names that are prototype keys are not ids (tests/unit/node-stable.test.mjs; modes and gates)

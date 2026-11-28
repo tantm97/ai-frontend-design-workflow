@@ -495,6 +495,109 @@ fn cli_init_gates_approve_g2_blocked_by_must_findings() {
     assert_eq!(ok(&[command::VERIFY_SNAPSHOT]), "Snapshot v1 intact.\n");
 }
 
+/// Every override of a gate check is the user's decision in the log (AGENTS.md rule 1): at DS
+/// the MUST findings and the preset option themes, at G2 the checks not run and the open
+/// comments, each with its flag, count, items and the note, after the gate entry.
+#[test]
+fn every_gate_override_is_recorded_as_the_users_decision() {
+    // The keys of an override entry, and the system subcommand that makes option themes.
+    const FLAG: &str = "flag";
+    const COUNT: &str = "count";
+    const NOTE: &str = "note";
+    const OPTIONS: &str = "options";
+    let root = tmp_dir("overrides");
+    let ok = |args: &[&str]| cli(&root, args).ok();
+    ok(&[command::INIT, flag::PRODUCT, "Test"]);
+    ok(&[command::PHASE, names::phase::DIRECTION]);
+    ok(&[command::APPROVE, "G1", flag::NOTE, "Direction A"]);
+    ok(&[command::PHASE, names::phase::SYSTEM]);
+    ok(&[command::SYSTEM, sub::INIT, "--preset", "industrial"]);
+    ok(&[command::SYSTEM, OPTIONS, "crisp", "soft"]);
+    fs::write(root.join(rel::component(BUTTON_MASTER)), "<dfw-component name=\"button\" variants=\"primary\"><style>.b { min-height: var(--size-control); }</style><template><button class=\"b\" type=\"button\"><dfw-slot>Go</dfw-slot></button></template><dfw-examples><dfw-use c=\"button\">Go</dfw-use></dfw-examples></dfw-component>").unwrap();
+    // Without the flags the gate refuses, and records nothing.
+    for flags in [&[][..], &[flag::ACCEPT_FINDINGS][..]] {
+        let r = cli(
+            &root,
+            &[&[command::APPROVE, "DS", flag::NOTE, "x"][..], flags].concat(),
+        );
+        assert_eq!(r.code, 1, "{flags:?}: {}", r.stderr);
+    }
+    const DS_NOTE: &str = "as is";
+    ok(&[
+        command::APPROVE,
+        "DS",
+        flag::NOTE,
+        DS_NOTE,
+        flag::ACCEPT_FINDINGS,
+        flag::FORCE,
+    ]);
+    ok(&[command::PHASE, names::phase::CONCEPTS]);
+    let added = cli(
+        &root,
+        &[
+            command::COMMENTS,
+            sub::ADD,
+            flag::JSON,
+            r#"{"comment":"Bigger"}"#,
+        ],
+    )
+    .json();
+    let id = added["id"].as_str().unwrap().to_string();
+    let g2 = [
+        command::APPROVE,
+        "G2",
+        flag::NOTE,
+        "v1",
+        flag::ACCEPT_FINDINGS,
+        flag::ACCEPT_UNVERIFIED,
+    ];
+    let refused = cli(&root, &g2);
+    assert!(
+        refused.stderr.contains(flag::ACCEPT_OPEN_COMMENTS),
+        "{}",
+        refused.stderr
+    );
+    ok(&[&g2[..], &[flag::ACCEPT_OPEN_COMMENTS]].concat());
+    let log = cli(&root, &[command::DECISIONS, flag::JSON]).json();
+    let log = log.as_array().unwrap();
+    let entry = |topic: &str| {
+        let at = log.iter().position(|d| d["topic"] == topic);
+        (
+            at.unwrap_or_else(|| panic!("no {topic} in {log:?}")),
+            &log[at.unwrap()],
+        )
+    };
+    let (ds, _) = entry("gate:DS");
+    let (findings_at, findings) = entry("gate:DS:accepted-findings");
+    assert!(findings_at > ds);
+    assert_eq!(findings[FLAG], flag::ACCEPT_FINDINGS);
+    assert_eq!(findings[NOTE], DS_NOTE);
+    assert_eq!(findings["by"], "user");
+    assert!(findings[COUNT].as_u64().unwrap() > 0);
+    assert!(!findings["findings"].as_array().unwrap().is_empty());
+    let (options_at, options) = entry("gate:DS:accepted-options");
+    assert!(options_at > ds);
+    assert_eq!(options[FLAG], flag::FORCE);
+    assert_eq!(options[OPTIONS], json!(["opt-crisp.json", "opt-soft.json"]));
+    let (g2_at, _) = entry("gate:G2");
+    let (unverified_at, unverified) = entry("gate:G2:accepted-unverified");
+    assert!(unverified_at > g2_at);
+    assert_eq!(unverified[FLAG], flag::ACCEPT_UNVERIFIED);
+    let (open_at, open) = entry("gate:G2:accepted-open-comments");
+    assert!(open_at > g2_at);
+    assert_eq!(open[FLAG], flag::ACCEPT_OPEN_COMMENTS);
+    assert_eq!(open[COUNT], 1);
+    assert_eq!(open["comments"], json!([id]));
+    assert_eq!(open[NOTE], "v1");
+    let text = ok(&[command::DECISIONS]);
+    assert!(
+        text.contains(&format!(
+            "[gate:G2:accepted-open-comments] User accepted 1 open review comment(s) at G2: {id}."
+        )),
+        "{text}"
+    );
+}
+
 /// `dfw init --canvas` records where the user reviews; a value other than `studio` or `penpot`
 /// is refused before anything is written, and `dfw status` names the canvas.
 #[test]

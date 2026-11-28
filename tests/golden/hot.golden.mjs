@@ -430,6 +430,21 @@ describe('hot: workflow commands', { skip: skipReason() }, () => {
     assert.equal(g2.code, 1);
     assert.match(g2.stderr, /^G2 blocked: 1 review comment\(s\) are not resolved/);
     assert.ok(!('.dfw/decisions.jsonl' in g2.files) && !('.dfw/state.json' in g2.files));
+    // The user's word for the open comments is recorded with their ids, after the freeze.
+    const accepted = runWith(
+      nativeBinary(),
+      [],
+      ['approve', 'G2', '--note', 'ok', '--accept-findings', '--accept-unverified', '--accept-open-comments'],
+      { state: concepts, setup: openComment },
+    );
+    assert.equal(accepted.code, 0, accepted.stderr);
+    const log = accepted.files['.dfw/decisions.jsonl']
+      .trim()
+      .split('\n')
+      .map((l) => JSON.parse(l));
+    const open = log.find((d) => d.topic === 'gate:G2:accepted-open-comments');
+    assert.deepEqual([open.flag, open.count, open.comments, open.note, open.by], ['--accept-open-comments', 1, ['fb_001'], 'ok', 'user']);
+    assert.ok(log.findIndex((d) => d.topic === 'gate:G2') < log.indexOf(open));
     // A state without gates fails while the gate is recorded: the stack stays proposed.
     const { gates: _gates, ...noGates } = FROZEN;
     const g3 = runWith(nativeBinary(), [], ['approve', 'G3', '--note', 'Vue'], {
