@@ -385,6 +385,48 @@ describe('checks: lint', { skip: skipReason() }, () => {
     assert.ok(died > 20, `shapes Node dies on are covered (${died})`);
   });
 
+  test('links through components: a goto on an instance or inside a master reaches its screen; an unknown master in a master is a MUST', () => {
+    /** Items links to a detail screen only through masters, the detail screen links to a review screen through an instance. */
+    const wired = (root) => {
+      const m = JSON.parse(fs.readFileSync(path.join(root, 'design/design.json'), 'utf8'));
+      m.pages = [{ id: 'stock', title: 'Stock', screens: ['items', 'detail', 'review'] }];
+      m.screens.push(
+        { id: 'detail', title: 'Detail', variants: [{ id: 'a', file: 'screens/detail/a.html' }] },
+        { id: 'review', title: 'Review', variants: [{ id: 'a', file: 'screens/review/a.html' }] },
+      );
+      write(root, 'design/design.json', m);
+      write(
+        root,
+        'design/system/components/card.html',
+        '<dfw-component name="card" props="name">\n<template><a class="card" href="#" data-dfw-goto="detail"><b>{{name}}</b><dfw-use c="badge-nope"></dfw-use></a></template>\n</dfw-component>\n',
+      );
+      write(
+        root,
+        SCREEN,
+        '<!doctype html><html lang="en"><body><main data-dfw-id="m"><dfw-use c="card" name="Bolt" id="c1"></dfw-use></main></body></html>\n',
+      );
+      write(
+        root,
+        'design/screens/detail/a.html',
+        '<!doctype html><html lang="en"><body><main data-dfw-id="m"><dfw-use c="button" data-dfw-goto="review" id="b1">Review</dfw-use></main></body></html>\n',
+      );
+      write(
+        root,
+        'design/screens/review/a.html',
+        '<!doctype html><html lang="en"><body><main data-dfw-id="m"><dfw-use c="button" data-dfw-goto="detial" id="b1">Back</dfw-use></main></body></html>\n',
+      );
+    };
+    const r = same(['lint'], { setup: wired });
+    assert.doesNotMatch(r.stdout, /screen-unreachable/, 'detail and review are reached through components');
+    assert.match(r.stdout, /design\/system\/components\/card\.html:2 \(dfw\/component-unknown\)/);
+    assert.match(
+      r.stdout,
+      /design\/screens\/review\/a\.html:1 \(dfw\/link-unknown-screen\) data-dfw-goto="detial" names no screen/,
+      'the goto is written on the instance, not in the master',
+    );
+    sameJson(['lint', '--json'], { setup: wired });
+  });
+
   test('byte-identical --json', () => {
     for (const args of [
       ['lint', '--json'],

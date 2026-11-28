@@ -27,7 +27,7 @@ Part of the design workspace format (`references/design-format.md` has the layou
 ```
 - Every screen is framed by the shared `app-shell` master (one navigation and layout for the whole product; a counter/kiosk mode is a variant of it, not a different frame).
 - `<dfw-head>` expands to the font links, tokens.css, base.css and components.css.
-- `<dfw-use c="..." variant size id ...>`: `id` becomes the instance's `data-dfw-id`; `class` is appended; other non-prop attributes (aria-*, disabled, href, role, checked) are copied to the root element.
+- `<dfw-use c="..." variant size id ...>`: `id` becomes the instance's `data-dfw-id`; `class` is appended; other non-prop attributes (aria-*, disabled, href, role, checked, data-dfw-goto) are copied to the root element. A `c` that names no master is a MUST (`component-unknown`, also on a master that nests it); the Studio marks it with a dashed red box and its name.
 - `<dfw-icon name="search" size="16" label="...">` (decorative unless `label`). Find icons with `dfw icons search <words>`, add with `dfw icons add <names>`.
 - **Screens only do layout.** Setting color, background, border, font, shadow or radius in a screen is a MUST error (`screen-visual-style`). Need a new look? Add a variant to the master (design system first), or a token.
 - `<style data-dfw-layout>` (in the head) holds the user's Studio drag/resize edits: one `[data-dfw-id='<id>']:not(#dfw) { grid-column | width | min-height }` rule per element (the `:not(#dfw)` only raises specificity so the rule beats class-based screen rules), optionally inside `@media (max-width: Npx)`. Keep that format when you touch it (the Studio refuses to rewrite a block it cannot parse); fold it into the screen's own layout CSS only if the user asks.

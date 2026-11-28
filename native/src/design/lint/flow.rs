@@ -5,7 +5,7 @@
 //!
 //! - `manifest-unpaged-screen`: pages are declared and a public screen is on none of them.
 //! - `link-unknown-screen`: a `data-dfw-goto`, or an `href` of an `<a>` into `screens/`, names
-//!   no screen.
+//!   no screen (links are read by `design::links`, components composed, as Present follows them).
 //! - `screen-unreachable`: the design has links, and a public screen on a page is not the first
 //!   of its page, not marked `entry`, and no other screen links to it.
 
@@ -17,11 +17,12 @@ use super::{finding, rule};
 use crate::core::error::DfwError;
 use crate::core::js;
 use crate::core::level::Level;
-use crate::core::paths::{file, rel, resolve_inside};
-use crate::design::compose::attr;
-use crate::design::html::{attr_value, line_of, Token, Tokenizer};
+use crate::core::paths::{file, project_paths, rel};
+use crate::design::compose::load_components;
+use crate::design::html::line_of;
+use crate::design::links::{screen_links, variant_files, Target};
 use crate::design::manifest::{self, key, Screen};
-use crate::design::pages::{declared_pages, goto_screen, linked_file};
+use crate::design::pages::declared_pages;
 
 /// A link from one screen to another, by screen id.
 struct Link {
@@ -30,16 +31,12 @@ struct Link {
 }
 
 /// The findings about pages, links and reachability of the screens of `manifest` (already
-/// shape-checked). Screen files are read only inside `design/`.
-pub fn check_flow(design: &Path, manifest: &Value, out: &mut Vec<Value>) -> Result<(), DfwError> {
+/// shape-checked) of the project `root`. Screen files are read only inside `design/`.
+pub fn check_flow(root: &Path, manifest: &Value, out: &mut Vec<Value>) -> Result<(), DfwError> {
     let screens: Vec<Screen> = manifest::Manifest(manifest)
         .screens()
         // A screen without an id has its own finding (`manifest-screen-id`).
         .filter(|s| js::truthy(s.value().get(key::ID)) && !js::truthy(s.value().get(key::ARCHIVED)))
-        .collect();
-    let known: Vec<String> = manifest::Manifest(manifest)
-        .screens()
-        .map(Screen::id_text)
         .collect();
     let pages = declared_pages(manifest);
     let placed = |id: &str| pages.iter().flatten().any(|s| s.as_str() == Some(id));
@@ -54,7 +51,7 @@ pub fn check_flow(design: &Path, manifest: &Value, out: &mut Vec<Value>) -> Resu
             }
         }
     }
-    let links = read_links(design, manifest, &screens, &known, out)?;
+    let links = read_links(root, manifest, out)?;
     if links.is_empty() {
         return Ok(());
     }
@@ -81,81 +78,45 @@ fn on_manifest(rule: &str, message: String) -> Value {
     finding(Level::Warn.as_str(), rule, rel::MANIFEST, 1, message)
 }
 
-/// The links between screens found in their files, reporting each link to a screen that does
-/// not exist. A `data-dfw-goto` counts on any element (Present mode follows it there), an `href`
-/// on an `<a>`.
-fn read_links(
-    design: &Path,
-    manifest: &Value,
-    screens: &[Screen],
-    known: &[String],
-    out: &mut Vec<Value>,
-) -> Result<Vec<Link>, DfwError> {
-    // Every variant file of the manifest, by its path relative to `design/`.
-    let by_file: Vec<(&str, String)> = manifest::Manifest(manifest)
-        .screens()
-        .flat_map(|s| {
-            s.variants()
-                .filter_map(move |v| Some((v.file()?, s.id_text())))
-        })
-        .collect();
+/// The links between screens found in their files ([`screen_links`]: what Present follows, with
+/// every component composed), reporting each link to a screen that does not exist: a
+/// `data-dfw-goto` on any element, an `href` of an `<a>` into `screens/`.
+fn read_links(root: &Path, manifest: &Value, out: &mut Vec<Value>) -> Result<Vec<Link>, DfwError> {
+    let design = project_paths(root).design;
+    let files = variant_files(&design, manifest)?;
+    let lib = load_components(root)?;
     let mut links = Vec::new();
-    for s in screens {
-        let from = s.id_text();
-        for file_name in s
-            .variants()
-            .filter_map(|v| v.file())
-            .filter(|f| !f.is_empty())
-        {
-            // design.json is user input: a file outside design/ is not read (rule 5).
-            let Ok(abs) = resolve_inside(design, file_name) else {
-                continue;
-            };
-            if !abs.is_file() {
-                continue;
+    for l in screen_links(root, &lib, manifest, &files)? {
+        if l.to.is_some() {
+            if let Some(to) = l.arrow {
+                links.push(Link { from: l.from, to });
             }
-            let html = js::read_text(&abs)?;
-            let mut dir: Vec<&str> = file_name.split('/').collect();
-            dir.pop();
-            let shown = rel::design(file_name);
-            for token in Tokenizer::new(&html) {
-                let Token::Open(tag) = token else { continue };
-                let line = || line_of(&html, tag.range.start);
-                if let Some(goto) = tag.attr(&html, attr::GOTO).map(|a| attr_value(&html, a)) {
-                    let to = goto_screen(goto.trim());
-                    if to.is_empty() {
-                        continue;
-                    }
-                    if !known.iter().any(|k| k == to) {
-                        out.push(finding(Level::Warn.as_str(), rule::LINK_UNKNOWN_SCREEN, &shown, line(), format!("data-dfw-goto=\"{goto}\" names no screen of {}. Correct the id, or add the screen first (dfw screen add).", rel::MANIFEST)));
-                        continue;
-                    }
-                    links.push(Link {
-                        from: from.clone(),
-                        to: to.to_string(),
-                    });
-                    continue;
-                }
-                if !tag.is(&html, "a") {
-                    continue;
-                }
-                let Some(href) = tag.attr(&html, attr::HREF).map(|a| attr_value(&html, a)) else {
-                    continue;
-                };
-                let Some(target) = linked_file(&dir, &href) else {
-                    continue;
-                };
-                match by_file.iter().find(|(f, _)| *f == target) {
-                    Some((_, to)) => links.push(Link {
-                        from: from.clone(),
-                        to: to.clone(),
-                    }),
-                    None if rel::under(file::SCREENS, &target) => {
-                        out.push(finding(Level::Warn.as_str(), rule::LINK_UNKNOWN_SCREEN, &shown, line(), format!("href=\"{href}\" links to {}, which is the file of no screen of {}. Correct the link, or add the screen first (dfw screen add).", rel::design(&target), rel::MANIFEST)));
-                    }
-                    None => {}
-                }
+            continue;
+        }
+        let shown = rel::design(&l.file);
+        let line = files.get(&l.file).map_or(1, |src| line_of(src, l.link.at));
+        let from_master = l
+            .link
+            .component
+            .as_deref()
+            .map(|c| {
+                format!(
+                    " (it comes from the master of \"{c}\", {}/)",
+                    rel::COMPONENTS
+                )
+            })
+            .unwrap_or_default();
+        match &l.link.target {
+            Target::Goto { written, .. } => {
+                out.push(finding(Level::Warn.as_str(), rule::LINK_UNKNOWN_SCREEN, &shown, line, format!("data-dfw-goto=\"{written}\"{from_master} names no screen of {}. Correct the id, or add the screen first (dfw screen add).", rel::MANIFEST)));
             }
+            Target::Href {
+                file: target,
+                written,
+            } if rel::under(file::SCREENS, target) => {
+                out.push(finding(Level::Warn.as_str(), rule::LINK_UNKNOWN_SCREEN, &shown, line, format!("href=\"{written}\"{from_master} links to {}, which is the file of no screen of {}. Correct the link, or add the screen first (dfw screen add).", rel::design(target), rel::MANIFEST)));
+            }
+            Target::Href { .. } => {}
         }
     }
     Ok(links)
@@ -201,7 +162,7 @@ mod tests {
 
     fn lint(design: &Path, m: &Value) -> Vec<(String, String)> {
         let mut out = Vec::new();
-        check_flow(design, m, &mut out).unwrap();
+        check_flow(design.parent().unwrap(), m, &mut out).unwrap();
         out.iter()
             .map(|f| {
                 assert_eq!(f["level"], "warn");
@@ -246,7 +207,7 @@ mod tests {
         let design = design_with(&[(&page_file(LIST), list), (&page_file(DETAIL), EMPTY_PAGE)]);
         let m = json!({ "screens": [screen(LIST), screen(DETAIL)] });
         let mut out = Vec::new();
-        check_flow(&design, &m, &mut out).unwrap();
+        check_flow(design.parent().unwrap(), &m, &mut out).unwrap();
         let found: Vec<(&str, u64, &str)> = out
             .iter()
             .map(|f| {
@@ -289,6 +250,38 @@ mod tests {
         );
         m["screens"][2]["entry"] = json!(true);
         assert!(lint(&design, &m).is_empty(), "an entry");
+    }
+
+    #[test]
+    fn links_on_instances_and_inside_masters_reach_their_screens() {
+        /// A master whose root goes to the detail screen, and one whose root names no screen.
+        const CARD: &str = "<dfw-component name=\"card\"><template><a href=\"#\" data-dfw-goto=\"order-detail\"><dfw-slot></dfw-slot></a></template></dfw-component>";
+        const BROKEN: &str = "<dfw-component name=\"broken\"><template><a data-dfw-goto=\"order-reveiw\">x</a></template></dfw-component>";
+        let list = "<main>\n<dfw-use c=\"card\">Order 1</dfw-use>\n<dfw-use c=\"broken\"></dfw-use>\n</main>";
+        let detail = "<dfw-use c=\"card\" data-dfw-goto=\"order-review\">Review</dfw-use>";
+        let design = design_with(&[
+            ("system/components/card.html", CARD),
+            ("system/components/broken.html", BROKEN),
+            (&page_file(LIST), list),
+            (&page_file(DETAIL), detail),
+            (&page_file(REVIEW), EMPTY_PAGE),
+        ]);
+        let m = json!({
+            "pages": [{ "id": PAGE, "screens": [LIST, DETAIL, REVIEW] }],
+            "screens": [screen(LIST), screen(DETAIL), screen(REVIEW)]
+        });
+        let mut out = Vec::new();
+        check_flow(design.parent().unwrap(), &m, &mut out).unwrap();
+        // DETAIL is reached through the card master, REVIEW through the goto on the instance
+        // (it wins over the master's own on the same root): no screen is unreachable.
+        let found: Vec<(&str, u64)> = out
+            .iter()
+            .map(|f| (f["rule"].as_str().unwrap(), f["line"].as_u64().unwrap()))
+            .collect();
+        assert_eq!(found, [(rule::LINK_UNKNOWN_SCREEN, 3)], "{out:?}");
+        assert!(
+            message(&out[0]).contains("order-reveiw") && message(&out[0]).contains("\"broken\"")
+        );
     }
 
     #[test]

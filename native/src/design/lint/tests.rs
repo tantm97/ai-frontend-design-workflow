@@ -10,8 +10,8 @@ use serde_json::{json, Value};
 use super::tokens::COLOR_TYPE;
 use super::*;
 use crate::core::fixture::{
-    screen_page, BRAND_TOKENS, COMPOSED_PAGE, COMPOSED_PAGE_B, COMPOSED_PAGE_C, CSS_FILE,
-    DARK_THEME, DESIGN_PAGE_B, DIVIDER_MASTER, HTML_FILE, HTML_FILE_B, INDEX_PAGE,
+    screen_page, BRAND_TOKENS, CHIP_MASTER, COMPOSED_PAGE, COMPOSED_PAGE_B, COMPOSED_PAGE_C,
+    CSS_FILE, DARK_THEME, DESIGN_PAGE_B, DIVIDER_MASTER, HTML_FILE, HTML_FILE_B, INDEX_PAGE,
     MISSING_HTML_FILE, OTHER_CSS_FILE, OTHER_HTML_FILE, SCREEN_PAGE,
 };
 use crate::core::paths::{file, rel};
@@ -994,4 +994,29 @@ fn a_manifest_of_the_wrong_shape_is_an_error_where_node_dies() {
     let found = lint_manifest(&root).unwrap();
     assert!(messages(&found).contains(&"Page \"p\" lists unknown screen \"b\"."));
     assert!(!messages(&found).contains(&"Page \"p\" lists unknown screen \"a\"."));
+}
+
+/// A master that uses a master that does not exist is reported on the master's own file, with
+/// what to do next; one whose name is a prop is left to the screens.
+#[test]
+fn a_master_that_uses_an_unknown_master_is_a_must_finding() {
+    /// A master that nests one that does not exist.
+    const CHIP: &str = "<dfw-component name=\"chip\" props=\"inner=badge\">\n<template><div><!-- <dfw-use c=\"old\"></dfw-use> -->\n<dfw-use c=\"badge-nope\"></dfw-use><dfw-use c=\"{{inner}}\"></dfw-use></div></template>\n</dfw-component>";
+    /// The name it writes.
+    const UNKNOWN: &str = "badge-nope";
+    let root = test_dir("lint-unknown-master");
+    let card = rel::join(rel::COMPONENTS, CHIP_MASTER);
+    write(&root, &card, CHIP);
+    let found: Vec<Value> = lint_design(&root, Some(std::slice::from_ref(&card)))
+        .unwrap()
+        .into_iter()
+        .filter(|f| f["rule"] == COMPONENT_UNKNOWN)
+        .collect();
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0]["level"], Level::Error.as_str());
+    assert_eq!(found[0]["file"], card.as_str());
+    assert_eq!(found[0]["line"], 3);
+    let message = found[0]["message"].as_str().unwrap();
+    assert_eq!(message, unknown_component_message(Some(UNKNOWN)));
+    assert!(message.contains(rel::COMPONENTS) && message.contains("Fix the name"));
 }

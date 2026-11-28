@@ -77,7 +77,7 @@ fs.mkdirSync(path.join(tmp, 'design/screens/detail'), { recursive: true });
 fs.writeFileSync(
   path.join(tmp, 'design/screens/detail/a.html'),
   `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Detail</title><link rel="stylesheet" href="../../tokens/tokens.css"></head>
-<body><main data-dfw-id="detail.main"><h1 data-dfw-id="detail.title">Order 1042</h1><button type="button" data-dfw-goto="home/b">Back home</button><ul id="made"></ul><img id="logo" alt="" src="../../assets/logo.svg" width="8" height="8"></main>
+<body><main data-dfw-id="detail.main"><h1 data-dfw-id="detail.title">Order 1042</h1><dfw-use c="button" variant="secondary" data-dfw-goto="home/b">Back home</dfw-use><ul id="made"></ul><img id="logo" alt="" src="../../assets/logo.svg" width="8" height="8"></main>
 <p class="when-empty">No lines.</p><p class="when-loading">Loading lines</p><p class="when-error">Lines could not load.</p>
 <script>for (const n of ['Bolts', 'Nuts']) document.getElementById('made').append(Object.assign(document.createElement('li'), { textContent: n }));</script></body></html>`,
 );
