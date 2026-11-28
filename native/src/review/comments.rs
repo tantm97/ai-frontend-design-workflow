@@ -721,7 +721,7 @@ mod tests {
         let page = rel::screen(&index_page(SCREEN));
         let root = test_dir("locate-source-instances");
         fs::create_dir_all(root.join(rel::screen(SCREEN))).unwrap();
-        fs::create_dir_all(root.join(rel::component(""))).unwrap();
+        fs::create_dir_all(root.join(rel::COMPONENTS)).unwrap();
         let text = "<body>\n<!-- <dfw-use c=\"text\" id=\"s.title\"></dfw-use> -->\n<dfw-use c=\"shell\" id=\"s.shell\">\n  <dfw-use c=\"text\" as=\"h1\" id=\"s.title\">T</dfw-use>\n  <dfw-icon name=\"leaf\" id=\"s.icon\"></dfw-icon>\n</dfw-use>\n</body>";
         fs::write(root.join(&page), text).unwrap();
         let master = "<dfw-component name=\"other\">\n<template><p>x</p></template>\n<dfw-examples><p data-dfw-id=\"shell.nav\"></p></dfw-examples>\n</dfw-component>\n<dfw-component name=\"shell\">\n<template>\n<div>\n<nav data-dfw-id=\"shell.nav\">N</nav><dfw-slot></dfw-slot></div>\n</template>\n</dfw-component>";

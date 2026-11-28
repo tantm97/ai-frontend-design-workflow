@@ -161,6 +161,9 @@ fn wait_gone(port: u16) {
     }
 }
 
+/// How `studio start` and `studio status` begin for a Studio of this project.
+const RUNNING: &str = "studio running: ";
+
 /// Stops the Studio of each project when the test ends, also when it fails.
 struct StopOnDrop(Vec<PathBuf>);
 
@@ -187,10 +190,11 @@ fn a_copied_project_does_not_trust_the_copied_studio_json() {
     let at_port = ["--port".to_string(), port.to_string()];
     let start = |root: &Path| {
         let args = [command::STUDIO, sub::START, &at_port[0], &at_port[1]];
-        cli(root, &args)
+        let (code, stdout, stderr) = cli(root, &args);
+        assert_eq!(code, 0, "{stdout}{stderr}");
+        stdout
     };
-    let (code, stdout, stderr) = start(&original);
-    assert_eq!(code, 0, "{stdout}{stderr}");
+    start(&original);
     let copy = dir.join("copy");
     copy_dir(&original, &copy);
     let copy = copy.canonicalize().unwrap();
@@ -199,9 +203,8 @@ fn a_copied_project_does_not_trust_the_copied_studio_json() {
 
     let (_, stdout, _) = cli(&copy, &[command::STUDIO, sub::STATUS]);
     assert_eq!(stdout.trim(), "studio not running");
-    let (code, stdout, stderr) = start(&copy);
-    assert_eq!(code, 0, "{stdout}{stderr}");
-    assert!(stdout.starts_with("studio running: "), "{stdout}");
+    let stdout = start(&copy);
+    assert!(stdout.starts_with(RUNNING), "{stdout}");
     assert!(
         !stdout.contains(&format!(":{port}/")),
         "the copy's Studio has its own port: {stdout}"
@@ -217,7 +220,7 @@ fn a_copied_project_does_not_trust_the_copied_studio_json() {
         "the original's Studio still runs"
     );
     let (_, stdout, _) = cli(&original, &[command::STUDIO, sub::STATUS]);
-    assert!(stdout.starts_with("studio running: "), "{stdout}");
+    assert!(stdout.starts_with(RUNNING), "{stdout}");
     cli(&original, &[command::STUDIO, sub::STOP]);
     wait_gone(port);
     let _ = fs::remove_dir_all(&dir);
