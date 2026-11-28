@@ -90,11 +90,19 @@ fn copy_tree(from: &Path, to: &Path) {
     }
 }
 
-/// One machine of a test: a project folder and a dfw home.
+/// One machine of a test: a project folder and a dfw home, both removed when it is dropped (a
+/// `doctor` run puts tools of about 200 MB in the home: a stress run would fill the disk).
 struct Machine {
+    base: PathBuf,
     project: PathBuf,
     home: PathBuf,
     env: Vec<(&'static str, String)>,
+}
+
+impl Drop for Machine {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.base);
+    }
 }
 
 struct Ran {
@@ -111,8 +119,9 @@ impl Machine {
         let project = base.join("acme-secret-project");
         copy_tree(&repo().join("tests/fixtures/penpot/project"), &project);
         Machine {
-            project,
             home: base.join("home"),
+            base,
+            project,
             env: Vec::new(),
         }
     }
@@ -191,6 +200,14 @@ impl Machine {
         self.ok(&[command::TELEMETRY, sub::ENDPOINT, endpoint]);
         let said = self.ok(&[command::TELEMETRY, sub::ON]);
         assert!(said.starts_with("on: sending to "), "{said}");
+    }
+
+    /// Mark a flush as just started, so no command starts the detached flush for a minute. A
+    /// flush reads the spool under its lock, and a command that finds the lock busy drops its
+    /// event by design: a test that counts the recorded events must not race with one.
+    fn no_flush_for_a_minute(&self) {
+        fs::create_dir_all(self.telemetry_dir()).unwrap();
+        fs::write(self.telemetry_dir().join(telemetry_file::LAST_FLUSH), "").unwrap();
     }
 
     /// The log records `dfw telemetry show` prints.
@@ -607,6 +624,7 @@ fn each_switch_stops_recording() {
     // `dfw telemetry off` after events were recorded: the install id and the spool go.
     let m = Machine::new("off");
     m.turn_on(NOWHERE);
+    m.no_flush_for_a_minute();
     m.ok(&[command::INIT]);
     m.ok(&[command::STATUS]);
     assert_eq!(
