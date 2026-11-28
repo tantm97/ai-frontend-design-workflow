@@ -1,8 +1,8 @@
 //! Ports `core/lib/layout.mjs`: the rendered layout check (`layout_check`, `find_voids`).
 //! What a reviewer sees, not what the HTML says: every screen is rendered (composed, CSS
 //! inlined) at each breakpoint and state in headless Chrome and measured for
-//!   overlap, h-overflow, anchor (MUST); clipped, void, consistency, reflow, variant-cosmetic,
-//!   touch-target (SHOULD).
+//!   overlap, h-overflow, anchor (MUST); clipped, overflow (a part past its component's box),
+//!   void, consistency, reflow, variant-cosmetic, touch-target (SHOULD).
 //! The measuring itself is JavaScript that runs in the page: `layout_measure.js`, the same text
 //! as `measure` in layout.mjs. Thresholds are applied here.
 // Over 800 lines with its tests: the check and its message texts are one Node file.
@@ -50,6 +50,21 @@ mod measure_arg {
 /// Pages measured at the same time.
 const CONCURRENCY: usize = 6;
 
+/// The rules of the SHOULD findings the Stop hook blocks on, besides every MUST.
+pub mod rule {
+    pub const VOID: &str = "void";
+    pub const CONSISTENCY: &str = "consistency";
+    pub const CLIPPED: &str = "clipped";
+    /// A part of a component that sticks out of its box.
+    pub const OVERFLOW: &str = "overflow";
+    /// The SHOULD rules that block the Stop hook once.
+    pub const STOP: [&str; 4] = [VOID, CONSISTENCY, CLIPPED, OVERFLOW];
+}
+
+/// States that are short by nature: a loading, empty or error screen holds one message, so
+/// the space under it is no void (`layout-patterns.md` rule 3).
+pub const SHORT_STATES: [&str; 3] = ["loading", "empty", "error"];
+
 /// One finding in the dfw check format (`{ level, rule, file, line, message, source }`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Finding {
@@ -78,6 +93,7 @@ pub struct Measure {
     pub vh: f64,
     pub overlaps: Vec<Overlap>,
     pub clipped: Vec<Clipped>,
+    pub spill: Vec<Spill>,
     pub anchors: Vec<Anchor>,
     pub h_overflow: f64,
     pub blocks: Vec<Block>,
@@ -103,6 +119,20 @@ pub struct Clipped {
     pub text: String,
 }
 
+/// A part of a boxed component that sticks out of the component's box.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct Spill {
+    /// The component instance.
+    pub el: String,
+    /// Its master.
+    pub c: String,
+    /// The part that sticks out.
+    pub part: String,
+    /// How far, in CSS pixels.
+    pub px: f64,
+}
+
 /// An element marked `data-dfw-anchor`.
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -121,6 +151,8 @@ pub struct Block {
     pub y: f64,
     pub w: f64,
     pub h: f64,
+    /// Outside the main region: the frame (a header, a footer), not content.
+    pub outside: bool,
 }
 
 /// A component instance and the computed styles that identify its look.
@@ -140,6 +172,9 @@ pub struct Content {
     pub x: f64,
     pub w: f64,
     pub top: f64,
+    /// The page is a task page (`page` variant `task`): it fits the viewport and gives its
+    /// spare height a job, so the space above its footer counts.
+    pub task: bool,
 }
 
 /// A tappable control under 44x44.
@@ -166,13 +201,21 @@ pub enum Void {
 /// for `min_band` is 0.22.
 pub fn find_voids(m: &Measure, min_band: f64) -> Vec<Void> {
     let mut res = Vec::new();
-    let Some(Content { x, w, top }) = m.content else {
+    let Some(Content { x, w, top, task }) = m.content else {
         return res;
     };
-    let in_main: Vec<&Block> = m
+    let across: Vec<&Block> = m
         .blocks
         .iter()
         .filter(|b| b.x + b.w > x + 4.0 && b.x < x + w - 4.0 && b.y + b.h > top)
+        .collect();
+    // Outside a task page, the frame below the main region (a footer a sticky-footer layout
+    // keeps at the bottom of the window) is not content, and the space above it is the
+    // layout's: a short page ends where its content ends.
+    let in_main: Vec<&Block> = across
+        .iter()
+        .copied()
+        .filter(|b| task || !b.outside)
         .collect();
     if in_main.is_empty() {
         return res;
@@ -181,6 +224,10 @@ pub fn find_voids(m: &Measure, min_band: f64) -> Vec<Void> {
         .iter()
         .map(|b| b.y + b.h)
         .fold(f64::NEG_INFINITY, f64::max);
+    let footer = across
+        .iter()
+        .any(|b| !task && b.outside && b.y >= bottom && b.y < m.vh);
+    let screen_end = if footer { bottom.min(m.vh) } else { m.vh };
     // Cells a block covers along one axis: from its start to its end, kept inside 0..count.
     let span = |from: f64, to: f64, cell: f64, count: i64| {
         let first = ((from / cell).floor() as i64).max(0);
@@ -214,7 +261,7 @@ pub fn find_voids(m: &Measure, min_band: f64) -> Vec<Void> {
     // First-viewport fill: area of the main region covered by blocks.
     let cell = 24.0;
     let cols = (w / cell).ceil() as i64;
-    let vrows = ((m.vh - top) / cell).ceil() as i64;
+    let vrows = ((screen_end - top) / cell).ceil() as i64;
     if cols > 0 && vrows > 0 {
         let mut grid = vec![false; (cols * vrows) as usize];
         for b in &in_main {
@@ -227,7 +274,7 @@ pub fn find_voids(m: &Measure, min_band: f64) -> Vec<Void> {
         let fill = grid.iter().filter(|v| **v).count() as f64 / grid.len() as f64;
         // Empty band at the bottom of the first viewport while content ends early.
         let tail = m.vh - m.vh.min(bottom);
-        if bottom < m.vh && tail > m.vh * 0.3 {
+        if !footer && bottom < m.vh && tail > m.vh * 0.3 {
             res.push(Void::Tail {
                 height: js::round(tail),
                 fill: js::round(fill * 100.0),
@@ -587,6 +634,27 @@ fn where_of(r: &RenderJob) -> String {
     format!("{target} @ {at}{state}{stress}")
 }
 
+/// The first spill of each master, with how many other instances of it spill: one finding per
+/// master, since a fix in the master fixes them all.
+fn spill_by_master(spill: &[Spill]) -> Vec<(&Spill, usize)> {
+    let mut out: Vec<(&Spill, usize)> = Vec::new();
+    for s in spill {
+        match out.iter_mut().find(|(first, _)| first.c == s.c) {
+            Some((_, more)) => *more += 1,
+            None => out.push((s, 0)),
+        }
+    }
+    out
+}
+
+/// ` (and in N more instances of its master)`, or nothing.
+fn more_instances(more: usize) -> String {
+    match more {
+        0 => String::new(),
+        n => format!(" (and in {n} more instance(s) of its master)"),
+    }
+}
+
 /// Apply the thresholds to what each render measured.
 // Over 120 lines, as in layoutCheck: the per-render rules, then the two cross-screen
 // comparisons, in the order Node reports them, each next to its message text.
@@ -615,6 +683,9 @@ fn findings_of(results: &[(RenderJob, Result<Measure, String>)]) -> Vec<Finding>
             for c in mm.clipped.iter().take(3) {
                 add(Level::Warn.as_str(), "reflow", format!("text clipped in \"{}\" when text is enlarged (\"{}…\"). Let boxes grow with their text.", c.el, c.text));
             }
+            for (o, more) in spill_by_master(&mm.spill).into_iter().take(3) {
+                add(Level::Warn.as_str(), "reflow", format!("\"{}\" sticks out of \"{}\" by {}px{} when text is enlarged. Let boxes grow with their text.", o.part, o.el, n(o.px), more_instances(more)));
+            }
             continue;
         }
         if mm.h_overflow > 1.0 {
@@ -628,7 +699,10 @@ fn findings_of(results: &[(RenderJob, Result<Measure, String>)]) -> Vec<Finding>
             add(Level::Error.as_str(), "anchor", format!("anchored \"{}\" is not fully visible (top {}, bottom {}, viewport {}). Anchored feedback and primary actions must stay on screen{grow}.", a.name, n(a.top), n(a.bottom), n(mm.vh)));
         }
         for c in mm.clipped.iter().take(3) {
-            add(Level::Warn.as_str(), "clipped", format!("text clipped in \"{}\" (\"{}…\").", c.el, c.text));
+            add(Level::Warn.as_str(), rule::CLIPPED, format!("text clipped in \"{}\" (\"{}…\").", c.el, c.text));
+        }
+        for (o, more) in spill_by_master(&mm.spill).into_iter().take(3) {
+            add(Level::Warn.as_str(), rule::OVERFLOW, format!("\"{}\" sticks out of \"{}\" by {}px{}. Let the parts shrink with the box: minmax(0, 1fr) grid tracks, min-width: 0 on flex and grid items, wrapping text.", o.part, o.el, n(o.px), more_instances(more)));
         }
         if !mm.small.is_empty() {
             // `new Map(small.map((x) => [x.el, x]))`: the place of the first, the sizes of the last.
@@ -640,13 +714,14 @@ fn findings_of(results: &[(RenderJob, Result<Measure, String>)]) -> Vec<Finding>
             let more = if uniq.len() > 5 { ", …" } else { "" };
             add(Level::Warn.as_str(), "touch-target", format!("{} tappable element(s) smaller than 44x44px on a touch screen: {}{more}. Size controls with var(--size-target-touch) (44px); var(--size-target-wcag) (24px) is only the legal floor.", mm.small.len(), shown.join(", ")));
         }
-        if !r.stress {
+        let short = r.state().is_some_and(|s| SHORT_STATES.contains(&s));
+        if !r.stress && !short {
             for v in find_voids(mm, 0.22) {
                 match v {
-                    Void::Gap { from, height } => add(Level::Warn.as_str(), "void", format!("empty band of {}px between content blocks (from y={}). Close it, or let the block above fill the space.", n(height), n(from))),
-                    Void::Tail { height, fill } if r.screen != "_system" => add(Level::Warn.as_str(), "void", format!("content ends early: {}px empty at the bottom of the first screen ({}% of the view filled). Fill the height (task layouts) or tighten the layout.", n(height), n(fill))),
+                    Void::Gap { from, height } => add(Level::Warn.as_str(), rule::VOID, format!("empty band of {}px between content blocks (from y={}). Close it, or let the block above fill the space.", n(height), n(from))),
+                    Void::Tail { height, fill } if r.screen != "_system" => add(Level::Warn.as_str(), rule::VOID, format!("content ends early: {}px empty at the bottom of the first screen ({}% of the view filled). Fill the height (task layouts) or tighten the layout.", n(height), n(fill))),
                     Void::Tail { .. } => {}
-                    Void::Sparse { fill } => add(Level::Warn.as_str(), "void", format!("only {}% of the first screen holds content.", n(fill))),
+                    Void::Sparse { fill } => add(Level::Warn.as_str(), rule::VOID, format!("only {}% of the first screen holds content.", n(fill))),
                 }
             }
         }
@@ -669,7 +744,7 @@ fn findings_of(results: &[(RenderJob, Result<Measure, String>)]) -> Vec<Finding>
     let before_at = |key: &str| key.split('@').next().unwrap_or_default().to_string();
     for (key, by_sig) in sigs.iter().filter(|(_, by_sig)| by_sig.len() > 1) {
         let variants: Vec<String> = by_sig.iter().map(|(sig, screens)| format!("{}: {sig}", screens.join(", "))).collect();
-        findings.push(layout(Level::Warn.as_str(), "consistency", rel::MANIFEST, format!("Component {} renders differently across screens ({}). A screen is overriding the master; fix the master or the screen.", before_at(key), variants.join(" | "))));
+        findings.push(layout(Level::Warn.as_str(), rule::CONSISTENCY, rel::MANIFEST, format!("Component {} renders differently across screens ({}). A screen is overriding the master; fix the master or the screen.", before_at(key), variants.join(" | "))));
     }
     // Variants that only restyle the same structure should be themes (compare at the same breakpoint, default state).
     struct Shape<'a> {
@@ -755,6 +830,52 @@ mod tests {
         assert!(gap.iter().any(|v| matches!(v, Void::Gap { height, .. } if *height >= 400.0)), "{gap:?}");
         // A filled screen: no voids.
         assert_eq!(find_voids(&base(json!([{ "x": 0, "y": 56, "w": 1366, "h": 712 }])), 0.22), []);
+    }
+
+    /// A sticky-footer layout: the footer (outside `main`) is the frame, and the space above it
+    /// is the layout's, not a void; on a task page it still is one.
+    #[test]
+    fn the_space_above_a_sticky_footer_is_no_void_outside_a_task_page() {
+        let page = |task: bool| -> Measure {
+            serde_json::from_value(json!({ "vw": 1366, "vh": 768, "content": { "x": 0, "w": 1366, "top": 56, "docH": 768, "task": task }, "blocks": [
+                { "x": 100, "y": 80, "w": 1100, "h": 200 },
+                { "x": 0, "y": 700, "w": 1366, "h": 68, "outside": true },
+            ] })).unwrap()
+        };
+        assert_eq!(find_voids(&page(false), 0.22), []);
+        let task = find_voids(&page(true), 0.22);
+        assert!(task.iter().any(|v| matches!(v, Void::Gap { height, .. } if *height >= 400.0)), "{task:?}");
+        // Without a footer, content that ends early is still a void.
+        let mut bare = page(false);
+        bare.blocks.pop();
+        assert!(matches!(find_voids(&bare, 0.22)[..], [Void::Tail { .. }]));
+    }
+
+    /// The loading, empty and error states are short by nature: no void; another state is
+    /// measured. A part that sticks out of its box is one finding per master.
+    #[test]
+    fn short_states_have_no_voids_and_spills_are_one_finding_per_master() {
+        /// The master two instances of which spill, and the part that does.
+        const CARD: &str = "card";
+        const CARD_IMG: &str = "div.card__img";
+        let short = json!({ "vw": 1366, "vh": 768, "content": { "x": 0, "w": 1366, "top": 56 }, "blocks": [{ "x": 100, "y": 80, "w": 900, "h": 100 }],
+            "spill": [
+                { "el": "c1", "c": CARD, "part": CARD_IMG, "px": 4 },
+                { "el": "c2", "c": CARD, "part": CARD_IMG, "px": 4 },
+                { "el": "b1", "c": "banner", "part": "span.banner__cta", "px": 12 },
+            ] });
+        let in_state = |state: &str| {
+            let mut j = job("s", "a", DESKTOP, 1366);
+            j.state = Some(state.into());
+            (j, measured(short.clone()))
+        };
+        let results: Vec<_> = SHORT_STATES.iter().map(|s| in_state(s)).chain([in_state("offline")]).collect();
+        let found = lines(&results);
+        let f = &rel::screen(COMPOSED_PAGE);
+        let rules: Vec<&str> = found.iter().map(|l| l.split(' ').nth(1).unwrap()).collect();
+        assert_eq!(rules, [rule::OVERFLOW, rule::OVERFLOW].repeat(3).into_iter().chain([rule::OVERFLOW, rule::OVERFLOW, rule::VOID]).collect::<Vec<_>>(), "{found:#?}");
+        assert_eq!(found[0], format!("warn overflow {f} s/a @ desktop [loading]: \"div.card__img\" sticks out of \"c1\" by 4px (and in 1 more instance(s) of its master). Let the parts shrink with the box: minmax(0, 1fr) grid tracks, min-width: 0 on flex and grid items, wrapping text."));
+        assert!(found[1].ends_with("\"span.banner__cta\" sticks out of \"b1\" by 12px. Let the parts shrink with the box: minmax(0, 1fr) grid tracks, min-width: 0 on flex and grid items, wrapping text."), "{}", found[1]);
     }
 
     #[test]

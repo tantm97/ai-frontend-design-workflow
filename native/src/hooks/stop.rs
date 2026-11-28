@@ -9,7 +9,9 @@ use std::path::Path;
 use serde_json::Value;
 
 use crate::browser::launch::browser_status;
-use crate::browser::layout_check::{layout_check, Finding, LayoutOptions, LayoutResult};
+use crate::browser::layout_check::{
+    layout_check, rule as layout_rule, Finding, LayoutOptions, LayoutResult,
+};
 use crate::core::config::{checks_layout_on_stop, load_config};
 use crate::core::error::DfwError;
 use crate::core::host::{HookInput, HookResult, Host};
@@ -86,9 +88,9 @@ fn layout_findings(root: &Path) -> Result<Option<String>, DfwError> {
         return Ok(None);
     };
     let must = findings.iter().filter(|f| f.level == Level::Error.as_str());
-    let should = findings.iter().filter(|f| {
-        f.level == Level::Warn.as_str() && ["void", "consistency", "clipped"].contains(&&*f.rule)
-    });
+    let should = findings
+        .iter()
+        .filter(|f| f.level == Level::Warn.as_str() && layout_rule::STOP.contains(&&*f.rule));
     let report: Vec<&Finding> = must.chain(should).collect();
     mark_checked(root)?; // report each state of the design once
     if report.is_empty() {

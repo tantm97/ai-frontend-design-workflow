@@ -543,3 +543,195 @@ fn a11y_check_reports_known_violations_and_dead_controls() {
     );
     assert_no_browser_left(&sb);
 }
+
+const LAYOUT_MANIFEST: &str = r##"{
+  "schema": 1,
+  "product": "Shop",
+  "surface": "product",
+  "lang": "en",
+  "breakpoints": [
+    { "id": "desktop", "label": "Desktop", "width": 1440, "height": 900 }
+  ],
+  "states": [],
+  "pages": [{ "id": "shop", "title": "Shop", "screens": ["grid", "short", "list", "task"] }],
+  "screens": [
+    { "id": "grid", "title": "Card grid", "variants": [{ "id": "a", "file": "screens/grid/a.html" }] },
+    { "id": "short", "title": "A short page", "variants": [{ "id": "a", "file": "screens/short/a.html" }] },
+    { "id": "list", "title": "A list with short states", "states": ["loading", "empty", "error"], "variants": [{ "id": "a", "file": "screens/list/a.html" }] },
+    { "id": "task", "title": "A task page", "variants": [{ "id": "a", "file": "screens/task/a.html" }] }
+  ],
+  "flows": [],
+  "components": []
+}
+"##;
+const LAYOUT_GRID_SCREEN: &str = r##"<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><title>Card grid</title>
+  <link rel="stylesheet" href="../../system/components.css">
+  <style>body { margin: 0; font: 16px / 1.5 sans-serif; } .grid { display: grid; grid-template-columns: repeat(3, 240px); gap: 20px; }</style>
+</head>
+<body>
+  <dfw-use c="app-shell" id="shell">
+    <dfw-use c="page" variant="flow" id="g.page">
+      <h1 data-dfw-id="g.title">All teas</h1>
+      <div class="grid" data-dfw-id="g.grid">
+        <dfw-use c="product-card" name="Sencha" origin="Kagoshima Prefecture, Japan" price="16.00 EUR" id="g.c1"></dfw-use>
+        <dfw-use c="product-card" name="Gyokuro" origin="Yame, Fukuoka Prefecture" price="18.00 EUR" id="g.c2"></dfw-use>
+        <dfw-use c="product-card" name="Oolong" origin="Taiwan" price="9.50 EUR" id="g.c3"></dfw-use>
+      </div>
+    </dfw-use>
+  </dfw-use>
+</body>
+</html>
+"##;
+const LAYOUT_LIST_SCREEN: &str = r##"<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><title>Orders</title>
+  <link rel="stylesheet" href="../../system/components.css">
+  <style>
+    body { margin: 0; font: 16px / 1.5 sans-serif; }
+    .row { height: 112px; margin: 0 0 8px; background: #ffffff; border: 1px solid #d8d8d2; }
+    html:not([data-state="empty"]) .when-empty, html:not([data-state="loading"]) .when-loading, html:not([data-state="error"]) .when-error,
+    html[data-state="empty"] .unless-empty, html[data-state="loading"] .unless-loading, html[data-state="error"] .unless-error { display: none !important; }
+  </style>
+</head>
+<body>
+  <dfw-use c="app-shell" id="shell">
+    <dfw-use c="page" variant="flow" id="l.page">
+      <h1 data-dfw-id="l.title">Your orders</h1>
+      <div class="unless-loading unless-empty unless-error" data-dfw-id="l.rows">
+        <p class="row">Order 1</p><p class="row">Order 2</p><p class="row">Order 3</p><p class="row">Order 4</p><p class="row">Order 5</p><p class="row">Order 6</p>
+      </div>
+      <p class="when-loading" data-dfw-id="l.loading">Loading your orders…</p>
+      <p class="when-empty" data-dfw-id="l.empty">No orders yet.</p>
+      <p class="when-error" data-dfw-id="l.error">We could not load your orders.</p>
+    </dfw-use>
+  </dfw-use>
+</body>
+</html>
+"##;
+const LAYOUT_SHORT_SCREEN: &str = r##"<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><title>Search</title>
+  <link rel="stylesheet" href="../../system/components.css">
+  <style>body { margin: 0; font: 16px / 1.5 sans-serif; }</style>
+</head>
+<body>
+  <dfw-use c="app-shell" id="shell">
+    <dfw-use c="page" variant="flow" id="s.page">
+      <h1 data-dfw-id="s.title">Search teas</h1>
+      <p data-dfw-id="s.hint">Type a name, a place or a taste to find a tea.</p>
+    </dfw-use>
+  </dfw-use>
+</body>
+</html>
+"##;
+const LAYOUT_TASK_SCREEN: &str = r##"<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><title>Scan</title>
+  <link rel="stylesheet" href="../../system/components.css">
+  <style>body { margin: 0; font: 16px / 1.5 sans-serif; }</style>
+</head>
+<body>
+  <dfw-use c="app-shell" id="shell">
+    <dfw-use c="page" variant="task" id="t.page">
+      <h1 data-dfw-id="t.title">Scan the next item</h1>
+    </dfw-use>
+  </dfw-use>
+</body>
+</html>
+"##;
+const LAYOUT_MASTERS: &str = r##"<dfw-component name="app-shell" group="Frame" description="The frame of every screen: a bar, the main region and a footer kept at the bottom of the window (sticky footer).">
+<style>
+.shell { min-height: 100vh; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; background: #f4f4f2; }
+.shell__bar { padding: 16px 32px; background: #ffffff; border-bottom: 1px solid #d8d8d2; }
+.shell__foot { padding: 24px 32px; border-top: 1px solid #d8d8d2; }
+</style>
+<template>
+<div class="shell"><header class="shell__bar">Shop</header><main><dfw-slot></dfw-slot></main><footer class="shell__foot">Free shipping from 40 EUR</footer></div>
+</template>
+</dfw-component>
+<dfw-component name="page" group="Frame" variants="flow task" description="The layout of a screen: flow pages scroll, a task page fits the window and gives its spare height a job.">
+<style>
+.page { display: grid; gap: 24px; padding: 32px; max-width: 1280px; margin: 0 auto; align-content: start; }
+.page--task { height: 100%; }
+</style>
+<template>
+<div class="page page--{{variant}}"><dfw-slot></dfw-slot></div>
+</template>
+</dfw-component>
+<dfw-component name="product-card" group="Shop" props="name, origin, price" description="A product in a grid. Its grid has no minmax(0, 1fr) track and its meta line does not wrap, so a long origin and price push the image and the price past the card's border.">
+<style>
+.pc { display: grid; gap: 8px; padding: 12px; background: #ffffff; border: 1px solid #d8d8d2; border-radius: 12px; color: #25231d; text-decoration: none; }
+.pc__img { aspect-ratio: 4 / 3; border-radius: 8px; background: #dfe6dc; }
+.pc__name { font: 400 19px / 1.25 serif; }
+.pc__meta { display: flex; justify-content: space-between; gap: 8px; white-space: nowrap; font: 400 13px / 1.4 sans-serif; }
+</style>
+<template>
+<a class="pc" href="#"><div class="pc__img"></div><span class="pc__name">{{name}}</span><span class="pc__meta"><span>{{origin}}</span><span class="pc__price">from {{price}}</span></span></a>
+</template>
+</dfw-component>
+"##;
+
+/// The project of the spill and short-page test: a sticky-footer shell, a page and a card
+/// master whose grid track grows past the card (one file of masters), a short page, a list with
+/// short states and a task page.
+fn layout_project() -> Vec<(String, &'static str)> {
+    vec![
+        (rel::MANIFEST.to_string(), LAYOUT_MANIFEST),
+        (rel::screen(&screen_page("grid")), LAYOUT_GRID_SCREEN),
+        (rel::screen(&screen_page("list")), LAYOUT_LIST_SCREEN),
+        (rel::screen(&screen_page("short")), LAYOUT_SHORT_SCREEN),
+        (rel::screen(&screen_page("task")), LAYOUT_TASK_SCREEN),
+        (rel::component(fixture::APP_SHELL_MASTER), LAYOUT_MASTERS),
+    ]
+}
+
+/// layout: a part that sticks out of its card is an `overflow` finding, once per master; a
+/// short page under a sticky footer and the loading, empty and error states are no voids; a
+/// task page that ends early still is one (needs Chrome).
+#[test]
+#[ignore = "needs Chrome"]
+fn layout_check_finds_spill_and_spares_short_pages_and_states() {
+    let sb = sandbox("spill");
+    let root = sb.join("project");
+    for (file, text) in layout_project() {
+        write(&root, &file, text);
+    }
+    let args = [
+        command::LAYOUT,
+        sub::CHECK,
+        "--states",
+        "--no-system",
+        "--no-stress",
+        flag::JSON,
+    ];
+    let (_, stdout, stderr) = dfw(&sb, &args, "");
+    /// The key of a finding's text, and the task page's two voids (a band and a sparse screen).
+    const MESSAGE: &str = "message";
+    const TASK_VOID: &str = "void task/a @ desktop";
+    let all = findings(&stdout);
+    let found: Vec<String> = all
+        .iter()
+        .map(|f| {
+            let at = f[MESSAGE].as_str().unwrap().split(':').next().unwrap();
+            format!("{} {at}", f["rule"].as_str().unwrap())
+        })
+        .collect();
+    assert_eq!(
+        found,
+        ["overflow grid/a @ desktop", TASK_VOID, TASK_VOID],
+        "{all:#?} {stderr}"
+    );
+    let spill = all[0][MESSAGE].as_str().unwrap();
+    assert!(
+        spill.contains("\"div.pc__img\" sticks out of \"g.c1\" by ")
+            && spill.contains("(and in 2 more instance(s) of its master)"),
+        "{spill}"
+    );
+    assert_no_browser_left(&sb);
+}

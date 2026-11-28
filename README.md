@@ -39,9 +39,9 @@ The workflow is called **dfw** (design-first workflow): `/dfw` in Claude Code, `
 - **Senior design reasoning, not taste by accident.** A design brief (use context + 7 personality axes) ranks 12 curated style guides (`dfw style match`). Palettes are generated as perceptual OKLCH ramps with roles picked by contrast targets (`dfw palette build`), type follows a modular scale (`dfw type scale`), and `dfw system audit` reviews the system like a senior designer: contrast, accent vs error/success hues, neutral temperature, hue budget, type rhythm, usage rules per colour, and a written rationale for every decision (required at the DS gate).
 - **Quality loop.** Two self-critique rounds against a rubric before you see anything, 2-3 options where a real choice exists, and automated checks on the composed HTML:
   - dfw lint, with AI-default tells, interface guidelines and missing states;
-  - a rendered layout check, including 320px with text at 125%;
+  - a rendered layout check (overlaps, parts sticking out of their component, clipped text, voids), including 320px with text at 125%;
   - axe-core for rendered accessibility;
-  - Impeccable and Hallmark sloplint;
+  - Impeccable and Hallmark sloplint, each finding at the screen, stylesheet or master line it comes from, once;
   - `dfw diff` for a pixel diff of design vs. implementation screenshots (pixelmatch: % changed plus a diff image).
 
   A check that could not run is reported as NOT VERIFIED, never as passing. `npm run bench` measures the checks on seeded defects.
