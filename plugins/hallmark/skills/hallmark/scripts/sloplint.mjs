@@ -779,7 +779,8 @@ function resolveVars(value, tokens, local = null, depth = 0) {
 const famKey = (f) => String(f || '').replace(/[\s_-]+/g, '');
 function firstFamily(value) {
   const first = value.split(',')[0].trim().replace(/^['"]|['"]$/g, '').toLowerCase();
-  return first;
+  // dfw overlay: a --font-* token that holds a size, weight, tracking or case is no family.
+  return /^[-+.\d]/.test(first) || ['normal', 'none', 'uppercase', 'lowercase', 'capitalize', 'italic', 'oblique', 'bold', 'bolder', 'lighter', 'small-caps'].includes(first) ? '' : first;
 }
 
 function pxOf(value) {
@@ -835,7 +836,8 @@ function tierOf(gate) {
 function fontFamilyCount(ctx) {
   const fams = new Set();
   for (const [prop, val] of Object.entries(ctx.tokens || {})) {
-    if (/^--font-/.test(prop)) fams.add(famKey(firstFamily(resolveVars(val, ctx.tokens))));
+    const fam = /^--font-/.test(prop) && firstFamily(resolveVars(val, ctx.tokens)); // dfw overlay: sizes are no family
+    if (fam) fams.add(famKey(fam));
   }
   return fams.size;
 }

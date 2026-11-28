@@ -17,6 +17,7 @@ use crate::core::error::DfwError;
 use crate::core::js;
 use crate::core::paths::{project_paths, rel, resolve};
 use crate::core::util::{write_atomic_inside, write_json_inside};
+use crate::design::color::{hex_to_oklch, is_hex6, visually_same};
 use crate::design::tokens::{extension, key as dtcg_key, option};
 use crate::design::written::Written;
 
@@ -542,19 +543,38 @@ fn base_preset(g: &Value) -> Result<Value, DfwError> {
 /// fills and the status colours.
 fn color_tokens(g: &Value) -> Value {
     let hex_of = |v: &Value| text(Some(v));
+    // A colour that looks the same as a palette entry written before it is that entry: an
+    // alias, so the tokens hold one decision once (`near-duplicate-color`).
+    let mut written: Vec<(String, String)> = Vec::new();
+    let same_as = |written: &[(String, String)], hex: &str| {
+        let alias = |(name, seen): &(String, String)| {
+            let differ = !seen.eq_ignore_ascii_case(hex);
+            (differ && is_hex6(hex) && is_hex6(seen))
+                .then(|| visually_same(hex_to_oklch(seen), hex_to_oklch(hex)))
+                .filter(|same| *same)
+                .map(|_| format!("{{{}.{}.{name}}}", group::COLOR, group::PALETTE))
+        };
+        written.iter().find_map(alias)
+    };
     let mut palette = Map::new();
     for (k, v) in entries(g.get(key::PALETTE)) {
-        palette.insert(
-            k.clone(),
-            col(
-                &text(v.get(key::HEX)),
-                v.get(key::USAGE).and_then(Value::as_str),
-            ),
-        );
+        let hex = text(v.get(key::HEX));
+        let mut token = col(&hex, v.get(key::USAGE).and_then(Value::as_str));
+        if let (Some(alias), Value::Object(t)) = (same_as(&written, &hex), &mut token) {
+            t.insert(dtcg_key::VALUE.into(), json!(alias));
+        } else {
+            written.push((k.clone(), hex));
+        }
+        palette.insert(k.clone(), token);
     }
     let mut status = Map::new();
     for (k, v) in entries(g.get(key::STATUS)) {
-        status.insert(k.clone(), col(&hex_of(v), None));
+        let hex = hex_of(v);
+        let mut token = col(&hex, None);
+        if let (Some(alias), Value::Object(t)) = (same_as(&written, &hex), &mut token) {
+            t.insert(dtcg_key::VALUE.into(), json!(alias));
+        }
+        status.insert(k.clone(), token);
     }
     let mut color = Map::new();
     color.insert(dtcg_key::TYPE.into(), json!("color"));
@@ -1158,6 +1178,57 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// What dfw writes passes dfw's own checks: no style guide and no preset gives two tokens
+    /// that look the same (`near-duplicate-color`), and the shipped `base.css` hard-codes no
+    /// colour (`hardcoded-color`).
+    #[test]
+    fn every_guide_preset_and_the_base_stylesheet_pass_the_colour_rules() {
+        use crate::assets::{json as asset_json, text as asset_text};
+        use crate::core::paths::{in_design, rel};
+        use crate::design::lint::{lint_css, lint_tokens};
+        use crate::design::system::list_presets;
+        let rules = |findings: Vec<Value>| -> Vec<String> {
+            findings
+                .iter()
+                .filter(|f| {
+                    ["near-duplicate-color", "hardcoded-color"]
+                        .contains(&f["rule"].as_str().unwrap())
+                })
+                .map(|f| f["message"].as_str().unwrap().to_string())
+                .collect()
+        };
+        let mut found = Vec::new();
+        for g in list_styles().unwrap() {
+            let id = g["id"].as_str().unwrap();
+            for fonts in ["", "latin"] {
+                let tokens = style_tokens(&get_style(id).unwrap(), fonts).unwrap();
+                found.extend(
+                    rules(lint_tokens(rel::TOKENS_JSON, &tokens, None))
+                        .into_iter()
+                        .map(|m| format!("{id}: {m}")),
+                );
+            }
+        }
+        for (name, _) in list_presets().unwrap() {
+            let tokens = asset_json(Folder::Kits, &format!("base/presets/{name}.tokens.json"))
+                .unwrap()
+                .unwrap();
+            found.extend(
+                rules(lint_tokens(rel::TOKENS_JSON, &tokens, None))
+                    .into_iter()
+                    .map(|m| format!("{name}: {m}")),
+            );
+        }
+        let base = asset_text(
+            Folder::Templates,
+            &format!("{}/{}", rel::DESIGN, in_design::BASE_CSS),
+        )
+        .unwrap();
+        found.extend(rules(lint_css(rel::BASE_CSS, &base)));
+        found.dedup();
+        assert_eq!(found, Vec::<String>::new());
     }
 
     /// style match ranks by personality with explanations (tests/unit/color.test.mjs)

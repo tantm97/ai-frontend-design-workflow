@@ -160,6 +160,14 @@ impl<'a> Resolver<'a> {
     }
 }
 
+/// The colour the token `name` of a token tree resolves to (`#rrggbb` as written), following
+/// its aliases.
+pub fn token_hex(tree: &Value, name: &str) -> Option<String> {
+    let tokens = collect(tree);
+    let hex = Resolver { tokens: &tokens }.hex(name)?;
+    hex.as_str().map(str::to_string)
+}
+
 /// `value?.value` of a dimension token.
 fn inner_value<'a>(token: &Token<'a>) -> Option<&'a Value> {
     token.value.and_then(|v| v.get(dtcg_key::AMOUNT))

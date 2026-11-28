@@ -11,7 +11,9 @@
 // Split by job: `run` (starting a tool), `report` (the text and the exit code), this file (the tools and the run
 // over all of them).
 
+mod decided;
 mod report;
+mod source_map;
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -26,10 +28,13 @@ use crate::core::js;
 use crate::core::paths::{canonicalize, file, project_paths, rel, resolve, to_posix};
 use crate::core::process::{node_executable, plan_for, run_timed, Ran, Spawn};
 use crate::core::util::read_json;
-use crate::design::compose::{build_composed, build_system};
+use crate::design::compose::{
+    build_composed, build_system, components_css_source, load_components, Library,
+};
 use crate::design::dsaudit::audit_design_system;
 use crate::design::manifest::key as manifest_key;
 
+use self::source_map::SourceMap;
 use crate::core::level::Level;
 use crate::core::level::{finding, result as field};
 use crate::core::platform::node_platform;
@@ -676,16 +681,29 @@ fn list_design_ui(root: &Path) -> Result<Vec<String>, DfwError> {
     Ok(out)
 }
 
-/// Composed copies handed to the tools: the copy (`.dfw/build/...`) and the design file it was
-/// made from.
-type Composed = Vec<(String, String)>;
+/// A composed copy handed to the tools: the copy (`.dfw/build/...`), the design file it was
+/// made from and where its lines come from.
+struct Copy {
+    out: String,
+    source: String,
+    map: SourceMap,
+}
 
-/// The files to hand to the external tools, and which of them are composed copies.
+/// The composed copies of a run.
+type Composed = Vec<Copy>;
+
+/// The files to hand to the external tools, and which of them are composed copies. A
+/// stylesheet that a composed copy inlines is analysed there, with the tokens and the page
+/// around it, so it is not handed over alone as well: a lone `components.css` has no tokens to
+/// resolve and no `html` or `body` rule, and every finding in it would come twice. The shared
+/// head part (`design/system/head.html`) is never handed over from the whole design either.
 fn tool_targets(root: &Path, external: Vec<String>) -> Result<(Vec<String>, Composed), DfwError> {
     let mut expanded = Vec::new();
     for t in external {
         if t == "design" {
-            expanded.extend(list_design_ui(root)?);
+            // The shared head part is no page: every composed screen holds it.
+            let ui = list_design_ui(root)?.into_iter().filter(|f| f != rel::HEAD);
+            expanded.extend(ui);
         } else {
             expanded.push(t);
         }
@@ -701,24 +719,44 @@ fn tool_targets(root: &Path, external: Vec<String>) -> Result<(Vec<String>, Comp
         let built = build_composed(root, std::slice::from_ref(&t))?;
         match built.first().filter(|b| b.composed) {
             Some(b) => {
-                let rel = to_posix(&relative_path(root, &b.out));
-                match composed.iter_mut().find(|(k, _)| *k == rel) {
-                    Some(slot) => slot.1 = t,
-                    None => composed.push((rel.clone(), t)),
+                let out = to_posix(&relative_path(root, &b.out));
+                let map = SourceMap::new(
+                    root,
+                    &t,
+                    &js::read_text(&b.out)?,
+                    &js::read_text(&root.join(&t))?,
+                );
+                let copy = Copy {
+                    out: out.clone(),
+                    source: t,
+                    map,
+                };
+                match composed.iter_mut().find(|c| c.out == out) {
+                    Some(slot) => *slot = copy,
+                    None => composed.push(copy),
                 }
-                targets.push(rel);
+                targets.push(out);
             }
             None => targets.push(t),
         }
     }
+    let inlined: Vec<&str> = composed
+        .iter()
+        .flat_map(|c| c.map.inlined_files())
+        .collect();
+    targets.retain(|t| !inlined.contains(&t.as_str()));
     Ok((targets, composed))
 }
 
-/// Point the findings a tool reported on a composed copy at the design file it was made from.
-fn remap(mut res: Value, composed: &[(String, String)]) -> Value {
-    let source_of = |key: &str| composed.iter().find(|(k, _)| k == key).map(|(_, v)| v);
+/// Point the findings a tool reported on a composed copy at the file and line they come from
+/// (the design file, a stylesheet it inlined, the master a line of `components.css` was copied
+/// from), then drop the findings that are now the same: a stylesheet inlined in every screen is
+/// reported once.
+fn remap(root: &Path, mut res: Value, composed: &[Copy], lib: &Library) -> Result<Value, DfwError> {
+    let copy_of = |key: &str| composed.iter().find(|c| c.out == key);
     let list = res.get_mut(field::FINDINGS).and_then(Value::as_array_mut);
-    for f in list.into_iter().flatten() {
+    let Some(list) = list else { return Ok(res) };
+    for f in list.iter_mut() {
         let k = to_posix(
             &f.get(finding::FILE)
                 .filter(|v| js::truthy(v))
@@ -729,12 +767,97 @@ fn remap(mut res: Value, composed: &[(String, String)]) -> Value {
         let tail = k
             .find(&format!("{}/", rel::BUILD))
             .filter(|i| !k[..*i].contains(['\n', '\r', '\u{2028}', '\u{2029}']));
-        let hit = source_of(&k).or_else(|| tail.and_then(|i| source_of(&k[i..])));
-        if let (Some(hit), Value::Object(map)) = (hit, f) {
-            map.insert(finding::FILE.into(), json!(hit));
+        let line = f.get(finding::LINE).and_then(Value::as_u64);
+        let (file, at) = match copy_of(&k).or_else(|| tail.and_then(|i| copy_of(&k[i..]))) {
+            Some(copy) => match line.map(|l| copy.map.locate(l as usize)) {
+                Some((css, at)) => (css.unwrap_or(&copy.source).to_string(), Some(at)),
+                None => (copy.source.clone(), None),
+            },
+            None => (k, line.map(|l| l as usize)),
+        };
+        let master = match at.filter(|_| file == rel::COMPONENTS_CSS) {
+            Some(at) => components_css_source(root, lib, at)?,
+            None => None,
+        };
+        let (file, at) = master.map_or((file, at), |(m, l)| (m, Some(l)));
+        if let Value::Object(map) = f {
+            map.insert(finding::FILE.into(), json!(file));
+            if let Some(at) = at {
+                map.insert(finding::LINE.into(), json!(at));
+            }
         }
     }
-    res
+    let mut seen: Vec<String> = Vec::new();
+    list.retain(|f| {
+        let id = [
+            finding::RULE,
+            finding::FILE,
+            finding::LINE,
+            finding::MESSAGE,
+        ]
+        .map(|k| js::to_string(f.get(k)))
+        .join("\n");
+        let new = !seen.contains(&id);
+        seen.push(id);
+        new
+    });
+    merge_page_findings(list, composed);
+    Ok(res)
+}
+
+/// Screens a merged finding names before it says how many more.
+const MERGED_NAMED: usize = 3;
+
+/// A finding about a whole page (line 1) that more than one composed screen gives in the same words
+/// comes from what they share (tokens, the head, `base.css`): keep the first and say which
+/// other screens gave it.
+fn merge_page_findings(list: &mut Vec<Value>, composed: &[Copy]) {
+    let page_level = |f: &Value| {
+        f.get(finding::LINE).and_then(Value::as_u64) == Some(1)
+            && composed
+                .iter()
+                .any(|c| f.get(finding::FILE).and_then(Value::as_str) == Some(&c.source))
+    };
+    let key = |f: &Value| [finding::RULE, finding::MESSAGE].map(|k| js::to_string(f.get(k)));
+    let mut others: Vec<([String; 2], Vec<String>)> = Vec::new();
+    let mut keep = Vec::with_capacity(list.len());
+    for f in list.drain(..) {
+        if !page_level(&f) {
+            keep.push(f);
+            continue;
+        }
+        let k = key(&f);
+        match others.iter_mut().find(|(seen, _)| *seen == k) {
+            Some((_, files)) => files.push(js::to_string(f.get(finding::FILE))),
+            None => {
+                others.push((k, Vec::new()));
+                keep.push(f);
+            }
+        }
+    }
+    for f in keep.iter_mut().filter(|f| page_level(f)) {
+        let k = key(f);
+        let Some((_, files)) = others.iter().find(|(seen, _)| *seen == k) else {
+            continue;
+        };
+        if files.is_empty() {
+            continue;
+        }
+        let mut named = files
+            .iter()
+            .take(MERGED_NAMED)
+            .cloned()
+            .collect::<Vec<_>>()
+            .join(", ");
+        if files.len() > MERGED_NAMED {
+            named.push_str(", …");
+        }
+        let text = format!("{} (also on {} more screen(s): {named})", k[1], files.len());
+        if let Value::Object(map) = f {
+            map.insert(finding::MESSAGE.into(), json!(text));
+        }
+    }
+    *list = keep;
 }
 
 /// `runChecks(root, targets, config, { timeoutMs, tools })` with the installed tools.
@@ -823,22 +946,24 @@ pub fn run_checks_with(
     build_system(root)?;
     let external = targets.unwrap_or(design_targets);
     let (tool_targets, composed) = tool_targets(root, external)?;
-    let remap = |res: Value| remap(res, &composed);
+    let lib = load_components(root)?;
+    let remap = |res: Value| remap(root, res, &composed, &lib);
     let run_opts = ToolRun {
         env: &env,
         timeout_ms: budget,
     };
     if want(tool::IMPECCABLE) && setting(config_key::IMPECCABLE, true)? {
         let engine = (lookup.engine)()?;
-        results.push(remap(run_impeccable(
+        let found = remap(run_impeccable(
             root,
             &tool_targets,
             run_opts,
             engine.as_ref(),
-        )));
+        ))?;
+        results.push(decided::honour_approved_canvas(root, found)?);
     }
     if want(tool::SLOPLINT) && setting(config_key::SLOPLINT, true)? {
-        results.push(remap(run_sloplint(root, &tool_targets, run_opts, lookup)?));
+        results.push(remap(run_sloplint(root, &tool_targets, run_opts, lookup)?)?);
     }
     if want("taste") && setting(config_key::TASTE_COPY_LINT, false)? {
         results.push(remap(run_taste_copy_lint(
@@ -846,7 +971,7 @@ pub fn run_checks_with(
             &tool_targets,
             run_opts,
             lookup,
-        )?));
+        )?)?);
     }
     Ok(results)
 }

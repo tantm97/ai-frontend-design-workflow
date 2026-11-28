@@ -79,3 +79,13 @@ pub fn design_lock(state: &Value) -> Option<String> {
 pub fn approved_versions(state: &Value) -> Option<&Value> {
     state.get(field::DESIGN)?.get(field::APPROVED)
 }
+
+/// Whether gate `gate` (`G1`, `DS`, ...) holds an approval record: an object with a text
+/// `approvedAt`, what `dfw approve` writes (`{}` or `true` is no approval).
+pub fn gate_approved(state: &Value, gate: &str) -> bool {
+    state
+        .get(field::GATES)
+        .and_then(|g| g.get(gate))
+        .and_then(|g| g.get(field::APPROVED_AT))
+        .is_some_and(Value::is_string)
+}

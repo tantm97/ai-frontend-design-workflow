@@ -25,7 +25,7 @@ Then `dfw style match` ranks the 12 guides against the brief and explains each m
 2. **Two ratios:** UI steps at 1.125-1.25 (calm, close), display steps at 1.333-1.5 (dramatic). `dfw type scale --base --ratio --display-ratio --from` generates both; no hand-picked sizes like 15/17/22/26.
 3. **Hierarchy needs contrast:** largest display ≥ 1.8× body for product UI, ≥ 3× for marketing. No two sizes within 6% of each other.
 4. **Families:** one for UI, optionally one display, plus mono for identifiers. Display family for titles and key numbers only. Vietnamese text → every family that renders it ships the `vietnamese` subset; English-only products may use Latin-only families.
-5. **Details:** tabular numbers for data; tracking −0.01…−0.03em only at ≥ 24px; eyebrows (small caps, +0.08…0.24em) to open sections; line length 60-75ch for reading.
+5. **Details:** tabular numbers for data; tracking −0.01…−0.03em only at ≥ 24px; a heading opens a section, not an eyebrow label (`policies/conflicts.md` R4; positive tracking only on a label the user asked for); line length 60-75ch for reading.
 
 ## 4. Space, shape, density
 - Spacing on a 4px grid with a scale (4, 8, 12, 16, 20, 24, 32, 40, 48, 64); related items close, groups separated by at least two steps.

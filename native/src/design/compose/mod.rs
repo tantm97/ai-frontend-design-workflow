@@ -50,6 +50,10 @@ pub mod attr {
     pub const MISSING_COMPONENT: &str = "data-dfw-missing-component";
     /// Stands in for a `<dfw-icon>` whose icon does not exist; its value is the name written.
     pub const MISSING_ICON: &str = "data-dfw-missing-icon";
+    /// The master an element of a composed page is the root of.
+    pub const DFW_COMPONENT: &str = "data-dfw-component";
+    /// On a `<style>` of a composed copy: the stylesheet it holds, as the page linked it.
+    pub const INLINED: &str = "data-dfw-inlined";
 }
 
 /// The tag of a component instance.

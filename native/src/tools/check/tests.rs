@@ -21,8 +21,8 @@ use crate::core::fixture::{
     INDEX_SCREEN, MISSING_HTML_FILE, NOTES_FILE,
 };
 #[cfg(unix)]
-use crate::core::fixture::{APP_MODULE, CHIP_MASTER, DESIGN_PAGE};
-use crate::core::fixture::{HTML_FILE_B, OUTSIDE_PAGE};
+use crate::core::fixture::{APP_MODULE, DESIGN_PAGE};
+use crate::core::fixture::{CHIP_MASTER, HTML_FILE_B, OUTSIDE_PAGE};
 use crate::core::util::test_dir;
 #[cfg(unix)]
 use field::STATUS;
@@ -591,18 +591,18 @@ printf '{"files":[{"findings":[{"id":"T1","sev":"FAIL","msg":"vague headline","f
         ])
     );
     let args = |tool: &Path| fs::read_to_string(format!("{}.args", tool.display())).unwrap();
-    // The screen is handed over as its composed copy, the plain page and the stylesheet as
-    // they are; masters and the notes are not UI files of the design. (sh does not list the
-    // script itself in "$@".)
+    // The screen is handed over as its composed copy, the plain page as it is; the stylesheet
+    // the copy inlines is analysed there, not alone as well; masters and the notes are not UI
+    // files of the design. (sh does not list the script itself in "$@".)
     let page = rel::design(DESIGN_PAGE);
     let built = rel::join(rel::BUILD, &rel::screen(INDEX_PAGE));
     assert_eq!(
         args(&engine_stub).trim(),
-        format!("detect --json {page} {built} {}", rel::COMPONENTS_CSS)
+        format!("detect --json {page} {built}")
     );
     assert_eq!(
         args(&sloplint).trim(),
-        format!("{page} {built} {} --json --scope app", rel::COMPONENTS_CSS)
+        format!("{page} {built} --json --scope app")
     );
     assert_eq!(args(&taste).trim(), format!("{page} {built} --json"));
     assert_eq!(
@@ -652,6 +652,85 @@ printf '{"files":[{"findings":[{"id":"T1","sev":"FAIL","msg":"vague headline","f
     assert_eq!(statuses(&results), want(&[(SLOPLINT, RAN)]));
     assert_eq!(results[0][FINDINGS][0]["level"], MUST);
     assert!(args(&sloplint).trim().ends_with("--json --scope page"));
+}
+
+/// A finding on a composed copy points at the file and line a person edits: a line of the
+/// inlined `components.css` at the master's own line (once for every screen that inlines it),
+/// a line of an expanded instance at its `<dfw-use>`; a whole-page finding that two screens
+/// give in the same words is one finding that names the other screen.
+#[test]
+fn findings_on_composed_copies_point_at_masters_and_screen_lines_once() {
+    /// The rules of the stand-in findings, and the master rule they sit on.
+    const CONTRAST: &str = "contrast";
+    const PAGE: &str = "page";
+    const DOT_RULE: &str = ".chip__dot";
+    let root = test_dir("check-remap");
+    write(&root, rel::MANIFEST, r#"{"screens":[]}"#);
+    write(&root, &rel::component(CHIP_MASTER), &format!("<dfw-component name=\"chip\">\n<style>\n.chip {{ display: inline-flex; }}\n{DOT_RULE} {{ color: red; }}\n</style>\n<template>\n<span class=\"chip\"><dfw-slot></dfw-slot></span>\n</template>\n</dfw-component>\n"));
+    let screen = "<!doctype html><html lang=\"en\"><head><dfw-head></dfw-head></head><body><main data-dfw-id=\"m\">\n<p>Text</p>\n<dfw-use c=\"chip\" id=\"m.c\">New</dfw-use>\n</main></body></html>";
+    write(&root, &rel::screen(INDEX_PAGE), screen);
+    write(&root, &rel::screen(INDEX_PAGE_B), screen);
+    build_system(&root).unwrap();
+    let (targets, composed) = tool_targets(&root, strings(&[rel::DESIGN])).unwrap();
+    let copies: Vec<String> = [INDEX_PAGE, INDEX_PAGE_B]
+        .iter()
+        .map(|p| rel::join(rel::BUILD, &rel::screen(p)))
+        .collect();
+    // components.css is inlined in the copies, so it is not handed over alone.
+    assert_eq!(targets, copies);
+    let line_of = |copy: &str, text: &str| {
+        let html = fs::read_to_string(root.join(copy)).unwrap();
+        html.lines().position(|l| l.contains(text)).unwrap() + 1
+    };
+    let found = |copy: &str, line: usize, rule: &str| json!({ (finding::LEVEL): SHOULD, (finding::RULE): rule, (finding::FILE): copy, (finding::LINE): line, (finding::MESSAGE): rule, (finding::SOURCE): SLOPLINT });
+    let res = json!({ (field::FINDINGS): [
+        found(&copies[0], line_of(&copies[0], DOT_RULE), CONTRAST),
+        found(&copies[1], line_of(&copies[1], DOT_RULE), CONTRAST),
+        found(&copies[0], line_of(&copies[0], "class=\"chip\""), "quote"),
+        found(&copies[0], 1, PAGE),
+        found(&copies[1], 1, PAGE),
+    ] });
+    let lib = load_components(&root).unwrap();
+    let mapped = remap(&root, res, &composed, &lib).unwrap();
+    let places: Vec<String> = mapped[field::FINDINGS]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| {
+            format!(
+                "{} {}:{} {}",
+                f[finding::RULE].as_str().unwrap(),
+                f[finding::FILE].as_str().unwrap(),
+                f[finding::LINE],
+                f[finding::MESSAGE].as_str().unwrap()
+            )
+        })
+        .collect();
+    let master = rel::component(CHIP_MASTER);
+    let (a, b) = (rel::screen(INDEX_PAGE), rel::screen(INDEX_PAGE_B));
+    assert_eq!(
+        places,
+        [
+            format!("contrast {master}:4 contrast"),
+            format!("quote {a}:3 quote"),
+            format!("page {a}:1 page (also on 1 more screen(s): {b})"),
+        ]
+    );
+    // Without screens the stylesheet is analysed alone; the shared head part is no page.
+    write(
+        &root,
+        rel::HEAD,
+        "<link rel=\"stylesheet\" href=\"../tokens/tokens.css\">",
+    );
+    let alone = || {
+        let (targets, _) = tool_targets(&root, strings(&[rel::DESIGN])).unwrap();
+        targets
+    };
+    assert_eq!(alone(), copies);
+    for page in [INDEX_PAGE, INDEX_PAGE_B] {
+        fs::remove_file(root.join(rel::screen(page))).unwrap();
+    }
+    assert_eq!(alone(), [rel::COMPONENTS_CSS]);
 }
 
 /// E7: a `checks` setting of the wrong type stops the run with its key, never a value coerced
