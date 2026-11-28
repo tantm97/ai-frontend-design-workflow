@@ -407,6 +407,12 @@ pub fn inside(root: &Path, path: &Path) -> Place {
     }
 }
 
+/// `a` and `b` are one folder by real path ([`inside`] with nothing after the root): a copy of a
+/// project is another place, an alias of it (`/tmp` and `/private/tmp`, a link) is the same.
+pub fn same_place(a: &Path, b: &Path) -> bool {
+    matches!(inside(a, b), Place::Inside { rel, .. } if rel.as_os_str().is_empty())
+}
+
 /// The part of `path` after `root`, component by component, without case when `fold` is set.
 fn strip_root(root: &Path, path: &Path, fold: bool) -> Option<PathBuf> {
     let same = |a: Component, b: Component| {

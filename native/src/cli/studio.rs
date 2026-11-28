@@ -14,7 +14,7 @@ use super::{Ctx, Handler};
 use crate::core::config::{load_config, studio_port};
 use crate::core::error::DfwError;
 use crate::core::js;
-use crate::core::paths::{file, project_paths, resolve};
+use crate::core::paths::{file, project_paths, resolve, same_place};
 use crate::core::process::{is_alive, kill, spawn_detached, Pid};
 use crate::core::util::{ensure_inside, now_iso, out, read_json, write_json_inside, Args};
 use crate::design::pages::system_link;
@@ -22,7 +22,7 @@ use crate::studio::live_proxy::{
     assert_local_target, configured_shortcut, start_live_server, LiveOptions,
 };
 use crate::studio::paths;
-use crate::studio::server;
+use crate::studio::server::{self, ping};
 /// The keys of `.dfw/studio.json` and `.dfw/review.json`, which this module writes.
 use crate::workflow::server::field as record;
 
@@ -127,7 +127,9 @@ fn studio(ctx: &Ctx) -> Result<i32, DfwError> {
     let p = project_paths(&root);
     let sub = a.pos(1).filter(|s| !s.is_empty()).unwrap_or(sub::STATUS);
     let info = read_json(&p.studio, Some(Value::Null))?;
-    let alive = js::truthy(&info) && Pid::of(info.get(record::PID)).is_some_and(is_alive);
+    // A copied project brings the original's studio.json: only a Studio that answers for this
+    // folder is "running" here, and only that one is stopped.
+    let alive = serves_project(&info, &root);
     let text = |k: &str| crate::core::js::to_string(info.get(k));
     match sub {
         sub::STATUS => {
@@ -143,7 +145,7 @@ fn studio(ctx: &Ctx) -> Result<i32, DfwError> {
             });
             return Ok(0);
         }
-        "stop" => {
+        sub::STOP => {
             if alive {
                 if let Some(pid) = Pid::of(info.get(record::PID)) {
                     kill(pid);
@@ -183,7 +185,8 @@ fn studio(ctx: &Ctx) -> Result<i32, DfwError> {
     let pid = spawn_server(&args, &log)?;
     let url = format!("http://127.0.0.1:{port}/");
     // The ping route answers even when design.json is broken (the manifest route does not).
-    if wait_for(port, paths::PING).is_none_or(|b| !b.contains(r#""dfw":"studio""#)) {
+    let served = wait_for(port, paths::PING).and_then(|body| studio_root(&body));
+    if !served.is_some_and(|served| same_place(&root, &served)) {
         // Never leave a server running that no studio.json names: "studio stop" could not
         // reach it.
         if let Some(pid) = Pid::from_value(&json!(pid)) {
@@ -201,6 +204,32 @@ fn studio(ctx: &Ctx) -> Result<i32, DfwError> {
     )?;
     out(&format!("studio running: {url}\n{}", system_line(&url)));
     Ok(0)
+}
+
+/// The project folder a Studio's ping answer names; `None` for anything but a Studio.
+fn studio_root(body: &str) -> Option<PathBuf> {
+    let answer: Value = serde_json::from_str(body).ok()?;
+    if answer.get(ping::DFW)?.as_str()? != ping::STUDIO {
+        return None;
+    }
+    Some(PathBuf::from(answer.get(ping::ROOT)?.as_str()?))
+}
+
+/// The Studio `.dfw/studio.json` names is alive and serves `root` (by real path), not the
+/// project this one was copied from or a program that got the pid or the port since.
+fn serves_project(info: &Value, root: &Path) -> bool {
+    let alive = js::truthy(info) && Pid::of(info.get(record::PID)).is_some_and(is_alive);
+    let port = info
+        .get(record::PORT)
+        .and_then(Value::as_u64)
+        .and_then(|port| u16::try_from(port).ok());
+    let Some(port) = port.filter(|_| alive) else {
+        return false;
+    };
+    get(port, paths::PING)
+        .filter(|(code, _)| (200..300).contains(code))
+        .and_then(|(_, body)| studio_root(&body))
+        .is_some_and(|served| same_place(root, &served))
 }
 
 /// The line after the Studio's address: the link that opens its Design System page, for the
@@ -238,7 +267,7 @@ fn review(ctx: &Ctx) -> Result<i32, DfwError> {
             });
             return Ok(0);
         }
-        "stop" => {
+        sub::STOP => {
             if running {
                 if let Some(pid) = Pid::of(info.get(record::PID)) {
                     kill(pid);
