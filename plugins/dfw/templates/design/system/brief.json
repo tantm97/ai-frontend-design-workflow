@@ -1,5 +1,5 @@
 {
-  "$comment": "Design system brief (filled in the direction phase). Personality 1-5 per axis: formality casual(1)-formal(5), energy calm-energetic, era traditional-modern, warmth cool-warm, density airy-dense, richness minimal-ornamented, seriousness playful-serious. dfw style match ranks the style guides against it.",
+  "$comment": "Design system brief (filled in the direction phase). Personality 1-5 per axis: formality casual(1)-formal(5), energy calm-energetic, era traditional-modern, warmth cool-warm, density airy-dense, richness minimal-ornamented, seriousness playful-serious. dfw style match ranks the style guides against it. The product's language is \"lang\" in design/design.json.",
   "context": {
     "users": "",
     "environment": "e.g. counter PC at 1 m, factory lighting, gloves; or phone outdoors",
@@ -23,11 +23,7 @@
   },
   "weights": {},
   "constraints": {
-    "dark": false,
-    "lang": [
-      "vi",
-      "en"
-    ]
+    "dark": false
   },
   "keywords": []
 }

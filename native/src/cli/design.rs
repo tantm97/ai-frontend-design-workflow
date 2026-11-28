@@ -953,9 +953,39 @@ fn blueprint(ctx: &Ctx) -> Result<i32, DfwError> {
     Ok(0)
 }
 
+/// One region of a blueprint as text: `<priority> <name>: <content>`, each part only when it is
+/// there (a region written as a text is its name; `dfw lint` asks for the object).
+fn region_text(r: &Value) -> String {
+    if !r.is_object() {
+        return js::to_string(Some(r));
+    }
+    let text = |k: &str| {
+        js::present(r.get(k))
+            .map(|v| js::to_string(Some(v)))
+            .filter(|t| !t.is_empty())
+    };
+    let head: Vec<String> = [plan::PRIORITY, plan::NAME]
+        .iter()
+        .filter_map(|k| text(k))
+        .collect();
+    let head = if head.is_empty() {
+        UNSET.to_string()
+    } else {
+        head.join(" ")
+    };
+    match text(plan::CONTENT) {
+        Some(content) => format!("{head}: {content}"),
+        None => head,
+    }
+}
+
+/// What `dfw blueprint` shows for a part the blueprint does not have.
+const UNSET: &str = "?";
+
 /// One screen's blueprint as text.
 fn blueprint_text(x: &Value) -> String {
-    let s = |v: Option<&Value>| js::to_string(v);
+    let s =
+        |v: Option<&Value>| js::present(v).map_or(UNSET.to_string(), |v| js::to_string(Some(v)));
     let or = |v: Option<&Value>, fallback: &str| {
         v.filter(|v| js::truthy(Some(v)))
             .map_or(fallback.to_string(), |v| js::to_string(Some(v)))
@@ -970,7 +1000,7 @@ fn blueprint_text(x: &Value) -> String {
             .cloned()
             .unwrap_or_default()
     };
-    let data = |key: &str| or(b.get(plan::DATA).and_then(|d| d.get(key)), "?");
+    let data = |key: &str| or(b.get(plan::DATA).and_then(|d| d.get(key)), UNSET);
     let mut lines = vec![
         format!(
             "{id} · {} · layout {}",
@@ -990,12 +1020,7 @@ fn blueprint_text(x: &Value) -> String {
         js::join(&list(plan::ABOVE_FOLD), "; ")
     ));
     for r in list(plan::REGIONS) {
-        let priority = js::present(r.get(plan::PRIORITY)).map_or(String::new(), |p| s(Some(p)));
-        lines.push(format!(
-            "  region {priority} {}: {}",
-            s(r.get(plan::NAME)),
-            s(r.get(plan::CONTENT))
-        ));
+        lines.push(format!("  region {}", region_text(&r)));
     }
     lines.push(format!(
         "  data: empty → {} | typical → {} | max → {}",
@@ -1262,4 +1287,34 @@ pub(super) fn debug_color(ctx: &Ctx) -> Result<i32, DfwError> {
     };
     out(&to_json_compact(&rounded(result)));
     Ok(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn a_blueprint_never_shows_undefined() {
+        let x = json!({
+            "id": "search",
+            "blueprint": {
+                "goal": "find",
+                "regions": ["query", { "name": "intro", "priority": 1 }, { "priority": 2, "name": "grid", "content": "items" }, {}],
+                "aboveFold": ["top"]
+            }
+        });
+        let text = blueprint_text(&x);
+        assert!(!text.contains("undefined"), "{text}");
+        for line in [
+            "search ·  · layout ?",
+            "  region query",
+            "  region 1 intro",
+            "  region 2 grid: items",
+            "  region ?",
+            "  feedback: ?",
+        ] {
+            assert!(text.lines().any(|l| l == line), "{line:?} in {text}");
+        }
+    }
 }

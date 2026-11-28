@@ -524,8 +524,14 @@ describe('design commands', { skip: skipReason() }, () => {
   });
 
   test('screen add: placed after a sibling or at the end of its page, refusals, frozen design', () => {
+    // The sibling's frame: a shell with all its props around a page layout, with content.
     const shell = (current) =>
-      `<!doctype html><html lang="vi"><body><dfw-use c="app-shell" variant="focus" current="${current}" id="shell"></dfw-use></body></html>\n`;
+      `<!doctype html><html lang="vi"><body><dfw-use c="app-shell" variant="focus" current="${current}" count="2" id="shell"><dfw-use c="page" variant="split" id="items.page"><p>Items</p></dfw-use></dfw-use></body></html>\n`;
+    const masters = {
+      'app-shell':
+        '<dfw-component name="app-shell" variants="main focus" props="current count=0"><template><div class="shell"><dfw-slot></dfw-slot></div></template></dfw-component>\n',
+      page: '<dfw-component name="page" variants="task flow split"><template><div class="page"><dfw-slot></dfw-slot></div></template></dfw-component>\n',
+    };
     const manifest = {
       schema: 1,
       product: 'Fixture',
@@ -543,6 +549,7 @@ describe('design commands', { skip: skipReason() }, () => {
       write(root, 'design/design.json', JSON.stringify(manifest, null, 2) + '\n');
       write(root, 'design/screens/items/a.html', shell('stock'));
       write(root, 'design/screens/detail/a.html', '<p></p>\n');
+      for (const [name, text] of Object.entries(masters)) write(root, `design/system/components/${name}.html`, text);
     };
     // Placed: between items and detail, at the end of a page, as JSON.
     for (const args of [

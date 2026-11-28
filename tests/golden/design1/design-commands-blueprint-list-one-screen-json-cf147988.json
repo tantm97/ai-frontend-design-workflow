@@ -3,19 +3,19 @@
   "results": [
     {
       "code": 0,
-      "stdout": "items · Items · layout table\n  goal: Find an item\n  primary action: Add item\n  above the fold: search; table\n  region 1 table: items\n  region  rail: a,b\n  data: empty → CTA | typical → 40 | max → ?\n  feedback: toast\n\ndetail ·  · layout undefined\n  goal: Read\n  above the fold: \n  data: empty → ? | typical → ? | max → ?\n  feedback: undefined\n\nbare: NO BLUEPRINT\n",
+      "stdout": "items · Items · layout table\n  goal: Find an item\n  primary action: Add item\n  above the fold: search; table\n  region 1 table: items\n  region rail: a,b\n  data: empty → CTA | typical → 40 | max → ?\n  feedback: toast\n\ndetail ·  · layout ?\n  goal: Read\n  above the fold: \n  data: empty → ? | typical → ? | max → ?\n  feedback: ?\n\nbare: NO BLUEPRINT\n",
       "stderr": "",
       "files": {}
     },
     {
       "code": 0,
-      "stdout": "items · Items · layout table\n  goal: Find an item\n  primary action: Add item\n  above the fold: search; table\n  region 1 table: items\n  region  rail: a,b\n  data: empty → CTA | typical → 40 | max → ?\n  feedback: toast\n\ndetail ·  · layout undefined\n  goal: Read\n  above the fold: \n  data: empty → ? | typical → ? | max → ?\n  feedback: undefined\n\nbare: NO BLUEPRINT\n",
+      "stdout": "items · Items · layout table\n  goal: Find an item\n  primary action: Add item\n  above the fold: search; table\n  region 1 table: items\n  region rail: a,b\n  data: empty → CTA | typical → 40 | max → ?\n  feedback: toast\n\ndetail ·  · layout ?\n  goal: Read\n  above the fold: \n  data: empty → ? | typical → ? | max → ?\n  feedback: ?\n\nbare: NO BLUEPRINT\n",
       "stderr": "",
       "files": {}
     },
     {
       "code": 0,
-      "stdout": "items · Items · layout table\n  goal: Find an item\n  primary action: Add item\n  above the fold: search; table\n  region 1 table: items\n  region  rail: a,b\n  data: empty → CTA | typical → 40 | max → ?\n  feedback: toast\n",
+      "stdout": "items · Items · layout table\n  goal: Find an item\n  primary action: Add item\n  above the fold: search; table\n  region 1 table: items\n  region rail: a,b\n  data: empty → CTA | typical → 40 | max → ?\n  feedback: toast\n",
       "stderr": "",
       "files": {}
     },
