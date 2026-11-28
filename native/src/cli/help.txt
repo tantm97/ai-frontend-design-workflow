@@ -4,12 +4,12 @@ Workflow
   dfw init [--mode <mode>] [--product <name>] [--canvas studio|penpot]   Start the workflow; review in the Studio (default) or Penpot
   dfw status [--json]                           Phase, gates, design version, comments
   dfw mode <mode>                               Change workflow mode (new-product, existing-project, design-only, implement-approved, ui-refinement, quick-change, review-only)
-  dfw phase <phase> [--force --reason <r>]      Move to a phase (discovery, direction, system, concepts, stack, implement, verify, audit, done)
+  dfw phase <phase> [--force --reason <r>]      Move to a phase (discovery, direction, system, concepts, stack, implement, verify, audit, done; --force past gate blockers is recorded)
   dfw approve <G1|DS|G2|G3|G4> --note <text>    Record the user's approval (DS = design system, G2 freezes the design)
-        [--accept-findings]                     DS and G2: approve despite MUST findings (recorded at G2)
+        [--accept-findings]                     DS and G2: approve despite MUST findings (recorded)
         [--accept-unverified]                   G2 only: freeze although a configured check did not run (recorded)
-        [--accept-open-comments]                G2 only: freeze with review comments still open (only when the user says so)
-        [--force]                               DS only: approve while preset option themes are still active
+        [--accept-open-comments]                G2 only: freeze with review comments still open (only when the user says so; recorded)
+        [--force]                               DS only: approve while preset option themes are still active (recorded)
   dfw reopen --reason <text>                    Re-open an approved design as a new version
   dfw decide --level <1-5> --topic <t> <text> [--overrides <what lost>]
                                                 Record a decision (1=user ... 5=external skill)

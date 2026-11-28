@@ -1,5 +1,6 @@
 //! The decision log (`.dfw/decisions.jsonl`): entries written by `approveGate` in `core/lib/state.mjs`
-//! and by `dfw decide`, and the listing of `dfw decisions`, in `core/lib/cli.mjs`.
+//! and by `dfw decide`, and the listing of `dfw decisions`, in `core/lib/cli.mjs`; and the entry
+//! of every override a gate or a phase move let through ([`record_override`]).
 
 use std::path::Path;
 
@@ -8,10 +9,12 @@ use serde_json::{json, Value};
 use crate::core::error::DfwError;
 use crate::core::js;
 use crate::core::paths::{project_paths, rel};
+use crate::core::state::field as state_field;
 use crate::core::util::{append_jsonl_inside, now_iso, read_jsonl};
 
 /// The keys of an entry of `.dfw/decisions.jsonl`:
-/// `{ at, level, topic, decision, by, overrides? }`, and what a G2 freeze adds.
+/// `{ at, level, topic, decision, by, overrides? }`, and what an override adds
+/// ([`acceptance_entry`]).
 pub mod field {
     pub const AT: &str = "at";
     /// Who decided: 1 the user .. 5 an external skill's recommendation.
@@ -27,6 +30,184 @@ pub mod field {
     pub const FINDINGS: &str = "findings";
     /// The checks that did not run when the user accepted freezing at G2.
     pub const UNVERIFIED: &str = "unverified";
+    /// The ids of the review comments still open when the user accepted them at G2.
+    pub const COMMENTS: &str = "comments";
+    /// The preset option theme files still active when the user accepted them at DS.
+    pub const OPTIONS: &str = "options";
+    /// The reasons a phase move was refused when the user forced it.
+    pub const BLOCKERS: &str = "blockers";
+    /// The flag of an override, as typed (`--accept-findings`).
+    pub const FLAG: &str = "flag";
+    /// How many items an override accepted (findings are kept up to [`super::MAX_FINDINGS`]).
+    pub const COUNT: &str = "count";
+    /// The user's words with an override: the `--note` of `approve`, the `--reason` of `phase`.
+    pub const NOTE: &str = "note";
+}
+
+/// The level of a decision the user made (`dfw decide --level 1`, every gate and override).
+pub const USER_LEVEL: u8 = 1;
+/// Who made a level 1 decision.
+pub const BY_USER: &str = "user";
+/// The MUST findings an override entry keeps; `count` has them all.
+pub const MAX_FINDINGS: usize = 50;
+/// What a command line flag starts with.
+const FLAG_PREFIX: &str = "--";
+
+/// A check that a flag lets a gate or a phase move pass. Each one is recorded as the user's
+/// decision by [`record_override`], never let through silently (AGENTS.md rule 1).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Override {
+    /// MUST findings at DS or G2 (`--accept-findings`).
+    Findings,
+    /// Configured checks that did not run at G2 (`--accept-unverified`).
+    Unverified,
+    /// Review comments not resolved or dismissed at G2 (`--accept-open-comments`).
+    OpenComments,
+    /// Preset option themes still active at DS (`--force`).
+    Options,
+    /// The blockers of a phase move (`dfw phase --force`).
+    Blockers,
+}
+
+impl Override {
+    /// Every override.
+    #[cfg(test)]
+    pub const ALL: [Override; 5] = [
+        Self::Findings,
+        Self::Unverified,
+        Self::OpenComments,
+        Self::Options,
+        Self::Blockers,
+    ];
+
+    /// The flag's name as `Args` reads it (without the dashes).
+    pub const fn flag(self) -> &'static str {
+        match self {
+            Self::Findings => "accept-findings",
+            Self::Unverified => "accept-unverified",
+            Self::OpenComments => "accept-open-comments",
+            Self::Options | Self::Blockers => "force",
+        }
+    }
+
+    /// The last part of the entry's topic: `gate:G2:<this>`, `phase:<to>:<this>`.
+    const fn topic(self) -> &'static str {
+        match self {
+            Self::Findings => "accepted-findings",
+            Self::Unverified => "accepted-unverified",
+            Self::OpenComments => "accepted-open-comments",
+            Self::Options => "accepted-options",
+            Self::Blockers => "forced",
+        }
+    }
+
+    /// The key that holds what was accepted.
+    const fn items_key(self) -> &'static str {
+        match self {
+            Self::Findings => field::FINDINGS,
+            Self::Unverified => field::UNVERIFIED,
+            Self::OpenComments => field::COMMENTS,
+            Self::Options => field::OPTIONS,
+            Self::Blockers => field::BLOCKERS,
+        }
+    }
+
+    /// The sentence lists the items: names do, findings (objects) and blockers (sentences) do not.
+    const fn lists_items(self) -> bool {
+        matches!(self, Self::Unverified | Self::OpenComments | Self::Options)
+    }
+
+    /// What the decision's sentence calls the items.
+    const fn noun(self) -> &'static str {
+        match self {
+            Self::Findings => "MUST finding(s)",
+            Self::Unverified => "check(s) not run",
+            Self::OpenComments => "open review comment(s)",
+            Self::Options => "active preset option theme(s)",
+            Self::Blockers => "phase blocker(s)",
+        }
+    }
+}
+
+/// Where an override was given: at a gate (`approve`), or on a move to a phase (`phase`).
+#[derive(Clone, Copy, Debug)]
+pub enum Place<'a> {
+    Gate(&'a str),
+    Phase(&'a str),
+}
+
+/// One override the user gave: what it let through, where, and the user's note.
+#[derive(Debug)]
+pub struct Accepted<'a> {
+    pub kind: Override,
+    pub place: Place<'a>,
+    /// How many items were accepted (more than `items` holds for findings).
+    pub count: usize,
+    pub items: Vec<Value>,
+    pub note: Option<&'a Value>,
+}
+
+/// The entry of one override: `{ at, level, topic, decision, flag, count, <items>, note?, by }`,
+/// the same for every flag and gate.
+pub fn acceptance_entry(at: &str, accepted: &Accepted) -> Value {
+    let kind = accepted.kind;
+    let (topic, place) = match accepted.place {
+        Place::Gate(gate) => (format!("gate:{gate}:{}", kind.topic()), gate.to_string()),
+        Place::Phase(to) => (
+            format!("{}:{to}:{}", state_field::PHASE, kind.topic()),
+            format!("{} {to}", state_field::PHASE),
+        ),
+    };
+    let names: Vec<String> = accepted
+        .items
+        .iter()
+        .filter_map(|v| v.as_str().map(str::to_string))
+        .collect();
+    let list = if names.is_empty() || !kind.lists_items() {
+        String::new()
+    } else {
+        format!(": {}", names.join(", "))
+    };
+    js::object(vec![
+        (field::AT, Some(at.into())),
+        (field::LEVEL, Some(USER_LEVEL.into())),
+        (field::TOPIC, Some(topic.into())),
+        (
+            field::DECISION,
+            Some(
+                format!(
+                    "User accepted {} {} at {place}{list}.",
+                    accepted.count,
+                    kind.noun()
+                )
+                .into(),
+            ),
+        ),
+        (
+            field::FLAG,
+            Some(format!("{FLAG_PREFIX}{}", kind.flag()).into()),
+        ),
+        (field::COUNT, Some(accepted.count.into())),
+        (kind.items_key(), Some(Value::Array(accepted.items.clone()))),
+        (
+            field::NOTE,
+            accepted.note.filter(|v| js::truthy(v)).cloned(),
+        ),
+        (field::BY, Some(BY_USER.into())),
+    ])
+}
+
+/// Append the override to the decision log; an override that accepted nothing records nothing.
+/// The caller records it only after the gate or the phase move it belongs to (`errors.md` E6).
+pub fn record_override(root: &Path, accepted: &Accepted) -> Result<(), DfwError> {
+    if accepted.count == 0 {
+        return Ok(());
+    }
+    append_jsonl_inside(
+        root,
+        &project_paths(root).decisions,
+        &acceptance_entry(&now_iso(), accepted),
+    )
 }
 
 /// The entry `approveGate` appends: a level 1 (user) decision named after the gate.
@@ -34,10 +215,10 @@ pub fn gate_entry(at: &str, gate: &str, title: &str, note: Option<&Value>) -> Va
     let note = note.map_or(String::new(), |n| format!(" - {}", js::to_string(Some(n))));
     json!({
         (field::AT): at,
-        (field::LEVEL): 1,
+        (field::LEVEL): USER_LEVEL,
         (field::TOPIC): format!("gate:{gate}"),
         (field::DECISION): format!("{title}{note}"),
-        (field::BY): "user",
+        (field::BY): BY_USER,
     })
 }
 
@@ -70,7 +251,14 @@ pub fn decide(
         (field::DECISION, Some(text)),
         (
             field::BY,
-            Some(if level == 1.0 { "user" } else { "orchestrator" }.into()),
+            Some(
+                if level == f64::from(USER_LEVEL) {
+                    BY_USER
+                } else {
+                    "orchestrator"
+                }
+                .into(),
+            ),
         ),
         (field::OVERRIDES, overrides),
     ]);
@@ -115,6 +303,26 @@ pub fn format_decisions(list: &[Value]) -> Result<String, DfwError> {
 mod tests {
     use super::*;
     use crate::core::util::{test_dir, to_json_compact};
+    use crate::core::word::flag;
+
+    /// The review comment the override tests accept.
+    const COMMENT_ID: &str = "fb_001";
+
+    /// The flags the gates read are the flags the help and the tests type.
+    #[test]
+    fn override_flags_are_the_typed_flags() {
+        let typed = [
+            (Override::Findings, flag::ACCEPT_FINDINGS),
+            (Override::Unverified, flag::ACCEPT_UNVERIFIED),
+            (Override::OpenComments, flag::ACCEPT_OPEN_COMMENTS),
+            (Override::Options, flag::FORCE),
+            (Override::Blockers, flag::FORCE),
+        ];
+        assert_eq!(typed.len(), Override::ALL.len());
+        for (kind, typed) in typed {
+            assert_eq!(format!("{FLAG_PREFIX}{}", kind.flag()), typed);
+        }
+    }
 
     #[test]
     fn decide_validates_and_appends() {
@@ -157,6 +365,101 @@ mod tests {
             format_decisions(&list).unwrap(),
             format!("{at} L1 [general] Blue accent\n{at} L3 [type] Inter")
         );
+    }
+
+    /// Every override is written the same way: flag, count, items under its key, the note
+    /// only when given, by the user at level 1.
+    #[test]
+    fn every_override_is_written_the_same_way() {
+        let note: Value = "as is".into();
+        let cases = [
+            (
+                Override::Findings,
+                Place::Gate("DS"),
+                vec![json!({ "rule": "rationale" })],
+                3,
+                r#"{"at":"t","level":1,"topic":"gate:DS:accepted-findings","decision":"User accepted 3 MUST finding(s) at DS.","flag":"--accept-findings","count":3,"findings":[{"rule":"rationale"}],"note":"as is","by":"user"}"#,
+            ),
+            (
+                Override::Unverified,
+                Place::Gate("G2"),
+                vec![json!("impeccable"), json!("axe")],
+                2,
+                r#"{"at":"t","level":1,"topic":"gate:G2:accepted-unverified","decision":"User accepted 2 check(s) not run at G2: impeccable, axe.","flag":"--accept-unverified","count":2,"unverified":["impeccable","axe"],"note":"as is","by":"user"}"#,
+            ),
+            (
+                Override::OpenComments,
+                Place::Gate("G2"),
+                vec![json!(COMMENT_ID)],
+                1,
+                r#"{"at":"t","level":1,"topic":"gate:G2:accepted-open-comments","decision":"User accepted 1 open review comment(s) at G2: fb_001.","flag":"--accept-open-comments","count":1,"comments":["fb_001"],"note":"as is","by":"user"}"#,
+            ),
+            (
+                Override::Options,
+                Place::Gate("DS"),
+                vec![json!("opt-soft.json")],
+                1,
+                r#"{"at":"t","level":1,"topic":"gate:DS:accepted-options","decision":"User accepted 1 active preset option theme(s) at DS: opt-soft.json.","flag":"--force","count":1,"options":["opt-soft.json"],"note":"as is","by":"user"}"#,
+            ),
+            (
+                Override::Blockers,
+                Place::Phase("system"),
+                vec![json!("G1 is not approved yet.")],
+                1,
+                r#"{"at":"t","level":1,"topic":"phase:system:forced","decision":"User accepted 1 phase blocker(s) at phase system.","flag":"--force","count":1,"blockers":["G1 is not approved yet."],"note":"as is","by":"user"}"#,
+            ),
+        ];
+        assert_eq!(cases.len(), Override::ALL.len(), "a case per override");
+        for (kind, place, items, count, want) in cases {
+            let accepted = Accepted {
+                kind,
+                place,
+                count,
+                items,
+                note: Some(&note),
+            };
+            assert_eq!(to_json_compact(&acceptance_entry("t", &accepted)), want);
+        }
+        // No note, or an empty one: no key.
+        let empty = Value::from("");
+        for note in [None, Some(&empty)] {
+            let accepted = Accepted {
+                kind: Override::OpenComments,
+                place: Place::Gate("G2"),
+                count: 1,
+                items: vec![json!(COMMENT_ID)],
+                note,
+            };
+            assert!(acceptance_entry("t", &accepted).get(field::NOTE).is_none());
+        }
+    }
+
+    /// An override is appended to the log; one that accepted nothing is not.
+    #[test]
+    fn an_override_that_accepted_nothing_records_nothing() {
+        let root = test_dir("decisions-override");
+        let none = Accepted {
+            kind: Override::Findings,
+            place: Place::Gate("DS"),
+            count: 0,
+            items: Vec::new(),
+            note: None,
+        };
+        record_override(&root, &none).unwrap();
+        assert!(read_decisions(&root).unwrap().is_empty());
+        let one = Accepted {
+            count: 1,
+            items: vec![json!(COMMENT_ID)],
+            kind: Override::OpenComments,
+            ..none
+        };
+        record_override(&root, &one).unwrap();
+        let list = read_decisions(&root).unwrap();
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0][field::TOPIC], "gate:DS:accepted-open-comments");
+        assert!(format_decisions(&list)
+            .unwrap()
+            .ends_with("L1 [gate:DS:accepted-open-comments] User accepted 1 open review comment(s) at DS: fb_001."));
     }
 
     #[test]

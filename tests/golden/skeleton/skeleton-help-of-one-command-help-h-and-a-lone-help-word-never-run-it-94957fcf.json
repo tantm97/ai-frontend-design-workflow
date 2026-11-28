@@ -75,7 +75,7 @@
     },
     {
       "code": 0,
-      "stdout": "  dfw approve <G1|DS|G2|G3|G4> --note <text>    Record the user's approval (DS = design system, G2 freezes the design)\n        [--accept-findings]                     DS and G2: approve despite MUST findings (recorded at G2)\n        [--accept-unverified]                   G2 only: freeze although a configured check did not run (recorded)\n        [--accept-open-comments]                G2 only: freeze with review comments still open (only when the user says so)\n        [--force]                               DS only: approve while preset option themes are still active\n\nRun \"dfw help\" for every command.\n",
+      "stdout": "  dfw approve <G1|DS|G2|G3|G4> --note <text>    Record the user's approval (DS = design system, G2 freezes the design)\n        [--accept-findings]                     DS and G2: approve despite MUST findings (recorded)\n        [--accept-unverified]                   G2 only: freeze although a configured check did not run (recorded)\n        [--accept-open-comments]                G2 only: freeze with review comments still open (only when the user says so; recorded)\n        [--force]                               DS only: approve while preset option themes are still active (recorded)\n\nRun \"dfw help\" for every command.\n",
       "stderr": "",
       "files": {}
     },

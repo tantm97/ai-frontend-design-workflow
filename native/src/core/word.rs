@@ -112,6 +112,9 @@ pub mod flag {
     pub const RAW: &str = "--raw";
     pub const SESSION: &str = "--session";
     pub const ACCEPT_UNVERIFIED: &str = "--accept-unverified";
+    pub const ACCEPT_FINDINGS: &str = "--accept-findings";
+    pub const ACCEPT_OPEN_COMMENTS: &str = "--accept-open-comments";
+    pub const REASON: &str = "--reason";
     pub const DRY_RUN: &str = "--dry-run";
     pub const FORMAT: &str = "--format";
     pub const URL: &str = "--url";
@@ -150,6 +153,9 @@ mod tests {
             RAW,
             SESSION,
             ACCEPT_UNVERIFIED,
+            ACCEPT_FINDINGS,
+            ACCEPT_OPEN_COMMENTS,
+            REASON,
             DRY_RUN,
             FORMAT,
             URL,
