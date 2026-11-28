@@ -8,7 +8,7 @@ use serde_json::Value;
 use crate::core::error::DfwError;
 use crate::core::js;
 use crate::design::compose::{attr, attrs_of, load_components, Attrs, ComponentDef};
-use crate::design::html::{element_at, Tag, Token, Tokenizer};
+use crate::design::html::{self, element_at, Tag, Token, Tokenizer};
 
 /// An element found by [`locate`], with the byte offsets an edit splices at.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -136,6 +136,48 @@ pub fn master_of(root: &Path, id: &str) -> Result<Option<ComponentDef>, DfwError
             .any(|tag| attrs_of(&def.template, &tag.attrs).get(attr::DFW_ID) == Some(id))
     });
     Ok(found.cloned())
+}
+
+/// Where the element with `data-dfw-id` `id`, or the `<dfw-use>` or `<dfw-icon>` with that `id`,
+/// is written: the attribute of an element, the `<` of an instance or icon. Tags inside comments
+/// and raw text do not count.
+pub fn id_offset(text: &str, id: &str) -> Option<usize> {
+    let is = |a: &&html::Attr, name: &str| {
+        &text[a.name.clone()] == name && html::attr_value(text, a) == id
+    };
+    Tokenizer::new(text).find_map(|token| {
+        let Token::Open(tag) = token else {
+            return None;
+        };
+        if (tag.is(text, "dfw-use") || tag.is(text, "dfw-icon"))
+            && tag
+                .attrs
+                .iter()
+                .any(|a| is(&a, attr::ID) || is(&a, attr::DFW_ID))
+        {
+            return Some(tag.range.start);
+        }
+        tag.attrs
+            .iter()
+            .find(|a| is(a, attr::DFW_ID))
+            .map(|a| a.span.start)
+    })
+}
+
+/// The master file (relative to the project) and 1-based line where a component template
+/// declares `data-dfw-id="id"` (an element the screen does not own, such as an app-shell slot).
+pub fn master_line(root: &Path, id: &str) -> Result<Option<(String, usize)>, DfwError> {
+    let Some(def) = master_of(root, id)? else {
+        return Ok(None);
+    };
+    let text = js::read_text(&root.join(&def.file))?;
+    // The template comes after the master's own tag: an example above it never wins.
+    let from: usize = text
+        .split_inclusive('\n')
+        .take(def.line.saturating_sub(1))
+        .map(str::len)
+        .sum();
+    Ok(id_offset(&text[from..], id).map(|at| (def.file, html::line_of(&text, from + at))))
 }
 
 /// `locateOwn`: [`locate_value`] that explains ids built by a component template (app-shell

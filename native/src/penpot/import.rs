@@ -36,8 +36,9 @@ use crate::core::paths::{file, rel, SafeName};
 use crate::core::util::{
     create_unique, now_iso, read_json, sha256, to_json_compact, to_json_pretty, write_json_inside,
 };
-use crate::design::compose::{attr, load_components, Library};
-use crate::design::html::{self, Token, Tokenizer};
+use crate::design::compose::{load_components, Library};
+use crate::design::edit::id_offset;
+use crate::design::html;
 use crate::design::tokens::relative_path;
 use crate::review::comments::add_comment;
 use crate::review::status;
@@ -231,31 +232,6 @@ fn source_line(root: &Path, file: Option<&Value>, id: Option<&Value>) -> Value {
         Some(line) => format!("{name}:{line}").into(),
         None => file.clone(),
     }
-}
-
-/// Where the element with `data-dfw-id` `id`, or the `<dfw-use>` with that `id`, is written: the
-/// attribute of an element, the `<` of an instance. Tags inside comments do not count.
-fn id_offset(text: &str, id: &str) -> Option<usize> {
-    let is = |a: &&html::Attr, name: &str| {
-        &text[a.name.clone()] == name && html::attr_value(text, a) == id
-    };
-    Tokenizer::new(text).find_map(|token| {
-        let Token::Open(tag) = token else {
-            return None;
-        };
-        if tag.is(text, "dfw-use")
-            && tag
-                .attrs
-                .iter()
-                .any(|a| is(&a, attr::ID) || is(&a, attr::DFW_ID))
-        {
-            return Some(tag.range.start);
-        }
-        tag.attrs
-            .iter()
-            .find(|a| is(a, attr::DFW_ID))
-            .map(|a| a.span.start)
-    })
 }
 
 /// `value.replace(/^design\//, '')`.

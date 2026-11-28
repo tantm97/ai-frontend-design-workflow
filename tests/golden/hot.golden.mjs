@@ -734,7 +734,9 @@ describe('hot: comments', { skip: skipReason() }, () => {
           if (r.code === 0) {
             allowed++;
             assert.match(r.files['.dfw/reviews/rv_1.json'], /"updatedAt": "2026-01-02T03:04:05\.678Z"/, label);
-            assert.equal(JSON.parse(r.stdout).id, id, label);
+            // ack and fixed print one line (id, status, next step); the others the comment.
+            if (sub === 'ack' || sub === 'fixed') assert.match(r.stdout, new RegExp(`^${id} \\w+\\. Next: `), label);
+            else assert.equal(JSON.parse(r.stdout).id, id, label);
           } else {
             assert.equal(r.code, 1, label);
             assert.deepEqual(r.files, {}, label);
@@ -757,8 +759,17 @@ describe('hot: comments', { skip: skipReason() }, () => {
 
   test('message, author and evidence flags', () => {
     const at = (args) => same(['comments', ...args], { setup: withSession(MIXED) });
-    const fixed = JSON.parse(at(['fixed', 'fb_001', '--message', 'Bigger now', '--evidence', '.dfw/shots/a.png']).stdout);
+    const fixed = JSON.parse(at(['fixed', 'fb_001', '--message', 'Bigger now', '--evidence', '.dfw/shots/a.png', '--json']).stdout);
     assert.deepEqual(fixed.resolution, { at: NOW, by: 'claude', note: 'Bigger now', evidence: '.dfw/shots/a.png' });
+    assert.equal(JSON.parse(at(['ack', 'fb_001', '--json']).stdout).status, 'acknowledged');
+    assert.equal(
+      at(['fixed', 'fb_001', '--message', 'Bigger now']).stdout,
+      'fb_001 fixed. Next: the user verifies the fix and resolves it; do not resolve it yourself.\n',
+    );
+    assert.equal(
+      at(['ack', 'fb_001']).stdout,
+      'fb_001 acknowledged. Next: make the change, then dfw comments fixed fb_001 --message "<what changed>".\n',
+    );
     for (const args of [
       ['fixed', 'fb_001', '--m', 'short flag'],
       ['fixed', 'fb_001', '--message', '', '--m', 'empty message falls back'],
