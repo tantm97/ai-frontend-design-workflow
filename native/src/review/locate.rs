@@ -576,7 +576,8 @@ mod tests {
     /// engine: nothing runs until the version cache holds a binary with the pinned sha256
     #[test]
     fn nothing_runs_until_the_version_cache_holds_a_binary_with_the_pinned_sha256() {
-        let o = skill(&test_dir("engine-cache"));
+        let root = test_dir("engine-cache");
+        let o = skill(&root);
         let cached = o.home.join(".impeccable/bin/9.9.9/impeccable");
         let e = resolve_engine(&o);
         assert!(!e.ready && e.cmd.is_none());
@@ -617,7 +618,8 @@ mod tests {
     /// engine: the verification is cached by path + size + mtime
     #[test]
     fn the_verification_is_cached_by_path_size_and_mtime() {
-        let o = skill(&test_dir("engine-stamp"));
+        let root = test_dir("engine-stamp");
+        let o = skill(&root);
         let cached = put(&o.home.join(".impeccable/bin/9.9.9/impeccable"), ENGINE);
         let digests = vec![sha256(ENGINE)];
         let at = |ms: u64| SystemTime::UNIX_EPOCH + std::time::Duration::from_millis(ms);
@@ -744,9 +746,10 @@ mod tests {
     fn engine_on_windows_exe_in_the_cache_and_the_cmd_launcher() {
         /// The engine's file name on Windows.
         const WIN_ENGINE: &str = "impeccable.exe";
+        let root = test_dir("engine-win");
         let o = EngineLookup {
             platform: os::WIN32.into(),
-            ..skill(&test_dir("engine-win"))
+            ..skill(&root)
         };
         let dir = o.home.join(".impeccable/bin/9.9.9");
         put(&dir.join(IMPECCABLE), ENGINE);

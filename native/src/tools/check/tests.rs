@@ -484,7 +484,8 @@ fn targets_are_made_project_relative() {
     // The same file reached through a symlinked directory.
     #[cfg(unix)]
     {
-        let link = test_dir("check-rel-link").join("alias");
+        let links = test_dir("check-rel-link");
+        let link = links.join("alias");
         std::os::unix::fs::symlink(&root, &link).unwrap();
         assert_eq!(
             project_rel(&root, link.join(rel::design(HTML_FILE)).to_str().unwrap()),
@@ -531,7 +532,7 @@ fn the_design_walk_skips_snapshots_handoff_and_masters() {
 
 /// A project with one master, one screen that uses it and one plain page.
 #[cfg(unix)]
-fn project(label: &str) -> PathBuf {
+fn project(label: &str) -> crate::core::test_dir::TestDir {
     let root = test_dir(label);
     write(&root, rel::STATE, "{}");
     write(&root, rel::MANIFEST, r#"{"screens":[]}"#);

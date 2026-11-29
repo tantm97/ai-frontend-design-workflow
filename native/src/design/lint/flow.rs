@@ -137,14 +137,16 @@ mod tests {
     const EMPTY_PAGE: &str = "<p></p>";
 
     /// The design folder of a new project with `files` (relative to `design/`) written.
-    fn design_with(files: &[(&str, &str)]) -> std::path::PathBuf {
-        let design = test_dir("flow").join(file::DESIGN);
+    /// The guard is the first item: the project is removed when it is dropped.
+    fn design_with(files: &[(&str, &str)]) -> (crate::core::test_dir::TestDir, std::path::PathBuf) {
+        let root = test_dir("flow");
+        let design = root.join(file::DESIGN);
         for (name, text) in files {
             let f = design.join(name);
             fs::create_dir_all(f.parent().unwrap()).unwrap();
             fs::write(f, text).unwrap();
         }
-        design
+        (root, design)
     }
 
     fn screen(id: &str) -> Value {
@@ -180,7 +182,7 @@ mod tests {
 
     #[test]
     fn a_public_screen_on_no_declared_page_is_reported() {
-        let design = design_with(&[]);
+        let (_root, design) = design_with(&[]);
         let m = json!({
             "pages": [{ "id": PAGE, "screens": [LIST] }],
             "screens": [screen(LIST), screen(REVIEW), screen("_dir"), screen("own"), { "id": "gone", "archived": true }]
@@ -204,7 +206,8 @@ mod tests {
     #[test]
     fn a_link_to_an_unknown_screen_is_reported_with_its_file_and_line() {
         let list = "<main>\n<!-- <a data-dfw-goto=\"old-screen\">x</a> -->\n<button data-dfw-goto='order-reveiw'>Review</button>\n<div data-dfw-goto=\"order-detail/b\"></div>\n<a href=\"../missing/a.html#top\">x</a>\n<a href=\"https://example.com/x.html\">x</a>\n<a href=\"../../system/index.html\">DS</a>\n</main>";
-        let design = design_with(&[(&page_file(LIST), list), (&page_file(DETAIL), EMPTY_PAGE)]);
+        let (_root, design) =
+            design_with(&[(&page_file(LIST), list), (&page_file(DETAIL), EMPTY_PAGE)]);
         let m = json!({ "screens": [screen(LIST), screen(DETAIL)] });
         let mut out = Vec::new();
         check_flow(design.parent().unwrap(), &m, &mut out).unwrap();
@@ -233,7 +236,7 @@ mod tests {
 
     #[test]
     fn a_screen_no_other_screen_links_to_is_unreachable_unless_it_is_an_entry() {
-        let design = design_with(&[
+        let (_root, design) = design_with(&[
             (&page_file(LIST), "<a href=\"../order-detail/a.html\">Open</a><a data-dfw-goto=\"order-list\">Self</a>"),
             (&page_file(DETAIL), EMPTY_PAGE),
             (&page_file(REVIEW), "<button data-dfw-goto=\"order-review\">Self</button>"),
@@ -259,7 +262,7 @@ mod tests {
         const BROKEN: &str = "<dfw-component name=\"broken\"><template><a data-dfw-goto=\"order-reveiw\">x</a></template></dfw-component>";
         let list = "<main>\n<dfw-use c=\"card\">Order 1</dfw-use>\n<dfw-use c=\"broken\"></dfw-use>\n</main>";
         let detail = "<dfw-use c=\"card\" data-dfw-goto=\"order-review\">Review</dfw-use>";
-        let design = design_with(&[
+        let (_root, design) = design_with(&[
             ("system/components/card.html", CARD),
             ("system/components/broken.html", BROKEN),
             (&page_file(LIST), list),
@@ -286,7 +289,7 @@ mod tests {
 
     #[test]
     fn an_unwired_design_gets_no_unreachable_finding() {
-        let design = design_with(&[
+        let (_root, design) = design_with(&[
             (&page_file(LIST), EMPTY_PAGE),
             (&page_file(DETAIL), EMPTY_PAGE),
         ]);
@@ -299,7 +302,7 @@ mod tests {
 
     #[test]
     fn a_variant_file_outside_design_is_not_read() {
-        let design = design_with(&[(&page_file(LIST), EMPTY_PAGE)]);
+        let (_root, design) = design_with(&[(&page_file(LIST), EMPTY_PAGE)]);
         let outside = design.parent().unwrap().join("outside.html");
         fs::write(&outside, "<a data-dfw-goto=\"nowhere\">x</a>").unwrap();
         let m = json!({ "screens": [screen(LIST), { "id": "x", "variants": [{ "file": "../outside.html" }] }] });

@@ -9,13 +9,13 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU32, Ordering};
 
 use serde_json::Value;
 
 #[path = "support/product.rs"]
 mod product;
 use layout::{file, rel};
+use product::test_dir::TestDir;
 use product::{layout, word};
 
 use word::{command, flag, sub};
@@ -54,15 +54,8 @@ fn copy_tree(from: &Path, to: &Path) {
 }
 
 /// A copy of the fixture project with a workflow (`dfw init`), under its real path.
-fn project(label: &str) -> PathBuf {
-    static NEXT: AtomicU32 = AtomicU32::new(0);
-    let dir = std::env::temp_dir().join(format!(
-        "dfw-native-penpot-{label}-{}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    fs::create_dir_all(&dir).unwrap();
-    let root = dir.canonicalize().unwrap();
+fn project(label: &str) -> TestDir {
+    let root = TestDir::new(&format!("penpot-{label}"));
     copy_tree(&fix().join("project"), &root);
     ok(&root, &[command::INIT, flag::PRODUCT, "T"]);
     root

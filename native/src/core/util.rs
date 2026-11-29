@@ -836,19 +836,11 @@ pub fn serve_routes(
     (base, hits)
 }
 
-/// A fresh directory for one test, under the system temporary directory.
+/// A fresh directory for one test, under the system temporary directory, removed when the
+/// returned guard is dropped (`core::test_dir`).
 #[cfg(test)]
-pub fn test_dir(label: &str) -> std::path::PathBuf {
-    use std::sync::atomic::{AtomicU32, Ordering};
-    static NEXT: AtomicU32 = AtomicU32::new(0);
-    let dir = std::env::temp_dir().join(format!(
-        "dfw-native-{label}-{}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    fs::create_dir_all(&dir).unwrap();
-    // macOS reaches its temporary directory through a symlink; tests compare real paths.
-    crate::core::paths::canonicalize(&dir).unwrap()
+pub fn test_dir(label: &str) -> crate::core::test_dir::TestDir {
+    crate::core::test_dir::TestDir::new(label).respelled(crate::core::paths::strip_verbatim)
 }
 
 #[cfg(test)]
@@ -1233,6 +1225,23 @@ mod tests {
         let names: std::collections::HashSet<String> = (0..1000).map(|_| unique_suffix()).collect();
         assert_eq!(names.len(), 1000);
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A test folder is new on every call and gone, with what was written in it, once its guard
+    /// is dropped: test runs leave nothing in the system temporary directory (`testing.md` T9).
+    #[test]
+    fn a_test_dir_is_unique_and_removed_when_dropped() {
+        const LABEL: &str = "guard";
+        let a = test_dir(LABEL);
+        let b = test_dir(LABEL);
+        assert_ne!(a.as_path(), b.as_path());
+        fs::create_dir_all(a.join(APP_DIR)).unwrap();
+        fs::write(a.join(HTML_FILE), "x").unwrap();
+        let path = a.to_path_buf();
+        assert!(path.is_dir());
+        drop(a);
+        assert!(!path.exists(), "the folder is removed with its guard");
+        assert!(b.is_dir(), "another test's folder stays");
     }
 
     #[test]

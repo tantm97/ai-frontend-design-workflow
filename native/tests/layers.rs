@@ -13,6 +13,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
+#[path = "support/product.rs"]
+mod product;
+use product::test_dir;
+
 /// The layer table of A2, as data. `None` = the side module `assets` (usable by every layer).
 const LAYERS: &[(&str, Option<u8>)] = &[
     ("core", Some(0)),
@@ -206,7 +210,7 @@ fn every_group_under_src_is_in_the_table() {
 
 #[test]
 fn the_checker_reports_an_upward_edge_and_skips_test_code() {
-    let dir = std::env::temp_dir().join(format!("dfw-layers-{}", std::process::id()));
+    let dir = test_dir::TestDir::new("layers");
     let src = dir.join("src");
     fs::create_dir_all(src.join("core")).unwrap();
     fs::write(
@@ -215,7 +219,7 @@ fn the_checker_reports_an_upward_edge_and_skips_test_code() {
     )
     .unwrap();
     let found = violations(&src);
-    fs::remove_dir_all(&dir).ok();
+    drop(dir);
     assert_eq!(found.len(), 2, "{found:?}");
     assert!(found[0].contains("src/core/bad.rs:2") && found[0].contains("`crate::browser`"));
     assert!(found[1].contains("src/core/bad.rs:11") && found[1].contains("`crate::design`"));

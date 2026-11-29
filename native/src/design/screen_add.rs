@@ -693,7 +693,7 @@ mod tests {
         fs::write(f, text).unwrap();
     }
 
-    fn project() -> std::path::PathBuf {
+    fn project() -> crate::core::test_dir::TestDir {
         let root = test_dir("screen-add");
         write(&root, &in_project(LIST), LIST_HTML);
         write(&root, &in_project(DETAIL), EMPTY_PAGE);

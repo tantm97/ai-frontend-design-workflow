@@ -9,15 +9,15 @@
 
 use std::fs;
 use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Child, Command, Stdio};
-use std::sync::atomic::{AtomicU32, Ordering};
 
 use serde_json::{json, Value};
 
 #[path = "support/product.rs"]
 mod product;
 use layout::{file, rel};
+use product::test_dir::TestDir;
 use product::{fixture, layout, word};
 
 use fixture::MANY_EDITS_PAGE;
@@ -29,16 +29,9 @@ mod home;
 
 const DFW: &str = env!("CARGO_BIN_EXE_dfw");
 
-/// A fresh, empty folder (its real path: macOS reaches the temporary directory through a symlink).
-fn tmp_dir(label: &str) -> PathBuf {
-    static NEXT: AtomicU32 = AtomicU32::new(0);
-    let dir = std::env::temp_dir().join(format!(
-        "dfw-native-locks-{label}-{}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    fs::create_dir_all(&dir).unwrap();
-    dir.canonicalize().unwrap()
+/// A fresh, empty folder (its real path), removed when the guard is dropped.
+fn tmp_dir(label: &str) -> TestDir {
+    TestDir::new(&format!("locks-{label}"))
 }
 
 /// `dfw <args>` in `root`, nothing of the session that runs the tests reaching the binary.

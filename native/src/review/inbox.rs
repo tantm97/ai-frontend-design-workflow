@@ -428,7 +428,7 @@ mod tests {
     use crate::review::comments::{add_comment, update_comment, Update};
     use crate::workflow::state::{new_state, save_state};
 
-    fn project(label: &str) -> PathBuf {
+    fn project(label: &str) -> crate::core::test_dir::TestDir {
         let root = test_dir(label);
         save_state(&root, &mut new_state("new-product", "".into()).unwrap()).unwrap();
         root
@@ -457,7 +457,7 @@ mod tests {
         let root = project("inbox-wait");
         const CONFIRM: &str = "slip.confirm";
         let writer = {
-            let root = root.clone();
+            let root = root.to_path_buf();
             thread::spawn(move || {
                 thread::sleep(Duration::from_millis(100));
                 add_comment(&root, &json!({ "comment": "Make the confirm button bigger", "screen": "borrow", "target": { "dfwId": CONFIRM } })).unwrap();
@@ -521,7 +521,7 @@ mod tests {
         assert!(!is_listening(&root));
         // Long enough never to end by itself on a slow runner: a comment ends it.
         let waiter = {
-            let root = root.clone();
+            let root = root.to_path_buf();
             thread::spawn(move || wait_for_comments(&root, quick(60_000.0, 20)).unwrap())
         };
         // Wait for the marker with a deadline, not a fixed sleep (testing.md T12): on the
@@ -656,12 +656,12 @@ mod tests {
     fn two_waits_share_the_marker() {
         let root = project("inbox-two-waits");
         let long = {
-            let root = root.clone();
+            let root = root.to_path_buf();
             thread::spawn(move || wait_for_comments(&root, quick(60_000.0, 20)).unwrap())
         };
         assert!(eventually(|| entries(&root) == 1));
         let short = {
-            let root = root.clone();
+            let root = root.to_path_buf();
             thread::spawn(move || wait_for_comments(&root, quick(300.0, 20)).unwrap())
         };
         assert!(eventually(|| entries(&root) == 2));
@@ -691,7 +691,7 @@ mod tests {
         assert!(is_listening(&root), "the marker of an older dfw");
         std::fs::write(listening_file(&root), dead.to_string()).unwrap();
         let waiter = {
-            let root = root.clone();
+            let root = root.to_path_buf();
             thread::spawn(move || wait_for_comments(&root, quick(60_000.0, 20)).unwrap())
         };
         assert!(eventually(|| is_listening(&root)));
@@ -714,7 +714,7 @@ mod tests {
             settle_ms: 2000,
         };
         let waiter = {
-            let root = root.clone();
+            let root = root.to_path_buf();
             thread::spawn(move || wait_for_comments(&root, options).unwrap())
         };
         assert!(eventually(|| is_listening(&root)));

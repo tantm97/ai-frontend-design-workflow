@@ -8,7 +8,7 @@ use crate::core::fixture::{
 use crate::core::paths::file;
 use crate::core::util::test_dir;
 
-fn project(files: &[(&str, &str)]) -> PathBuf {
+fn project(files: &[(&str, &str)]) -> crate::core::test_dir::TestDir {
     let root = test_dir("compose");
     for (rel, text) in files {
         let file = root.join(rel);

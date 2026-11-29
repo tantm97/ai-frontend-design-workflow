@@ -22,6 +22,7 @@ use serde_json::{json, Value};
 #[path = "support/product.rs"]
 mod product;
 use layout::{file, rel};
+use product::test_dir::TestDir;
 use product::{fixture, layout, word};
 
 use word::{command, flag, sub};
@@ -34,16 +35,9 @@ const DFW: &str = env!("CARGO_BIN_EXE_dfw");
 /// The fixed clock of every run, so two runs print the same.
 const NOW: &str = "2026-01-02T03:04:05.000Z";
 
-/// A fresh, empty folder (its real path: macOS reaches the temporary directory through a symlink).
-fn tmp_dir(label: &str) -> PathBuf {
-    static NEXT: AtomicU32 = AtomicU32::new(0);
-    let dir = std::env::temp_dir().join(format!(
-        "dfw-native-shapes-{label}-{}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    fs::create_dir_all(&dir).unwrap();
-    dir.canonicalize().unwrap()
+/// A fresh, empty folder (its real path), removed when the guard is dropped.
+fn tmp_dir(label: &str) -> TestDir {
+    TestDir::new(&format!("shapes-{label}"))
 }
 
 fn project(case: &Path) -> PathBuf {
@@ -94,7 +88,7 @@ fn copy_dir(from: &Path, to: &Path) {
 
 /// A project with a screen, a design system, a stack proposal and a dismissed comment; the checks
 /// that need an outside tool are off, so every run is quick and the same.
-fn fixture() -> PathBuf {
+fn fixture() -> TestDir {
     let case = tmp_dir("fixture");
     let root = project(&case);
     fs::create_dir_all(&root).unwrap();

@@ -145,7 +145,7 @@ mod tests {
     const DFW_TEXT: &str = "{\"a\":1}\n";
     const USER_TEXT: &str = "{\"a\":2}\n";
 
-    fn project() -> PathBuf {
+    fn project() -> crate::core::test_dir::TestDir {
         let root = test_dir("written");
         fs::create_dir_all(root.join(rel::TOKENS)).unwrap();
         root

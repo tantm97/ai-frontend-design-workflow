@@ -602,7 +602,7 @@ mod tests {
     #[test]
     fn foreign_hosts_and_origins_are_refused() {
         let dir = test_dir("studio-foreign");
-        let s = Studio::new(dir.clone(), Some(PORT)).unwrap();
+        let s = Studio::new(dir.to_path_buf(), Some(PORT)).unwrap();
         let own = format!("{LOOPBACK}:{PORT}");
         let get = |host: &str| s.foreign(&head(method::GET, &[(header::HOST, host)]));
         assert_eq!(get(&own), None);
@@ -675,7 +675,7 @@ mod tests {
         (port, studio)
     }
 
-    fn fixture() -> PathBuf {
+    fn fixture() -> crate::core::test_dir::TestDir {
         let dir = test_dir("studio-server");
         let fix = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures/penpot/project");
         crate::core::util::copy_dir(&fix, &dir, &[]).unwrap();

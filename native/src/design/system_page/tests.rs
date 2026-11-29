@@ -4,7 +4,6 @@
 use crate::core::fixture::LOGO_MASTER;
 use crate::core::js;
 use std::fs;
-use std::path::PathBuf;
 
 use regex::Regex;
 
@@ -26,7 +25,7 @@ fn write(root: &Path, rel: &str, text: &str) {
 }
 
 /// `project()` of system.test.mjs.
-fn project() -> PathBuf {
+fn project() -> crate::core::test_dir::TestDir {
     let root = test_dir("system-page");
     write(&root, rel::STATE, "{}");
     fs::create_dir_all(root.join(rel::TOKENS)).unwrap();

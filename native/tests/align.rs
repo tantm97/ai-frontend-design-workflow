@@ -11,7 +11,6 @@ use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Instant;
 
 use serde_json::Value;
@@ -19,6 +18,7 @@ use serde_json::Value;
 #[path = "support/product.rs"]
 mod product;
 use layout::{file, rel};
+use product::test_dir::TestDir;
 use product::{host_id, layout, word};
 
 use word::{command, flag, hook_name, sub};
@@ -38,15 +38,9 @@ fn repo() -> PathBuf {
 }
 
 /// A project with a `design/` folder and a fresh workflow (`dfw init`, native there).
-fn project(label: &str) -> PathBuf {
-    static NEXT: AtomicU32 = AtomicU32::new(0);
-    let dir = std::env::temp_dir().join(format!(
-        "dfw-native-align-{label}-{}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    fs::create_dir_all(dir.join(rel::DESIGN)).unwrap();
-    let root = dir.canonicalize().unwrap();
+fn project(label: &str) -> TestDir {
+    let root = TestDir::new(&format!("align-{label}"));
+    fs::create_dir_all(root.join(rel::DESIGN)).unwrap();
     assert_eq!(dfw(&root, &[command::INIT], "").code, 0);
     root
 }
@@ -407,7 +401,7 @@ fn post_tool_use_keeps_comments_undelivered_when_the_checks_throw() {
     // A file path that is not text makes the edited-files step fail.
     let payload = format!(
         r#"{{"cwd":{},"tool_name":"Write","tool_input":{{"file_path":123}}}}"#,
-        serde_json::to_string(&root).unwrap()
+        serde_json::to_string(root.as_path()).unwrap()
     );
     let r = dfw(
         &root,
@@ -428,7 +422,7 @@ fn post_tool_use_keeps_comments_undelivered_when_the_checks_throw() {
     assert_eq!(r.stdout, "");
     let payload = format!(
         r#"{{"cwd":{},"tool_name":"Read","tool_input":{{}}}}"#,
-        serde_json::to_string(&root).unwrap()
+        serde_json::to_string(root.as_path()).unwrap()
     );
     let next = dfw(
         &root,

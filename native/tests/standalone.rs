@@ -19,6 +19,7 @@ use serde_json::Value;
 #[path = "support/product.rs"]
 mod product;
 use layout::{file, rel};
+use product::test_dir::TestDir;
 use product::{layout, mcp_names, word};
 
 use word::{command, flag, sub};
@@ -28,13 +29,9 @@ mod home;
 
 const DFW: &str = env!("CARGO_BIN_EXE_dfw");
 
-/// A fresh folder outside the repository (its real path: macOS reaches the temporary directory
-/// through a symlink).
-fn tmp_dir() -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("dfw-native-standalone-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
-    dir.canonicalize().unwrap()
+/// A fresh folder outside the repository (its real path), removed when the guard is dropped.
+fn tmp_dir() -> TestDir {
+    TestDir::new("standalone")
 }
 
 /// The output of `cmd` (stdin written first), or a failure after `limit` instead of a hang: a
@@ -79,7 +76,8 @@ fn output_within(mut cmd: Command, stdin: &str, limit: Duration) -> Output {
 
 /// Where the copied binary runs: `<tmp>/bin/dfw`, a home of its own and a project folder.
 struct Standalone {
-    tmp: PathBuf,
+    /// Dropped after `Drop::drop` has stopped the Studio that runs from it.
+    tmp: TestDir,
     exe: PathBuf,
     project: PathBuf,
 }
@@ -127,7 +125,6 @@ impl Standalone {
 impl Drop for Standalone {
     fn drop(&mut self) {
         let _ = self.run(&[command::STUDIO, "stop"], "");
-        let _ = fs::remove_dir_all(&self.tmp);
     }
 }
 

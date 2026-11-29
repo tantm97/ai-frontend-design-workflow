@@ -22,7 +22,7 @@ pub(in crate::penpot) fn read(name: &str) -> Value {
 
 /// A copy of the fixture project with a workflow state (`design` is its design block) and
 /// tokens.css built.
-pub(in crate::penpot) fn project(label: &str, design: Value) -> PathBuf {
+pub(in crate::penpot) fn project(label: &str, design: Value) -> crate::core::test_dir::TestDir {
     let root = test_dir(label);
     copy_dir(&fix().join("project"), &root, &[]).unwrap();
     fs::create_dir_all(root.join(rel::DFW)).unwrap();

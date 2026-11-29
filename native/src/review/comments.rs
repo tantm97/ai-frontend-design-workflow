@@ -628,7 +628,7 @@ mod tests {
     /// The id of the first comment of a project.
     const FIRST_ID: &str = "fb_001";
 
-    fn project(label: &str) -> PathBuf {
+    fn project(label: &str) -> crate::core::test_dir::TestDir {
         let root = test_dir(label);
         save_state(&root, &mut new_state("new-product", "".into()).unwrap()).unwrap();
         root

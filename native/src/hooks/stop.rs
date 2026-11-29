@@ -133,7 +133,7 @@ mod tests {
 
     /// A project in `phase` whose layout check on stop is off (no browser in a unit test),
     /// with a Studio record of this process (alive) at `STUDIO`.
-    fn project(label: &str, phase: &str) -> std::path::PathBuf {
+    fn project(label: &str, phase: &str) -> crate::core::test_dir::TestDir {
         let root = test_dir(label);
         let mut state = new_state("new-product", "".into()).unwrap();
         state[field::PHASE] = json!(phase);

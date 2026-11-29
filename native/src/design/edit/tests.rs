@@ -4,7 +4,7 @@
 // Over 800 lines: one file, as the JS test file it ports, so coverage can be compared.
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use regex::Regex;
 use serde_json::{json, Value};
@@ -111,7 +111,7 @@ fn read(root: &Path, rel: &str) -> String {
     fs::read_to_string(root.join(rel)).unwrap()
 }
 
-fn project() -> PathBuf {
+fn project() -> crate::core::test_dir::TestDir {
     let root = test_dir("edit");
     write(&root, &rel::screen(SCREEN_PAGE), SCREEN_HTML);
     write(&root, &rel::component(BUTTON_MASTER), BUTTON);
@@ -121,7 +121,7 @@ fn project() -> PathBuf {
     root
 }
 
-fn grid_project() -> PathBuf {
+fn grid_project() -> crate::core::test_dir::TestDir {
     let root = project();
     write(&root, &rel::screen(&variant_page(SCREEN, "grid")), GRID);
     let mut tokens: Value = serde_json::from_str(TOKENS).unwrap();

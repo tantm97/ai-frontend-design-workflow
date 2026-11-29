@@ -763,9 +763,9 @@ mod tests {
 
     /// The program's environment as `NAME=value` lines (`env`, or `set` through a `.cmd`).
     fn privacy_switches(env: &[(String, String)]) -> Vec<String> {
+        // The shim's folder lives until the program has run.
+        let dir = crate::core::util::test_dir("privacy");
         let plan = if cfg!(windows) {
-            let dir = std::env::temp_dir().join(format!("dfw-privacy-{}", std::process::id()));
-            std::fs::create_dir_all(&dir).unwrap();
             let shim = dir.join("print-env.cmd");
             std::fs::write(&shim, "@set\r\n").unwrap();
             plan_for(&shim.to_string_lossy(), Vec::new(), true)

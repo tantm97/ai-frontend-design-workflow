@@ -11,13 +11,13 @@ use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicU32, Ordering};
 
 use serde_json::{json, Value};
 
 #[path = "support/product.rs"]
 mod product;
 use layout::rel;
+use product::test_dir::TestDir;
 use product::{fixture, layout, mcp_names, names, word};
 
 use fixture::{APP_COMPONENT, HTML_FILE};
@@ -38,16 +38,9 @@ fn repo() -> PathBuf {
         .to_path_buf()
 }
 
-/// A fresh, empty folder (its real path: macOS reaches the temporary directory through a symlink).
-fn tmp_dir(label: &str) -> PathBuf {
-    static NEXT: AtomicU32 = AtomicU32::new(0);
-    let dir = std::env::temp_dir().join(format!(
-        "dfw-native-misc-{label}-{}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    fs::create_dir_all(&dir).unwrap();
-    dir.canonicalize().unwrap()
+/// A fresh, empty folder (its real path), removed when the guard is dropped.
+fn tmp_dir(label: &str) -> TestDir {
+    TestDir::new(&format!("misc-{label}"))
 }
 
 /// `dfw <args>` in `dir` with a home of its own and nothing of the session that runs the tests.

@@ -13,7 +13,6 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{channel, Receiver};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -23,6 +22,7 @@ use serde_json::{json, Value};
 #[path = "support/product.rs"]
 mod product;
 use layout::rel;
+use product::test_dir::TestDir;
 use product::{fixture, host_id, layout, names, telemetry_wire, wire, word};
 
 use wire::{event, tool};
@@ -66,15 +66,8 @@ fn repo() -> PathBuf {
 }
 
 /// A fresh folder (its real path) whose name is a marker no event may contain.
-fn tmp_dir(label: &str) -> PathBuf {
-    static NEXT: AtomicU32 = AtomicU32::new(0);
-    let dir = std::env::temp_dir().join(format!(
-        "dfw-native-telemetry-{label}-{}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    fs::create_dir_all(&dir).unwrap();
-    dir.canonicalize().unwrap()
+fn tmp_dir(label: &str) -> TestDir {
+    TestDir::new(&format!("telemetry-{label}"))
 }
 
 fn copy_tree(from: &Path, to: &Path) {
@@ -93,16 +86,11 @@ fn copy_tree(from: &Path, to: &Path) {
 /// One machine of a test: a project folder and a dfw home, both removed when it is dropped (a
 /// `doctor` run puts tools of about 200 MB in the home: a stress run would fill the disk).
 struct Machine {
-    base: PathBuf,
+    /// Holds the folder; it is removed when the machine is dropped.
+    _base: TestDir,
     project: PathBuf,
     home: PathBuf,
     env: Vec<(&'static str, String)>,
-}
-
-impl Drop for Machine {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.base);
-    }
 }
 
 struct Ran {
@@ -120,7 +108,7 @@ impl Machine {
         copy_tree(&repo().join("tests/fixtures/penpot/project"), &project);
         Machine {
             home: base.join("home"),
-            base,
+            _base: base,
             project,
             env: Vec::new(),
         }

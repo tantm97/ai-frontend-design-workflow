@@ -17,6 +17,7 @@ use std::process::{Output, Stdio};
 #[path = "support/product.rs"]
 mod product;
 use layout::file;
+use product::test_dir::TestDir;
 use product::{layout, word};
 
 use word::{command, flag, hook_name};
@@ -30,11 +31,8 @@ const DFW: &str = env!("CARGO_BIN_EXE_dfw");
 /// is checked by the command itself.
 const NOT_A_VALUE_FLAG: &str = "json";
 
-fn tmp_dir(label: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("dfw-flags-{label}-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
-    dir.canonicalize().unwrap()
+fn tmp_dir(label: &str) -> TestDir {
+    TestDir::new(&format!("flags-{label}"))
 }
 
 fn run(root: &Path, args: &[&str], stdin: &str) -> Output {
