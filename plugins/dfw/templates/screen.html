@@ -1,6 +1,7 @@
 <!doctype html>
 <!--
   dfw screen skeleton: dfw screen add writes it to design/screens/<screen-id>/<variant-id>.html.
+  - Its frame is the nearest sibling's: the app-shell and page instances with every prop, only for masters the project has.
   - Compose from the design system: <dfw-use c="component" variant="..." id="area.element">...</dfw-use>, icons with <dfw-icon name="...">.
   - This file's <style> does LAYOUT only (grid, flex, gap, padding, width, position). No colors, fonts, borders, shadows, radii.
   - Every meaningful element/instance gets a stable, unique id / data-dfw-id ("area.element", lowercase).
@@ -14,15 +15,12 @@
   <meta name="description" content="One sentence: what this screen is for.">
   <dfw-head></dfw-head>
   <style>
-    .page { display: grid; gap: var(--space-6); padding: var(--space-6) var(--space-8); align-content: start; }
+    .screen-body { display: grid; gap: var(--space-6); padding: var(--space-6) var(--space-8); align-content: start; }
   </style>
 </head>
 <body>
   <dfw-use c="app-shell" current="home" id="shell">
-    <dfw-fill slot="header">
-      <dfw-use c="page-header" title="Screen title" id="screen.header"></dfw-use>
-    </dfw-fill>
-    <div class="page" data-dfw-id="screen.body"></div>
+    <dfw-use c="page" variant="flow" id="screen.page"></dfw-use>
   </dfw-use>
 </body>
 </html>

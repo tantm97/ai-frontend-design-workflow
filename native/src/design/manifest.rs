@@ -88,6 +88,10 @@ pub mod blueprint {
     pub const PRIORITY: &str = "priority";
     pub const NAME: &str = "name";
     pub const CONTENT: &str = "content";
+    /// The shapes of [`REGIONS`] and [`ABOVE_FOLD`], as `dfw lint` shows them.
+    pub const REGIONS_EXAMPLE: &str =
+        r#"[{"name": "results", "content": "matching items, 24 per page", "priority": 1}]"#;
+    pub const ABOVE_FOLD_EXAMPLE: &str = r#"["search box", "first row of results"]"#;
     /// How the screen looks with no, typical and the most data: `{ empty, typical, max }`.
     pub const DATA: &str = "data";
     /// How the screen answers the user's actions.

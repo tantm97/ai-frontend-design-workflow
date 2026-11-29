@@ -2,8 +2,9 @@
 //!
 //! The screen gets an entry in `design/design.json` (after `--after` in its page and in the
 //! screen list, else at the end of the page) and a skeleton file made from the screen template,
-//! framed like its nearest sibling on the page (the `variant` and `current` of the first
-//! neighbour's `app-shell`) and with the nearest blueprint layout pattern. The
+//! framed like its nearest sibling on the page (the instances that hold the sibling's `page`
+//! layout, or its `app-shell`, with every prop, as far as this project has their masters) and
+//! with the nearest blueprint layout pattern. The
 //! screens that lead to it are only named: where a link goes is a design decision, so their files
 //! are left as they are.
 //!
@@ -24,9 +25,11 @@ use crate::core::js::regex::fixed_regex;
 use crate::core::paths::{file, project_paths, rel, resolve_inside, ProjectPaths, SafeName};
 use crate::core::state::{design_lock, field};
 use crate::core::util::{create_first_free, read_json, write_json_inside};
-use crate::design::compose::attr;
+use crate::design::compose::{attr, load_components, Library};
 use crate::design::edit::edit_lock;
-use crate::design::html::{attr_value, escape_text, set_attr, Splice, Token, Tokenizer};
+use crate::design::html::{
+    attr_value, element_at, escape_attr, escape_text, set_attr, Splice, Tag, Token, Tokenizer,
+};
 use crate::design::manifest::{self, blueprint, key, malformed, Manifest};
 
 /// The id of a screen this command adds: it names a folder of `design/screens/`
@@ -48,19 +51,23 @@ mod part {
     pub const C: &str = "c";
     /// The master that frames every screen.
     pub const SHELL: &str = "app-shell";
-    /// The master of the title bar.
-    pub const HEADER: &str = "page-header";
-    /// The navigation item the shell marks as the current one.
-    pub const CURRENT: &str = "current";
+    /// The id every screen gives its shell instance.
+    pub const SHELL_ID: &str = "shell";
+    /// The page layout master, inside the shell.
+    pub const PAGE: &str = "page";
     pub const VARIANT: &str = "variant";
     pub const TITLE: &str = "title";
     pub const HTML: &str = "html";
     pub const LANG: &str = "lang";
-    /// The `data-dfw-id` of the template's page body.
-    pub const BODY_ID: &str = "screen.body";
-    /// The id suffixes of the header and the body of the new screen (`<screen>.header`).
-    pub const HEADER_SUFFIX: &str = "header";
+    pub const BODY: &str = "body";
+    pub const STYLE: &str = "style";
+    /// The class of the body `<div>` of a project without a `page` master (the template's style
+    /// lays it out).
+    pub const BODY_CLASS: &str = "screen-body";
+    /// The id suffix of that body (`<screen>.body`).
     pub const BODY_SUFFIX: &str = "body";
+    /// One level of indentation of the frame.
+    pub const INDENT: &str = "  ";
 }
 
 /// The keys of what `dfw screen add --json` prints.
@@ -71,7 +78,7 @@ pub mod out_key {
     pub const AFTER: &str = "after";
     /// The skeleton file, project-relative.
     pub const FILE: &str = "file";
-    /// The screen whose shell the skeleton copies, or `null`.
+    /// The screen whose frame (shell and page layout) the skeleton copies, or `null`.
     pub const SHELL_FROM: &str = "shellFrom";
     /// The files that need a `data-dfw-goto` to the new screen, project-relative.
     pub const LINK_FROM: &str = "linkFrom";
@@ -175,8 +182,13 @@ pub fn add_screen(root: &Path, new: &NewScreen) -> Result<Added, DfwError> {
             rel::MANIFEST
         )));
     }
-    let (shell, layout) =
+    let (sibling, layout) =
         sibling_frame(&p.design, &m, &neighbours(&on_page, new.after.as_deref()))?;
+    let frame = new_frame(
+        sibling.as_ref().map(|(_, frame)| frame),
+        &load_components(root)?,
+        layout.as_ref().and_then(Value::as_str),
+    );
     let link_from = link_files(&m, &new.from);
     let skeleton = skeleton(
         &crate::assets::template_text(TEMPLATE)?,
@@ -185,7 +197,7 @@ pub fn add_screen(root: &Path, new: &NewScreen) -> Result<Added, DfwError> {
             title: new.title.as_deref().unwrap_or(id.as_str()),
             product: m.get(key::PRODUCT).and_then(Value::as_str),
             lang: m.get(key::LANG).and_then(Value::as_str),
-            shell: shell.as_ref().map(|(_, shell)| shell),
+            frame: &frame,
         },
     );
     let entry = entry(id.as_str(), new, layout);
@@ -211,7 +223,7 @@ pub fn add_screen(root: &Path, new: &NewScreen) -> Result<Added, DfwError> {
         page: new.page.clone(),
         after: new.after.clone(),
         file: shown,
-        shell_from: shell.map(|(from, _)| from),
+        shell_from: sibling.map(|(from, _)| from),
         link_from,
     })
 }
@@ -249,12 +261,12 @@ fn neighbours(on_page: &[String], after: Option<&str>) -> Vec<String> {
     before.chain(on_page.iter().skip(at + 1)).cloned().collect()
 }
 
-/// A shell and the id of the screen it was read from.
-type Framed = (String, Shell);
+/// A frame and the id of the screen it was read from.
+type Framed = (String, Frame);
 
-/// What the new screen takes from its nearest neighbours: the shell of the first one whose first
-/// variant file (read only inside `design/`) has an `app-shell`, with that screen's id, and the
-/// first blueprint layout pattern.
+/// What the new screen takes from its nearest neighbours: the frame of the first one whose first
+/// variant file (read only inside `design/`) has an `app-shell` or a `page` instance, with that
+/// screen's id, and the first blueprint layout pattern.
 fn sibling_frame(
     design: &Path,
     m: &Value,
@@ -275,7 +287,7 @@ fn sibling_frame(
                 .filter(|abs| abs.is_file())
                 .map(|abs| js::read_text(&abs))
                 .transpose()?
-                .and_then(|html| shell_of(&html))
+                .and_then(|html| frame_of(&html))
                 .map(|found| (id.clone(), found));
         }
         if layout.is_none() {
@@ -409,24 +421,159 @@ fn insert_screen(
     screens.insert(at, entry);
 }
 
-/// The `variant` and `current` of the first `app-shell` instance of a screen.
-#[derive(Debug, Clone, Default, PartialEq)]
-struct Shell {
-    variant: Option<String>,
-    current: Option<String>,
+/// One instance of the frame a screen sits in (the shell, the page layout): its master and the
+/// attributes it is written with, each as its source text (`cart="2"`), without its id.
+#[derive(Debug, Clone, PartialEq)]
+struct Link {
+    master: String,
+    attrs: Vec<String>,
 }
 
-fn shell_of(html: &str) -> Option<Shell> {
-    Tokenizer::new(html).find_map(|token| {
-        let Token::Open(tag) = token else { return None };
-        let value = |name: &str| tag.attr(html, name).map(|a| attr_value(html, a));
-        let is_shell = tag.is(html, part::USE)
-            && (value(part::C).or_else(|| value(attr::COMPONENT))).as_deref() == Some(part::SHELL);
-        is_shell.then(|| Shell {
-            variant: value(part::VARIANT).filter(|v| !v.is_empty()),
-            current: value(part::CURRENT).filter(|v| !v.is_empty()),
-        })
-    })
+impl Link {
+    /// An instance of `master` with nothing but `c="<master>"` (and `variant` when given).
+    fn bare(master: &str, variant: Option<&str>) -> Link {
+        let mut attrs = vec![format!("{}=\"{}\"", part::C, escape_attr(master))];
+        if let Some(v) = variant {
+            attrs.push(format!("{}=\"{}\"", part::VARIANT, escape_attr(v)));
+        }
+        Link {
+            master: master.to_string(),
+            attrs,
+        }
+    }
+}
+
+/// The frame of a screen: its instances from the outside in.
+type Frame = Vec<Link>;
+
+/// The master of an instance tag (`c`, else `component`); `None` for any other tag.
+fn master_of(html: &str, tag: &Tag) -> Option<String> {
+    if !tag.is(html, part::USE) {
+        return None;
+    }
+    let value = |name: &str| tag.attr(html, name).map(|a| attr_value(html, a));
+    value(part::C).or_else(|| value(attr::COMPONENT))
+}
+
+/// The frame of a screen file, read with the tokenizer: the `<dfw-use>` instances that hold its
+/// first `page` instance, and that instance (else the ones that hold its first `app-shell`, and
+/// the shell), each with every attribute but its id. `None` when the file has neither.
+fn frame_of(html: &str) -> Option<Frame> {
+    let mut open: Vec<Link> = Vec::new();
+    let mut shell: Option<Frame> = None;
+    for token in Tokenizer::new(html) {
+        match token {
+            Token::Open(tag) => {
+                let Some(master) = master_of(html, &tag) else {
+                    continue;
+                };
+                let attrs = tag
+                    .attrs
+                    .iter()
+                    .filter(|a| {
+                        let name = &html[a.name.clone()];
+                        !name.eq_ignore_ascii_case(attr::ID)
+                            && !name.eq_ignore_ascii_case(attr::DFW_ID)
+                    })
+                    .map(|a| html[a.span.clone()].to_string())
+                    .collect();
+                let link = Link { master, attrs };
+                if link.master == part::PAGE {
+                    open.push(link);
+                    return Some(open);
+                }
+                if link.master == part::SHELL && shell.is_none() {
+                    let mut chain = open.clone();
+                    chain.push(link.clone());
+                    shell = Some(chain);
+                }
+                if !tag.self_closing {
+                    open.push(link);
+                }
+            }
+            Token::Close(tag) if tag.is(html, part::USE) => {
+                open.pop();
+            }
+            _ => {}
+        }
+    }
+    shell
+}
+
+/// The frame of the new screen: the sibling's, without the instances of masters this project
+/// does not have; then the `app-shell` and the `page` layout when the project has those masters
+/// and the frame lacks them (the page in the blueprint `layout` when that is one of its variants).
+fn new_frame(sibling: Option<&Frame>, lib: &Library, layout: Option<&str>) -> Frame {
+    let mut frame: Frame = sibling
+        .into_iter()
+        .flatten()
+        .filter(|l| lib.get(Some(&l.master)).is_some())
+        .cloned()
+        .collect();
+    let has = |frame: &Frame, m: &str| frame.iter().any(|l| l.master == m);
+    if lib.get(Some(part::SHELL)).is_some() && !has(&frame, part::SHELL) {
+        frame.insert(0, Link::bare(part::SHELL, None));
+    }
+    if let Some(page) = lib.get(Some(part::PAGE)) {
+        if !has(&frame, part::PAGE) {
+            let variant = layout.filter(|l| page.variants.iter().any(|v| v == l));
+            frame.push(Link::bare(part::PAGE, variant));
+        }
+    }
+    frame
+}
+
+/// The id of an instance of the frame: `shell` for the app shell (as every screen names it),
+/// `<screen>.<master>` for the others.
+fn link_id(id: &str, master: &str) -> String {
+    if master == part::SHELL {
+        part::SHELL_ID.to_string()
+    } else {
+        [id, master].join(".")
+    }
+}
+
+/// The frame as markup; `indent` is the white space in front of its first line. The innermost
+/// instance is empty; without a `page` instance an empty body `<div>` (laid out by the
+/// template's style) sits inside it.
+fn frame_markup(id: &str, frame: &Frame, indent: &str) -> String {
+    let pad = |depth: usize| format!("{indent}{}", part::INDENT.repeat(depth));
+    let close = format!("</{}>", part::USE);
+    let has_page = frame.iter().any(|l| l.master == part::PAGE);
+    let mut lines: Vec<String> = Vec::new();
+    for (depth, link) in frame.iter().enumerate() {
+        let open = format!(
+            "<{} {} {}=\"{}\">",
+            part::USE,
+            link.attrs.join(" "),
+            attr::ID,
+            link_id(id, &link.master)
+        );
+        let innermost = depth + 1 == frame.len();
+        lines.push(if innermost && has_page {
+            format!("{}{open}{close}", pad(depth))
+        } else {
+            format!("{}{open}", pad(depth))
+        });
+    }
+    if !has_page {
+        lines.push(format!(
+            "{}<div class=\"{}\" {}=\"{}\"></div>",
+            pad(frame.len()),
+            part::BODY_CLASS,
+            attr::DFW_ID,
+            [id, part::BODY_SUFFIX].join(".")
+        ));
+    }
+    let open_left = if has_page {
+        frame.len().saturating_sub(1)
+    } else {
+        frame.len()
+    };
+    for depth in (0..open_left).rev() {
+        lines.push(format!("{}{close}", pad(depth)));
+    }
+    lines.join("\n").trim_start().to_string()
 }
 
 /// What the skeleton is filled with.
@@ -434,23 +581,23 @@ struct Skeleton<'a> {
     title: &'a str,
     product: Option<&'a str>,
     lang: Option<&'a str>,
-    shell: Option<&'a Shell>,
+    frame: &'a Frame,
 }
 
-/// The screen template with the new screen's title, language, ids and its sibling's shell, by
-/// byte splices of the tags found with the tokenizer; every other byte as in the template.
+/// The screen template with the new screen's title, language and frame, by byte splices of the
+/// parts found with the tokenizer; every other byte as in the template. The template's frame
+/// (its first `<dfw-use>` in the body) is replaced by [`Skeleton::frame`], and its style (the
+/// layout of the body `<div>`) is emptied when a `page` instance lays the screen out instead.
 fn skeleton(template: &str, id: &str, s: &Skeleton) -> String {
     let mut splices: Vec<Splice> = Vec::new();
+    let has_page = s.frame.iter().any(|l| l.master == part::PAGE);
+    let mut in_body = false;
     let mut tokens = Tokenizer::new(template);
     while let Some(token) = tokens.next() {
         let Token::Open(tag) = token else { continue };
-        let value = |name: &str| tag.attr(template, name).map(|a| attr_value(template, a));
-        let is_use =
-            |master: &str| tag.is(template, part::USE) && value(part::C).as_deref() == Some(master);
-        let mut sets: Vec<(&str, String)> = Vec::new();
         if tag.is(template, part::HTML) {
             if let Some(lang) = s.lang.filter(|l| !l.is_empty()) {
-                sets.push((part::LANG, lang.to_string()));
+                splices.extend(set_attr(template, &tag, part::LANG, Some(lang)));
             }
         } else if tag.is(template, part::TITLE) {
             if let Some(Token::Text(text)) = tokens.clone().next() {
@@ -463,25 +610,26 @@ fn skeleton(template: &str, id: &str, s: &Skeleton) -> String {
                     text: escape_text(&title),
                 });
             }
-        } else if is_use(part::SHELL) {
-            if let Some(shell) = s.shell {
-                if let Some(current) = &shell.current {
-                    sets.push((part::CURRENT, current.clone()));
-                }
-                if let Some(variant) = &shell.variant {
-                    sets.push((part::VARIANT, variant.clone()));
-                }
+        } else if tag.is(template, part::STYLE) && has_page {
+            if let Some(Token::RawText(css)) = tokens.clone().next() {
+                splices.push(Splice {
+                    range: css,
+                    text: "\n  ".into(),
+                });
             }
-        } else if is_use(part::HEADER) {
-            sets.push((part::TITLE, s.title.to_string()));
-            sets.push((attr::ID, [id, part::HEADER_SUFFIX].join(".")));
-        } else if value(attr::DFW_ID).as_deref() == Some(part::BODY_ID) {
-            sets.push((attr::DFW_ID, [id, part::BODY_SUFFIX].join(".")));
+        } else if tag.is(template, part::BODY) {
+            in_body = true;
+        } else if in_body && tag.is(template, part::USE) {
+            let Some(el) = element_at(template, tag.range.start) else {
+                continue;
+            };
+            let line = template[..el.range.start].rfind('\n').map_or(0, |n| n + 1);
+            splices.push(Splice {
+                range: el.range.clone(),
+                text: frame_markup(id, s.frame, &template[line..el.range.start]),
+            });
+            break;
         }
-        splices.extend(
-            sets.iter()
-                .filter_map(|(name, v)| set_attr(template, &tag, name, Some(v))),
-        );
     }
     // From the end, so each range still points at the bytes it was computed on.
     splices.sort_by_key(|s| std::cmp::Reverse(s.range.start));
@@ -507,7 +655,27 @@ mod tests {
     /// What a refused id says.
     const NOT_VALID: &str = "not valid";
     const EMPTY_PAGE: &str = "<p></p>";
-    const LIST_HTML: &str = "<!doctype html><html><body><dfw-use c=\"app-shell\" variant=\"counter\" current=\"orders\" id=\"shell\"></dfw-use></body></html>";
+    /// A sibling: a shell with every kind of prop around a `split` page, with content.
+    const LIST_HTML: &str = "<!doctype html><html><body><dfw-use c=\"app-shell\" variant=\"counter\" current=\"orders\" cart='2' id=\"shell\"><dfw-use c=\"page\" variant=\"split\" id=\"list.page\"><dfw-use c=\"text\" id=\"list.title\">Orders</dfw-use></dfw-use></dfw-use></body></html>";
+    /// The masters of the test project.
+    const SHELL_MASTER: &str = "<dfw-component name=\"app-shell\" variants=\"main counter\" props=\"current cart=0\"><template><div class=\"shell\"><dfw-slot></dfw-slot></div></template></dfw-component>";
+    const PAGE_MASTER: &str = "<dfw-component name=\"page\" variants=\"task flow split\"><template><div class=\"page\"><dfw-slot></dfw-slot></div></template></dfw-component>";
+    const TEXT_MASTER: &str = "<dfw-component name=\"text\"><template><p class=\"text\"><dfw-slot></dfw-slot></p></template></dfw-component>";
+
+    /// A master file of the test project.
+    fn master(root: &Path, name: &str, text: &str) {
+        write(
+            root,
+            &[rel::COMPONENTS, &[name, HTML_EXT].join(".")].join("/"),
+            text,
+        );
+    }
+
+    /// The `<body>` of a skeleton.
+    fn body(html: &str) -> &str {
+        let start = html.find("<body>").unwrap();
+        &html[start..html.find("</body>").unwrap() + "</body>".len()]
+    }
 
     /// The first variant file of the screen `id`, relative to `design/`.
     fn in_design(id: &str) -> String {
@@ -529,6 +697,9 @@ mod tests {
         let root = test_dir("screen-add");
         write(&root, &in_project(LIST), LIST_HTML);
         write(&root, &in_project(DETAIL), EMPTY_PAGE);
+        master(&root, part::SHELL, SHELL_MASTER);
+        master(&root, part::PAGE, PAGE_MASTER);
+        master(&root, "text", TEXT_MASTER);
         let m = json!({
             "schema": 1, "product": "Shop", "lang": "vi",
             "pages": [{ "id": PAGE, "title": "Orders", "screens": [LIST, DETAIL] }, { "id": OTHER_PAGE, "screens": [] }],
@@ -620,17 +791,103 @@ mod tests {
             html.contains("<title>Review &lt;order&gt; &amp; pay - Shop</title>"),
             "{html}"
         );
-        assert!(
-            html.contains("c=\"app-shell\" current=\"orders\" id=\"shell\" variant=\"counter\""),
-            "{html}"
+        // The sibling's frame with every prop as written, its content left out.
+        assert_eq!(
+            body(&html),
+            "<body>\n  <dfw-use c=\"app-shell\" variant=\"counter\" current=\"orders\" cart='2' id=\"shell\">\n    <dfw-use c=\"page\" variant=\"split\" id=\"order-review.page\"></dfw-use>\n  </dfw-use>\n</body>"
         );
         assert!(
-            html.contains("title=\"Review &lt;order> &amp; pay\" id=\"order-review.header\""),
-            "{html}"
+            html.contains("<style>\n  </style>"),
+            "the page master lays it out: {html}"
         );
-        assert!(html.contains("data-dfw-id=\"order-review.body\""), "{html}");
         // The screens that lead to it are named, not edited.
         assert_eq!(fs::read(&list_file).unwrap(), list_before);
+    }
+
+    #[test]
+    fn the_skeleton_uses_only_masters_of_the_project_and_passes_the_lint() {
+        let root = project();
+        let added = add_screen(&root, &req(REVIEW)).unwrap();
+        let findings =
+            crate::design::lint::lint_design(&root, Some(std::slice::from_ref(&added.file)))
+                .unwrap()
+                .into_iter()
+                .filter(|f| f["file"] == added.file)
+                .collect::<Vec<_>>();
+        assert!(findings.is_empty(), "{findings:?}");
+        // Without a page master: the shell holds a body laid out by the skeleton's own style.
+        let root = project();
+        fs::remove_file(root.join(rel::COMPONENTS).join("page.html")).unwrap();
+        let added = add_screen(&root, &req(REVIEW)).unwrap();
+        let html = fs::read_to_string(root.join(&added.file)).unwrap();
+        assert_eq!(
+            body(&html),
+            "<body>\n  <dfw-use c=\"app-shell\" variant=\"counter\" current=\"orders\" cart='2' id=\"shell\">\n    <div class=\"screen-body\" data-dfw-id=\"order-review.body\"></div>\n  </dfw-use>\n</body>"
+        );
+        assert!(html.contains(".screen-body {"), "{html}");
+        // Without any master: only the body.
+        let root = project();
+        fs::remove_dir_all(root.join(rel::COMPONENTS)).unwrap();
+        let added = add_screen(&root, &req(REVIEW)).unwrap();
+        let html = fs::read_to_string(root.join(&added.file)).unwrap();
+        assert_eq!(
+            body(&html),
+            "<body>\n  <div class=\"screen-body\" data-dfw-id=\"order-review.body\"></div>\n</body>"
+        );
+    }
+
+    #[test]
+    fn a_frame_without_a_sibling_is_the_projects_shell_and_page_in_the_blueprint_layout() {
+        let lib = |names: &[(&str, &str)]| {
+            let mut lib = Library::default();
+            for (name, text) in names {
+                for def in crate::design::compose::parse_component_file(text, name) {
+                    lib.insert(def);
+                }
+            }
+            lib
+        };
+        const PAGE_C: &str = "c=\"page\"";
+        let both = lib(&[("s", SHELL_MASTER), ("p", PAGE_MASTER)]);
+        let masters = |f: &Frame| f.iter().map(|l| l.master.clone()).collect::<Vec<_>>();
+        let none = new_frame(None, &both, Some("task"));
+        assert_eq!(masters(&none), [part::SHELL, part::PAGE]);
+        assert_eq!(none[1].attrs, [PAGE_C, "variant=\"task\""]);
+        // A layout that is no variant of the page master is left to the master's default.
+        assert_eq!(new_frame(None, &both, Some("grid"))[1].attrs, [PAGE_C]);
+        // A sibling's instance of a master the project lacks is dropped; the shell is added.
+        let sibling =
+            frame_of("<dfw-use c=\"frame-x\" id=\"x\"><dfw-use c=\"page\" variant=\"flow\">")
+                .unwrap();
+        assert_eq!(masters(&sibling), ["frame-x", part::PAGE]);
+        let f = new_frame(Some(&sibling), &both, None);
+        assert_eq!(masters(&f), [part::SHELL, part::PAGE]);
+        assert_eq!(f[1].attrs, [PAGE_C, "variant=\"flow\""]);
+        assert!(new_frame(Some(&sibling), &Library::default(), None).is_empty());
+    }
+
+    #[test]
+    fn the_frame_is_read_with_the_tokenizer() {
+        let html = "<!-- <dfw-use c=\"page\" variant=\"old\"> --><dfw-use c='app-shell' current='items' id=\"shell\" data-dfw-id=\"s\"><dfw-use c=\"card\"></dfw-use><div><dfw-use component=\"page\" variant=\"flow\"></dfw-use></div></dfw-use>";
+        let frame = frame_of(html).unwrap();
+        assert_eq!(
+            frame,
+            [
+                Link {
+                    master: part::SHELL.into(),
+                    attrs: vec!["c='app-shell'".into(), "current='items'".into()]
+                },
+                Link {
+                    master: part::PAGE.into(),
+                    attrs: vec!["component=\"page\"".into(), "variant=\"flow\"".into()]
+                }
+            ]
+        );
+        // A shell without a page.
+        let frame =
+            frame_of("<dfw-use c=\"app-shell\" variant=\"focus\"><p></p></dfw-use>").unwrap();
+        assert_eq!(frame.len(), 1);
+        assert_eq!(frame_of(EMPTY_PAGE), None);
     }
 
     #[test]
@@ -764,18 +1021,5 @@ mod tests {
         assert_eq!(neighbours(&page, Some("b")), ["b", "a", "c", "d"]);
         assert_eq!(neighbours(&page, None), ["d", "c", "b", "a"]);
         assert!(neighbours(&[], None).is_empty());
-    }
-
-    #[test]
-    fn the_shell_is_read_with_the_tokenizer() {
-        let html = "<!-- <dfw-use c=\"app-shell\" variant=\"old\"> --><dfw-use c='app-shell' current='items'>";
-        assert_eq!(
-            shell_of(html),
-            Some(Shell {
-                variant: None,
-                current: Some("items".into())
-            })
-        );
-        assert_eq!(shell_of(EMPTY_PAGE), None);
     }
 }

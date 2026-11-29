@@ -82,7 +82,7 @@ fn report(a: &Added) -> String {
         format!("  {}: screen entry and the page's screens", rel::MANIFEST),
     ];
     lines.push(match &a.shell_from {
-        Some(sibling) => format!("  {}: skeleton, app-shell as in \"{sibling}\"", a.file),
+        Some(sibling) => format!("  {}: skeleton, framed as \"{sibling}\"", a.file),
         None => format!("  {}: skeleton", a.file),
     });
     for f in &a.link_from {

@@ -46,6 +46,19 @@ pub fn describe_parts(def: &ComponentDef) -> Result<Parts, DfwError> {
     describe_text(&def.description, &names)
 }
 
+/// True when `name=` (no space around `=`) at `at` follows a word in the middle of a sentence:
+/// "Screens pass current=shop|about|cart." shows how a screen writes the prop, it does not say
+/// what the prop means. "current = the active item", "Sizes: sm = compact" and a sentence that
+/// starts with "body=flush puts ..." still give a meaning.
+fn is_usage(text: &str, at: usize, name_eq: &str) -> bool {
+    let follows_word = text[at..].starts_with(js::is_space)
+        && text[..at]
+            .chars()
+            .next_back()
+            .is_some_and(char::is_alphanumeric);
+    follows_word && !name_eq.contains(js::is_space)
+}
+
 /// The first match of `([\s;.(])<name>\s*=\s*((?:\([^)]*\)|[^;.()]|\.(?=\S))+)[;.]?` in
 /// `text` (`head` is the part up to the value): the whole match, the leading character and the
 /// value. A dot inside a value (`1.5rem`) does not end it. The value is scanned by hand because
@@ -58,6 +71,10 @@ fn find_meaning(
     let mut from = 0;
     while let Some(m) = head.captures_at(text, from) {
         let (whole, lead) = (m.get(0)?, m.get(1)?);
+        if is_usage(text, whole.start(), &text[lead.end()..whole.end()]) {
+            from = lead.end();
+            continue;
+        }
         let start = whole.end();
         let mut at = start;
         loop {

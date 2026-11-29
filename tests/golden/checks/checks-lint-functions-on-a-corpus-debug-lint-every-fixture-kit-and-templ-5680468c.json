@@ -148,7 +148,7 @@
     "[{\"level\":\"warn\",\"rule\":\"state-undesigned\",\"file\":\"design/screens/hostile/a.html\",\"line\":1,\"source\":\"dfw\",\"message\":\"Screen \\\"hostile\\\" shows state Empty but nothing in it changes for it: the Studio does not draw those frames (they would repeat the default screen). Design each one (a .when-<state> block, e.g. a skeleton for loading, a message with an action for empty, what went wrong and how to recover for error), or remove it from the screen's \\\"states\\\" (a screen without its own \\\"states\\\" inherits the ones at the top of design.json).\"}]",
     "[]",
     "[{\"level\":\"error\",\"rule\":\"component-missing\",\"file\":\"design/system/components/screen.html\",\"line\":1,\"message\":\"Component file has no <dfw-component name=\\\"...\\\"> element.\",\"source\":\"dfw\"},{\"level\":\"error\",\"rule\":\"component-template\",\"file\":\"design/system/components/screen.html\",\"line\":1,\"message\":\"Component has no <template>.\",\"source\":\"dfw\"}]",
-    "[{\"level\":\"warn\",\"rule\":\"page-layout\",\"file\":\"design/screens/hostile/a.html\",\"line\":1,\"message\":\"Screen does not use the page layout master (<dfw-use c=\\\"page\\\" variant=\\\"task|flow|split\\\">): paddings, widths and overflow behaviour will drift from other screens.\",\"source\":\"dfw\"}]",
+    "[]",
     "[]",
     "[]"
   ]

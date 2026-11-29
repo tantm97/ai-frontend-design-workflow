@@ -10,7 +10,9 @@ use crate::core::js;
 use crate::core::level::Level;
 use crate::core::paths::{project_paths, rel};
 use crate::core::util::read_json;
-use crate::design::manifest::{items_checked as list, key, not_null as item, Manifest, Screen};
+use crate::design::manifest::{
+    blueprint as plan, items_checked as list, key, not_null as item, Manifest, Screen,
+};
 
 /// `Set.prototype.has` for values read from JSON: text, numbers, booleans and null are equal
 /// by value, an object or an array only to itself (so never to another entry).
@@ -111,7 +113,48 @@ fn check_blueprints(screens: &[Value], out: &mut Vec<Value>) {
                 );
             }
         }
+        if let Some(message) = blueprint_shape(blueprint) {
+            add(
+                out,
+                Level::Warn,
+                "blueprint",
+                format!("Screen \"{}\" blueprint: {message}", id(screen)),
+            );
+        }
     }
+}
+
+/// What is wrong with the shape of a blueprint's `regions` and `aboveFold`, with the shape to
+/// write: `regions` a list of `{ name, content, priority }`, `aboveFold` a list of texts.
+fn blueprint_shape(blueprint: &Value) -> Option<String> {
+    let regions = blueprint.get(plan::REGIONS).filter(|v| !v.is_null());
+    let bad_region = |r: &Value| {
+        r.get(plan::NAME).and_then(Value::as_str).is_none()
+            || r.get(plan::CONTENT)
+                .is_some_and(|c| !c.is_string() && !c.is_null())
+            || r.get(plan::PRIORITY)
+                .is_some_and(|p| !p.is_number() && !p.is_null())
+    };
+    let regions_wrong = match regions {
+        None => false,
+        Some(Value::Array(list)) => list.iter().any(bad_region),
+        Some(_) => true,
+    };
+    if regions_wrong {
+        return Some(format!("\"{}\" is a list of {{\"{}\", \"{}\", \"{}\"}} objects, a text name each, for example {}.", plan::REGIONS, plan::NAME, plan::CONTENT, plan::PRIORITY, plan::REGIONS_EXAMPLE));
+    }
+    let fold_wrong = match blueprint.get(plan::ABOVE_FOLD).filter(|v| !v.is_null()) {
+        None => false,
+        Some(Value::Array(list)) => list.iter().any(|v| !v.is_string()),
+        Some(_) => true,
+    };
+    fold_wrong.then(|| {
+        format!(
+            "\"{}\" is a list of texts, for example {}.",
+            plan::ABOVE_FOLD,
+            plan::ABOVE_FOLD_EXAMPLE
+        )
+    })
 }
 
 /// Every screen a page lists is a screen of the manifest.
@@ -233,4 +276,45 @@ fn check_variants(design: &Path, screen: &Value, out: &mut Vec<Value>) -> Result
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    /// The blueprint findings of one screen with `blueprint`.
+    fn shape(blueprint: Value) -> Vec<String> {
+        let mut out = Vec::new();
+        check_blueprints(&[json!({ "id": "s", "blueprint": blueprint })], &mut out);
+        out.iter()
+            .map(|f| js::to_string(f.get("message")))
+            .filter(|m| !m.contains("is missing"))
+            .collect()
+    }
+
+    #[test]
+    fn a_blueprint_of_the_wrong_shape_says_the_shape_to_write() {
+        const QUERY: &str = "query";
+        const RESULTS: &str = "results";
+        let good = json!({ "regions": [{ "name": QUERY, "priority": 1 }, { "name": RESULTS, "content": "items", "priority": 2 }], "aboveFold": [QUERY] });
+        assert!(shape(good).is_empty());
+        assert!(shape(json!({ "goal": "g" })).is_empty(), "no regions yet");
+        for regions in [
+            json!([QUERY, RESULTS]),
+            json!(QUERY),
+            json!([{ "content": "no name" }]),
+            json!([{ "name": "q", "content": ["a"] }]),
+            json!([{ "name": "q", "priority": "1" }]),
+        ] {
+            let found = shape(json!({ "regions": regions }));
+            assert_eq!(found.len(), 1, "{regions}: {found:?}");
+            assert!(found[0].contains(plan::REGIONS_EXAMPLE), "{}", found[0]);
+        }
+        for fold in [json!([{ "name": QUERY }]), json!(QUERY)] {
+            let found = shape(json!({ "aboveFold": fold }));
+            assert_eq!(found.len(), 1, "{fold}: {found:?}");
+            assert!(found[0].contains(plan::ABOVE_FOLD_EXAMPLE), "{}", found[0]);
+        }
+    }
 }

@@ -152,6 +152,30 @@ fn a_dot_inside_a_meaning_does_not_end_it() {
     assert_eq!(p.meaning, [pair("md", "f(x. y) z..w end")]);
 }
 
+/// design system page: `prop=value` after a word shows how a screen writes the prop; the
+/// sentence stays a rule whole
+#[test]
+fn a_prop_written_inside_a_sentence_is_no_meaning() {
+    const CURRENT: &str = "current";
+    const CART: &str = "cart";
+    const ACTIVE: &str = "the active item";
+    let names = [CURRENT, CART];
+    let p = describe_text("The frame. Screens pass current=home|about|cart.", &names).unwrap();
+    assert!(p.meaning.is_empty(), "{:?}", p.meaning);
+    assert_eq!(p.notes, ["Screens pass current=home|about|cart."]);
+    // At the start of a sentence, with spaces around "=", or after ":" it is a meaning.
+    let pair = |k: &str, v: &str| (k.to_string(), v.to_string());
+    let p = describe_text("Nav link. current=page marks the active item.", &names).unwrap();
+    assert_eq!(p.meaning, [pair(CURRENT, "page marks the active item")]);
+    let p = describe_text("Frame. Screens pass current = the active item.", &names).unwrap();
+    assert_eq!(p.meaning, [pair(CURRENT, ACTIVE)]);
+    let p = describe_text("Frame. Props: cart=line count.", &names).unwrap();
+    assert_eq!(p.meaning, [pair(CART, "line count")]);
+    // A later meaning of the same name is still found.
+    let p = describe_text("Frame. Pass current=x. current = the active item.", &names).unwrap();
+    assert_eq!(p.meaning, [pair(CURRENT, ACTIVE)]);
+}
+
 /// design system page: components are documented in rows, in three text sizes
 #[test]
 fn components_in_rows() {

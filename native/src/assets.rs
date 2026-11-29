@@ -222,7 +222,7 @@ pub fn manifest() -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::paths::{file, in_design};
+    use crate::core::paths::{file, in_design, rel};
 
     #[test]
     fn the_browser_files_are_embedded() {
@@ -248,6 +248,16 @@ mod tests {
         assert!(dest.join(file::MANIFEST).is_file());
         assert!(dest.join(in_design::TOKENS_JSON).is_file());
         assert!(dest.join("screens/.gitkeep").is_file());
+        // Masters live in system/components; no other components folder is made.
+        assert!(!dest.join(file::COMPONENTS).exists());
+        // The product's language has one home: design.json "lang", not the brief.
+        let lang = crate::design::manifest::key::LANG;
+        let read = |f: &str| -> serde_json::Value {
+            serde_json::from_str(&std::fs::read_to_string(dest.join(f)).unwrap()).unwrap()
+        };
+        let brief = read(rel::inside(rel::DESIGN, rel::BRIEF).unwrap());
+        assert!(brief["constraints"].get(lang).is_none(), "{brief}");
+        assert!(read(file::MANIFEST)[lang].is_string());
     }
 
     #[test]
