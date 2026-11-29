@@ -742,6 +742,13 @@ try {
   const budget = await page.evaluate(() => window.__dfwStudio.liveBudget);
   assert.ok((await liveDocs()) > 3, 'the small fixture keeps every frame under the default budget');
   await page.evaluate(() => (window.__dfwStudio.liveBudget = 3));
+  // All pages kept the documents of its last visit, and fitted every frame there is near: a near
+  // frame is never unloaded. Switch once the budget has freed the hidden pages' documents first.
+  await page.waitForFunction(
+    () => document.querySelectorAll('.world iframe').length <= 3 || !document.querySelector('.page-canvas[hidden] iframe'),
+    null,
+    { timeout: 8000 },
+  );
   await page.click('#page-list button[data-page="__all"]');
   await page.keyboard.press('Shift+1');
   await page.waitForFunction(() => document.querySelectorAll('.world iframe').length <= 3, null, { timeout: 8000 });

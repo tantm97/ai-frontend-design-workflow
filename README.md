@@ -100,7 +100,7 @@ Open Claude Code or GitHub Copilot CLI in a project and ask, for example:
 
 dfw asks your communication language once per session (artifacts stay in English), detects whether the project is new or existing, and walks the phases. Modes: `new`, `existing`, `design-only`, `implement` (approved design), `refine`, `quick`, `review`, `skills`.
 
-Review loop: the agent starts the Studio (`dfw studio start`, default http://127.0.0.1:4600), writes its link in the reply (after the design system step also the Design System page, `http://127.0.0.1:4600/?page=system`) and listens for your comments. `dfw studio status` prints both links again.
+Review loop: the agent starts the Studio (`dfw studio start`, default http://127.0.0.1:4600), writes its link in the reply (after the design system step also the Design System page, `http://127.0.0.1:4600/?page=system`) and listens for your comments. `dfw studio status` prints both links again. `start`, `status` and `stop` act only on a Studio that serves this project folder, so a copied project (with the original's `.dfw/studio.json`) starts its own.
 
 | In the Studio | How |
 |---|---|

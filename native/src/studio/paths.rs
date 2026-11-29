@@ -24,7 +24,8 @@ pub const STATIC: &str = "/__dfw/static/";
 pub const SHOTS: &str = "/__dfw/shots/";
 /// The Penpot bridge (`/__dfw/penpot/<file>`).
 pub const PENPOT: &str = "/__dfw/penpot/";
-/// Answers `{"dfw":"studio"}`: how `dfw studio start` knows the server is up.
+/// Answers `{"dfw":"studio","root":"<project>"}`: how `dfw studio start` knows the server is up
+/// and serves this project.
 pub const PING: &str = "/__dfw/api/ping";
 /// The review proxy's own ping.
 pub const LIVE: &str = "/__dfw/api/live";

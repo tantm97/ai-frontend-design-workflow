@@ -64,4 +64,6 @@ pub mod file {
     pub const ID: &str = "id";
     /// Marks that the one-time notice was printed.
     pub const NOTICE: &str = "notice";
+    /// Its modification time is the last time a flush was started.
+    pub const LAST_FLUSH: &str = "last-flush";
 }

@@ -40,10 +40,23 @@ use crate::workflow::state::{load_state, summarize};
 /// Largest request body the Studio reads (edits, comments and Penpot changes are far smaller).
 const MAX_BODY: usize = 64 * 1024 * 1024;
 
+/// The answer to a ping, `{ dfw: "studio", root }`: what `dfw studio start` waits for, and how
+/// it tells this project's Studio from another one on the port `.dfw/studio.json` names.
+pub mod ping {
+    pub const DFW: &str = "dfw";
+    /// The value of [`DFW`].
+    pub const STUDIO: &str = "studio";
+    /// The project folder the Studio serves, as it was started with.
+    pub const ROOT: &str = "root";
+}
+
+/// The answer to a ping for the Studio of `root`.
+fn ping_answer(root: &Path) -> Value {
+    json!({ (ping::DFW): ping::STUDIO, (ping::ROOT): root.display().to_string() })
+}
+
 /// The keys of the Studio API bodies the route table reads and answers itself.
 mod key {
-    /// The answer to a ping: `{ dfw: "studio" }`, what `dfw studio start` waits for.
-    pub const DFW: &str = "dfw";
     /// The answer of the state route: `{ state, summary, session }`.
     pub const STATE: &str = "state";
     pub const SUMMARY: &str = "summary";
@@ -215,7 +228,7 @@ impl Studio {
         let root = self.root.as_path();
         // Readiness for `dfw studio start`: answers whatever state design/ is in.
         if p == paths::PING {
-            return Ok(Response::ok(&json!({ (key::DFW): "studio" })));
+            return Ok(Response::ok(&ping_answer(root)));
         }
         if p == paths::ROOT || p == paths::INDEX {
             return Ok(asset("app.html", HTML).unwrap_or_else(Response::not_found));

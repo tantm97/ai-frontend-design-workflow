@@ -130,7 +130,7 @@ fn studio_start_with_a_broken_design_json_can_be_stopped() {
         Some(500),
         "the broken file is reported by its route"
     );
-    let (code, stdout, _) = cli(&root, &[command::STUDIO, "stop"]);
+    let (code, stdout, _) = cli(&root, &[command::STUDIO, sub::STOP]);
     assert_eq!((code, stdout.trim()), (0, "studio stopped"));
     let end = Instant::now() + Duration::from_secs(5);
     while status_of(port, PING).is_some() && Instant::now() < end {
@@ -138,4 +138,90 @@ fn studio_start_with_a_broken_design_json_can_be_stopped() {
     }
     assert_eq!(status_of(port, PING), None, "the server is gone");
     let _ = fs::remove_dir_all(&root);
+}
+
+fn copy_dir(from: &Path, to: &Path) {
+    fs::create_dir_all(to).unwrap();
+    for entry in fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let target = to.join(entry.file_name());
+        if entry.file_type().unwrap().is_dir() {
+            copy_dir(&entry.path(), &target);
+        } else {
+            fs::copy(entry.path(), target).unwrap();
+        }
+    }
+}
+
+/// Until nothing answers the ping on `port`, at most 5 s.
+fn wait_gone(port: u16) {
+    let end = Instant::now() + Duration::from_secs(5);
+    while status_of(port, PING).is_some() && Instant::now() < end {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// How `studio start` and `studio status` begin for a Studio of this project.
+const RUNNING: &str = "studio running: ";
+
+/// Stops the Studio of each project when the test ends, also when it fails.
+struct StopOnDrop(Vec<PathBuf>);
+
+impl Drop for StopOnDrop {
+    fn drop(&mut self) {
+        for root in &self.0 {
+            cli(root, &[command::STUDIO, sub::STOP]);
+        }
+    }
+}
+
+/// A copy of a project (`cp -R`) carries the original's `.dfw/studio.json`: the copy does not
+/// take the original's Studio for its own. status says not running, start starts a Studio for
+/// the copy, stop leaves the original's Studio alone.
+#[test]
+fn a_copied_project_does_not_trust_the_copied_studio_json() {
+    let dir = std::env::temp_dir().join(format!("dfw-native-studio-copy-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    let original = dir.join("original");
+    fs::create_dir_all(original.join(rel::screen(SCREEN))).unwrap();
+    let original = original.canonicalize().unwrap();
+    fs::write(original.join(rel::screen(SCREEN_PAGE)), "<p>a</p>").unwrap();
+    let port = free_port();
+    let at_port = ["--port".to_string(), port.to_string()];
+    let start = |root: &Path| {
+        let args = [command::STUDIO, sub::START, &at_port[0], &at_port[1]];
+        let (code, stdout, stderr) = cli(root, &args);
+        assert_eq!(code, 0, "{stdout}{stderr}");
+        stdout
+    };
+    start(&original);
+    let copy = dir.join("copy");
+    copy_dir(&original, &copy);
+    let copy = copy.canonicalize().unwrap();
+    let _stop = StopOnDrop(vec![copy.clone(), original.clone()]);
+    assert!(copy.join(rel::join(rel::DFW, file::STUDIO)).exists());
+
+    let (_, stdout, _) = cli(&copy, &[command::STUDIO, sub::STATUS]);
+    assert_eq!(stdout.trim(), "studio not running");
+    let stdout = start(&copy);
+    assert!(stdout.starts_with(RUNNING), "{stdout}");
+    assert!(
+        !stdout.contains(&format!(":{port}/")),
+        "the copy's Studio has its own port: {stdout}"
+    );
+    let (_, stdout, _) = cli(&copy, &[command::STUDIO, sub::START]);
+    assert!(stdout.starts_with("studio already running: "), "{stdout}");
+
+    let (code, _, _) = cli(&copy, &[command::STUDIO, sub::STOP]);
+    assert_eq!(code, 0);
+    assert_eq!(
+        status_of(port, PING),
+        Some(200),
+        "the original's Studio still runs"
+    );
+    let (_, stdout, _) = cli(&original, &[command::STUDIO, sub::STATUS]);
+    assert!(stdout.starts_with(RUNNING), "{stdout}");
+    cli(&original, &[command::STUDIO, sub::STOP]);
+    wait_gone(port);
+    let _ = fs::remove_dir_all(&dir);
 }

@@ -20,6 +20,8 @@ use crate::core::paths::{file, project_paths, rel};
 use crate::core::util::{
     create_first_free, iso_from_millis, now_iso, read_json, to_json_pretty, write_json_inside,
 };
+use crate::design::edit::{id_offset, master_line};
+use crate::design::html::line_of;
 use crate::review::status::{self, by, field, Status};
 use crate::workflow::state::field as state_key;
 use regex::Regex;
@@ -293,9 +295,11 @@ pub fn safe_design_file(f: &str) -> bool {
         && !f.split(['/', '\\']).any(|p| p == "..")
 }
 
-/// `locateSource(root, designFile, dfwId)`: `design/<file>:<line>` of `data-dfw-id="<id>"` in a
-/// design file, for source mapping; the file alone when the id is not in it; `None` when the
-/// file does not exist or its name is not a safe design file name.
+/// `locateSource(root, designFile, dfwId)`: `design/<file>:<line>` of the element with this id in
+/// a design file (`data-dfw-id="<id>"`, or the `<dfw-use>`/`<dfw-icon>` with `id="<id>"`), for
+/// source mapping; the master's `file:line` when a component template declares the id instead;
+/// the file alone when the id is in neither; `None` when the file does not exist or its name is
+/// not a safe design file name.
 pub fn locate_source(
     root: &Path,
     design_file: Option<&str>,
@@ -308,11 +312,15 @@ pub fn locate_source(
     if !abs.exists() {
         return Ok(None);
     }
-    let text = String::from_utf8_lossy(&fs::read(&abs)?).into_owned();
     if let Some(id) = dfw_id.filter(|id| !id.is_empty()) {
-        if let Some(i) = text.find(&format!("data-dfw-id=\"{id}\"")) {
-            let line = text[..i].matches('\n').count() + 1;
+        let text = String::from_utf8_lossy(&fs::read(&abs)?).into_owned();
+        if let Some(at) = id_offset(&text, id) {
+            let line = line_of(&text, at);
             return Ok(Some(format!("{}:{line}", rel::design(design_file))));
+        }
+        // A master that cannot be read gives no line; the comment is still kept.
+        if let Ok(Some((master, line))) = master_line(root, id) {
+            return Ok(Some(format!("{master}:{line}")));
         }
     }
     Ok(Some(rel::design(design_file)))
@@ -703,6 +711,29 @@ mod tests {
             None
         );
         assert_eq!(locate_source(&root, None, Some("x")).unwrap(), None);
+    }
+
+    /// A Studio comment on an instance (`<dfw-use id>`), an icon, or an element a master builds
+    /// carries a line: the screen's line of the instance, else the master's line of the element.
+    #[test]
+    fn comment_source_line_finds_instances_icons_and_master_elements() {
+        const SHELL: &str = "shell.html";
+        let page = rel::screen(&index_page(SCREEN));
+        let root = test_dir("locate-source-instances");
+        fs::create_dir_all(root.join(rel::screen(SCREEN))).unwrap();
+        fs::create_dir_all(root.join(rel::COMPONENTS)).unwrap();
+        let text = "<body>\n<!-- <dfw-use c=\"text\" id=\"s.title\"></dfw-use> -->\n<dfw-use c=\"shell\" id=\"s.shell\">\n  <dfw-use c=\"text\" as=\"h1\" id=\"s.title\">T</dfw-use>\n  <dfw-icon name=\"leaf\" id=\"s.icon\"></dfw-icon>\n</dfw-use>\n</body>";
+        fs::write(root.join(&page), text).unwrap();
+        let master = "<dfw-component name=\"other\">\n<template><p>x</p></template>\n<dfw-examples><p data-dfw-id=\"shell.nav\"></p></dfw-examples>\n</dfw-component>\n<dfw-component name=\"shell\">\n<template>\n<div>\n<nav data-dfw-id=\"shell.nav\">N</nav><dfw-slot></dfw-slot></div>\n</template>\n</dfw-component>";
+        fs::write(root.join(rel::component(SHELL)), master).unwrap();
+        let file = rel::inside(rel::DESIGN, &page);
+        let at = |id: &str| locate_source(&root, file, Some(id)).unwrap().unwrap();
+        assert_eq!(at("s.title"), format!("{page}:4"));
+        assert_eq!(at("s.icon"), format!("{page}:5"));
+        // The master whose template declares the id, at the line of its element (an example of
+        // an earlier master in the same file does not count).
+        assert_eq!(at("shell.nav"), format!("{}:8", rel::component(SHELL)));
+        assert_eq!(at("s.none"), page);
     }
 
     #[test]

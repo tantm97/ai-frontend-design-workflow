@@ -24,7 +24,7 @@ pub const FLUSH_EVERY: Duration = Duration::from_secs(60);
 const SPOOL: &str = super::wire::file::SPOOL;
 const ID: &str = super::wire::file::ID;
 const NOTICE: &str = super::wire::file::NOTICE;
-const STAMP: &str = "last-flush";
+const STAMP: &str = super::wire::file::LAST_FLUSH;
 const LOCK: &str = ".lock";
 const FLUSHING: &str = ".flushing";
 

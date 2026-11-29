@@ -62,8 +62,8 @@ Design workspace
 Feedback (contract: schemas/feedback.schema.json)
   dfw comments [list] [--status open|fixed|...|active] [--json]
   dfw comments show <id>
-  dfw comments ack <id> [--message <m>]
-  dfw comments fixed <id> --message <what changed> [--evidence <file>]   (--evidence: a screenshot that shows the fix)
+  dfw comments ack <id> [--message <m>] [--json]   One line: id, status, next step (--json: the comment)
+  dfw comments fixed <id> --message <what changed> [--evidence <file>] [--json]   (--evidence: a screenshot that shows the fix)
   dfw comments reply <id> --message <m>
   dfw comments dismiss <id> --message <why>     (only when the user agreed)
   dfw comments resolve <id> --by user           (only when the user confirmed)

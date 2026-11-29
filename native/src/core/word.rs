@@ -90,6 +90,7 @@ pub mod sub {
     pub const PLUGIN: &str = "plugin";
     pub const EXTRACT: &str = "extract";
     pub const START: &str = "start";
+    pub const STOP: &str = "stop";
     pub const INVENTORY: &str = "inventory";
     pub const STATUS: &str = super::command::STATUS;
     pub const INIT: &str = super::command::INIT;

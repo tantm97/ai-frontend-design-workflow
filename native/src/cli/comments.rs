@@ -33,6 +33,25 @@ fn print_json(value: &Value) -> Result<i32, DfwError> {
     Ok(0)
 }
 
+/// What `ack` prints after the id and status (without `--json`).
+const ACK_NEXT: &str =
+    "Next: make the change, then dfw comments fixed <id> --message \"<what changed>\".";
+/// What `fixed` prints after the id and status (without `--json`).
+const FIXED_NEXT: &str =
+    "Next: the user verifies the fix and resolves it; do not resolve it yourself.";
+
+/// One line for a status change: `<id> <status>. <next step>` (the id put into `next`), or the
+/// whole comment with `--json`.
+fn print_change(ctx: &Ctx, comment: &Value, next: &str) -> Result<i32, DfwError> {
+    if ctx.args.truthy(flag_key::JSON) {
+        return print_json(comment);
+    }
+    let id = js::to_string(comment.get(field::ID));
+    let status = js::to_string(comment.get(field::STATUS));
+    out(&format!("{id} {status}. {}", next.replace("<id>", &id)));
+    Ok(0)
+}
+
 fn comments(ctx: &Ctx) -> Result<i32, DfwError> {
     let a = &ctx.args;
     let root = ctx.root();
@@ -65,17 +84,23 @@ fn comments(ctx: &Ctx) -> Result<i32, DfwError> {
                 ))),
             }
         }
-        "ack" => change(Update {
-            status: to(Status::Acknowledged.as_str()),
-            message: msg,
-            ..Update::default()
-        }),
-        "fixed" => change(Update {
-            status: to(Status::Fixed.as_str()),
-            message: msg,
-            evidence: arg_truthy(a, "evidence"),
-            ..Update::default()
-        }),
+        "ack" => {
+            let update = Update {
+                status: to(Status::Acknowledged.as_str()),
+                message: msg,
+                ..Update::default()
+            };
+            print_change(ctx, &update_comment(&root, id, &update)?, ACK_NEXT)
+        }
+        "fixed" => {
+            let update = Update {
+                status: to(Status::Fixed.as_str()),
+                message: msg,
+                evidence: arg_truthy(a, "evidence"),
+                ..Update::default()
+            };
+            print_change(ctx, &update_comment(&root, id, &update)?, FIXED_NEXT)
+        }
         "reply" => match msg {
             None => Err(DfwError::new("--message is required.")),
             message => change(Update {
