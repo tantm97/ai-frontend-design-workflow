@@ -5,7 +5,7 @@
       "status": 200,
       "type": "application/json; charset=utf-8",
       "cache": "no-store",
-      "body": "{\"target\":\"http://localhost:<app>\",\"url\":\"http://localhost:<port>/\",\"shots\":false,\"shortcut\":\"alt+c\"}",
+      "body": "{\"target\":\"http://localhost:<app>\",\"url\":\"http://localhost:<port>/\",\"shots\":false,\"shortcut\":\"alt+c\",\"root\":\"<root>\"}",
       "content-security-policy": null,
       "content-security-policy-report-only": null,
       "etag": null,

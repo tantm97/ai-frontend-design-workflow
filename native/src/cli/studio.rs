@@ -19,7 +19,7 @@ use crate::core::process::{is_alive, kill, spawn_detached, Pid};
 use crate::core::util::{ensure_inside, now_iso, out, read_json, write_json_inside, Args};
 use crate::design::pages::system_link;
 use crate::studio::live_proxy::{
-    assert_local_target, configured_shortcut, start_live_server, LiveOptions,
+    assert_local_target, configured_shortcut, live_info, start_live_server, LiveOptions,
 };
 use crate::studio::paths;
 use crate::studio::server::{self, ping};
@@ -129,7 +129,7 @@ fn studio(ctx: &Ctx) -> Result<i32, DfwError> {
     let info = read_json(&p.studio, Some(Value::Null))?;
     // A copied project brings the original's studio.json: only a Studio that answers for this
     // folder is "running" here, and only that one is stopped.
-    let alive = serves_project(&info, &root);
+    let alive = serves_project(&info, &root, paths::PING, studio_root);
     let text = |k: &str| crate::core::js::to_string(info.get(k));
     match sub {
         sub::STATUS => {
@@ -215,9 +215,21 @@ fn studio_root(body: &str) -> Option<PathBuf> {
     Some(PathBuf::from(answer.get(ping::ROOT)?.as_str()?))
 }
 
-/// The Studio `.dfw/studio.json` names is alive and serves `root` (by real path), not the
-/// project this one was copied from or a program that got the pid or the port since.
-fn serves_project(info: &Value, root: &Path) -> bool {
+/// The project folder a review proxy's live answer names; `None` for anything but a proxy.
+fn review_root(body: &str) -> Option<PathBuf> {
+    let answer: Value = serde_json::from_str(body).ok()?;
+    Some(PathBuf::from(answer.get(live_info::ROOT)?.as_str()?))
+}
+
+/// The server a record (`.dfw/studio.json`, `.dfw/review.json`) names is alive and its ping
+/// (`route`, read by `served_root`) names `root` by real path: not the project this one was
+/// copied from, nor a program that got the pid or the port since.
+fn serves_project(
+    info: &Value,
+    root: &Path,
+    route: &str,
+    served_root: fn(&str) -> Option<PathBuf>,
+) -> bool {
     let alive = js::truthy(info) && Pid::of(info.get(record::PID)).is_some_and(is_alive);
     let port = info
         .get(record::PORT)
@@ -226,9 +238,9 @@ fn serves_project(info: &Value, root: &Path) -> bool {
     let Some(port) = port.filter(|_| alive) else {
         return false;
     };
-    get(port, paths::PING)
+    get(port, route)
         .filter(|(code, _)| (200..300).contains(code))
-        .and_then(|(_, body)| studio_root(&body))
+        .and_then(|(_, body)| served_root(&body))
         .is_some_and(|served| same_place(root, &served))
 }
 
@@ -243,6 +255,25 @@ fn shortcut_flag(a: &Args) -> Option<String> {
     a.text("shortcut").map(str::to_string)
 }
 
+/// The comment-mode key after the "Comment" button in the `review start` line: ` (or
+/// Alt/Option+C)`, empty for `off`.
+fn shortcut_hint(shortcut: &str) -> String {
+    if shortcut == "off" {
+        return String::new();
+    }
+    let label: Vec<String> = shortcut
+        .split('+')
+        .map(|k| match k {
+            "alt" => "Alt/Option".into(),
+            "meta" => "Cmd/Meta".into(),
+            "ctrl" => "Ctrl".into(),
+            "shift" => "Shift".into(),
+            other => other.to_uppercase(),
+        })
+        .collect();
+    format!(" (or {})", label.join("+"))
+}
+
 /// `dfw review start --url <dev server> [--port <n>] [--shortcut <combo>] [--no-shots] | stop | status`.
 fn review(ctx: &Ctx) -> Result<i32, DfwError> {
     let a = &ctx.args;
@@ -251,7 +282,9 @@ fn review(ctx: &Ctx) -> Result<i32, DfwError> {
     let file = p.dfw.join(file::REVIEW);
     let sub = a.pos(1).filter(|s| !s.is_empty()).unwrap_or(sub::STATUS);
     let info = read_json(&file, Some(Value::Null))?;
-    let running = js::truthy(&info) && Pid::of(info.get(record::PID)).is_some_and(is_alive);
+    // A copied project brings the original's review.json: only a proxy that answers for this
+    // folder is "running" here, and only that one is reused or stopped.
+    let running = serves_project(&info, &root, paths::LIVE, review_root);
     let text = |k: &str| crate::core::js::to_string(info.get(k));
     match sub {
         sub::STATUS => {
@@ -329,7 +362,11 @@ fn review(ctx: &Ctx) -> Result<i32, DfwError> {
     let pid = spawn_server(&args, &log)?;
     // Always bound on 127.0.0.1; served as http://localhost:<port>/ for a localhost app (its
     // cookies then reach the proxy).
-    let Some(body) = wait_for(port, paths::LIVE) else {
+    let body = wait_for(port, paths::LIVE)
+        .filter(|body| review_root(body).is_some_and(|served| same_place(&root, &served)));
+    let Some(body) = body else {
+        // Never leave a proxy running that no review.json names: "review stop" could not reach
+        // it.
         if let Some(pid) = Pid::from_value(&json!(pid)) {
             kill(pid);
         }
@@ -348,21 +385,7 @@ fn review(ctx: &Ctx) -> Result<i32, DfwError> {
         &file,
         &json!({ (record::PID): pid, (record::PORT): port, (record::URL): url, (record::TARGET): target, (record::SHORTCUT): shortcut, (record::STARTED_AT): now_iso() }),
     )?;
-    let label: Vec<String> = shortcut
-        .split('+')
-        .map(|k| match k {
-            "alt" => "Alt/Option".into(),
-            "meta" => "Cmd/Meta".into(),
-            "ctrl" => "Ctrl".into(),
-            "shift" => "Shift".into(),
-            other => other.to_uppercase(),
-        })
-        .collect();
-    let key = if shortcut == "off" {
-        String::new()
-    } else {
-        format!(" (or {})", label.join("+"))
-    };
+    let key = shortcut_hint(&shortcut);
     let shown = match url.strip_suffix('/') {
         Some(base) => format!("{base}{}", t.pathname()),
         None => url.clone(),

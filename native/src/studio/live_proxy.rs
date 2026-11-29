@@ -20,7 +20,7 @@ use std::sync::LazyLock;
 use regex::{Captures, Regex};
 use serde_json::Value;
 
-pub use proxy::{start_live_server, LiveOptions};
+pub use proxy::{live_info, start_live_server, LiveOptions};
 
 use crate::core::config::key::breakpoint;
 use crate::core::config::{load_config, review_shortcut};

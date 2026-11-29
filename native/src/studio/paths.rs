@@ -27,7 +27,8 @@ pub const PENPOT: &str = "/__dfw/penpot/";
 /// Answers `{"dfw":"studio","root":"<project>"}`: how `dfw studio start` knows the server is up
 /// and serves this project.
 pub const PING: &str = "/__dfw/api/ping";
-/// The review proxy's own ping.
+/// The review proxy's own ping: `{ target, url, shots, shortcut, root }`, how `dfw review` knows
+/// the proxy is up and serves this project.
 pub const LIVE: &str = "/__dfw/api/live";
 pub const MANIFEST: &str = "/__dfw/api/manifest";
 pub const STATE: &str = "/__dfw/api/state";

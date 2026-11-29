@@ -27,6 +27,8 @@ mod home;
 const DFW: &str = env!("CARGO_BIN_EXE_dfw");
 /// The route the Studio answers once it runs (`studio::paths::PING`).
 const PING: &str = "/__dfw/api/ping";
+/// The route the review proxy answers once it runs (`studio::paths::LIVE`).
+const LIVE: &str = "/__dfw/api/live";
 
 fn repo() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -153,10 +155,10 @@ fn copy_dir(from: &Path, to: &Path) {
     }
 }
 
-/// Until nothing answers the ping on `port`, at most 5 s.
-fn wait_gone(port: u16) {
+/// Until nothing answers the ping `path` on `port`, at most 5 s.
+fn wait_gone(port: u16, path: &str) {
     let end = Instant::now() + Duration::from_secs(5);
-    while status_of(port, PING).is_some() && Instant::now() < end {
+    while status_of(port, path).is_some() && Instant::now() < end {
         std::thread::sleep(Duration::from_millis(50));
     }
 }
@@ -164,13 +166,14 @@ fn wait_gone(port: u16) {
 /// How `studio start` and `studio status` begin for a Studio of this project.
 const RUNNING: &str = "studio running: ";
 
-/// Stops the Studio of each project when the test ends, also when it fails.
-struct StopOnDrop(Vec<PathBuf>);
+/// Stops the server of the command (`studio`, `review`) of each project when the test ends,
+/// also when it fails.
+struct StopOnDrop(&'static str, Vec<PathBuf>);
 
 impl Drop for StopOnDrop {
     fn drop(&mut self) {
-        for root in &self.0 {
-            cli(root, &[command::STUDIO, sub::STOP]);
+        for root in &self.1 {
+            cli(root, &[self.0, sub::STOP]);
         }
     }
 }
@@ -187,23 +190,25 @@ fn a_copied_project_does_not_trust_the_copied_studio_json() {
     let original = original.canonicalize().unwrap();
     fs::write(original.join(rel::screen(SCREEN_PAGE)), "<p>a</p>").unwrap();
     let port = free_port();
-    let at_port = ["--port".to_string(), port.to_string()];
-    let start = |root: &Path| {
-        let args = [command::STUDIO, sub::START, &at_port[0], &at_port[1]];
+    // Each project starts on a port of its own: the next port up from the original's may be
+    // the one another test was just given (tests run in parallel).
+    let start = |root: &Path, port: u16| {
+        let port = port.to_string();
+        let args = [command::STUDIO, sub::START, "--port", &port];
         let (code, stdout, stderr) = cli(root, &args);
         assert_eq!(code, 0, "{stdout}{stderr}");
         stdout
     };
-    start(&original);
+    start(&original, port);
     let copy = dir.join("copy");
     copy_dir(&original, &copy);
     let copy = copy.canonicalize().unwrap();
-    let _stop = StopOnDrop(vec![copy.clone(), original.clone()]);
+    let _stop = StopOnDrop(command::STUDIO, vec![copy.clone(), original.clone()]);
     assert!(copy.join(rel::join(rel::DFW, file::STUDIO)).exists());
 
     let (_, stdout, _) = cli(&copy, &[command::STUDIO, sub::STATUS]);
     assert_eq!(stdout.trim(), "studio not running");
-    let stdout = start(&copy);
+    let stdout = start(&copy, free_port());
     assert!(stdout.starts_with(RUNNING), "{stdout}");
     assert!(
         !stdout.contains(&format!(":{port}/")),
@@ -222,6 +227,70 @@ fn a_copied_project_does_not_trust_the_copied_studio_json() {
     let (_, stdout, _) = cli(&original, &[command::STUDIO, sub::STATUS]);
     assert!(stdout.starts_with(RUNNING), "{stdout}");
     cli(&original, &[command::STUDIO, sub::STOP]);
-    wait_gone(port);
+    wait_gone(port, PING);
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// How `review start` and `review status` begin for a review proxy of this project.
+const REVIEW_RUNNING: &str = "review running: ";
+
+/// A copy of a project carries the original's `.dfw/review.json`, which names a live proxy of the
+/// original: the copy does not reuse or report it. status says not running, start starts a proxy
+/// for the copy, stop leaves the original's proxy alone.
+#[test]
+fn a_copied_project_does_not_trust_the_copied_review_json() {
+    let dir = std::env::temp_dir().join(format!("dfw-native-review-copy-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    let original = dir.join("original");
+    fs::create_dir_all(&original).unwrap();
+    let original = original.canonicalize().unwrap();
+    // The app is never reached: the proxy connects to it only for a page request.
+    let app = format!("http://localhost:{}", free_port());
+    let port = free_port();
+    // Each project starts on a port of its own, as in the Studio test above.
+    let start = |root: &Path, port: u16| {
+        let port = port.to_string();
+        let args = [
+            command::REVIEW,
+            sub::START,
+            "--url",
+            &app,
+            "--port",
+            &port,
+            "--no-shots",
+        ];
+        let (code, stdout, stderr) = cli(root, &args);
+        assert_eq!(code, 0, "{stdout}{stderr}");
+        stdout
+    };
+    start(&original, port);
+    let copy = dir.join("copy");
+    copy_dir(&original, &copy);
+    let copy = copy.canonicalize().unwrap();
+    let _stop = StopOnDrop(command::REVIEW, vec![copy.clone(), original.clone()]);
+    assert!(copy.join(rel::join(rel::DFW, file::REVIEW)).exists());
+
+    let (_, stdout, _) = cli(&copy, &[command::REVIEW, sub::STATUS]);
+    assert_eq!(stdout.trim(), "review not running");
+    let stdout = start(&copy, free_port());
+    assert!(stdout.starts_with(REVIEW_RUNNING), "{stdout}");
+    assert!(
+        !stdout.contains(&format!(":{port}/")),
+        "the copy's proxy has its own port: {stdout}"
+    );
+    let stdout = start(&copy, free_port());
+    assert!(stdout.starts_with("review already running: "), "{stdout}");
+
+    let (code, _, _) = cli(&copy, &[command::REVIEW, sub::STOP]);
+    assert_eq!(code, 0);
+    assert_eq!(
+        status_of(port, LIVE),
+        Some(200),
+        "the original's proxy still runs"
+    );
+    let (_, stdout, _) = cli(&original, &[command::REVIEW, sub::STATUS]);
+    assert!(stdout.starts_with(REVIEW_RUNNING), "{stdout}");
+    cli(&original, &[command::REVIEW, sub::STOP]);
+    wait_gone(port, LIVE);
     let _ = fs::remove_dir_all(&dir);
 }
