@@ -48,7 +48,7 @@ A file that is split by job lists its other modules under "Also".
 | `core/lib/system.mjs` | `design/system` |  | design | done |
 | `core/lib/tokens.mjs` | `design/tokens` |  | design | done |
 | `core/lib/util.mjs` | `core/util` | paths: core/paths; DfwError: core/error; JavaScript value rules: core/js; child processes: core/process | core | done |
-| `core/studio/pages.mjs` | `design/pages` |  | studio | done |
+| `core/studio/pages.mjs` | `design/pages` (the links between screens: `design/links`) |  | studio | done |
 | `core/studio/server.mjs` | `studio/server` | split by job: studio/api, studio/watch (polling only: no OS watcher without a crate), studio/sse, studio/penpot_routes, studio/http (the HTTP/1.1 layer shared with the proxy); browser files embedded by `assets` | studio | done |
 
 Rust modules with no Node file of their own: `design/html` (the tokenizer, design decision 2, owner design, done),

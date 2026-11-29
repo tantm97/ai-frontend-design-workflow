@@ -11,17 +11,18 @@ use serde_json::{json, Map, Value};
 
 use crate::browser::screenshot::{screenshot, Job, CONCURRENCY};
 use crate::core::js;
+use crate::design::links::variant_files;
 use crate::design::pages::{screen_flows, studio_pages};
 
 use crate::core::error::DfwError;
 use crate::core::js::regex::with_js_classes;
 use crate::core::paths::{file, in_design, project_paths, rel, resolve_inside, to_posix};
 use crate::core::util::{get_path, list_files, read_json};
-use crate::design::compose::{compose_html, load_components, ComposeOptions};
+use crate::design::compose::{attr, compose_html, load_components, ComposeOptions};
 use crate::design::edit::load_token_names;
-use crate::design::html::escape_html;
+use crate::design::html::{escape_html, Token, Tokenizer};
 use crate::design::lint::designed_states;
-use crate::design::manifest::{self, key};
+use crate::design::manifest::key;
 use crate::design::system_page::render_system_page;
 use crate::design::tokens::relative_path;
 use crate::studio::paths;
@@ -34,6 +35,18 @@ static TOKEN_DECL: LazyLock<Option<regex::Regex>> =
 pub use super::paths::DESIGN_BASE;
 /// The script every design frame gets.
 pub const OVERLAY_TAG: &str = r#"<script src="/__dfw/overlay.js" data-dfw-overlay></script>"#;
+/// The style that marks the stand-in of a missing component or icon, for a frame that has one.
+const MISSING_CSS: &str = include_str!("missing.css");
+
+/// True when composed `html` holds the stand-in of a component or icon that does not exist.
+fn has_missing(html: &str) -> bool {
+    Tokenizer::new(html).any(|token| match token {
+        Token::Open(tag) => [attr::MISSING_COMPONENT, attr::MISSING_ICON]
+            .iter()
+            .any(|name| tag.attr(html, name).is_some()),
+        _ => false,
+    })
+}
 
 /// The keys of an entry of the token list (`/__dfw/api/tokens`): `{ name, var, type }`.
 mod token_entry {
@@ -151,32 +164,14 @@ pub fn manifest(root: &Path, config: &Value) -> Result<Value, DfwError> {
                 }
             },
         }
-        let mut files: HashMap<String, String> = HashMap::new();
-        let screens = out
-            .get(key::SCREENS)
-            .and_then(Value::as_array)
-            .cloned()
-            .unwrap_or_default();
-        for s in &screens {
-            for v in manifest::items(s.get(key::VARIANTS)).iter() {
-                let Some(file) = v
-                    .get(key::FILE)
-                    .and_then(Value::as_str)
-                    .filter(|f| !f.is_empty())
-                else {
-                    continue;
-                };
-                // design.json is user input: a file outside design/ is not read (rule 5).
-                let Ok(abs) = resolve_inside(&p.design, file) else {
-                    continue;
-                };
-                if abs.is_file() {
-                    files.insert(file.to_string(), js::read_text(&abs)?);
-                }
-            }
-        }
+        let files = variant_files(&p.design, &Value::Object(out.clone()))?;
         mark_designed_states(root, &mut out, &files)?;
-        let flows = screen_flows(&Value::Object(out.clone()), &files);
+        let flows = screen_flows(
+            root,
+            &load_components(root)?,
+            &Value::Object(out.clone()),
+            &files,
+        )?;
         out.insert(key::FLOWS.into(), Value::Array(flows));
         let pages = studio_pages(&Value::Object(out.clone()));
         out.insert(key::STUDIO_PAGES.into(), Value::Array(pages));
@@ -350,9 +345,14 @@ pub fn prepare_html(root: &Path, html: &str) -> Result<String, DfwError> {
             None => link + &out,
         };
     }
+    let tail = if has_missing(&out) {
+        format!("<style data-dfw-missing>{MISSING_CSS}</style>{OVERLAY_TAG}")
+    } else {
+        OVERLAY_TAG.to_string()
+    };
     Ok(match find_ci(&out, "</body>", true) {
-        Some(i) => format!("{}{OVERLAY_TAG}</body>{}", &out[..i], &out[i + 7..]),
-        None => out + OVERLAY_TAG,
+        Some(i) => format!("{}{tail}</body>{}", &out[..i], &out[i + 7..]),
+        None => out + &tail,
     })
 }
 
@@ -696,6 +696,26 @@ mod tests {
             prepare_html(&dir, "<p>x</p>").unwrap(),
             format!("<p>x</p>{OVERLAY_TAG}")
         );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_missing_component_or_icon_is_marked_in_the_frame() {
+        let dir = crate::core::util::test_dir("studio-missing");
+        let marked = |html: &str| {
+            prepare_html(&dir, html)
+                .unwrap()
+                .contains("<style data-dfw-missing>")
+        };
+        assert!(marked("<body><dfw-use c=\"ghost\"></dfw-use></body>"));
+        assert!(marked("<body><dfw-icon name=\"nope\"></dfw-icon></body>"));
+        assert!(!marked(
+            "<body><p>x</p><!-- <dfw-use c=\"ghost\"></dfw-use> --></body>"
+        ));
+        // The style names the attributes compose writes.
+        for name in [attr::MISSING_COMPONENT, attr::MISSING_ICON] {
+            assert!(MISSING_CSS.contains(&format!("[{name}]")), "{name}");
+        }
         let _ = fs::remove_dir_all(&dir);
     }
 }

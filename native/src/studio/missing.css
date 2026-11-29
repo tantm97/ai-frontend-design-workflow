@@ -1,0 +1,24 @@
+/* Added by the Studio to a design file that uses a component or an icon that does not exist
+   (studio/api.rs prepare_html): the stand-in compose leaves would show as an empty box. */
+[data-dfw-missing-component],
+[data-dfw-missing-icon] {
+  --dfw-missing: #b42318;
+  outline: 2px dashed var(--dfw-missing);
+  outline-offset: 2px;
+  min-width: 24px;
+  min-height: 24px;
+}
+[data-dfw-missing-component] {
+  display: block;
+}
+[data-dfw-missing-component]::before {
+  content: 'Unknown component "' attr(data-dfw-missing-component) '"';
+  display: block;
+  padding: 2px 6px;
+  background: #fef3f2;
+  color: var(--dfw-missing);
+  font: 600 12px/1.4 system-ui, sans-serif;
+}
+[data-dfw-missing-icon] {
+  display: inline-block;
+}

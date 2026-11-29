@@ -47,7 +47,8 @@ fn expand_icon(
             message: format!("Unknown icon \"{shown}\" (add it: dfw icons add {shown})."),
         });
         return Ok(format!(
-            "<span data-dfw-missing-icon=\"{}\"></span>",
+            "<span {}=\"{}\"></span>",
+            attr::MISSING_ICON,
             escape_html(name.unwrap_or_default())
         ));
     };
@@ -338,16 +339,17 @@ fn expand_use(
 ) -> Result<(), DfwError> {
     let start = tag.range.start;
     let attrs = attrs_of(html, &tag.attrs);
-    let name = attrs.nonempty("c").or(attrs.nonempty("component"));
+    let name = use_name(&attrs);
     let shown = name.unwrap_or("undefined");
     let Some(def) = ctx.lib.get(name) else {
         level.issues.push(RawIssue {
-            rule: "component-unknown",
+            rule: COMPONENT_UNKNOWN,
             index: start,
-            message: format!("Unknown component \"{shown}\". Define it in {}/ first (design system before screens).", rel::COMPONENTS),
+            message: unknown_component_message(name),
         });
         level.html.push_str(&format!(
-            "<div data-dfw-missing-component=\"{}\">{inner}</div>",
+            "<div {}=\"{}\">{inner}</div>",
+            attr::MISSING_COMPONENT,
             escape_html(name.unwrap_or_default())
         ));
         return Ok(());

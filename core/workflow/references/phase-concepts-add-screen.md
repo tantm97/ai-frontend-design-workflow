@@ -28,7 +28,7 @@ Use this whenever the user asks for a screen while screens already exist (during
 
 ## 4. Wire the flow both ways
 
-- **Into it.** In each file `dfw screen add` listed, put `data-dfw-goto="<id>"` on the control that opens it (the button, the row, the link). An entry reached only from outside the design (deep link, email, notification) gets `"entry": true` in its manifest entry instead.
+- **Into it.** In each file `dfw screen add` listed, put `data-dfw-goto="<id>"` on the control that opens it (the button, the row, the link: on its `<dfw-use>`, or in the master when every instance opens it). An entry reached only from outside the design (deep link, email, notification) gets `"entry": true` in its manifest entry instead.
 - **Out of it.** Its primary action goes to the next screen, back and cancel go to the screen it came from; no dead end.
 - **Around it.** Update what the neighbours show about the sequence: breadcrumbs, steppers ("Step 2 of 4"), tabs, a list that now has one more destination.
 

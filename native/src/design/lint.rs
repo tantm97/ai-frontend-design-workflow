@@ -27,8 +27,11 @@ use serde_json::{json, Value};
 pub use self::manifest::lint_manifest;
 use self::slop::{slop_css, slop_html};
 pub use self::tokens::lint_tokens;
-use super::compose::{compose_html, design_base_for, load_components, ComposeOptions, Library};
-use super::html::{element_at, line_of};
+use super::compose::{
+    attrs_of, compose_html, design_base_for, load_components, unknown_component_message, use_name,
+    ComposeOptions, Library, COMPONENT_UNKNOWN, USE_TAG,
+};
+use super::html::{element_at, line_of, Token, Tokenizer};
 use super::tokens::relative_path;
 use crate::core::error::DfwError;
 use crate::core::js;
@@ -311,6 +314,32 @@ pub fn lint_html(rel: &str, text: &str) -> Vec<Value> {
         }
     }
     slop_html(text, &mut add);
+    out
+}
+
+/// Every `<dfw-use>` of a master file that names no master: each screen that uses the master
+/// shows an empty box there. A name with a `{{prop}}` is filled per instance and checked on the
+/// screens (`lint_screen`, through compose).
+fn unknown_masters(rel: &str, text: &str, lib: &Library) -> Vec<Value> {
+    let mut out = Vec::new();
+    for token in Tokenizer::new(text) {
+        let Token::Open(tag) = token else { continue };
+        if !tag.is(text, USE_TAG) {
+            continue;
+        }
+        let attrs = attrs_of(text, &tag.attrs);
+        let name = use_name(&attrs);
+        if name.is_some_and(|n| n.contains("{{")) || lib.get(name).is_some() {
+            continue;
+        }
+        out.push(finding(
+            Level::Error.as_str(),
+            COMPONENT_UNKNOWN,
+            rel,
+            line_of(text, tag.range.start),
+            unknown_component_message(name),
+        ));
+    }
     out
 }
 
@@ -776,6 +805,7 @@ pub fn lint_design(root: &Path, files: Option<&[String]>) -> Result<Vec<Value>, 
         }
         if paths::rel::under(paths::rel::COMPONENTS, rel) && rel.ends_with(".html") {
             out.extend(lint_component_file(rel, &text));
+            out.extend(unknown_masters(rel, &text, &lib));
         } else if rel.ends_with(".html") {
             out.extend(lint_html(rel, &text));
             if paths::rel::under(paths::rel::SCREENS, rel) {

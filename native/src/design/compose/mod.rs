@@ -46,6 +46,28 @@ pub mod attr {
     pub const GOTO: &str = "data-dfw-goto";
     /// The target of a link.
     pub const HREF: &str = "href";
+    /// Stands in for a `<dfw-use>` whose master does not exist; its value is the name written.
+    pub const MISSING_COMPONENT: &str = "data-dfw-missing-component";
+    /// Stands in for a `<dfw-icon>` whose icon does not exist; its value is the name written.
+    pub const MISSING_ICON: &str = "data-dfw-missing-icon";
+}
+
+/// The tag of a component instance.
+pub const USE_TAG: &str = "dfw-use";
+
+/// The master an instance names: `c`, else its long form `component` (empty counts as none).
+pub fn use_name(attrs: &Attrs) -> Option<&str> {
+    attrs.nonempty("c").or(attrs.nonempty(attr::COMPONENT))
+}
+
+/// The rule of a `<dfw-use>` that names no master, reported by compose and by the lint.
+pub const COMPONENT_UNKNOWN: &str = "component-unknown";
+
+/// The message of [`COMPONENT_UNKNOWN`] for the name written (`None`: none), with what to do
+/// next.
+pub fn unknown_component_message(name: Option<&str>) -> String {
+    let shown = name.unwrap_or("undefined");
+    format!("Unknown component \"{shown}\": no master in {}/ has this name. Fix the name, or add the master there first (design system before screens).", rel::COMPONENTS)
 }
 
 /// The slot that takes the content of an instance outside any named fill.

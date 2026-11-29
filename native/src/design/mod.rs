@@ -9,6 +9,7 @@ pub mod html;
 pub mod icons;
 pub mod inventory;
 pub mod layout_cache;
+pub mod links;
 pub mod lint;
 pub mod manifest;
 pub mod pages;
