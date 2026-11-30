@@ -27,7 +27,7 @@
       "name": "ux-research",
       "source": "./plugins/ux-research",
       "description": "Anthropic UX research and UX writing skills: research plans, synthesis of findings, interface copy.",
-      "version": "0.0.0-02717ef",
+      "version": "0.0.0-5e504ae",
       "category": "design",
       "license": "Apache-2.0"
     },
