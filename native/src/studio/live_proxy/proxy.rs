@@ -46,9 +46,12 @@ use crate::review::status::field;
 /// source file it came from.
 pub(super) use crate::review::status::field::{SOURCE, TARGET};
 
-/// The keys of the answer of the live route: `{ target, url, shots, shortcut }`, those of the
-/// server record (`review.json`) and one more.
-mod live_info {
+/// The keys of the answer of the live route: `{ target, url, shots, shortcut, root }`, those of
+/// the server record (`review.json`), the project folder (the key of the Studio's ping) and one
+/// more. `dfw review` reads `root` to tell this project's proxy from another one on the port a
+/// copied `review.json` names.
+pub mod live_info {
+    pub use crate::studio::server::ping::ROOT;
     pub use crate::workflow::server::field::{SHORTCUT, TARGET, URL};
     /// Whether a comment gets a screenshot.
     pub const SHOTS: &str = "shots";
@@ -246,6 +249,7 @@ impl LiveServer {
                 (live_info::URL): format!("http://{}:{port}/", self.public_host),
                 (live_info::SHOTS): self.shots,
                 (live_info::SHORTCUT): self.keys,
+                (live_info::ROOT): self.root.display().to_string(),
             });
             send(stream, status::OK, to_json_compact(&info).as_bytes(), JSON);
             return Ok(());
