@@ -279,7 +279,8 @@ mod tests {
 
     #[test]
     fn events_are_appended_batched_and_removed_when_sent() {
-        let dir = test_dir("spool").join("telemetry");
+        let root = test_dir("spool");
+        let dir = root.join("telemetry");
         assert!(pending(&dir).is_empty());
         assert!(
             append(&dir, &[event(1), event(2)]).unwrap(),
@@ -369,7 +370,8 @@ mod tests {
 
     #[test]
     fn the_install_id_is_made_once_and_forgotten_with_the_folder() {
-        let dir = test_dir("spool-id").join("telemetry");
+        let root = test_dir("spool-id");
+        let dir = root.join("telemetry");
         assert_eq!(install_id(&dir, false), None);
         assert!(!dir.exists(), "asking does not create anything");
         let id = install_id(&dir, true).unwrap();

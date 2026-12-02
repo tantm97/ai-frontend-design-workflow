@@ -13,13 +13,13 @@ use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicU32, Ordering};
 
 use serde_json::{json, Value};
 
 #[path = "support/product.rs"]
 mod product;
 use layout::{file, rel};
+use product::test_dir::TestDir;
 use product::{fixture, layout, wire, word};
 
 use fixture::screen_page;
@@ -42,17 +42,12 @@ fn repo() -> PathBuf {
 
 /// A fresh folder with `project/` (the project root), `tmp/` (the browser's TMPDIR) and
 /// `home/` (the dfw home).
-fn sandbox(label: &str) -> PathBuf {
-    static NEXT: AtomicU32 = AtomicU32::new(0);
-    let dir = std::env::temp_dir().join(format!(
-        "dfw-native-render-{label}-{}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
+fn sandbox(label: &str) -> TestDir {
+    let dir = TestDir::new(&format!("render-{label}"));
     for sub in ["project/.dfw", "tmp", "home"] {
         fs::create_dir_all(dir.join(sub)).unwrap();
     }
-    dir.canonicalize().unwrap()
+    dir
 }
 
 fn write(root: &Path, rel: &str, text: &str) {

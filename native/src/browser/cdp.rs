@@ -1020,7 +1020,8 @@ mod tests {
     /// is a local server: nothing leaves the machine.
     #[test]
     fn fonts_are_fetched_once_then_served_from_disk() {
-        let cache = test_dir("fonts").join("cache");
+        let root = test_dir("fonts");
+        let cache = root.join("cache");
         let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
         let host = format!("http://{}", server.server_addr());
         let (seen_tx, seen_rx) = mpsc::channel();

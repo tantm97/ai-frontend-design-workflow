@@ -241,7 +241,7 @@ mod tests {
         fs::create_dir_all(dir.join(file::SCREENS)).unwrap();
         fs::write(dir.join(file::SCREENS).join(HTML_FILE), "a").unwrap();
         fs::write(dir.join(GONE), "x").unwrap();
-        let mut w = Watched::new("design", dir.clone());
+        let mut w = Watched::new("design", dir.to_path_buf());
         assert!(w.poll().is_empty());
         fs::write(dir.join(file::SCREENS).join(HTML_FILE), "ab").unwrap();
         fs::write(dir.join("new.css"), "x").unwrap();

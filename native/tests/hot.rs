@@ -11,13 +11,13 @@ use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicU32, Ordering};
 
 use serde_json::{json, Value};
 
 #[path = "support/product.rs"]
 mod product;
 use layout::{file, rel};
+use product::test_dir::TestDir;
 use product::{fixture, host_id, layout, names, wire, word};
 
 use wire::{patch, reply, tool};
@@ -46,16 +46,9 @@ fn repo() -> PathBuf {
         .to_path_buf()
 }
 
-/// A fresh, empty folder (its real path: macOS reaches the temporary directory through a symlink).
-fn tmp_dir(label: &str) -> PathBuf {
-    static NEXT: AtomicU32 = AtomicU32::new(0);
-    let dir = std::env::temp_dir().join(format!(
-        "dfw-native-hot-{label}-{}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    fs::create_dir_all(&dir).unwrap();
-    dir.canonicalize().unwrap()
+/// A fresh, empty folder (its real path), removed when the guard is dropped.
+fn tmp_dir(label: &str) -> TestDir {
+    TestDir::new(&format!("hot-{label}"))
 }
 
 fn copy_tree(from: &Path, to: &Path) {
@@ -72,7 +65,7 @@ fn copy_tree(from: &Path, to: &Path) {
 }
 
 /// A copy of the fixture project (it has `design/`, so `dfw init` runs natively).
-fn fixture_project(label: &str) -> PathBuf {
+fn fixture_project(label: &str) -> TestDir {
     let root = tmp_dir(label);
     copy_tree(&repo().join("tests/fixtures/penpot/project"), &root);
     root
@@ -158,7 +151,7 @@ fn hooks_pre_tool_use_denies_code_before_gates_fails_open_on_bad_input() {
         hook(
             &root,
             hook_name::PRE_TOOL_USE,
-            &json!({ "tool_name": tool, "tool_input": { "file_path": root.join(file) }, "cwd": root }),
+            &json!({ "tool_name": tool, "tool_input": { "file_path": root.join(file) }, "cwd": root.as_path() }),
         )
     };
     let deny: Value = serde_json::from_str(&run_hook(tool::WRITE, APP_ENTRY)).unwrap();
@@ -187,7 +180,7 @@ fn hook_cli_host_copilot_denies_in_copilot_format() {
         }
         run(dfw_command(&root, &args), &input.to_string()).ok()
     };
-    let create = |path: &str| json!({ "cwd": root, "toolName": tool::alias::CREATE, "toolArgs": json!({ "path": path }).to_string() });
+    let create = |path: &str| json!({ "cwd": root.as_path(), "toolName": tool::alias::CREATE, "toolArgs": json!({ "path": path }).to_string() });
     let out: Value =
         serde_json::from_str(&run_hook(create(APP_FILE), Some(host_id::COPILOT))).unwrap();
     assert_eq!(out[reply::PERMISSION_DECISION], reply::DENY);
@@ -196,7 +189,7 @@ fn hook_cli_host_copilot_denies_in_copilot_format() {
         ""
     );
     let claude: Value = serde_json::from_str(&run_hook(
-        json!({ "cwd": root, "tool_name": tool::WRITE, "tool_input": { "file_path": root.join(APP_FILE) } }),
+        json!({ "cwd": root.as_path(), "tool_name": tool::WRITE, "tool_input": { "file_path": root.join(APP_FILE) } }),
         None,
     ))
     .unwrap();
@@ -229,7 +222,7 @@ fn hooks_user_prompt_submit_and_stop_inject_undelivered_comments_once() {
         )
         .ok();
     };
-    let prompt = json!({ "cwd": root, "prompt": "hi" });
+    let prompt = json!({ "cwd": root.as_path(), "prompt": "hi" });
     assert_eq!(
         hook(&root, hook_name::USER_PROMPT_SUBMIT, &prompt).trim(),
         ""
@@ -243,19 +236,23 @@ fn hooks_user_prompt_submit_and_stop_inject_undelivered_comments_once() {
         .unwrap()
         .contains(COMMENT));
     assert_eq!(
-        hook(&root, hook_name::STOP, &json!({ "cwd": root })).trim(),
+        hook(&root, hook_name::STOP, &json!({ "cwd": root.as_path() })).trim(),
         ""
     );
     add(json!({ "comment": "Use the danger variant", "screen": "assets" }));
-    let st: Value =
-        serde_json::from_str(&hook(&root, hook_name::STOP, &json!({ "cwd": root }))).unwrap();
+    let st: Value = serde_json::from_str(&hook(
+        &root,
+        hook_name::STOP,
+        &json!({ "cwd": root.as_path() }),
+    ))
+    .unwrap();
     assert_eq!(st[reply::DECISION], reply::BLOCK);
     assert!(st[reply::REASON]
         .as_str()
         .unwrap()
         .contains("danger variant"));
     add(json!({ "comment": "x" }));
-    let looping = json!({ "cwd": root, "stop_hook_active": true });
+    let looping = json!({ "cwd": root.as_path(), "stop_hook_active": true });
     assert_eq!(
         hook(&root, hook_name::STOP, &looping).trim(),
         "",
@@ -280,7 +277,7 @@ fn presence_written_only_for_an_edit_the_gate_allows() {
     let edit = |f: &Path| {
         let mut cmd = dfw_command(&root, &[command::HOOK, hook_name::PRE_TOOL_USE]);
         cmd.env("DFW_PROJECT_DIR", &root);
-        let input = json!({ "cwd": root, "tool_name": tool::EDIT, "tool_input": { "file_path": f, "old_string": "Hello", "new_string": "Hi" } });
+        let input = json!({ "cwd": root.as_path(), "tool_name": tool::EDIT, "tool_input": { "file_path": f, "old_string": "Hello", "new_string": "Hi" } });
         run(cmd, &input.to_string()).ok()
     };
     assert!(

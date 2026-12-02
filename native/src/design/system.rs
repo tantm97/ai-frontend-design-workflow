@@ -453,7 +453,6 @@ mod tests {
         inventory_findings, kit_components, kit_ref, kit_refs, KIT_COPY,
     };
     use crate::design::style::MOTIF_FILE;
-    use std::path::PathBuf;
 
     /// A component of the starter kit the tests put into a project.
     const BUTTON: &str = "button";
@@ -501,7 +500,7 @@ mod tests {
         build_system(root).unwrap();
     }
 
-    fn project() -> PathBuf {
+    fn project() -> crate::core::test_dir::TestDir {
         let root = test_dir("system");
         let p = project_paths(&root);
         write(&root, &p.state, "{}");

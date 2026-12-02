@@ -545,7 +545,7 @@ fn strict_csp_is_extended_and_cookies_pass() {
     let root = test_dir("live-csp");
     let app = fake_app("");
     let opts = LiveOptions {
-        root: root.clone(),
+        root: root.to_path_buf(),
         target: format!("http://localhost:{app}"),
         shots: false,
         shortcut: Some("Option+C".into()),

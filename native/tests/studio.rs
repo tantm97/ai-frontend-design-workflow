@@ -15,6 +15,7 @@ use std::time::{Duration, Instant};
 #[path = "support/product.rs"]
 mod product;
 use layout::{file, rel};
+use product::test_dir::TestDir;
 use product::{fixture, layout, word};
 
 use fixture::{SCREEN, SCREEN_PAGE};
@@ -112,9 +113,7 @@ fn status_of(port: u16, path: &str) -> Option<u16> {
 /// nothing keeps running that no studio.json names
 #[test]
 fn studio_start_with_a_broken_design_json_can_be_stopped() {
-    let dir = std::env::temp_dir().join(format!("dfw-native-studio-{}", std::process::id()));
-    fs::create_dir_all(&dir).unwrap();
-    let root = dir.canonicalize().unwrap();
+    let root = TestDir::new("studio");
     fs::create_dir_all(root.join(rel::screen(SCREEN))).unwrap();
     fs::write(root.join(rel::screen(SCREEN_PAGE)), "<p>a</p>").unwrap();
     fs::write(root.join(rel::MANIFEST), "{ broken").unwrap();
@@ -139,7 +138,6 @@ fn studio_start_with_a_broken_design_json_can_be_stopped() {
         std::thread::sleep(Duration::from_millis(50));
     }
     assert_eq!(status_of(port, PING), None, "the server is gone");
-    let _ = fs::remove_dir_all(&root);
 }
 
 fn copy_dir(from: &Path, to: &Path) {
@@ -183,8 +181,8 @@ impl Drop for StopOnDrop {
 /// the copy, stop leaves the original's Studio alone.
 #[test]
 fn a_copied_project_does_not_trust_the_copied_studio_json() {
-    let dir = std::env::temp_dir().join(format!("dfw-native-studio-copy-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
+    // Declared first, so dropped last: after the Studios are stopped.
+    let dir = TestDir::new("studio-copy");
     let original = dir.join("original");
     fs::create_dir_all(original.join(rel::screen(SCREEN))).unwrap();
     let original = original.canonicalize().unwrap();
@@ -228,7 +226,6 @@ fn a_copied_project_does_not_trust_the_copied_studio_json() {
     assert!(stdout.starts_with(RUNNING), "{stdout}");
     cli(&original, &[command::STUDIO, sub::STOP]);
     wait_gone(port, PING);
-    let _ = fs::remove_dir_all(&dir);
 }
 
 /// How `review start` and `review status` begin for a review proxy of this project.
@@ -239,8 +236,8 @@ const REVIEW_RUNNING: &str = "review running: ";
 /// for the copy, stop leaves the original's proxy alone.
 #[test]
 fn a_copied_project_does_not_trust_the_copied_review_json() {
-    let dir = std::env::temp_dir().join(format!("dfw-native-review-copy-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
+    // Declared first, so dropped last: after the proxies are stopped.
+    let dir = TestDir::new("review-copy");
     let original = dir.join("original");
     fs::create_dir_all(&original).unwrap();
     let original = original.canonicalize().unwrap();
@@ -292,5 +289,4 @@ fn a_copied_project_does_not_trust_the_copied_review_json() {
     assert!(stdout.starts_with(REVIEW_RUNNING), "{stdout}");
     cli(&original, &[command::REVIEW, sub::STOP]);
     wait_gone(port, LIVE);
-    let _ = fs::remove_dir_all(&dir);
 }

@@ -849,7 +849,7 @@ mod tests {
             .join(name)
     }
 
-    fn copy_fixture(name: &str) -> PathBuf {
+    fn copy_fixture(name: &str) -> crate::core::test_dir::TestDir {
         let dir = test_dir(&format!("insp-{name}"));
         copy_dir(&fixture(name), &dir, &[]).unwrap();
         dir

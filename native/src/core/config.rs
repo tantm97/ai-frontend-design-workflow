@@ -787,7 +787,11 @@ mod tests {
     use std::fs;
 
     /// A project folder with the given `.dfw/config.json` and `.dfw/config.local.json`.
-    fn project(label: &str, config: Option<&str>, local: Option<&str>) -> PathBuf {
+    fn project(
+        label: &str,
+        config: Option<&str>,
+        local: Option<&str>,
+    ) -> crate::core::test_dir::TestDir {
         let root = test_dir(label);
         fs::create_dir_all(root.join(rel::DFW)).unwrap();
         for (name, text) in [(file::CONFIG, config), (file::CONFIG_LOCAL, local)] {

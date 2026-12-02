@@ -30,3 +30,6 @@ pub mod mcp_names;
 
 #[path = "../../src/telemetry/wire.rs"]
 pub mod telemetry_wire;
+
+#[path = "../../src/core/test_dir.rs"]
+pub mod test_dir;

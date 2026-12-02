@@ -443,6 +443,7 @@ mod tests {
     /// A browser folder and two local servers: one with the archive, one with the indexes that
     /// point at it (the index names its own server, so it is built once the port is known).
     struct LocalIndex {
+        _root: crate::core::test_dir::TestDir,
         home: PathBuf,
         base: String,
         files: String,
@@ -451,13 +452,15 @@ mod tests {
 
     impl LocalIndex {
         fn new() -> Self {
-            let home = test_dir("download").join("browser");
+            let root = test_dir("download");
+            let home = root.join("browser");
             let (files, file_hits) = serve(HashMap::from([(
                 "/shell.zip".to_string(),
                 (200, shell_archive()),
             )]));
             let (base, _) = serve(index_routes(&files));
             Self {
+                _root: root,
                 home,
                 base,
                 files,

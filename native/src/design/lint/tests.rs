@@ -3,7 +3,7 @@
 // the ported JavaScript cases.
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use serde_json::{json, Value};
 
@@ -70,7 +70,7 @@ fn lines_of(findings: &[Value], rule: &str) -> Vec<u64> {
 }
 
 /// `project()` of tests/unit/system.test.mjs.
-fn project() -> PathBuf {
+fn project() -> crate::core::test_dir::TestDir {
     let root = test_dir("lint");
     write(&root, rel::STATE, "{}");
     fs::create_dir_all(root.join(rel::TOKENS)).unwrap();

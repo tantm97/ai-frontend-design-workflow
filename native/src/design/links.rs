@@ -351,7 +351,7 @@ mod tests {
     const BUTTON: &str = "<dfw-component name=\"button\"><template><button class=\"btn\" type=\"button\"><dfw-slot></dfw-slot></button></template></dfw-component>";
 
     /// A project with the masters `card`, `grid` and `button`.
-    fn project() -> (std::path::PathBuf, Library) {
+    fn project() -> (crate::core::test_dir::TestDir, Library) {
         let root = test_dir("links");
         let dir = root.join(rel::COMPONENTS);
         fs::create_dir_all(&dir).unwrap();

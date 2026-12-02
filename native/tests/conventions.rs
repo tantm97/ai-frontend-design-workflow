@@ -1157,6 +1157,31 @@ fn binary_tests_start_dfw_through_the_home_helper() {
     );
 }
 
+/// A test makes its temporary folder only through `core::test_dir` (`testing.md` T9): its guard
+/// removes the folder when dropped. Folders made by hand under the system temporary directory
+/// were never removed and filled the disk (3.6 GB of `dfw-native-*` folders).
+#[test]
+fn tests_make_temporary_folders_through_the_test_dir_guard() {
+    const HOME: &str = "src/core/test_dir.rs";
+    let mut found = Vec::new();
+    for (rel, lines) in test_sources(&[HOME]) {
+        for (i, line) in lines.iter().enumerate() {
+            if ["temp_dir()", "env::temp_dir", "\"dfw-native-"]
+                .iter()
+                .any(|p| line.contains(p))
+            {
+                found.push(format!("{rel}:{}: {}", i + 1, line.trim()));
+            }
+        }
+    }
+    assert!(
+        found.is_empty(),
+        "a temporary folder made by hand in a test; use core::util::test_dir (unit tests) or \
+         product::test_dir::TestDir (binary tests), {HOME}:\n{}",
+        found.join("\n")
+    );
+}
+
 /// The Studio's route chain compares only `studio::paths` names, so `paths::ALL` holds every
 /// path it answers and the refusal test reaches each one (S7, §0 rows 17 and 35).
 #[test]

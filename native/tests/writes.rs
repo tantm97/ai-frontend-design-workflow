@@ -11,7 +11,7 @@
 use std::fs;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Child, Stdio};
 use std::time::{Duration, Instant};
 
@@ -20,6 +20,7 @@ use serde_json::{json, Value};
 #[path = "support/product.rs"]
 mod product;
 use layout::rel;
+use product::test_dir::TestDir;
 use product::{fixture, layout, word};
 
 #[path = "support/home.rs"]
@@ -109,13 +110,9 @@ fn path(name: &str) -> String {
         .unwrap_or_else(|| panic!("no path {name} in src/studio/paths.rs"))
 }
 
-/// A fresh project folder (its real path).
-fn project(label: &str) -> PathBuf {
-    let dir =
-        std::env::temp_dir().join(format!("dfw-native-writes-{label}-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
-    dir.canonicalize().unwrap()
+/// A fresh project folder (its real path), removed when the guard is dropped.
+fn project(label: &str) -> TestDir {
+    TestDir::new(&format!("writes-{label}"))
 }
 
 /// A Studio of the built binary, stopped when dropped.
@@ -294,7 +291,6 @@ fn concurrent_comment_writes_keep_every_update() {
         );
     }
     drop(studio);
-    let _ = fs::remove_dir_all(&root);
 }
 
 /// Edits of one screen at once are all kept, each journaled; as many undos at once take them
@@ -336,5 +332,4 @@ fn concurrent_edits_and_undos_keep_every_update() {
     );
     assert_eq!(fs::read_to_string(&screen).unwrap(), source);
     drop(studio);
-    let _ = fs::remove_dir_all(&root);
 }

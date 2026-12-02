@@ -10,12 +10,11 @@ use crate::penpot::wire;
 use crate::review::comments::{update_comment, Update};
 use crate::review::inbox::{format_for_claude, undelivered};
 use crate::review::status::field;
-use std::path::PathBuf;
 use std::time::{Duration, SystemTime};
 
 /// The fixture project with an export rendered after its files were copied; returns the root
 /// and the export's id.
-fn live_project(label: &str) -> (PathBuf, Value) {
+fn live_project(label: &str) -> (crate::core::test_dir::TestDir, Value) {
     let root = project(label, draft());
     let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
     let doc = fixture_export_at(&iso_from_millis(now.as_millis() as i64 + 2000));

@@ -15,13 +15,13 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
-use std::sync::atomic::{AtomicU32, Ordering};
 
 use serde_json::Value;
 
 #[path = "support/product.rs"]
 mod product;
 use layout::{file, rel};
+use product::test_dir::TestDir;
 use product::{layout, word};
 
 use word::{command, flag, sub};
@@ -57,16 +57,9 @@ const PRESET: &str = "crisp";
 const OTHER_PRESET: &str = "soft";
 const STYLE: &str = "editorial-luxe";
 
-/// A fresh, empty folder (its real path: macOS reaches the temporary directory through a symlink).
-fn tmp_dir(label: &str) -> PathBuf {
-    static NEXT: AtomicU32 = AtomicU32::new(0);
-    let dir = std::env::temp_dir().join(format!(
-        "dfw-native-regenerate-{label}-{}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    fs::create_dir_all(&dir).unwrap();
-    dir.canonicalize().unwrap()
+/// A fresh, empty folder (its real path), removed when the guard is dropped.
+fn tmp_dir(label: &str) -> TestDir {
+    TestDir::new(&format!("regenerate-{label}"))
 }
 
 /// `dfw <args>` in `case/project`, with the homes in `case/home`.
@@ -158,7 +151,7 @@ fn edit(path: &Path) {
 
 /// A project with a design system, option themes, an icon and a master of the user's own, then
 /// an edit in every file of `design/` a build does not derive.
-fn fixture() -> PathBuf {
+fn fixture() -> TestDir {
     let case = tmp_dir("fixture");
     let root = project(&case);
     fs::create_dir_all(&root).unwrap();
@@ -337,7 +330,7 @@ fn recorded(case: &Path, rel: &str) -> Option<String> {
 }
 
 /// A project whose design system dfw wrote (`system init`), so both files have a record.
-fn written_project(label: &str) -> PathBuf {
+fn written_project(label: &str) -> TestDir {
     let case = tmp_dir(label);
     fs::create_dir_all(project(&case)).unwrap();
     must(&case, &[command::INIT]);

@@ -15,5 +15,7 @@ pub mod platform;
 pub mod presence;
 pub mod process;
 pub mod state;
+#[cfg(test)]
+pub mod test_dir;
 pub mod util;
 pub mod word;

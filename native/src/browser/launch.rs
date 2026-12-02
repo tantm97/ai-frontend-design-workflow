@@ -621,6 +621,7 @@ exec sleep 300
 "#;
 
     struct Fake {
+        _dir: crate::core::test_dir::TestDir,
         tmp: PathBuf,
         pid_file: PathBuf,
         opts: LaunchOptions,
@@ -718,6 +719,7 @@ exec sleep 300
             },
             tmp,
             pid_file,
+            _dir: dir,
         }
     }
 

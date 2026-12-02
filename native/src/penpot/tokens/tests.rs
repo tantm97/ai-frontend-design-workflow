@@ -59,7 +59,7 @@ fn value_of(c: &Converted) -> Value {
     c.value().cloned().unwrap()
 }
 
-fn project(tokens: bool) -> PathBuf {
+fn project(tokens: bool) -> crate::core::test_dir::TestDir {
     let root = test_dir("penpot-tokens");
     fs::create_dir_all(root.join(rel::DFW)).unwrap();
     fs::write(root.join(rel::STATE), "{}").unwrap();
