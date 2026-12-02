@@ -16,7 +16,7 @@ Each ruling names the conflicting instructions and decides. Re-check this file a
 
 ## R4. Eyebrows, labels and typographic tics
 - Conflict: Impeccable and Hallmark ban eyebrow/kicker labels absolutely; frontend-design discourages them but lets the brief win.
-- Ruling: default to no eyebrows / tracked-caps labels. A user request (level 1) or an approved design system (level 3) can bring them back; record it.
+- Ruling: default to no eyebrows / tracked-caps labels. A user request (level 1) or an approved design system (level 3) can bring them back; record it. The `font.eyebrow.*` tokens of every style and the eyebrow variant of the kit's `text` reference exist for that opt-in only. `dfw check` reports eyebrows as SHOULD findings (sloplint `hallmark-54` and `hallmark-67`, Impeccable `kicker-above-heading`); with the decision recorded, they are answered.
 
 ## R5. Motion amount
 - Conflict: Taste references require a hero entrance, card hover lifts and 1-2 "moments"; frontend-design calls per-section entrances and hover on every card AI tells; Hallmark allows "one reveal at most"; Emil: purposeful, short, interruptible.
@@ -28,7 +28,7 @@ Each ruling names the conflicting instructions and decides. Re-check this file a
 
 ## R7. Finish reviewers
 - Conflict: Impeccable (detect/critique/audit), Hallmark (`sloplint`, finish review), Taste (gate), Emil (review-animations) each want to be the final gate.
-- Ruling: dfw's checks are the gate: `dfw check` runs dfw lint + Impeccable detect + Hallmark sloplint + axe on the rendered screens (+ Taste copy-lint when `checks.tasteCopyLint` is on). MUST (blocks G2): dfw lint errors (integrity, accessibility), axe critical and serious violations, Impeccable errors, and sloplint FAILs on marketing surfaces only; on product UI sloplint FAILs count as SHOULD. Taste copy-lint never blocks. Human-level review: Impeccable `critique`/`audit` always; `review-animations` when motion changed; Hallmark finish review only on marketing pages it led. Taste's gate and any upstream hooks are never run.
+- Ruling: dfw's checks are the gate: `dfw check` runs dfw lint + Impeccable detect + Hallmark sloplint + axe on the rendered screens (+ Taste copy-lint when `checks.tasteCopyLint` is on). MUST (blocks G2): dfw lint errors (integrity, accessibility), axe critical and serious violations, Impeccable errors, and sloplint FAILs on marketing surfaces only; on product UI sloplint FAILs count as SHOULD. Taste copy-lint never blocks. Human-level review: Impeccable `critique`/`audit` always; `review-animations` when motion changed; Hallmark finish review only on marketing pages it led. Taste's gate and any upstream hooks are never run. The external tools see each screen composed (masters expanded, stylesheets inlined), and their findings point at what a person edits: a line of `tokens.css`, `base.css` or a master's styles at that file and line (once, not once per screen), a line of a screen at its `<dfw-use>` or element; a whole-page finding that several screens give in the same words is listed once and names the others.
 
 ## R8. Copy
 - Conflict: Hallmark's word budgets (~80 words/screen), Taste copy rules, ux-copy guidance, the user's own copy.
@@ -43,3 +43,7 @@ Each ruling names the conflicting instructions and decides. Re-check this file a
 ## R11. Catalog and dense data UI
 - Conflict: UI UX Pro Max may recommend trend styles (glassmorphism, bento) that conflict with dense operational UI needs.
 - Ruling: for data-heavy product UI, readability and density requirements (level 2) beat catalog style picks; use the catalog for palettes/type/UX guidelines, not for the overall look.
+
+## R12. A taste rule against the approved direction
+- Conflict: Impeccable's detector flags a warm cream or beige page background (`cream-palette`) on every screen, while four of the curated styles (`nature-organic`, `heritage-signboard`, `editorial-luxe`, `warm-craft`) are built on such a canvas on purpose and `dfw style match` may recommend them.
+- Ruling: once G1 is approved, the direction's `color.canvas` is a decision (precedence rule 4). `dfw check` keeps the finding as a note (info) that names the colour and the decision when the page background is that token's colour; any other cream background is still a SHOULD. Reopen G1 to change the canvas.

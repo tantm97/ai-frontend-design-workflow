@@ -67,6 +67,16 @@
       "op": "replace",
       "file": "skills/hallmark/references/redesign.md",
       "why": "Same placeholder as in SKILL.md: left as is, `node <skill-dir>/...` is a shell redirect and fails."
+    },
+    {
+      "op": "replace",
+      "file": "skills/hallmark/scripts/sloplint.mjs",
+      "why": "sloplint reads every --font-* custom property as a font family (the Tailwind names); dfw's tokens also write --font-size-*, --font-weight-*, --font-leading-*, --font-tracking-* and --font-eyebrow-*, so gate 37 reported '28 font families: dm sans, newsreader, jetbrains mono, 11px, 12px, ...'. A value that is a number, a length or a keyword is not a family."
+    },
+    {
+      "op": "replace",
+      "file": "skills/hallmark/scripts/sloplint.mjs",
+      "why": "The family count of gates 1 and 37 skips the --font-* tokens that are not families (see the op on firstFamily): without it every size token counted as one more family."
     }
   ],
   "mode": "plugin"

@@ -15,7 +15,7 @@ The user must never see a first draft. Every design-system page and every page o
 |---|---|---|
 | 0 | Concept | You can name the concept from the screen alone (materials, place, domain objects); palette names and the signature motif follow it; it would not fit a random other product. |
 | 1 | Hierarchy | One obvious focal point per view; the primary action is unmistakable; secondary info recedes (size, weight, color), not everything bold. |
-| 2 | Type | 2 families max (+ mono for ids); display sizes used for titles/key numbers with real contrast to body (e.g. 56/20/14/12), not 16/15/14; eyebrows for section openers; numbers tabular. |
+| 2 | Type | 2 families max (+ mono for ids); display sizes used for titles/key numbers with real contrast to body (e.g. 56/20/14/12), not 16/15/14; headings open sections (no eyebrow labels unless the user asked, `policies/conflicts.md` R4); numbers tabular. |
 | 3 | Spacing rhythm | Spacing only from the scale; related things close, groups clearly separated; consistent padding in like containers; aligned edges (shared left lines). |
 | 4 | Density fit | Matches the users (operators: large targets, few items, big feedback; analysts: dense tables) — not generic airy SaaS for everything. |
 | 5 | Color discipline | Neutral by default; accent only for primary action/selection; status colors only for status; no decorative gradients; contrast passes. |

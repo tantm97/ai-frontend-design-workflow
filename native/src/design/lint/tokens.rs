@@ -7,14 +7,13 @@ use super::{finding, rule};
 use crate::core::js;
 use crate::core::js::regex::js_re;
 use crate::core::level::Level;
-use crate::design::color::{hex_to_oklch, Oklch};
+use crate::design::color::{hex_to_oklch, is_hex6, visually_same, Oklch};
 use crate::design::tokens::key as dtcg_key;
 
 /// The `$type` of a colour token.
 pub(crate) use crate::design::tokens::dtcg::COLOR as COLOR_TYPE;
 
 js_re!(ALIAS, r"\{([^{}]+)\}");
-js_re!(HEX6, "^#[0-9a-f]{6}$", "i");
 
 /// A token: an object with `$value`, under its dotted name.
 struct Leaf<'a> {
@@ -50,24 +49,6 @@ fn strings<'a>(value: Option<&'a Value>, out: &mut Vec<&'a str>) {
         }
         _ => {}
     }
-}
-
-/// `Math.hypot(a, b, c)` as V8 computes it: scaled by the largest value, summed with compensation.
-fn hypot3(values: [f64; 3]) -> f64 {
-    let values = values.map(f64::abs);
-    let max = values.iter().fold(0.0_f64, |m, v| m.max(*v));
-    if max == 0.0 || max.is_nan() {
-        return max;
-    }
-    let (mut sum, mut compensation) = (0.0, 0.0);
-    for v in values {
-        let n = v / max;
-        let summand = n * n - compensation;
-        let preliminary = sum + summand;
-        compensation = (preliminary - sum) - summand;
-        sum = preliminary;
-    }
-    sum.sqrt() * max
 }
 
 /// `AI_DEFAULT_COLORS[key]` on a plain JavaScript object: besides the colours, the two
@@ -198,8 +179,7 @@ pub fn lint_tokens(rel: &str, json: &Value, base: Option<&Value>) -> Vec<Value> 
                 Some(Value::Object(o)) => o.get(dtcg_key::HEX).and_then(Value::as_str),
                 _ => None,
             }?;
-            HEX6.is_match(hex)
-                .then(|| (l.name.as_str(), hex.to_ascii_lowercase(), hex_to_oklch(hex)))
+            is_hex6(hex).then(|| (l.name.as_str(), hex.to_ascii_lowercase(), hex_to_oklch(hex)))
         })
         .collect();
     let mut reported: Vec<&str> = Vec::new();
@@ -209,9 +189,7 @@ pub fn lint_tokens(rel: &str, json: &Value, base: Option<&Value>) -> Vec<Value> 
             if a.1 == b.1 || reported.contains(&b.0) {
                 continue;
             }
-            let hue = (a.2.h - b.2.h).abs();
-            let dh = hue.min(360.0 - hue) * a.2.c.min(b.2.c) * 0.0175;
-            if hypot3([a.2.l - b.2.l, a.2.c - b.2.c, dh]) < 0.005 {
+            if visually_same(a.2, b.2) {
                 reported.push(b.0);
                 out.push(finding(Level::Warn.as_str(), "near-duplicate-color", rel, 1, format!("Tokens \"{}\" ({}) and \"{}\" ({}) are visually the same colour. Merge them or alias one to the other.", a.0, a.1, b.0, b.1)));
             }
@@ -241,5 +219,5 @@ pub fn lint_tokens(rel: &str, json: &Value, base: Option<&Value>) -> Vec<Value> 
 /// Every constant expression of this file, for the test that compiles them.
 #[cfg(test)]
 pub(super) fn patterns() -> Vec<&'static regex::Regex> {
-    vec![&ALIAS, &HEX6]
+    vec![&ALIAS]
 }

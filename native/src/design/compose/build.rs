@@ -152,7 +152,8 @@ pub fn build_composed(root: &Path, rels: &[String]) -> Result<Vec<BuiltFile>, Df
             if file.exists() {
                 inlined.push_str(&html[done..tag.range.start]);
                 inlined.push_str(&format!(
-                    "<style data-dfw-inlined=\"{}\">\n{}\n</style>",
+                    "<style {}=\"{}\">\n{}\n</style>",
+                    attr::INLINED,
                     escape_html(href),
                     js::read_text(&file)?
                 ));

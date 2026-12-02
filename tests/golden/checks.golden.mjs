@@ -764,9 +764,10 @@ describe('checks: check', { skip: skipReason() || POSIX_ONLY }, () => {
       data.results.map((x) => `${x.tool}=${x.status}`),
       ['dfw-lint=ran', 'impeccable=ran', 'sloplint=ran', 'taste-copy-lint=ran'],
     );
+    // sloplint gives its file-less REFLEX once per file: the same finding, kept once.
     assert.deepEqual(
       data.results.slice(1).map((x) => x.findings.length),
-      [2, 4, 4],
+      [2, 3, 4],
     );
     assert.deepEqual([...new Set(data.results.slice(1).flatMap((x) => x.findings.map((f) => f.file)))].sort(), ['', PLAIN, SCREEN]);
     assert.deepEqual(data.unverified, []);

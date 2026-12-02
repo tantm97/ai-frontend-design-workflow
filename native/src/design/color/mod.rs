@@ -115,6 +115,37 @@ fn hypot(a: f64, b: f64) -> f64 {
     sum.sqrt() * max
 }
 
+/// `Math.hypot(a, b, c)` as V8 computes it: scaled by the largest value, summed with compensation.
+fn hypot3(values: [f64; 3]) -> f64 {
+    let values = values.map(f64::abs);
+    let max = values.iter().fold(0.0_f64, |m, v| m.max(*v));
+    if max == 0.0 || max.is_nan() {
+        return max;
+    }
+    let (mut sum, mut compensation) = (0.0, 0.0);
+    for v in values {
+        let n = v / max;
+        let summand = n * n - compensation;
+        let preliminary = sum + summand;
+        compensation = (preliminary - sum) - summand;
+        sum = preliminary;
+    }
+    sum.sqrt() * max
+}
+
+/// `#rrggbb`, in either case.
+pub fn is_hex6(text: &str) -> bool {
+    text.len() == 7 && text.starts_with('#') && text[1..].bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+/// Two colours a person cannot tell apart (the `near-duplicate-color` rule): lightness, chroma
+/// and hue (weighted by the smaller chroma) within 0.005 in OKLCH.
+pub fn visually_same(a: Oklch, b: Oklch) -> bool {
+    let hue = (a.h - b.h).abs();
+    let dh = hue.min(360.0 - hue) * a.c.min(b.c) * 0.0175;
+    hypot3([a.l - b.l, a.c - b.c, dh]) < 0.005
+}
+
 /// `hexToOklch`.
 pub fn hex_to_oklch(hex: &str) -> Oklch {
     let [r, g, b] = hex_to_rgb(hex).map(to_lin);

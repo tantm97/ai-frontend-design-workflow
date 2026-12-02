@@ -1,8 +1,8 @@
 /* Shared base styles for design screens. Values come from tokens only. */
 *, *::before, *::after { box-sizing: border-box; }
-html { color-scheme: light; overflow-x: clip; scrollbar-color: var(--color-border, #888) var(--color-canvas, transparent); }
+html { color-scheme: light; overflow-x: clip; scrollbar-color: var(--color-border) var(--color-canvas, transparent); }
 body { overflow-x: clip; }
-::selection { background: var(--color-accent-soft, #cde); color: var(--color-ink, inherit); }
+::selection { background: var(--color-accent-soft); color: var(--color-ink, inherit); }
 body {
   margin: 0;
   background: var(--color-canvas, var(--color-surface));

@@ -20,7 +20,7 @@ function measure(opts) {
       while (list.children.length < target) list.appendChild(kids[i++ % kids.length].cloneNode(true));
     }
   }
-  const out = { vw, vh, overlaps: [], clipped: [], anchors: [], hOverflow: 0, blocks: [], components: [], content: null };
+  const out = { vw, vh, overlaps: [], clipped: [], spill: [], anchors: [], hOverflow: 0, blocks: [], components: [], content: null };
   out.hOverflow = Math.max(0, document.documentElement.scrollWidth - vw);
   const label = (el) => el.getAttribute('data-dfw-id') || (el.getAttribute('data-dfw-component') ? `${el.getAttribute('data-dfw-component')}${el.getAttribute('data-dfw-variant') ? `/${el.getAttribute('data-dfw-variant')}` : ''}` : el.tagName.toLowerCase() + (el.className && typeof el.className === 'string' ? '.' + el.className.split(' ')[0] : ''));
 
@@ -53,7 +53,10 @@ function measure(opts) {
     const boxed = (cs.backgroundColor !== 'rgba(0, 0, 0, 0)' && cs.backgroundColor !== 'transparent') || parseFloat(cs.borderTopWidth) > 0 || cs.boxShadow !== 'none';
     if (hasText || replaced || boxed) painted.push({ el, r, hasText, replaced, boxed, cs });
   }
-  out.blocks = painted.map((p) => ({ x: p.r.left, y: p.r.top + scrollY, w: p.r.width, h: p.r.height }));
+  // Main content region (excluding navigation) for whitespace analysis; blocks outside it are
+  // the frame (a header, a footer), not content.
+  const main = document.querySelector('main, [role="main"]') || document.body;
+  out.blocks = painted.map((p) => ({ x: p.r.left, y: p.r.top + scrollY, w: p.r.width, h: p.r.height, outside: !main.contains(p.el) }));
 
   // Overlap between leaf content (text/media/controls) that are not nested. Decorative layers
   // (aria-hidden) may sit over content on purpose, like the touch-target check below skips them.
@@ -103,16 +106,33 @@ function measure(opts) {
     const clipsY = /hidden|clip/.test(cs.overflowY) && p.el.scrollHeight > p.el.clientHeight + 1 && cs.webkitLineClamp === 'none';
     if ((clipsX || clipsY) && out.clipped.length < 20) out.clipped.push({ el: label(p.el), text: p.el.textContent.trim().slice(0, 40) });
   }
+  // Spill: a part of a boxed component that sticks out of the component's box (a grid track
+  // wider than its card pushes the image and the price past the border). Positioned parts
+  // (badges) and decorative layers may stick out on purpose; a part inside a scroll area is
+  // measured as far as it shows.
+  const paintedOf = new Map(painted.map((p) => [p.el, p]));
+  const spilled = new Set();
+  for (const p of painted) {
+    if (/absolute|fixed/.test(p.cs.position) || decor(p.el) || !p.el.parentElement) continue;
+    const root = p.el.parentElement.closest('[data-dfw-component]');
+    const box = root && paintedOf.get(root);
+    if (!box || !box.boxed || spilled.has(root)) continue;
+    const past = Math.max(p.r.right - box.r.right, box.r.left - p.r.left, p.r.bottom - box.r.bottom, box.r.top - p.r.top);
+    if (past > 1 && out.spill.length < 20) {
+      spilled.add(root);
+      out.spill.push({ el: label(root), c: root.getAttribute('data-dfw-component'), part: label(p.el), px: Math.round(past) });
+    }
+  }
   // Anchors must be fully visible in the first viewport.
   for (const el of document.querySelectorAll('[data-dfw-anchor]')) {
     if (!vis(el)) continue;
     const r = el.getBoundingClientRect();
     out.anchors.push({ name: el.getAttribute('data-dfw-anchor') || label(el), top: Math.round(r.top), bottom: Math.round(r.bottom), left: Math.round(r.left), right: Math.round(r.right), inView: r.top >= -1 && r.bottom <= vh + 1 && r.left >= -1 && r.right <= vw + 1 });
   }
-  // Main content region (excluding navigation) for whitespace analysis.
-  const main = document.querySelector('main, [role="main"]') || document.body;
   const mr = main.getBoundingClientRect();
-  out.content = { x: Math.max(0, mr.left), w: Math.min(vw, mr.right) - Math.max(0, mr.left), top: Math.max(0, mr.top + scrollY), docH: document.documentElement.scrollHeight };
+  // A task page fits the viewport and gives its spare height a job (layout-patterns.md).
+  const task = [...main.querySelectorAll('[data-dfw-component="page"]')].some((el) => el.getAttribute('data-dfw-variant') === 'task');
+  out.content = { x: Math.max(0, mr.left), w: Math.min(vw, mr.right) - Math.max(0, mr.left), top: Math.max(0, mr.top + scrollY), docH: document.documentElement.scrollHeight, task };
   // Component signatures for cross-screen consistency.
   for (const el of document.querySelectorAll('[data-dfw-component]')) {
     if (!vis(el)) continue;

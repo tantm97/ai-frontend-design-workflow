@@ -94,6 +94,24 @@
       "with": "${CLAUDE_SKILL_DIR}",
       "min": 1,
       "why": "Same placeholder as in SKILL.md: left as is, `node <skill-dir>/...` is a shell redirect and fails."
+    },
+    {
+      "op": "replace",
+      "file": "skills/hallmark/scripts/sloplint.mjs",
+      "pattern": "(function firstFamily\\(value\\) \\{\\n  const first = [^\\n]*\\n)  return first;\\n",
+      "flags": "",
+      "with": "$1  // dfw overlay: a --font-* token that holds a size, weight, tracking or case is no family.\n  return /^[-+.\\d]/.test(first) || ['normal', 'none', 'uppercase', 'lowercase', 'capitalize', 'italic', 'oblique', 'bold', 'bolder', 'lighter', 'small-caps'].includes(first) ? '' : first;\n",
+      "min": 1,
+      "why": "sloplint reads every --font-* custom property as a font family (the Tailwind names); dfw's tokens also write --font-size-*, --font-weight-*, --font-leading-*, --font-tracking-* and --font-eyebrow-*, so gate 37 reported '28 font families: dm sans, newsreader, jetbrains mono, 11px, 12px, ...'. A value that is a number, a length or a keyword is not a family."
+    },
+    {
+      "op": "replace",
+      "file": "skills/hallmark/scripts/sloplint.mjs",
+      "pattern": "    if \\(/\\^--font-/\\.test\\(prop\\)\\) fams\\.add\\(famKey\\(firstFamily\\(resolveVars\\(val, ctx\\.tokens\\)\\)\\)\\);\\n",
+      "flags": "",
+      "with": "    const fam = /^--font-/.test(prop) && firstFamily(resolveVars(val, ctx.tokens)); // dfw overlay: sizes are no family\n    if (fam) fams.add(famKey(fam));\n",
+      "min": 1,
+      "why": "The family count of gates 1 and 37 skips the --font-* tokens that are not families (see the op on firstFamily): without it every size token counted as one more family."
     }
   ]
 }
