@@ -513,7 +513,7 @@
     },
     {
       "code": 0,
-      "stdout": "",
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\"src\\\" (rm -r). Implementation files cannot be modified yet (\\\"src\\\"). Missing: G2 (approved, frozen design), G3 (approved technology stack), phase \\\"implement\\\" (current: \\\"discovery\\\"). Continue the design workflow (/dfw status) or, if the user explicitly wants this edit outside the workflow, ask them to add the path to gate.allow (dfw config set gate.allow ...). Do not write files through the shell.\"}}",
       "stderr": "",
       "files": {}
     },
@@ -579,7 +579,7 @@
     },
     {
       "code": 0,
-      "stdout": "",
+      "stdout": "{\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\"src\\\" (rm -r). Implementation files cannot be modified yet (\\\"src\\\"). Missing: G2 (approved, frozen design), G3 (approved technology stack), phase \\\"implement\\\" (current: \\\"discovery\\\"). Continue the design workflow (/dfw status) or, if the user explicitly wants this edit outside the workflow, ask them to add the path to gate.allow (dfw config set gate.allow ...). Do not write files through the shell.\"}",
       "stderr": "",
       "files": {}
     },
@@ -645,7 +645,7 @@
     },
     {
       "code": 0,
-      "stdout": "",
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\"src\\\" (rm -r). Implementation files cannot be modified yet (\\\"src\\\"). Missing: G2 (approved, frozen design), G3 (approved technology stack), phase \\\"implement\\\" (current: \\\"discovery\\\"). Continue the design workflow (/dfw status) or, if the user explicitly wants this edit outside the workflow, ask them to add the path to gate.allow (dfw config set gate.allow ...). Do not write files through the shell.\"}}",
       "stderr": "",
       "files": {}
     },
