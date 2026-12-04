@@ -80,8 +80,17 @@ let studio = null;
 /** `dfw <args>` through the plugin launcher: dfw.cmd from cmd.exe on Windows, bin/dfw elsewhere. */
 function dfw(/** @type {string} */ line, { env = ENV, cwd = PROJECT, plugin = PLUGIN } = {}) {
   if (WINDOWS) {
-    const e = { ...env, DFW_SMOKE_LAUNCHER: path.join(plugin, 'bin', 'dfw.cmd') };
-    return run(/** @type {string} */ (tools.cmd), ['/d', '/s', '/c', `""%DFW_SMOKE_LAUNCHER%" ${line}"`], { env: e, cwd, verbatim: true });
+    const launcher = path.join(plugin, 'bin', 'dfw.cmd');
+    const e = { ...env, DFW_SMOKE_LAUNCHER: launcher };
+    const r = run(/** @type {string} */ (tools.cmd), ['/d', '/s', '/c', `""%DFW_SMOKE_LAUNCHER%" ${line}"`], {
+      env: e,
+      cwd,
+      verbatim: true,
+    });
+    // cmd.exe says only "The system cannot find the path specified."; name what it could not find.
+    if (r.code !== 0 && !fs.existsSync(launcher)) r.stderr += `(smoke: the launcher ${launcher} does not exist)\n`;
+    if (r.code !== 0 && !fs.existsSync(cwd)) r.stderr += `(smoke: the working folder ${cwd} does not exist)\n`;
+    return r;
   }
   return run(path.join(plugin, 'bin', 'dfw'), line.split(' '), { env, cwd });
 }
@@ -226,6 +235,29 @@ function freePort() {
   });
 }
 
+/**
+ * Copies the plugin folder to `to` file by file and checks the copy is there. Not fs.cpSync: on
+ * Windows (Node 22 in CI) it wrote a destination whose name holds "ü" somewhere else without an
+ * error, so the plugin was missing at its path and every later step failed on it.
+ */
+function copyPlugin(/** @type {string} */ to) {
+  const copy = (/** @type {string} */ from, /** @type {string} */ dest) => {
+    fs.mkdirSync(dest, { recursive: true });
+    for (const ent of fs.readdirSync(from, { withFileTypes: true })) {
+      const src = path.join(from, ent.name);
+      const out = path.join(dest, ent.name);
+      if (ent.isDirectory()) copy(src, out);
+      else {
+        fs.copyFileSync(src, out);
+        fs.chmodSync(out, fs.statSync(src).mode);
+      }
+    }
+  };
+  copy(PLUGIN_SRC, to);
+  for (const file of ['plugin.json', path.join('bin', 'dfw'), path.join('bin', 'dfw.cmd'), path.join('hosts', 'claude', 'hooks.json')])
+    assert.ok(fs.existsSync(path.join(to, file)), `the plugin copy has ${file} at ${to}`);
+}
+
 /** sha256 of every file under the project's design/ and .dfw/, by relative path. */
 function projectHashes(project = PROJECT) {
   /** @type {Map<string, string>} */
@@ -304,7 +336,7 @@ describe('user flow smoke (install.sh, launchers, hook command lines, Studio)', 
 
   test('setup: the plugin copied to a path with a space and ü; nothing named dfw on PATH', () => {
     fs.mkdirSync(PROJECT, { recursive: true });
-    fs.cpSync(PLUGIN_SRC, PLUGIN, { recursive: true });
+    copyPlugin(PLUGIN);
     ENV = smokeEnv(ROOT);
     const r = run(tools.bash, ['-c', 'command -v dfw || echo none'], { env: ENV });
     assert.equal(r.stdout.trim(), 'none', `dfw resolves on the smoke PATH: ${r.stdout}`);
@@ -547,7 +579,7 @@ describe('user flow smoke (install.sh, launchers, hook command lines, Studio)', 
     assert.equal(r.code, 0, `${r.stdout}\n${r.stderr}`);
     assert.ok(fs.existsSync(path.join(home, '.config', 'dfw', 'bin', VERSION, `dfw${EXE}`)), 'installed under ~/.config/dfw');
     const plugin = path.join(home, '.copilot', 'installed-plugins', 'dfw-marketplace', 'dfw');
-    fs.cpSync(PLUGIN_SRC, plugin, { recursive: true });
+    copyPlugin(plugin);
     for (const launch of WINDOWS ? [dfw, dfwSh] : [dfw]) {
       const v = launch('version', { env, cwd: root, plugin });
       assert.equal(v.code, 0, v.stderr);
