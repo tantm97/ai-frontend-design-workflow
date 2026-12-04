@@ -53,6 +53,8 @@ export function checkSteps({ platform = process.platform, stress = false, thread
   steps.push(
     { name: 'cargo test', cmd: cargo, args: ['test'], cwd: NATIVE },
     { name: 'golden', cmd: 'node', args: ['--test', 'tests/golden/'], env: { DFW_REQUIRE_BIN: '1' } },
+    // One user's path with the debug binary: install.sh, the launchers, each host's hook lines, the Studio.
+    { name: 'smoke', cmd: 'node', args: ['--test', 'tests/smoke/*.test.mjs'], env: { DFW_REQUIRE_BIN: '1' } },
     {
       name: 'cargo test -- --ignored (Chrome)',
       cmd: cargo,

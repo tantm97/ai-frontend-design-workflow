@@ -1,0 +1,1 @@
+{ "session_id": "smoke", "cwd": "{{PROJECT}}", "hook_event_name": "PreToolUse", "tool_name": "Write", "tool_input": { "file_path": "{{PROJECT}}/design/screens/home.html", "content": "<p>home</p>\n" } }

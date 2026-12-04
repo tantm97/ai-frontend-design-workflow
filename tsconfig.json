@@ -13,6 +13,6 @@
     "skipLibCheck": true,
     "resolveJsonModule": true
   },
-  "include": ["core/studio/**/*.js", "tests/e2e/**/*.mjs", "tests/unit/studio-*.test.mjs", "types/**/*.d.ts"],
+  "include": ["core/studio/**/*.js", "tests/e2e/**/*.mjs", "tests/unit/studio-*.test.mjs", "tests/smoke/**/*.mjs", "tests/support/**/*.mjs", "types/**/*.d.ts"],
   "exclude": ["node_modules", "plugins", "native", "core/studio/overlay.js", "core/studio/live.js"]
 }

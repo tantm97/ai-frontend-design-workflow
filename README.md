@@ -19,7 +19,7 @@ curl -fsSL https://raw.githubusercontent.com/tantm97/ai-frontend-design-workflow
 
 Options go after `sh -s --`, for example `curl -fsSL .../install.sh | sh -s -- --scope project`. `DFW_VERSION=<version>` installs a given release.
 
-On Windows: run the same line in Git Bash. There `install.sh` installs `dfw-<version>-win32-x64.exe` as `~/.config/dfw/bin/<version>/dfw.exe` and writes `~/.local/bin/dfw` as a small script that runs it (Git Bash would copy the file instead of linking it). CI runs the install.sh tests under Git Bash on Windows against a fake release (asset name, checksum, install folder, the `~/.local/bin/dfw` script, the hand-off to `dfw install`); a real download on Windows is not tested. Or download `dfw-<version>-win32-x64.exe` from the [releases](https://github.com/tantm97/ai-frontend-design-workflow/releases), check it against `SHA256SUMS`, save it as `%USERPROFILE%\.config\dfw\bin\<version>\dfw.exe` and run `dfw.exe install`. If you already have Node.js 22+, `npx github:tantm97/ai-frontend-design-workflow` does the same download and check on any OS.
+On Windows: run the same line in Git Bash. There `install.sh` installs `dfw-<version>-win32-x64.exe` as `~/.config/dfw/bin/<version>/dfw.exe` and writes `~/.local/bin/dfw` as a small script that runs it (Git Bash would copy the file instead of linking it). CI runs install.sh under Git Bash on Windows against a fake release that serves the real binary, then the hand-off to `dfw install` and `dfw uninstall`, both launchers, each host's hook command lines and the Studio (see Known limitations for what is not tested). Or download `dfw-<version>-win32-x64.exe` from the [releases](https://github.com/tantm97/ai-frontend-design-workflow/releases), check it against `SHA256SUMS`, save it as `%USERPROFILE%\.config\dfw\bin\<version>\dfw.exe` and run `dfw.exe install`. If you already have Node.js 22+, `npx github:tantm97/ai-frontend-design-workflow` does the same download and check on any OS.
 
 The installer adds the `dfw-marketplace` to each tool, installs `dfw` (its plugin dependencies pull in the seven design skills), sets up the Impeccable engine (telemetry off) and runs `dfw doctor`. Screenshots and the layout check use the Chrome, Edge or Chromium already on your machine; only when none is found does the installer download Google's headless Chrome once. Options of `dfw install`: `--host auto|claude|copilot|all`, `--scope user|project|local` (`project` shares it via `.claude/settings.json`), `--source <path|owner/repo>` (another marketplace source, for example a local clone; a marketplace registered from a different source is replaced), `--no-runtime` (no browser check, no Impeccable engine), `--quiet` (does not echo the commands it runs). `dfw uninstall` removes it again (project files stay). Running the installer again upgrades an installed dfw to the newest release. Then restart Claude Code (or `/reload-plugins`) and type `/dfw`.
 
@@ -192,7 +192,8 @@ registry/                 vendored skill registry, lock (pinned commits), xref a
 overlays/                 declarative adaptations applied to vendored skills at build time
 scripts/                  build, validate, the checks (check.mjs), the npx installer, the demo GIF (demo-gif.mjs), skill update management, presets, style guides, icon vendoring, CI helper
 tests/                    golden tests of the binary (tests/golden), unit tests of the scripts and browser code,
-                          a browser end-to-end test of the studio, the check benchmark, fixtures
+                          a browser end-to-end test of the studio, the user-flow smoke test (tests/smoke, with
+                          its fakes in tests/support), the check benchmark, fixtures
 media/                    the demo GIF of this README
 ```
 
@@ -203,7 +204,7 @@ Other AI coding agents can be supported by adding an adapter under `adapters/` (
 The binary is the Rust crate in `native/` (Rust 1.100.0, pinned by `native/rust-toolchain.toml`). Development needs Rust and Node.js 22+ for the scripts and tests; `npm ci` installs the pinned dev tools (esbuild for the Studio bundles, the linters, the DOM the browser-code tests use).
 
 ```bash
-npm ci && npm run check  # the checks of a change in CI's order: lint, tests, build, Rust, golden, Chrome, e2e
+npm ci && npm run check  # the checks of a change in CI's order: lint, tests, build, Rust, golden, smoke, Chrome, e2e
 cd native && cargo build # the debug binary native/target/debug/dfw
 cargo test               # Rust unit tests and the tests that run the binary (in native/)
 cargo fmt --check && cargo clippy --all-targets -- -D warnings
@@ -211,6 +212,7 @@ cargo build --release    # release build for this machine (native/target/release
 node --test tests/golden/           # golden tests: the binary against recorded results (from the repo root)
 DFW_TEST_CHROME=1 node --test tests/golden/   # also the cases that render in Chrome
 DFW_GOLDEN_UPDATE=1 node --test tests/golden/ # record what the binary does now, after a deliberate behaviour change; review the diff
+node --test 'tests/smoke/*.test.mjs'          # one user's path with the binary: install.sh, dfw install, the launchers, each host's hook lines, the Studio, uninstall
 npm test                 # unit tests of the scripts, the marketplace and the browser code
 DFW_BIN=native/target/debug/dfw npm run test:e2e   # studio end-to-end (needs the playwright package, here or in $DFW_RUNTIME_DIR)
 node scripts/demo-gif.mjs   # re-record media/demo.gif after a Studio change (Playwright, ffmpeg)
@@ -243,7 +245,7 @@ When you change `core/` or an adapter, run `npm run build`; a change to files th
 
 ## Known limitations
 
-- Release binaries are not code-signed. Linux binaries need glibc 2.39 or newer (they are built on Ubuntu 24.04). The Windows binary and `bin\dfw.cmd` are built and smoke-tested in CI only, not on a real Windows machine.
+- Release binaries are not code-signed. Linux binaries need glibc 2.39 or newer (they are built on Ubuntu 24.04). On every pull request CI runs one user's path on Windows (windows-latest), macOS and Linux with the real binary: install.sh under Git Bash, `dfw install` and `dfw uninstall` with fake `claude.cmd`/`copilot.cmd`, both launchers (`bin/dfw` under Git Bash, `bin\dfw.cmd` from cmd.exe), each host's hook command lines as written in its hooks file (bash; Windows PowerShell and pwsh for Copilot) and the Studio, in folders whose names hold a space and a non-ASCII letter. Not tested: a real Windows desktop with the Claude Code or Copilot apps, how Copilot itself starts its PowerShell hook, a non-admin user, antivirus, a real download from the release, and ARM64 Windows. Through `dfw.cmd`, a value typed inside double quotes that holds no `"` and no `%name%` reaches dfw unchanged (`&`, `!`, `%`, `^`, parentheses and spaces included); an unquoted or `^`-escaped value, a `"` inside a value, and `%name%` (cmd.exe expands it before dfw sees it) are not supported.
 - Version 0.5.x was the last Node.js-based dfw. Reinstalling 0.5.x (`DFW_VERSION=0.5.2 sh install.sh`) brings the Node runtime back; project files are unchanged between the two.
 - The write gate covers Edit/Write/MultiEdit/NotebookEdit. Shell commands could still write files; the skill forbids it, but it is not technically enforced.
 - Impeccable is not fully offline. dfw itself runs only `impeccable detect` (no network call observed) and, once, the engine download from GitHub (sha256 pinned in this repo; dfw verifies the binary again before every run). Telemetry and the update check are off. The other calls below happen only when the Impeccable skill, or a user, runs more of it. "Observed" means seen at runtime in the network audit of engine 0.1.23 (2026-11-16); "read" means taken from the skill text or the engine's strings and not exercised.
