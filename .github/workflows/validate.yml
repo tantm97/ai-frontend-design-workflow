@@ -55,6 +55,20 @@ jobs:
       - name: Build
         working-directory: native
         run: cargo build
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 22
+      # One user's path with the debug binary (tests/smoke/user-flow.test.mjs): install.sh against a
+      # fake release, dfw install and uninstall with fake host CLIs (.cmd shims on Windows), each
+      # host's hook command lines as its hooks.json writes them (bash; Windows PowerShell and pwsh on
+      # Windows), dfw.cmd from cmd.exe, the Studio; every folder with a space and a non-ASCII letter.
+      - name: User flow smoke (install.sh, launchers, each host's hook command lines, Studio)
+        # Git Bash on Windows, as Claude Code runs hooks there.
+        shell: bash
+        timeout-minutes: 5
+        env:
+          DFW_REQUIRE_BIN: '1'
+        run: node --test 'tests/smoke/*.test.mjs'
       - name: Unit tests
         working-directory: native
         # About 2 minutes on every runner: a test that hangs (a lock that is never let go) fails
@@ -65,9 +79,6 @@ jobs:
       - name: Clippy (tests included)
         working-directory: native
         run: cargo clippy --all-targets -- -D warnings
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
-        with:
-          node-version: 22
       - name: install.sh under Git Bash (asset name, .exe, checksum, install folder, hand-off; a fake release)
         if: runner.os == 'Windows'
         # shell bash on a Windows runner is Git Bash: its sh.exe and tools are on PATH.

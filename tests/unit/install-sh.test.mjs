@@ -12,6 +12,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { assetName, writeFakeCurl, writeRelease } from '../support/fake-release.mjs';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const WIN32 = 'win32';
@@ -43,9 +44,6 @@ const FAKE_BINARY = onWindows && SH ? fs.readFileSync(path.join(path.dirname(SH)
 const printed = (args) => (onWindows ? `${args}\n` : `fake dfw ${args}\n`);
 const posixOnly = { skip: onWindows ? 'symbolic links: install.sh writes a script on Windows instead (tested below)' : false };
 
-/** A path the shell scripts can hold as text: forward slashes (Git Bash reads C:/x as C:\x). */
-const shPath = (p) => p.replaceAll('\\', '/');
-
 /**
  * @param {{ os?: string }} [opts] `win32` answers `uname` as Git Bash does on macOS and Linux; on
  *   Windows the real uname runs.
@@ -59,13 +57,11 @@ function fixture({ os: target = process.platform } = {}) {
   const win = target === WIN32;
   const arch = win && !onWindows ? 'x64' : { arm64: 'arm64', x64: 'x64' }[process.arch];
   const ext = win ? '.exe' : '';
-  const name = `dfw-${VERSION}-${target}-${arch}${ext}`;
-  fs.writeFileSync(path.join(release, name), FAKE_BINARY);
-  const sums = `${crypto.createHash('sha256').update(FAKE_BINARY).digest('hex')}  ${name}\n`;
-  fs.writeFileSync(path.join(release, 'SHA256SUMS'), sums);
+  const name = assetName({ version: VERSION, os: target, arch: /** @type {string} */ (arch) });
+  writeRelease(release, name, FAKE_BINARY);
   const script = (file, body) => fs.writeFileSync(path.join(fakebin, file), `#!/bin/sh\n${body}`, { mode: 0o755 });
   // curl -fsSL <url>: the file of that name from the release folder.
-  script('curl', `for a; do u=$a; done\ncat "${shPath(release)}/$(basename "$u")"\n`);
+  writeFakeCurl(fakebin, release);
   if (win && !onWindows) script('uname', `case "$1" in -s) echo ${GIT_BASH_UNAME.s} ;; -m) echo ${GIT_BASH_UNAME.m} ;; esac\n`);
   const dfwHome = path.join(home, '.config', 'dfw');
   const link = path.join(home, '.local', 'bin', 'dfw');

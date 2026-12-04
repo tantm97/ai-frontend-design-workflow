@@ -1,0 +1,1 @@
+{ "cwd": "{{PROJECT}}", "toolName": "create", "toolArgs": "{\"path\":\"src/App.tsx\"}" }

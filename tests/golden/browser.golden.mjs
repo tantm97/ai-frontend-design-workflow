@@ -28,6 +28,7 @@ import {
   suite,
   expected,
 } from './harness.mjs';
+import { FAKE_BROWSER, refuseRealHosts, writeFakes } from '../support/fake-hosts.mjs';
 
 const test = suite('browser');
 const FIX = path.join(REPO, 'tests', 'fixtures', 'inspector');
@@ -356,62 +357,21 @@ describe('tools: inspector', { skip: skipReason() }, () => {
   });
 });
 
-/* ---------------------------------------------------------------- fake host CLIs */
-
-const FAKE_CLI = `#!/bin/sh
-name=$(basename "$0")
-echo "$name $*" >> "$FAKE_LOG"
-if [ "$*" = "--version" ]; then
-  [ "$FAKE_MISSING" = "$name" ] && exit 127
-  echo "9.9.9 (fake $name)"
-  echo "second line"
-  exit 0
-fi
-if [ "$*" = "plugin marketplace list --json" ]; then
-  [ -n "$FAKE_NO_JSON" ] && { echo "unknown option --json" >&2; exit 1; }
-  printf '%s\\n' "$FAKE_LIST"
-  exit 0
-fi
-if [ "$*" = "plugin list --json" ] && [ -n "$FAKE_PLUGINS" ]; then
-  printf '%s\\n' "$FAKE_PLUGINS"
-  exit 0
-fi
-if [ "$*" = "plugin marketplace list" ]; then
-  printf '%s\\n' "$FAKE_LIST"
-  exit 0
-fi
-if [ -n "$FAKE_FAIL" ]; then
-  case "$*" in *"$FAKE_FAIL"*) echo "boom: $*" >&2; exit 1 ;; esac
-fi
-echo "done: $*"
-`;
-
-/**
- * The machine's own tools the doctor reports, made the same on every machine: python3 prints the
- * version the recording was made with, and the browser is a file named by DFW_BROWSER (the doctor
- * only looks for it), so neither the runner's Python nor where its Chrome lives reaches the output.
- */
-const FAKE_PYTHON = '#!/bin/sh\necho "Python 3.9.6"\n';
+/* ---------------------------------------------------------------- fake host CLIs (tests/support/fake-hosts.mjs) */
 
 /** Options for run2: the fake CLIs first on a PATH without anything else of the user's. */
 function withFakes({ env = {}, setup, ...rest } = {}) {
-  for (const dir of ['/usr/bin', '/bin'])
-    for (const cli of ['claude', 'copilot'])
-      assert.ok(!fs.existsSync(path.join(dir, cli)), `a real ${cli} in ${dir} could be started: refusing to run`);
+  refuseRealHosts(['/usr/bin', '/bin']);
   return {
     state: null,
     ...rest,
     setup(root, tmp) {
-      const bin = path.join(tmp, 'fakebin');
-      fs.mkdirSync(bin);
-      for (const cli of ['claude', 'copilot']) fs.writeFileSync(path.join(bin, cli), FAKE_CLI, { mode: 0o755 });
-      fs.writeFileSync(path.join(bin, 'python3'), FAKE_PYTHON, { mode: 0o755 });
-      fs.writeFileSync(path.join(bin, 'chrome'), '');
+      writeFakes(path.join(tmp, 'fakebin'));
       setup?.(root, tmp);
     },
     env: (tmp) => ({
       PATH: `${path.join(tmp, 'fakebin')}:/usr/bin:/bin`,
-      DFW_BROWSER: path.join(tmp, 'fakebin', 'chrome'),
+      DFW_BROWSER: path.join(tmp, 'fakebin', FAKE_BROWSER),
       CHROME_PATH: '',
       FAKE_LOG: path.join(tmp, 'calls.log'),
       FAKE_LIST: '[]',
