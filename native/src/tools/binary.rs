@@ -27,7 +27,7 @@ pub fn asset_name(version: &str, platform: &str, arch: &str) -> String {
 
 /// `binaryPath(version)`: where the binary of a version is installed.
 pub fn binary_path(version: &str) -> PathBuf {
-    binary_path_in(&global_dir().join("bin"), version)
+    binary_path_in(&global_dir().join(crate::core::paths::file::BIN), version)
 }
 
 /// Where the binary of a version goes under the `bin` folder `bins`.
@@ -119,7 +119,13 @@ fn wanted_sum(sums: &str, name: &str) -> Option<String> {
 pub fn install_binary(log: &dyn Fn(&str)) -> Result<Value, DfwError> {
     let version = dfw_version();
     let base = format!("https://github.com/{RELEASE_REPO}/releases/download/v{version}");
-    install_binary_from(&GITHUB, &base, &global_dir().join("bin"), &version, log)
+    install_binary_from(
+        &GITHUB,
+        &base,
+        &global_dir().join(crate::core::paths::file::BIN),
+        &version,
+        log,
+    )
 }
 
 /// [`install_binary`] from a given release folder URL on `release`'s hosts, into the `bin`
@@ -203,7 +209,7 @@ const FIRST_NATIVE: (u64, u64) = (0, 6);
 /// removed; every 0.6 or later version stays (another host's plugin may still run it). Returns
 /// the versions removed.
 pub fn remove_node_binaries() -> Vec<String> {
-    remove_node_binaries_in(&global_dir().join("bin"))
+    remove_node_binaries_in(&global_dir().join(crate::core::paths::file::BIN))
 }
 
 fn remove_node_binaries_in(bin: &std::path::Path) -> Vec<String> {

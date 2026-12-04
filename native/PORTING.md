@@ -58,7 +58,8 @@ guide) and core/manifest.json; nothing is read from the plugin folder, `DFW_PLUG
 (the `telemetry` change: events, otlp, spool, flush, wire; with `build.rs` and `cli/telemetry.rs`; done).
 Also with no Node file of their own: `design/screen_add` (`dfw screen add`), the modules that name a
 file's keys or a list of words once (`design/manifest`, `design/written`, `core/state`, `core/presence`, `core/word`,
-`core/level`, `core/fixture`, `review/status`, `workflow/names`, `workflow/server`, `studio/paths`, `penpot/threads`)
+`core/level`, `core/fixture`, `review/status`, `workflow/names`, `workflow/server`, `studio/paths`, `penpot/threads`),
+`workflow/shell` (what a shell command writes, for the write gate's shell check; added after 0.6.11)
 and the shared helpers `core/lock`, `core/http`, `core/platform` and `core/encoding`.
 
 ## Commands

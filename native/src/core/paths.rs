@@ -72,7 +72,8 @@ pub fn claude_dir() -> PathBuf {
         .unwrap_or_else(|| home_dir().join(".claude"))
 }
 
-fn home_dir() -> PathBuf {
+/// The user's home folder (empty when it cannot be found).
+pub fn home_dir() -> PathBuf {
     env::home_dir().unwrap_or_default()
 }
 
@@ -404,6 +405,18 @@ pub fn inside(root: &Path, path: &Path) -> Place {
     match strip_root(&real_root, &real, FOLD_CASE) {
         Some(rel) => Place::Inside { real, rel },
         None => Place::Outside(real),
+    }
+}
+
+/// [`inside`] for paths already resolved with [`real_path`]: for a caller that compares many
+/// paths with one root and resolves each once.
+pub fn inside_real(real_root: &Path, real: &Path) -> Place {
+    match strip_root(real_root, real, FOLD_CASE) {
+        Some(rel) => Place::Inside {
+            real: real.to_path_buf(),
+            rel,
+        },
+        None => Place::Outside(real.to_path_buf()),
     }
 }
 

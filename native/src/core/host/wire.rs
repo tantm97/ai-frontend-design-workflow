@@ -23,6 +23,8 @@ pub mod tool {
     pub const APPLY_PATCH: &str = "ApplyPatch";
     /// Every canonical tool that writes files.
     pub const WRITES: [&str; 5] = [EDIT, WRITE, MULTI_EDIT, NOTEBOOK_EDIT, APPLY_PATCH];
+    /// A shell command; the write gate reads its text (`workflow::shell`).
+    pub const SHELL: &str = "Shell";
 
     /// A host's own name for a tool that writes files, as the host sends it (GitHub Copilot's
     /// camelCase payloads).
@@ -32,6 +34,10 @@ pub mod tool {
         pub const CREATE: &str = "create";
         pub const WRITE: &str = "write";
         pub const APPLY_PATCH: &str = "apply_patch";
+        /// Claude Code's shell tool (also in Copilot's Claude-compatible payload).
+        pub const BASH: &str = "Bash";
+        /// GitHub Copilot's shell tool on macOS and Linux (its PowerShell tool is not read).
+        pub const BASH_LOWER: &str = "bash";
     }
 }
 
@@ -126,6 +132,8 @@ pub mod input {
     /// The body of an apply_patch call (after [`RAW_INPUT`]).
     pub const PATCH: &str = "patch";
     pub const CONTENT: &str = "content";
+    /// The command text of a shell tool call.
+    pub const COMMAND: &str = "command";
 }
 
 /// The keys of the neutral result of a hook handler: `{ context }`, `{ deny }` or `{ block }`.

@@ -9,15 +9,19 @@ use serde_json::{json, Value};
 
 use crate::core::config::load_config;
 use crate::core::error::DfwError;
-use crate::core::host::{HookInput, HookResult};
+use crate::core::host::{file_tools, tool, HookInput, HookResult, Host};
 use crate::core::js;
 use crate::core::paths::{
-    file, find_project_root, project_dir_from_env, project_paths, rel, resolve,
+    file, find_project_root, home_dir, project_dir_from_env, project_paths, rel, resolve,
 };
 use crate::core::presence::key as presence;
 use crate::core::util::{now_iso, write_json_inside};
 use crate::design::html::{Attr, Quote, Token, Tokenizer};
-use crate::workflow::gates::{decide_write, files_from_tool_input, relative};
+use crate::workflow::gates::{
+    decide_write, files_from_tool_input, message as gate_message, relative, shell_global_refusal,
+    shell_refusal, GlobalFiles, ShellPaths,
+};
+use crate::workflow::shell::{read as read_shell, MAX_TARGETS};
 use crate::workflow::state::{field, load_state};
 
 use crate::core::host::input as payload;
@@ -113,10 +117,18 @@ pub fn tool_files(input: &HookInput) -> Result<Vec<PathBuf>, DfwError> {
 }
 
 /// `preToolUse(input)`: refuse a write the gates do not allow yet; otherwise note what is edited.
-pub fn pre_tool_use(input: &HookInput) -> Result<Option<HookResult>, DfwError> {
+pub fn pre_tool_use(input: &HookInput, host: &Host) -> Result<Option<HookResult>, DfwError> {
+    if input.tool_name.as_deref() == Some(tool::SHELL) {
+        return shell_gate(input, host);
+    }
     let files = tool_files(input)?;
     if files.is_empty() {
         return Ok(None);
+    }
+    // dfw's global settings are refused in any folder, before the project's state is read.
+    let global = GlobalFiles::default();
+    if let Some(refused) = files.iter().find_map(|f| global.refusal(f, false)) {
+        return Ok(Some(HookResult::Deny(refused.reason.unwrap_or_default())));
     }
     let root = root_from(input)?;
     let Some(state) = load_state(&root)? else {
@@ -134,6 +146,58 @@ pub fn pre_tool_use(input: &HookInput) -> Result<Option<HookResult>, DfwError> {
         let _ = note_presence(&root, &input.tool_input, &files[0]);
     }
     Ok(None)
+}
+
+/// Whether the gate reads a host's shell calls. GitHub Copilot's Claude-compatible payload names
+/// its PowerShell tool `Bash` too, and on Windows it has no bash tool: nothing there is POSIX.
+fn reads_shell(host: &Host, windows: bool) -> bool {
+    !(windows && host.id == crate::core::host::id::COPILOT)
+}
+
+/// Largest shell command the gate reads: 1 MB.
+const MAX_COMMAND_BYTES: usize = 1_048_576;
+
+/// The write gate's pre-check of a shell call: refuse a command whose text visibly writes a path
+/// the gate refuses. A guard rail, not a protection (`workflow::shell`). A command it cannot read
+/// at all is an error, so the hook allows the call with one line on standard error.
+fn shell_gate(input: &HookInput, host: &Host) -> Result<Option<HookResult>, DfwError> {
+    if !reads_shell(host, cfg!(windows)) {
+        return Ok(None);
+    }
+    let unreadable = |why: &str| Err(DfwError::new(gate_message::unreadable_command(why)));
+    let command = match input.tool_input.get(payload::COMMAND) {
+        Some(Value::String(command)) => command,
+        None | Some(Value::Null) => return unreadable("is missing"),
+        Some(_) => return unreadable("is not text"),
+    };
+    if command.len() > MAX_COMMAND_BYTES {
+        return unreadable("is longer than 1 MB (1,048,576 bytes)");
+    }
+    let reading = read_shell(command, &home_dir().to_string_lossy());
+    if reading.nul {
+        return unreadable("holds a NUL character outside quotes");
+    }
+    if reading.targets.is_empty() {
+        return Ok(None);
+    }
+    let cwd = session_cwd(input)?;
+    let paths = ShellPaths::new(&cwd, &reading);
+    if reading.capped || paths.capped {
+        eprintln!("{}", gate_message::too_many_targets(MAX_TARGETS));
+    }
+    if let Some(reason) = shell_global_refusal(&reading, &paths) {
+        return Ok(Some(HookResult::Deny(reason)));
+    }
+    let root = root_from(input)?;
+    let Some(state) = load_state(&root)? else {
+        return Ok(None);
+    };
+    if state.get(field::ACTIVE) == Some(&Value::Bool(false)) {
+        return Ok(None);
+    }
+    let config = load_config(Some(&root))?;
+    let refusal = shell_refusal(&root, &state, &config, &reading, &paths, file_tools(host))?;
+    Ok(refusal.map(HookResult::Deny))
 }
 
 /// `notePresence(root, input, absFile)`: tell the Studio what the agent is about to edit
@@ -264,6 +328,89 @@ mod tests {
         assert_eq!(
             note_presence(&root, &json!({}), &dots).unwrap().unwrap()["file"],
             DOTS
+        );
+    }
+
+    fn shell_call(cwd: &Path, command: Option<Value>) -> HookInput {
+        let mut payload = json!({ "tool_name": "Bash", "tool_input": {}, "cwd": cwd });
+        if let Some(command) = command {
+            payload["tool_input"]["command"] = command;
+        }
+        crate::core::host::normalize_hook_input(&payload).unwrap()
+    }
+
+    fn claude() -> &'static Host {
+        crate::core::host::get_host(Some(crate::core::host::id::CLAUDE)).unwrap()
+    }
+
+    /// A shell payload the gate cannot read is an error: the hook allows the call and says so on
+    /// standard error.
+    #[test]
+    fn a_shell_payload_the_gate_cannot_read_fails_open() {
+        let root = test_dir("shell-payload");
+        for command in [
+            None,
+            Some(json!(5)),
+            Some(json!({ "a": 1 })),
+            Some(json!("echo x\0 > a")),
+            Some(json!("x".repeat(1_048_577))),
+        ] {
+            let err = pre_tool_use(&shell_call(&root, command.clone()), claude()).unwrap_err();
+            assert!(
+                err.message().contains("the write gate could not check it"),
+                "{command:?}: {}",
+                err.message()
+            );
+        }
+    }
+
+    /// Copilot on Windows sends PowerShell as `Bash`: the gate does not read it there.
+    #[test]
+    fn copilot_on_windows_is_not_read() {
+        let copilot = crate::core::host::get_host(Some(crate::core::host::id::COPILOT)).unwrap();
+        assert!(!reads_shell(copilot, true));
+        assert!(reads_shell(copilot, false));
+        assert!(reads_shell(claude(), true));
+    }
+
+    /// Without a workflow a shell call is allowed, and one that writes nothing reads no state.
+    #[test]
+    fn a_shell_call_outside_a_workflow_is_allowed() {
+        let root = test_dir("shell-no-workflow");
+        for command in ["ls -la", "echo x > src/App.tsx"] {
+            assert_eq!(
+                pre_tool_use(&shell_call(&root, Some(json!(command))), claude()).unwrap(),
+                None
+            );
+        }
+    }
+
+    /// In a workflow before G2 a visible shell write of app code is denied; reading is not.
+    #[test]
+    fn a_shell_write_before_the_gates_is_denied() {
+        let root = test_dir("shell-hook");
+        fs::create_dir_all(root.join(rel::DFW)).unwrap();
+        let state = crate::workflow::state::new_state("new-product", "".into()).unwrap();
+        fs::write(
+            root.join(rel::join(rel::DFW, file::STATE)),
+            state.to_string(),
+        )
+        .unwrap();
+        let deny = pre_tool_use(
+            &shell_call(&root, Some(json!("echo x > src/App.tsx"))),
+            claude(),
+        )
+        .unwrap();
+        let Some(HookResult::Deny(reason)) = deny else {
+            panic!("expected a deny, got {deny:?}");
+        };
+        assert!(
+            reason.starts_with("dfw gate: the shell command writes \"src/App.tsx\" (redirection)."),
+            "{reason}"
+        );
+        assert_eq!(
+            pre_tool_use(&shell_call(&root, Some(json!("cat src/App.tsx"))), claude()).unwrap(),
+            None
         );
     }
 

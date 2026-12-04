@@ -280,8 +280,8 @@ fn current_host_from(
     }
 }
 
-/// Runtime tool names that write files, mapped to dfw's canonical names.
-const TOOL_ALIASES: [(&str, &str); 10] = [
+/// Runtime tool names that write files or run a shell, mapped to dfw's canonical names.
+const TOOL_ALIASES: [(&str, &str); 12] = [
     (tool::EDIT, tool::EDIT),
     (tool::WRITE, tool::WRITE),
     (tool::MULTI_EDIT, tool::MULTI_EDIT),
@@ -292,7 +292,18 @@ const TOOL_ALIASES: [(&str, &str); 10] = [
     (tool::alias::WRITE, tool::WRITE),
     (tool::alias::APPLY_PATCH, tool::APPLY_PATCH),
     (tool::APPLY_PATCH, tool::APPLY_PATCH),
+    (tool::alias::BASH, tool::SHELL),
+    (tool::alias::BASH_LOWER, tool::SHELL),
 ];
+
+/// The host's own names of its file tools, for a message that sends the agent to them.
+pub fn file_tools(host: &Host) -> &'static str {
+    if host.id == id::COPILOT {
+        "the edit or create tool"
+    } else {
+        "the Edit or Write tool"
+    }
+}
 
 /// A hook payload in dfw's shape, whichever host sent it.
 #[derive(Debug, Clone, PartialEq)]
@@ -518,7 +529,7 @@ mod tests {
     use super::id::{CLAUDE, COPILOT, CURSOR, MCP, OPENCODE};
 
     /// A tool that writes no file.
-    const BASH: &str = "Bash";
+    const READ: &str = "Read";
     /// A host id no host has.
     const NOPE: &str = "nope";
     /// The value of `permissionDecision` that refuses a tool call.
@@ -699,10 +710,10 @@ mod tests {
     #[test]
     fn normalized_input_keeps_the_payload_and_the_node_key_order() {
         const ARGS: &str = "{\"a\":1}";
-        let n = normalize_hook_input(&json!({ "hook_event_name": PRE_TOOL_USE, "tool_name": BASH, "cwd": "/p", "extra": 1, "session_id": null, "prompt": "hi" })).unwrap();
+        let n = normalize_hook_input(&json!({ "hook_event_name": PRE_TOOL_USE, "tool_name": READ, "cwd": "/p", "extra": 1, "session_id": null, "prompt": "hi" })).unwrap();
         assert_eq!(
             to_json_compact(&n.raw),
-            r#"{"hook_event_name":"PreToolUse","tool_name":"Bash","cwd":"/p","extra":1,"prompt":"hi","event":"PreToolUse","tool_input":{},"stop_hook_active":false}"#,
+            r#"{"hook_event_name":"PreToolUse","tool_name":"Read","cwd":"/p","extra":1,"prompt":"hi","event":"PreToolUse","tool_input":{},"stop_hook_active":false}"#,
             "a null session_id with no sessionId is undefined: not printed"
         );
         assert_eq!(
@@ -747,11 +758,11 @@ mod tests {
             "an empty name is not nullish"
         );
         assert_eq!(
-            normalize_hook_input(&json!({ "tool_name": BASH }))
+            normalize_hook_input(&json!({ "tool_name": READ }))
                 .unwrap()
                 .tool_name
                 .as_deref(),
-            Some(BASH)
+            Some(READ)
         );
         assert_eq!(
             to_json_compact(&normalize_hook_input(&json!(5)).unwrap().raw),
@@ -811,7 +822,28 @@ mod tests {
             name(json!({ "tool_name": tool::alias::CREATE })).as_deref(),
             Some(tool::WRITE)
         );
-        assert_eq!(name(json!({ "toolName": BASH })).as_deref(), Some(BASH));
+        assert_eq!(name(json!({ "toolName": READ })).as_deref(), Some(READ));
+        // The shell tools: Claude Code's `Bash`, Copilot's `bash`; Copilot's PowerShell is not read.
+        assert_eq!(
+            name(json!({ "tool_name": "Bash" })).as_deref(),
+            Some(tool::SHELL)
+        );
+        assert_eq!(
+            name(json!({ "toolName": "bash" })).as_deref(),
+            Some(tool::SHELL)
+        );
+        assert_eq!(
+            name(json!({ "toolName": r#"powershell"# })).as_deref(),
+            Some("powershell")
+        );
+        assert_eq!(
+            file_tools(get_host(Some(COPILOT)).unwrap()),
+            "the edit or create tool"
+        );
+        assert_eq!(
+            file_tools(get_host(Some(CLAUDE)).unwrap()),
+            "the Edit or Write tool"
+        );
         for proto in ["constructor", "toString", "__proto__", "hasOwnProperty"] {
             assert_eq!(name(json!({ "tool_name": proto })).as_deref(), Some(proto));
         }

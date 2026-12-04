@@ -40,6 +40,10 @@ pub mod file {
     /// The project config in `.dfw`, and the global config in the dfw home.
     pub const CONFIG: &str = "config.json";
     pub const CONFIG_LOCAL: &str = "config.local.json";
+    /// The Impeccable engine's verification stamp, in the dfw home.
+    pub const ENGINE_VERIFIED: &str = "engine-verified.json";
+    /// The installed dfw binaries, in the dfw home (`bin/<version>/dfw`).
+    pub const BIN: &str = "bin";
     pub const DECISIONS: &str = "decisions.jsonl";
     pub const STACK: &str = "stack.json";
     pub const STUDIO: &str = "studio.json";

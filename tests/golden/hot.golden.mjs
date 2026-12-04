@@ -1080,6 +1080,70 @@ describe('hot: hooks', { skip: skipReason() }, () => {
     );
   });
 
+  test('pre-tool-use: shell commands the write gate reads, a guard rail, for both hosts', () => {
+    /** The same shell call as Claude Code and Copilot send it. */
+    const bash = (command) => [
+      json((root) => ({ cwd: root, tool_name: 'Bash', tool_input: { command } })),
+      json((root) => ({ cwd: root, toolName: 'bash', toolArgs: JSON.stringify({ command }) })),
+    ];
+    const decision = (r) => (r.stdout ? (JSON.parse(r.stdout).hookSpecificOutput || JSON.parse(r.stdout)).permissionDecision : 'allow');
+    const DENIED = [
+      'echo x > src/App.tsx',
+      'cat s.json | tee .dfw/state.json',
+      'cp /tmp/state.json .dfw/',
+      'chmod 000 .dfw/state.json',
+      'rm -rf .dfw/reviews',
+      'rm -rf ..',
+      'cd src && touch a.ts',
+      "sh -c 'printf x >> src/a.ts'",
+      'x=$(echo y > src/a.ts)',
+      'ln -s ../.dfw/state.json design/g.json && printf x > design/g.json',
+      'rm -rf src',
+    ];
+    const ALLOWED = [
+      'cat design/approved/v1/a.html',
+      'npm test 2>&1 | head',
+      'echo x > /dev/null',
+      'echo x > design/screens/a.html',
+      'mkdir -p design',
+      'git rm --cached src/a.ts',
+      'dfw tokens build',
+      'OUT=src/a.ts; echo x > "$OUT"',
+      "python3 -c \"open('src/a.ts','w')\"",
+    ];
+    for (const host of HOSTS) {
+      for (const cmd of DENIED) for (const p of bash(cmd)) assert.equal(decision(pre(host, p)), 'deny', `${host} ${cmd}`);
+      for (const cmd of ALLOWED) for (const p of bash(cmd)) assert.equal(decision(pre(host, p)), 'allow', `${host} ${cmd}`);
+    }
+    const [claude] = bash('echo x > src/App.tsx');
+    assert.match(pre([], claude).stdout, /^\{.*dfw gate: the shell command writes \\"src\/App.tsx\\" \(redirection\)\./);
+    assert.equal(decision(pre([], claude, { state: STATES.implement })), 'allow');
+    assert.equal(decision(pre([], claude, { state: STATES.paused })), 'allow');
+    assert.equal(decision(pre([], claude, { state: null })), 'allow');
+    assert.equal(decision(pre([], bash("sed -i '' 's/a/b/' design/screens/items/a.html")[0], { state: FROZEN })), 'deny');
+    assert.match(pre([], bash('cd /tmp/scratch; ls > files.txt')[0]).stdout, /Decided under the project root/);
+    // Copilot's PowerShell tool is not read.
+    const ps = json((root) => ({ cwd: root, toolName: 'powershell', toolArgs: JSON.stringify({ command: 'Set-Content src/App.tsx x' }) }));
+    assert.equal(pre(['--host', 'copilot'], ps).stdout, '');
+    // A payload the gate cannot read: allowed, one line on standard error.
+    for (const command of [undefined, 5, { a: 1 }, 'echo x\0 > src/a.ts', 'x'.repeat(1_048_577)]) {
+      const r = pre(
+        [],
+        json((root) => ({ cwd: root, tool_name: 'Bash', tool_input: command === undefined ? {} : { command } })),
+      );
+      assert.deepEqual([r.code, r.stdout, r.stderr.split('\n').filter(Boolean).length], [0, '', 1], String(command).slice(0, 20));
+    }
+    // Past the target cap the rest is not checked, and standard error says so.
+    const many = pre([], bash(`touch ${Array.from({ length: 1001 }, (_, i) => `design/f${i}.html`).join(' ')}`)[0]);
+    assert.deepEqual([many.stdout, many.stderr.split('\n').filter(Boolean).length], ['', 1]);
+    // dfw's global settings: refused to a file tool and to the shell, also without a workflow.
+    const globalConfig = (root) => path.join(path.dirname(root), 'home', 'config.json');
+    const write = json((root) => ({ cwd: root, tool_name: 'Write', tool_input: { file_path: globalConfig(root) } }));
+    assert.equal(decision(pre([], write, { state: null })), 'deny');
+    const shellWrite = json((root) => ({ cwd: root, tool_name: 'Bash', tool_input: { command: `echo {} > ${globalConfig(root)}` } }));
+    assert.equal(decision(pre([], shellWrite, { state: null })), 'deny');
+  });
+
   test('pre-tool-use: apply_patch bodies, paths relative to the session cwd', () => {
     const body = (...lines) => ['*** Begin Patch', ...lines, '*** End Patch'].join('\n');
     const bodies = [
