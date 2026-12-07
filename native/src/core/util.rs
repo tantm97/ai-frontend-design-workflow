@@ -627,15 +627,6 @@ pub fn glob_to_regex(glob: &str) -> Result<Regex, DfwError> {
         .map_err(|err| DfwError::internal(format!("Invalid glob \"{glob}\": {err}")))
 }
 
-/// `matchesAny(rel, globs)`.
-pub fn matches_any<S: AsRef<str>>(rel: &str, globs: &[S]) -> bool {
-    globs.iter().any(|g| {
-        glob_to_regex(g.as_ref())
-            .map(|re| re.is_match(rel))
-            .unwrap_or(false)
-    })
-}
-
 // ---------------------------------------------------------------------------------------------
 // Command line
 // ---------------------------------------------------------------------------------------------
@@ -895,11 +886,9 @@ mod tests {
         assert!(glob_to_regex("**/b.html").unwrap().is_match("b.html"));
         assert!(glob_to_regex(ONE_CHAR).unwrap().is_match("abc"));
         assert!(!glob_to_regex(ONE_CHAR).unwrap().is_match("a/c"));
-        assert!(matches_any(
-            &rel::design(OTHER_HTML_FILE),
-            &[&app, &all_under(rel::DESIGN)]
-        ));
-        assert!(!matches_any(&rel::design(OTHER_HTML_FILE), &[] as &[&str]));
+        assert!(glob_to_regex(&all_under(rel::DESIGN))
+            .unwrap()
+            .is_match(&rel::design(OTHER_HTML_FILE)));
     }
 
     /// j: names that are prototype keys are not ids (tests/unit/node-stable.test.mjs; the util part)

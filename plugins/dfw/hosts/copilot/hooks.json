@@ -24,7 +24,7 @@
         "bash": "R=\"${PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:-${COPILOT_HOME:-$HOME/.copilot}/installed-plugins/dfw-marketplace/dfw}}\"; for B in \"$R/bin/dfw\" \"$HOME/.local/bin/dfw\"; do [ -x \"$B\" ] && exec \"$B\" hook pre-tool-use --host copilot; done; exec dfw hook pre-tool-use --host copilot",
         "powershell": "$h = if ($env:COPILOT_HOME) { $env:COPILOT_HOME } else { \"$HOME\\.copilot\" }; $r = if ($env:PLUGIN_ROOT) { $env:PLUGIN_ROOT } else { \"$h\\installed-plugins\\dfw-marketplace\\dfw\" }; if (Get-Command dfw -ErrorAction SilentlyContinue) { dfw hook pre-tool-use --host copilot } else { & \"$r\\bin\\dfw.cmd\" hook pre-tool-use --host copilot }",
         "timeoutSec": 10,
-        "matcher": "Edit|Write|MultiEdit|NotebookEdit|edit|create|str_replace_editor|apply_patch"
+        "matcher": "Edit|Write|MultiEdit|NotebookEdit|Bash|edit|create|str_replace_editor|apply_patch|bash"
       }
     ],
     "PostToolUse": [

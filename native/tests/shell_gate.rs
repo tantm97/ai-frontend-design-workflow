@@ -1,0 +1,218 @@
+//! The write gate's pre-check of shell calls, end to end: `dfw hook pre-tool-use` with a shell
+//! payload as Claude Code and GitHub Copilot send it, in a project made by `dfw init`.
+
+#![allow(
+    clippy::disallowed_methods,
+    reason = "binary tests build fixtures with std::fs and std::process directly"
+)]
+
+use std::fs;
+use std::io::Write;
+use std::path::Path;
+use std::process::{Command, Stdio};
+
+use serde_json::{json, Value};
+
+#[path = "support/product.rs"]
+mod product;
+use layout::{file, rel};
+use product::test_dir::TestDir;
+use product::{fixture, host_id, layout, wire, word};
+
+use wire::{reply, tool};
+use word::{command, flag, hook_name};
+
+#[path = "support/home.rs"]
+mod home;
+
+const DFW: &str = env!(r#"CARGO_BIN_EXE_dfw"#);
+/// App code before the gates.
+const APP: &str = fixture::APP_COMPONENT;
+
+struct Ran {
+    code: i32,
+    stdout: String,
+    stderr: String,
+}
+
+/// `dfw <args>` in `root`, every home inside it; dfw's home is `root/.home`.
+fn dfw(root: &Path, args: &[&str], stdin: &str) -> Ran {
+    let mut cmd: Command = home::command(DFW, root, &root.join(r#".user"#), &root.join(r#".home"#));
+    cmd.args(args);
+    let mut child = cmd
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let _ = child.stdin.take().unwrap().write_all(stdin.as_bytes());
+    let out = child.wait_with_output().unwrap();
+    Ran {
+        code: out.status.code().unwrap_or(-1),
+        stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
+        stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
+    }
+}
+
+/// A project with a workflow in discovery (no gate passed).
+fn project(label: &str) -> TestDir {
+    let root = TestDir::new(&format!(r#"shell-gate-{label}"#));
+    fs::create_dir_all(root.join(rel::DESIGN)).unwrap();
+    let ran = dfw(
+        &root,
+        &[command::INIT, flag::ROOT, &root.to_string_lossy()],
+        "",
+    );
+    assert_eq!(ran.code, 0, "{}", ran.stderr);
+    root
+}
+
+fn state_file(root: &Path) -> std::path::PathBuf {
+    root.join(rel::join(rel::DFW, file::STATE))
+}
+
+/// The pre-tool-use hook for a shell command: what it printed, as JSON (`Null` for nothing).
+fn shell(root: &Path, command_text: &str, host: Option<&str>) -> (Value, Ran) {
+    let payload = match host {
+        Some(h) if h == host_id::COPILOT => json!({
+            r#"cwd"#: root,
+            r#"toolName"#: tool::alias::BASH_LOWER,
+            r#"toolArgs"#: json!({ r#"command"#: command_text }).to_string(),
+        }),
+        _ => {
+            json!({ r#"cwd"#: root, r#"tool_name"#: tool::alias::BASH, r#"tool_input"#: { r#"command"#: command_text } })
+        }
+    };
+    let mut args = vec![command::HOOK, hook_name::PRE_TOOL_USE];
+    if let Some(h) = host {
+        args.extend([flag::HOST, h]);
+    }
+    let ran = dfw(root, &args, &payload.to_string());
+    assert_eq!(ran.code, 0, "{}", ran.stderr);
+    let out = if ran.stdout.is_empty() {
+        Value::Null
+    } else {
+        serde_json::from_str(&ran.stdout).unwrap()
+    };
+    (out, ran)
+}
+
+/// The decision in either host's output shape.
+fn decision(out: &Value) -> Option<&str> {
+    out[reply::HOOK_SPECIFIC_OUTPUT][reply::PERMISSION_DECISION]
+        .as_str()
+        .or_else(|| out[reply::PERMISSION_DECISION].as_str())
+}
+
+#[test]
+fn both_hosts_deny_a_visible_shell_write_before_the_gates() {
+    let root = project(r#"deny"#);
+    let before = fs::read(state_file(&root)).unwrap();
+    // On Windows Copilot names PowerShell `Bash` too, so the hook does not read its shell calls.
+    let hosts: &[Option<&str>] = if cfg!(windows) {
+        &[None]
+    } else {
+        &[None, Some(host_id::COPILOT)]
+    };
+    for &host in hosts {
+        for cmd in [
+            r#"echo x > src/App.tsx"#,
+            r#"ln -s ../.dfw/state.json design/g.json && printf x > design/g.json"#,
+            r#"cp /tmp/state.json .dfw/"#,
+        ] {
+            let (out, _) = shell(&root, cmd, host);
+            assert_eq!(
+                decision(&out),
+                Some(reply::DENY),
+                r#"{host:?} {cmd}: {out}"#
+            );
+        }
+        for cmd in [
+            r#"npm test 2>&1 | head"#,
+            r#"cat src/App.tsx"#,
+            r#"dfw status"#,
+        ] {
+            let (out, _) = shell(&root, cmd, host);
+            assert_eq!(out, Value::Null, r#"{host:?} {cmd}"#);
+        }
+    }
+    assert_eq!(
+        fs::read(state_file(&root)).unwrap(),
+        before,
+        r#"the state is unchanged"#
+    );
+    // Copilot's PowerShell tool is not matched by the plugin and not read by the hook.
+    let ps = json!({ r#"cwd"#: root.as_path(), r#"toolName"#: r#"powershell"#, r#"toolArgs"#: json!({ r#"command"#: r#"Set-Content src/App.tsx x"# }).to_string() });
+    let ran = dfw(
+        &root,
+        &[
+            command::HOOK,
+            hook_name::PRE_TOOL_USE,
+            flag::HOST,
+            host_id::COPILOT,
+        ],
+        &ps.to_string(),
+    );
+    assert_eq!((ran.code, ran.stdout.as_str()), (0, ""));
+}
+
+#[test]
+fn after_the_gates_the_shell_writes_app_code() {
+    let root = project(r#"after"#);
+    let mut state: Value =
+        serde_json::from_str(&fs::read_to_string(state_file(&root)).unwrap()).unwrap();
+    state[r#"design"#] = json!({ r#"version"#: 1, r#"status"#: r#"approved"#, r#"locked"#: true, r#"approved"#: [{ r#"version"#: "v1" }] });
+    state[r#"gates"#]["G3"] = json!({ r#"approvedAt"#: "x" });
+    state[r#"phase"#] = r#"implement"#.into();
+    fs::write(state_file(&root), state.to_string()).unwrap();
+    let (out, _) = shell(&root, r#"echo x > src/App.tsx"#, None);
+    assert_eq!(out, Value::Null);
+}
+
+#[test]
+fn the_global_settings_are_refused_even_without_a_workflow() {
+    let root = TestDir::new(r#"shell-gate-global"#);
+    let config = root.join(r#".home"#).join(file::CONFIG);
+    let write = json!({ r#"cwd"#: root.as_path(), r#"tool_name"#: tool::WRITE, r#"tool_input"#: { r#"file_path"#: config } });
+    let ran = dfw(
+        &root,
+        &[command::HOOK, hook_name::PRE_TOOL_USE],
+        &write.to_string(),
+    );
+    let out: Value = serde_json::from_str(&ran.stdout).unwrap();
+    assert_eq!(decision(&out), Some(reply::DENY), "{}", ran.stderr);
+    let (out, _) = shell(
+        &root,
+        &format!(
+            r#"echo '{{"gate":{{"allow":["**"]}}}}' > '{}'"#,
+            config.display()
+        ),
+        None,
+    );
+    assert_eq!(decision(&out), Some(reply::DENY));
+    let (out, _) = shell(
+        &root,
+        &format!(r#"rm -rf '{}'"#, root.join(r#".home/cache"#).display()),
+        None,
+    );
+    assert_eq!(out, Value::Null, r#"other files there stay writable"#);
+}
+
+#[test]
+fn hostile_commands_end_cleanly() {
+    let root = project(r#"hostile"#);
+    let deep = format!(
+        r#"echo x > {APP}; {} true {}"#,
+        "( ".repeat(10_000),
+        " )".repeat(10_000)
+    );
+    let (out, _) = shell(&root, &deep, None);
+    assert_eq!(
+        decision(&out),
+        Some(reply::DENY),
+        r#"what was read before the cap is decided"#
+    );
+    let (out, ran) = shell(&root, &"x".repeat(1_048_577), None);
+    assert_eq!(out, Value::Null);
+    assert_eq!(ran.stderr.lines().count(), 1, "{}", ran.stderr);
+}

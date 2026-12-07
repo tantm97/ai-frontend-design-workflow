@@ -577,6 +577,29 @@ fn serve_lines(input: &mut impl BufRead, output: &mut impl Write) -> Result<(), 
 mod tests {
     use super::*;
 
+    /// dfw_can_write answers dfw's global settings files like the hook does (it calls
+    /// `decide_write`), in a project with a workflow.
+    #[test]
+    fn can_write_refuses_the_global_settings() {
+        let root = crate::core::util::test_dir("mcp-global");
+        let dfw = root.join(crate::core::paths::rel::DFW);
+        std::fs::create_dir_all(&dfw).unwrap();
+        let state = crate::workflow::state::new_state("new-product", "".into()).unwrap();
+        std::fs::write(dfw.join(crate::core::paths::file::STATE), state.to_string()).unwrap();
+        let config = crate::core::paths::global_dir().join(crate::core::paths::file::CONFIG);
+        let r = can_write(
+            Some(&json!([config.to_string_lossy()])),
+            Some(&json!(root.to_string_lossy())),
+        )
+        .unwrap();
+        assert!(r.is_error, "{}", r.text);
+        assert!(
+            r.text.contains("decides dfw's behaviour for this user"),
+            "{}",
+            r.text
+        );
+    }
+
     /// mcp server: null, a number or a batch array get an error reply; the next request is still served
     #[test]
     fn lines_that_are_not_requests_get_an_error_reply() {

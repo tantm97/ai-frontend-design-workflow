@@ -147,7 +147,7 @@ impl EngineLookup {
             arch: node_arch().into(),
             env: std::env::vars().collect(),
             home: std::env::home_dir().unwrap_or_default(),
-            stamp_file: global_dir().join("engine-verified.json"),
+            stamp_file: global_dir().join(crate::core::paths::file::ENGINE_VERIFIED),
             allow_unverified: allow_unverified_engine(&global_config_path())?,
         })
     }

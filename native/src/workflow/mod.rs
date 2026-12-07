@@ -6,5 +6,6 @@ pub mod gates;
 pub mod lang;
 pub mod names;
 pub mod server;
+pub mod shell;
 pub mod stack;
 pub mod state;
