@@ -365,6 +365,26 @@ fn language_asked_once_per_session_last_used_remembered() {
     assert_eq!(other[LAST_USED], "vi", "offers last used as default");
 }
 
+/// `dfw <args>` in `root` with the browser pinned to a stand-in file, so the machine's own
+/// browsers are never looked at: axe's reason is "axe-core not downloaded" whether or not the
+/// machine has a Chrome (the arm64 release runner has none). Nothing these commands run starts it.
+fn cli_without_machine_browser(root: &Path, args: &[&str]) -> Ran {
+    let browser = root.join(".browser-stand-in");
+    if !browser.exists() {
+        fs::write(&browser, "").unwrap();
+    }
+    let mut cmd = dfw_command(root, args);
+    cmd.env("DFW_BROWSER", &browser).env_remove("CHROME_PATH");
+    run(cmd, "")
+}
+
+/// The Impeccable engine's NOT VERIFIED reason in an empty home. It depends on the system's C
+/// library, read from /bin/sh (no variable overrides it): Linux without glibc has no engine build.
+const ENGINE_NOT_VERIFIED: [&str; 2] = [
+    "NOT VERIFIED: impeccable (Engine not downloaded yet",
+    "NOT VERIFIED: impeccable (No Impeccable engine build for Linux without glibc",
+];
+
 /// cli: init, gates, approve G2 blocked by MUST findings (tests/unit/dfw.test.mjs)
 ///
 /// The native commands (phase, approve G1/G3, status, decisions) run between the ones still
@@ -377,6 +397,7 @@ fn cli_init_gates_approve_g2_blocked_by_must_findings() {
         return;
     }
     let root = tmp_dir("cli");
+    let cli = cli_without_machine_browser;
     let ok = |args: &[&str]| cli(&root, args).ok();
     let fails = |args: &[&str], with: &str| {
         let r = cli(&root, args);
@@ -469,7 +490,9 @@ fn cli_init_gates_approve_g2_blocked_by_must_findings() {
     ]);
     assert!(frozen.contains("Design frozen as v1"), "{frozen}");
     assert!(
-        frozen.contains("NOT VERIFIED: impeccable (Engine not downloaded yet")
+        ENGINE_NOT_VERIFIED
+            .iter()
+            .any(|reason| frozen.contains(reason))
             && frozen.contains("; axe (axe-core not downloaded"),
         "{frozen}"
     );
