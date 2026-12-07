@@ -9,7 +9,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 import { leftoverCheck, versionMismatch, trackedToolingCheck, workflowPipeCheck, WORKFLOWS_DIR } from '../../scripts/lib/checks.mjs';
-import { checkSteps, WINDOWS_TARGET, NO_OP_CC } from '../../scripts/lib/check-steps.mjs';
+import { checkSteps, skippedBecause, summary, WINDOWS_TARGET, NO_OP_CC } from '../../scripts/lib/check-steps.mjs';
 import { outputOf } from '../../scripts/lib/no-op-cc.mjs';
 import { blockedTitle, proposeOutcome, issueExists, findReport } from '../../scripts/ci-upstream.mjs';
 import { getHost, pluginUpdateSteps } from '../../scripts/lib/host.mjs';
@@ -234,6 +234,28 @@ test('check: macOS and Linux also run clippy for the Windows target with a no-op
   }
   assert.deepEqual(windowsClippy('win32'), []);
   if (process.platform !== 'win32') assert.ok(fs.statSync(NO_OP_CC).mode & 0o111, 'the no-op compiler is executable');
+});
+
+test('check: a Studio e2e that skipped itself is "not run" with its reason, never passed', () => {
+  const e2e = checkSteps().find((s) => s.name === 'Studio e2e');
+  // The line the e2e prints when Playwright is missing, taken from the script so the two stay in step.
+  const source = fs.readFileSync(path.join(REPO, 'tests', 'e2e', 'studio.e2e.mjs'), 'utf8');
+  const printed = source.match(/console\.log\('(SKIP: [^']+)'\)/)?.[1];
+  assert.ok(printed, 'studio.e2e.mjs prints a SKIP: line when Playwright is missing');
+  const reason = skippedBecause(e2e, `${printed}\n`);
+  assert.match(reason, /^playwright not found/);
+  assert.equal(skippedBecause(e2e, 'ok: 40 checks\n'), null);
+  // A step without a skip line ran, whatever it printed.
+  assert.equal(skippedBecause(checkSteps()[0], `${printed}\n`), null);
+
+  assert.match(summary([]), /^All checks passed\./);
+  const last = summary([
+    { name: 'golden with Chrome', reason: '--no-chrome' },
+    { name: 'Studio e2e', reason },
+  ]);
+  assert.doesNotMatch(last, /All checks passed/);
+  assert.match(last, /^Not run: golden with Chrome \(--no-chrome\), Studio e2e \(playwright not found/);
+  assert.match(last, /not verified/);
 });
 
 test('no-op compiler: writes the -o file and the archive empty, and nothing for a probe', () => {
