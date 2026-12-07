@@ -1,0 +1,25 @@
+{
+  "id": "frontend-design",
+  "plugin": "frontend-design",
+  "repo": "anthropics/skills",
+  "from": "2c5958ecac7cee2b583967a2c4981d0f4a75c579",
+  "to": "c82f95bc9d46711013adb11f692bcd915f559ce0",
+  "createdAt": "2026-12-07T06:23:12.837Z",
+  "blocking": [],
+  "warnings": [],
+  "commits": 4,
+  "added": [],
+  "removed": [],
+  "changed": [],
+  "descriptionChanges": [],
+  "executables": {
+    "added": [],
+    "changed": [],
+    "removed": []
+  },
+  "newConflictHits": [],
+  "skillMdBytes": {
+    "before": 9416,
+    "after": 9416
+  }
+}
