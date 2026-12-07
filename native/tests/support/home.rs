@@ -53,10 +53,8 @@ pub fn command(exe: impl AsRef<OsStr>, cwd: &Path, user_home: &Path, dfw_home: &
 
 #[test]
 fn the_homes_are_the_ones_the_golden_harness_moves() {
-    let harness = std::fs::read_to_string(
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/golden/harness.mjs"),
-    )
-    .unwrap();
+    let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let harness = std::fs::read_to_string(repo.join("tests/golden/harness.mjs")).unwrap();
     let start = harness.find("Object.assign(env, {").unwrap();
     let block = &harness[start..start + harness[start..].find("});").unwrap()];
     let moved: Vec<&str> = block
@@ -73,4 +71,27 @@ fn the_homes_are_the_ones_the_golden_harness_moves() {
         a, b,
         "tests/golden/harness.mjs and native/tests/support/home.rs move different homes"
     );
+
+    // tests/support/homes.mjs (the smoke test's list): the same homes with the same folders, and
+    // the same session variables.
+    let shared = std::fs::read_to_string(repo.join("tests/support/homes.mjs")).unwrap();
+    // Every '...' string of `export const <name> = [ ... ];`, in order: Prettier may fold the
+    // array onto fewer lines, so lines are not counted.
+    let array = |name: &str| -> Vec<&str> {
+        let start = shared.find(&format!("export const {name} = [")).unwrap();
+        let block = &shared[start..start + shared[start..].find("];").unwrap()];
+        block.split('\'').skip(1).step_by(2).collect()
+    };
+    let homes: Vec<&str> = HOMES.iter().flat_map(|(n, sub)| [*n, *sub]).collect();
+    assert_eq!(
+        array("HOMES"),
+        homes,
+        "tests/support/homes.mjs and native/tests/support/home.rs move different homes"
+    );
+    assert_eq!(
+        array("SESSION"),
+        SESSION.to_vec(),
+        "tests/support/homes.mjs and native/tests/support/home.rs clear different session variables"
+    );
+    assert!(shared.contains(&format!("export const DFW_HOME = '{DFW_HOME}';")));
 }

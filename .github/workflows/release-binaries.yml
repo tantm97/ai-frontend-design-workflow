@@ -115,7 +115,10 @@ jobs:
           built=$("$BIN" __debug telemetry-build)
           echo "telemetry build: $built"
           case "$built" in *"\"endpoint\":$EXPECT_ENDPOINT"*) ;; *) false ;; esac || { echo "the binary's address does not match the secret (expected endpoint: $EXPECT_ENDPOINT)"; exit 1; }
-      - name: Smoke test (standalone, through the plugin launcher, and a real render)
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 22
+      - name: Smoke test (standalone, one user's path through the launchers and hook lines, and a real render)
         env:
           DFW_TELEMETRY: 'off'
         run: |
@@ -123,14 +126,9 @@ jobs:
           # Output is read whole before matching: `cmd | grep -q` can fail under pipefail.
           out=$("$BIN" version); case "$out" in "dfw $VERSION (native)"*) ;; *) echo "unexpected: $out"; exit 1 ;; esac
           "$BIN" doctor || true
-          name=dfw; [ "${{ matrix.platform }}" = win32-x64 ] && name=dfw.exe
-          mkdir -p "$DFW_HOME/bin/$VERSION" && cp "$BIN" "$DFW_HOME/bin/$VERSION/$name"
-          if [ "${{ matrix.platform }}" = win32-x64 ]; then
-            out=$(cmd //c "plugins\\dfw\\bin\\dfw.cmd version")
-          else
-            out=$(plugins/dfw/bin/dfw version)
-          fi
-          case "$out" in "dfw $VERSION (native)"*) ;; *) echo "unexpected from the launcher: $out"; exit 1 ;; esac
+          # install.sh, dfw install and uninstall, both launchers, each host's hook command lines and
+          # the Studio with this release binary (tests/smoke/user-flow.test.mjs).
+          DFW_SMOKE_BIN="$BIN" DFW_REQUIRE_BIN=1 node --test 'tests/smoke/*.test.mjs'
           # A headless render. The linux-arm64 runner image ships no Chrome (the render path is
           # the same code as linux-x64, which runs it).
           [ "${{ matrix.platform }}" = linux-arm64 ] && exit 0
