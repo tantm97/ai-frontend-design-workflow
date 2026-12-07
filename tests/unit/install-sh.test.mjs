@@ -181,7 +181,9 @@ test('the release workflow container step: the fakes written from the command li
   assert.ok(r.stdout.endsWith(printed('install --no-runtime')), r.stdout);
   for (const cli of ['claude', 'copilot']) {
     assert.ok(fs.readFileSync(path.join(fakebin, cli), 'utf8').startsWith('#!/bin/sh\n'), cli);
-    const v = spawnSync('/bin/sh', [path.join(fakebin, cli), '--version'], { encoding: 'utf8', env });
+    // Started by name from PATH, as dfw install starts it: needs the exec bit and the #! line.
+    const v = spawnSync(cli, ['--version'], { encoding: 'utf8', env });
+    assert.equal(v.error, undefined, `${cli}: ${v.error}`);
     assert.match(v.stdout, new RegExp(`^9\\.9\\.9 \\(fake ${cli}\\)\\n`));
   }
 });

@@ -181,7 +181,8 @@ jobs:
       # The static binary on an old glibc and on musl, installed by install.sh from a local release
       # (the fakes of tests/support/, written here as sh: the containers have no Node.js). The
       # release folder is mounted at the same path as here, so the fake curl and SHA256SUMS hold.
-      # Each image is pinned by the digest of its multi-arch index (one digest for both runners).
+      # Each image is pinned by the digest of its multi-arch index (one digest for both runners),
+      # pulled first; the containers then run without a network, so nothing can be downloaded.
       - name: install.sh and the binary in old and musl Linux containers
         if: startsWith(matrix.platform, 'linux-')
         timeout-minutes: 10
@@ -195,7 +196,8 @@ jobs:
           for row in "$debian glibc" "$ubuntu glibc" "$alpine musl"; do
             image=${row% *}; libc=${row#* }
             echo "› $image ($libc)"
-            docker run --rm -e DFW_TELEMETRY=off -e CI=true -e DFW_VERSION="$VERSION" \
+            docker pull -q "$image"
+            docker run --rm --network none -e DFW_TELEMETRY=off -e CI=true -e DFW_VERSION="$VERSION" \
               -e PATH=/fakebin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
               -v "$box/release:$box/release:ro" -v "$box/fakebin:/fakebin:ro" \
               -v "$PWD/install.sh:/dfw/install.sh:ro" -v "$PWD/tests/smoke/in-container.sh:/dfw/in-container.sh:ro" \
