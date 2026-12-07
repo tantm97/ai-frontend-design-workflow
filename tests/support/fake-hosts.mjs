@@ -1,14 +1,21 @@
 // @ts-check
 // Fake host CLIs (`claude`, `copilot`) and the machine's own tools the doctor reports, for tests
 // that run install, uninstall or doctor (testing.md T8: never a real host CLI). Used by
-// tests/golden/browser.golden.mjs and tests/smoke/user-flow.test.mjs.
+// tests/golden/browser.golden.mjs, tests/smoke/user-flow.test.mjs and the release workflow's Linux
+// containers.
 //
 // Every fake appends the whole call to $FAKE_LOG ("<name> <args>"), the log the golden recordings
 // read. The Windows fakes (`claude.cmd`, `copilot.cmd`, the shape npm installs them in) also write
 // one argument per line to $FAKE_ARGS when it is set, a call ending with an empty line, so a test
 // can see where cmd.exe split the arguments.
+//
+// From a workflow step (no test runner; the release workflow's Linux containers, which have no
+// Node.js):
+//   node tests/support/fake-hosts.mjs <fakebin dir>
+// writes the sh fakes into <fakebin dir>.
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 /** The host CLIs dfw install, uninstall and doctor start. */
 export const HOST_CLIS = ['claude', 'copilot'];
@@ -132,4 +139,14 @@ export function callsOf(text, cli) {
     if (name === cli) calls.push(args);
   }
   return calls;
+}
+
+const self = fileURLToPath(import.meta.url);
+if (process.argv[1] && path.resolve(process.argv[1]) === self) {
+  const [bin] = process.argv.slice(2);
+  if (!bin) {
+    console.error('usage: node tests/support/fake-hosts.mjs <fakebin dir>');
+    process.exit(2);
+  }
+  writeFakes(bin);
 }

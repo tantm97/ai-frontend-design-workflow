@@ -9,10 +9,12 @@ use std::time::Duration;
 
 use serde_json::{json, Value};
 
-use super::launch::{browser_dir, current, status};
+use super::launch::{
+    browser_dir, browser_next_step, current, find_browser_on, status, FoundBrowser,
+};
 use crate::core::error::DfwError;
 use crate::core::http::{self, Failed, Source, Verify};
-use crate::core::platform::{node_arch, node_platform};
+use crate::core::platform::{node_arch, node_platform, system_libc, Libc};
 use crate::core::util::{sha256, to_json_compact, to_json_pretty};
 
 const CFT_URL: &str = "https://googlechromelabs.github.io/chrome-for-testing/last-known-good-versions-with-downloads.json";
@@ -67,8 +69,12 @@ mod archive {
     pub const SHA256: &str = "sha256";
 }
 
-/// Chrome for Testing's name of this platform, or `None` when it has no build for it.
-fn cft_platform() -> Option<&'static str> {
+/// Chrome for Testing's name of this platform, or `None` when it has no build for it (or none
+/// that starts on this system's C library).
+fn cft_platform(libc: Libc) -> Option<&'static str> {
+    if !libc.runs_glibc_programs() {
+        return None;
+    }
     match (node_platform(), node_arch()) {
         ("darwin", "arm64") => Some("mac-arm64"),
         ("darwin", _) => Some("mac-x64"),
@@ -139,14 +145,49 @@ fn storage_href(url: &str) -> Option<String> {
 /// `installBrowser({ log })`: download Google's chrome-headless-shell (Chrome for Testing,
 /// stable) into `~/.config/dfw/browser`. Returns `{ installed, path, source, version }`.
 pub fn install_browser(log: &dyn Fn(&str)) -> Result<Value, DfwError> {
-    let plat = cft_platform().ok_or_else(|| {
+    let libc = system_libc();
+    if !libc.runs_glibc_programs() {
+        return found_instead(libc, find_browser_on(libc), log);
+    }
+    let plat = cft_platform(libc).ok_or_else(|| no_build(libc))?;
+    install_from(&CFT, CFT_URL, plat, libc, &browser_dir(), checked, log)
+}
+
+/// On a system the headless shell cannot start on: the browser renders use instead, or the
+/// refusal with the next step.
+fn found_instead(
+    libc: Libc,
+    found: Option<FoundBrowser>,
+    log: &dyn Fn(&str),
+) -> Result<Value, DfwError> {
+    let b = found.ok_or_else(|| no_build(libc))?;
+    log(&format!(
+        "No download: renders use {} ({}).",
+        b.path.display(),
+        b.source
+    ));
+    Ok(json!({
+        (status::INSTALLED): true,
+        (status::PATH): b.path.to_string_lossy(),
+        (status::SOURCE): b.source,
+        (status::VERSION): b.version,
+    }))
+}
+
+/// Why no headless Chrome is downloaded here, and what to do instead.
+fn no_build(libc: Libc) -> DfwError {
+    if libc.runs_glibc_programs() {
         DfwError::new(format!(
             "No headless Chrome build for {}-{}; install Chromium with your package manager (it is found automatically) or set DFW_BROWSER.",
             node_platform(),
             node_arch()
         ))
-    })?;
-    install_from(&CFT, CFT_URL, plat, &browser_dir(), checked, log)
+    } else {
+        DfwError::new(format!(
+            "No headless Chrome download: {}.",
+            browser_next_step(libc)
+        ))
+    }
 }
 
 /// [`install_browser`] with the sources, index URL, platform, target folder and URL check given.
@@ -154,10 +195,15 @@ fn install_from(
     sources: &Sources,
     index_url: &str,
     plat: &str,
+    libc: Libc,
     browser_dir: &Path,
     check: fn(&Value) -> Result<String, DfwError>,
     log: &dyn Fn(&str),
 ) -> Result<Value, DfwError> {
+    // Before any network call: a glibc build cannot start here.
+    if !libc.runs_glibc_programs() {
+        return Err(no_build(libc));
+    }
     let index: Value =
         serde_json::from_slice(&fetch(&sources.index, index_url, 30, INDEX_LIMIT)?.1)?;
     let stable = index
@@ -448,6 +494,8 @@ mod tests {
         base: String,
         files: String,
         file_hits: Arc<AtomicUsize>,
+        /// The C library the install sees (glibc unless a test sets another).
+        libc: std::cell::Cell<Libc>,
     }
 
     impl LocalIndex {
@@ -465,6 +513,7 @@ mod tests {
                 base,
                 files,
                 file_hits,
+                libc: std::cell::Cell::new(Libc::Glibc),
             }
         }
 
@@ -480,6 +529,7 @@ mod tests {
                 &LOCAL,
                 &format!("{}/{name}", self.base),
                 plat,
+                self.libc.get(),
                 &self.home,
                 check,
                 log,
@@ -637,6 +687,48 @@ mod tests {
 
     /// The whole download against a local HTTP server: index, archive, unzip, where it is
     /// stored, and no second download once it is there.
+    #[test]
+    fn nothing_is_fetched_on_a_system_without_glibc() {
+        let fx = LocalIndex::new();
+        let log = |_: &str| {};
+        for libc in [Libc::Musl, Libc::Unknown] {
+            fx.libc.set(libc);
+            // The index does not exist: a fetch would fail with another message.
+            let err = fx
+                .install("not-served.json", PLATFORM, local_only, &log)
+                .unwrap_err();
+            assert!(err.message().contains(browser_next_step(libc)), "{err}");
+            assert!(!err.message().contains("dfw setup --browser"), "{err}");
+            assert!(
+                err.message().contains("apk add chromium") && err.message().contains("DFW_BROWSER")
+            );
+            assert_eq!(fx.hits(), 0);
+            assert!(!fx.home.join("current.json").exists());
+            assert_eq!(cft_platform(libc), None);
+        }
+    }
+
+    #[test]
+    fn without_glibc_setup_names_the_browser_found_instead() {
+        let logged = std::cell::RefCell::new(Vec::new());
+        let log = |m: &str| logged.borrow_mut().push(m.to_string());
+        /// A browser the system package manager installed.
+        const CHROMIUM: &str = "/usr/bin/chromium";
+        /// Its source.
+        const SYSTEM: &str = "system";
+        let chromium = FoundBrowser {
+            path: PathBuf::from(CHROMIUM),
+            source: SYSTEM,
+            version: None,
+        };
+        let r = found_instead(Libc::Musl, Some(chromium), &log).unwrap();
+        assert_eq!(r[status::INSTALLED], true);
+        assert_eq!(r[status::SOURCE], SYSTEM);
+        assert!(logged.borrow()[0].contains(CHROMIUM));
+        let err = found_instead(Libc::Musl, None, &log).unwrap_err();
+        assert!(err.message().contains("apk add chromium"), "{err}");
+    }
+
     #[test]
     fn install_from_a_local_index() {
         let fx = LocalIndex::new();

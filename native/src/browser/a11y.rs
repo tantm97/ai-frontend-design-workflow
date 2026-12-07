@@ -341,7 +341,7 @@ pub fn a11y_check_with(
         findings,
     };
     if let BrowserStatus::Missing { detail } = browser_status() {
-        return Ok(result(A11yStatus::Unverifiable, Some(detail), Vec::new()));
+        return Ok(result(A11yStatus::Unverifiable, Some(&detail), Vec::new()));
     }
     let axe = match axe_status() {
         AxeStatus::Installed { path } => path,

@@ -939,9 +939,10 @@ fn snapshot(renderer: &Renderer, job: &Value, file: Option<&PathBuf>) -> Result<
 /// the document's `errors`.
 pub fn export_penpot(root: &Path, opts: &ExportOptions) -> Result<(PathBuf, Value), DfwError> {
     if !browser_status().installed() {
-        return Err(DfwError::new(
-            "dfw penpot export renders in Chrome/Edge/Chromium: none found (dfw setup --browser).",
-        ));
+        return Err(DfwError::new(crate::browser::launch::needs_a_browser(
+            "dfw penpot export",
+            crate::core::platform::system_libc(),
+        )));
     }
     // One export at a time, whoever asks (`dfw penpot export`, the panel through the Studio):
     // two renders would write `.dfw/penpot/` at once. Released when this function returns.

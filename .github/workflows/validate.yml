@@ -28,8 +28,9 @@ jobs:
         run: node scripts/validate.mjs
   native:
     # The binary (native/): formatting, build, Rust tests, lints, then the golden tests: the binary
-    # against the results recorded in tests/golden. Windows builds, runs the Rust tests and runs
-    # install.sh under Git Bash.
+    # against the results recorded in tests/golden. Linux also runs the Rust tests on the musl
+    # target, the C library of the Linux release binaries. Windows builds, runs the Rust tests and
+    # runs install.sh under Git Bash.
     strategy:
       fail-fast: false
       matrix:
@@ -79,6 +80,18 @@ jobs:
       - name: Clippy (tests included)
         working-directory: native
         run: cargo clippy --all-targets -- -D warnings
+      - name: Unit tests on the musl target (the libc of the Linux release binaries)
+        if: runner.os == 'Linux'
+        working-directory: native
+        timeout-minutes: 15
+        env:
+          # ring (rustls' crypto) compiles C for musl with musl-tools' compiler.
+          CC_x86_64_unknown_linux_musl: musl-gcc
+        run: |
+          rustup target add x86_64-unknown-linux-musl
+          sudo apt-get update -q
+          sudo apt-get install -y -q musl-tools
+          cargo test --no-fail-fast --target x86_64-unknown-linux-musl
       - name: install.sh under Git Bash (asset name, .exe, checksum, install folder, hand-off; a fake release)
         if: runner.os == 'Windows'
         # shell bash on a Windows runner is Git Bash: its sh.exe and tools are on PATH.

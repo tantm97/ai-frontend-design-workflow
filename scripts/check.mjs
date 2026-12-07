@@ -5,13 +5,15 @@
 //   --no-chrome  skip the checks that need Chrome (they are reported as "not run", never passed)
 // On macOS and Linux it also runs clippy for Windows (scripts/lib/check-steps.mjs WINDOWS_TARGET),
 // which needs that target once: `rustup target add <target>` in native/ (it says so when missing).
+// On Linux it also runs the Rust tests on the musl target (the Linux release binaries' C library);
+// without that target or musl-gcc, and on other systems, it is reported as "not run" with the reason.
 // Stops at the first failure and prints which check failed and how to run it alone. A step that
 // skipped itself (its `skip` line in stdout, such as the Studio e2e without Playwright) is reported
 // as "not run" with its reason, like --no-chrome, and the last line names every step that did not run.
 import { spawnSync } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
-import { REPO, checkSteps, skippedBecause, summary } from './lib/check-steps.mjs';
+import { REPO, checkSteps, notRunReason, skippedBecause, summary } from './lib/check-steps.mjs';
 
 const args = new Set(process.argv.slice(2));
 const chrome = !args.has('--no-chrome');
@@ -34,16 +36,20 @@ const fail = (s, text) => {
 };
 
 const notRun = [];
+const onPath = (cmd) => run(process.platform === 'win32' ? 'where' : 'which', [cmd]).status === 0;
 for (const s of steps) {
   if (s.chrome && !chrome) {
     notRun.push({ name: s.name, reason: '--no-chrome' });
     continue;
   }
-  if (s.target) {
-    const installed = run('rustup', ['target', 'list', '--installed'], s.cwd);
-    if (!(installed.stdout || '').split('\n').includes(s.target))
-      fail(s, `The Rust target ${s.target} is not installed. Add it once: rustup target add ${s.target} (in native/)\n`);
+  const installedTargets = s.target ? (run('rustup', ['target', 'list', '--installed'], s.cwd).stdout || '').split('\n') : [];
+  const why = notRunReason(s, { installedTargets, onPath });
+  if (why) {
+    notRun.push({ name: s.name, reason: why });
+    continue;
   }
+  if (s.target && !installedTargets.includes(s.target))
+    fail(s, `The Rust target ${s.target} is not installed. Add it once: rustup target add ${s.target} (in native/)\n`);
   const started = Date.now();
   process.stdout.write(`… ${s.name}\n`);
   const r = run(s.cmd, s.args, s.cwd, s.env);

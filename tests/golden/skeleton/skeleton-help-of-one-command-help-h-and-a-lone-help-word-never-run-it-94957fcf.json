@@ -51,7 +51,7 @@
     },
     {
       "code": 0,
-      "stdout": "  dfw setup --browser                           Download a headless Chrome (only if no Chrome/Edge/Chromium is installed)\n  dfw setup --a11y                              Download axe-core (pinned, integrity-checked) for the rendered accessibility check\n  dfw setup --binary                            Download the dfw binary of this plugin version (GitHub release, checked against SHA256SUMS)\n  dfw setup --marketplace-repo <path>           Where the dfw-marketplace repository is (maintaining the vendored skills)\n\nRun \"dfw help\" for every command.\n",
+      "stdout": "  dfw setup --browser                           Download a headless Chrome (only if no Chrome/Edge/Chromium is installed; not on Linux without glibc)\n  dfw setup --a11y                              Download axe-core (pinned, integrity-checked) for the rendered accessibility check\n  dfw setup --binary                            Download the dfw binary of this plugin version (GitHub release, checked against SHA256SUMS)\n  dfw setup --marketplace-repo <path>           Where the dfw-marketplace repository is (maintaining the vendored skills)\n\nRun \"dfw help\" for every command.\n",
       "stderr": "",
       "files": {}
     },
@@ -112,7 +112,7 @@
     {
       "code": 1,
       "stdout": "",
-      "stderr": "Unexpected word \"browser\" for \"dfw setup\".\n  dfw setup --browser                           Download a headless Chrome (only if no Chrome/Edge/Chromium is installed)\n  dfw setup --a11y                              Download axe-core (pinned, integrity-checked) for the rendered accessibility check\n  dfw setup --binary                            Download the dfw binary of this plugin version (GitHub release, checked against SHA256SUMS)\n  dfw setup --marketplace-repo <path>           Where the dfw-marketplace repository is (maintaining the vendored skills)\n\nRun \"dfw help\" for every command.\n",
+      "stderr": "Unexpected word \"browser\" for \"dfw setup\".\n  dfw setup --browser                           Download a headless Chrome (only if no Chrome/Edge/Chromium is installed; not on Linux without glibc)\n  dfw setup --a11y                              Download axe-core (pinned, integrity-checked) for the rendered accessibility check\n  dfw setup --binary                            Download the dfw binary of this plugin version (GitHub release, checked against SHA256SUMS)\n  dfw setup --marketplace-repo <path>           Where the dfw-marketplace repository is (maintaining the vendored skills)\n\nRun \"dfw help\" for every command.\n",
       "files": {}
     },
     {

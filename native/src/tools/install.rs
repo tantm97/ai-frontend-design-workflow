@@ -265,6 +265,25 @@ impl Runner {
     }
 }
 
+/// Why `dfw check --setup` did not set the engine up, from its first line of output (it says why:
+/// no plugin, no build for this system, a download that failed), or `None` when it did.
+fn setup_skipped(ran: &Ran) -> Option<String> {
+    if ran.status == Some(0) {
+        return None;
+    }
+    let first = |text: &str| {
+        text.lines()
+            .map(str::trim)
+            .find(|l| !l.is_empty())
+            .map(str::to_string)
+    };
+    Some(
+        first(&ran.stderr)
+            .or_else(|| first(&ran.stdout))
+            .unwrap_or_else(|| "dfw check --setup failed".into()),
+    )
+}
+
 fn step(s: &str) {
     out(&format!("{} {s}", bold("›")));
 }
@@ -578,7 +597,9 @@ pub fn install(opts: &InstallOptions) -> Result<(), DfwError> {
             SELF_TIMEOUT,
         );
         let _ = fs::remove_dir_all(&tmp);
-        ran?;
+        if let Some(why) = setup_skipped(&ran?) {
+            out(&warn(&format!("  skipped: {why}")));
+        }
     }
     let removed = remove_node_binaries();
     if !removed.is_empty() {
@@ -635,6 +656,29 @@ mod tests {
 
     fn args(list: &[&str]) -> Vec<String> {
         list.iter().map(|a| a.to_string()).collect()
+    }
+
+    /// install: the runtime step says why the engine was not set up (it used to stay silent)
+    #[test]
+    fn a_failed_engine_setup_prints_its_reason() {
+        let ran = |status, stderr: &str| Ran {
+            status,
+            stderr: stderr.into(),
+            ..Ran::default()
+        };
+        assert_eq!(setup_skipped(&ran(Some(0), "")), None);
+        assert_eq!(
+            setup_skipped(&ran(
+                Some(1),
+                "\nImpeccable setup skipped: No Impeccable engine build for Linux without glibc; nothing is downloaded.\n"
+            ))
+            .as_deref(),
+            Some("Impeccable setup skipped: No Impeccable engine build for Linux without glibc; nothing is downloaded.")
+        );
+        assert_eq!(
+            setup_skipped(&ran(None, "")).as_deref(),
+            Some("dfw check --setup failed")
+        );
     }
 
     /// install: a host CLI is looked up on PATH, an absolute dfw runs as it is (the Windows
