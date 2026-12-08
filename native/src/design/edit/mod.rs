@@ -37,7 +37,7 @@ use crate::core::js::regex::fixed_regex;
 use crate::core::lock;
 use crate::core::paths::{self, file, inside, project_paths, resolve, to_posix, Place, SafeName};
 use crate::core::util::{
-    create_first_free, now_iso, read_json, to_json_compact, write_atomic_inside,
+    create_first_free, now_iso, read_json, to_json_compact, write_atomic_inside, FoldedGlobs,
 };
 use crate::design::compose::{attr, load_components, ComponentDef};
 use crate::design::html::{escape_text, set_attr, Splice};
@@ -206,7 +206,28 @@ pub fn resolve_design_file(root: &Path, file: Option<&Value>) -> Result<DesignFi
             )))
         }
     };
-    if !matches!(inside(&p.approved, &abs), Place::Outside(_)) {
+    // The frozen folder by its real path, and by name (as written and as resolved) under any
+    // letter case, the write gate's rule for `design/approved/**` (`security-privacy.md` S2): on
+    // Linux the real path keeps the case as written, also on a volume that ignores case.
+    let written = resolve(p.design.join(rel));
+    let written = written
+        .strip_prefix(resolve(root))
+        .map(|w| to_posix(&w.to_string_lossy()))
+        .unwrap_or_default();
+    let real = paths::rel::design(&to_posix(&in_design.to_string_lossy()));
+    // The folder the snapshots really are in (`design/approved` may link to `design/.snapshots`),
+    // matched without case too.
+    let mut frozen = vec![paths::rel::all_under(paths::rel::APPROVED)];
+    if let Place::Inside { rel: snapshots, .. } = inside(&p.design, &p.approved) {
+        let snapshots = to_posix(&snapshots.to_string_lossy());
+        if !snapshots.is_empty() && !snapshots.contains(['*', '?']) {
+            frozen.push(paths::rel::all_under(&paths::rel::design(&snapshots)));
+        }
+    }
+    let by_name = FoldedGlobs::new(&frozen)
+        .first_match(&[&written, &real])
+        .is_some();
+    if by_name || !matches!(inside(&p.approved, &abs), Place::Outside(_)) {
         return Err(DfwError::new(format!(
             "{}/ is frozen; edits there are refused.",
             paths::rel::APPROVED
@@ -220,8 +241,7 @@ pub fn resolve_design_file(root: &Path, file: Option<&Value>) -> Result<DesignFi
     if !abs.exists() {
         return Err(missing());
     }
-    let rel = paths::rel::design(&to_posix(&in_design.to_string_lossy()));
-    Ok(DesignFile { abs, rel })
+    Ok(DesignFile { abs, rel: real })
 }
 
 /// `assertEditable`: Studio edits follow the write gate: refused once the design is approved

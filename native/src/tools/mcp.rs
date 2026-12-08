@@ -23,7 +23,7 @@ use crate::core::host::render_text;
 use crate::core::js;
 use crate::core::paths::{find_project_root, resolve, MANIFEST_VERSION};
 use crate::core::util::{parse_args, plugin_manifest, to_json_compact};
-use crate::workflow::gates::decide_write;
+use crate::workflow::gates::WriteGate;
 use crate::workflow::state::load_state;
 
 pub(crate) mod names;
@@ -302,12 +302,13 @@ fn can_write(files: Option<&Value>, cwd: Option<&Value>) -> Result<ToolResult, T
     let config = load_config(Some(&root)).map_err(failed)?;
     let mut lines = Vec::new();
     let mut denied = false;
+    let gate = WriteGate::new(&root, Some(&state), &config);
     for file in files {
         let Some(f) = file.as_str() else {
             return Err("The \"paths[1]\" argument must be of type string.".into());
         };
         let abs = resolve(base.join(f));
-        let decision = decide_write(&root, Some(&state), &config, &abs).map_err(failed)?;
+        let decision = gate.decide(&abs).map_err(failed)?;
         if decision.allow {
             lines.push(format!("ALLOWED {f}"));
         } else {
@@ -595,6 +596,41 @@ mod tests {
         assert!(r.is_error, "{}", r.text);
         assert!(
             r.text.contains("decides dfw's behaviour for this user"),
+            "{}",
+            r.text
+        );
+    }
+
+    /// dfw_can_write refuses a frozen snapshot and the gate's own files under another letter
+    /// case, on every operating system and volume, each with its own reason.
+    #[test]
+    fn can_write_refuses_protected_paths_in_another_case() {
+        use crate::core::fixture::HTML_FILE;
+        use crate::core::paths::{file, rel};
+        let frozen = rel::approved(HTML_FILE).replacen(file::APPROVED, "Approved", 1);
+        let gate_file = rel::STATE.to_uppercase();
+        let root = crate::core::util::test_dir("mcp-case");
+        std::fs::create_dir_all(root.join(rel::APPROVED)).unwrap();
+        std::fs::create_dir_all(root.join(rel::DFW)).unwrap();
+        let state = crate::workflow::state::new_state("new-product", "".into()).unwrap();
+        std::fs::write(root.join(rel::STATE), state.to_string()).unwrap();
+        let r = can_write(
+            Some(&json!([frozen, gate_file])),
+            Some(&json!(root.to_string_lossy())),
+        )
+        .unwrap();
+        assert!(r.is_error, "{}", r.text);
+        let lines: Vec<&str> = r.text.lines().collect();
+        assert_eq!(lines.len(), 2, "{}", r.text);
+        assert!(
+            lines[0].starts_with(&format!("DENIED  {frozen}: dfw gate: \""))
+                && lines[0].contains("is part of a frozen, approved design snapshot"),
+            "{}",
+            r.text
+        );
+        assert!(
+            lines[1].starts_with(&format!("DENIED  {gate_file}: dfw gate: \""))
+                && lines[1].contains("holds dfw's gates"),
             "{}",
             r.text
         );

@@ -167,6 +167,51 @@ fn hooks_pre_tool_use_denies_code_before_gates_fails_open_on_bad_input() {
     assert_eq!((bad.code, bad.stdout.as_str()), (0, ""));
 }
 
+/// The pre-tool-use hook denies a Write of a frozen snapshot or a gate file under another letter
+/// case on every operating system and volume, and of the folder `design/approved` links to by its
+/// real name; each reply names its reason.
+#[test]
+fn pre_tool_use_denies_protected_paths_in_another_case_and_through_a_link() {
+    const FROZEN_REASON: &str = "is part of a frozen, approved design snapshot";
+    const GATE_REASON: &str = "holds dfw's gates";
+    let root = fixture_project("case");
+    cli(&root, &[command::INIT]).ok();
+    fs::create_dir_all(root.join(rel::approved("v1"))).unwrap();
+    let reason = |file: &str| -> String {
+        let out = hook(
+            &root,
+            hook_name::PRE_TOOL_USE,
+            &json!({ "tool_name": tool::WRITE, "tool_input": { "file_path": root.join(file) }, "cwd": root.as_path() }),
+        );
+        let reply: Value =
+            serde_json::from_str(&out).unwrap_or_else(|_| panic!("allowed: {file}: {out}"));
+        let decided = &reply[reply::HOOK_SPECIFIC_OUTPUT];
+        assert_eq!(decided[reply::PERMISSION_DECISION], reply::DENY, "{file}");
+        decided[reply::PERMISSION_DECISION_REASON]
+            .as_str()
+            .unwrap_or_default()
+            .to_string()
+    };
+    let frozen = reason(&rel::approved(HTML_FILE).replacen(file::APPROVED, "Approved", 1));
+    assert!(frozen.contains(FROZEN_REASON), "{frozen}");
+    let gate = reason(&rel::STATE.to_uppercase());
+    assert!(gate.contains(GATE_REASON), "{gate}");
+    #[cfg(unix)]
+    {
+        use fixture::SNAPSHOTS_DIR;
+        let snapshots = rel::design(SNAPSHOTS_DIR);
+        fs::rename(root.join(rel::APPROVED), root.join(&snapshots)).unwrap();
+        std::os::unix::fs::symlink(SNAPSHOTS_DIR, root.join(rel::APPROVED)).unwrap();
+        let by_real_name = rel::join(&snapshots, HTML_FILE);
+        let linked = reason(&by_real_name);
+        assert!(
+            linked.starts_with(&format!("dfw gate: \"{by_real_name}\" {FROZEN_REASON}")),
+            "{linked}"
+        );
+        assert!(!root.join(&by_real_name).exists());
+    }
+}
+
 /// hook CLI: --host copilot denies in Copilot format (tests/unit/host.test.mjs)
 #[test]
 fn hook_cli_host_copilot_denies_in_copilot_format() {

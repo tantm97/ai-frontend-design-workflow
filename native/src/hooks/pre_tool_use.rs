@@ -18,8 +18,8 @@ use crate::core::presence::key as presence;
 use crate::core::util::{now_iso, write_json_inside};
 use crate::design::html::{Attr, Quote, Token, Tokenizer};
 use crate::workflow::gates::{
-    decide_write, files_from_tool_input, message as gate_message, relative, shell_global_refusal,
-    shell_refusal, GlobalFiles, ShellPaths,
+    files_from_tool_input, message as gate_message, relative, shell_global_refusal, shell_refusal,
+    GlobalFiles, ShellPaths, WriteGate,
 };
 use crate::workflow::shell::{read as read_shell, MAX_TARGETS};
 use crate::workflow::state::{field, load_state};
@@ -135,8 +135,9 @@ pub fn pre_tool_use(input: &HookInput, host: &Host) -> Result<Option<HookResult>
         return Ok(None);
     };
     let config = load_config(Some(&root))?;
+    let gate = WriteGate::new(&root, Some(&state), &config);
     for f in &files {
-        let decision = decide_write(&root, Some(&state), &config, f)?;
+        let decision = gate.decide(f)?;
         if !decision.allow {
             return Ok(Some(HookResult::Deny(decision.reason.unwrap_or_default())));
         }

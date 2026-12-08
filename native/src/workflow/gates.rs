@@ -15,7 +15,7 @@ use crate::core::js;
 use crate::core::paths::{
     self, file, global_dir, inside_real, real_path, resolve, to_posix, Place, FOLD_CASE,
 };
-use crate::core::util::glob_to_regex;
+use crate::core::util::{glob_to_regex, FoldedGlobs};
 
 use super::shell::{Kind, Reading, Target, MAX_TARGETS};
 use super::state::{current_approval, design_lock, field, gate, gate_passed};
@@ -162,57 +162,49 @@ impl Decision {
     }
 }
 
-/// The gate's globs, compiled once for every path one call decides.
+/// The gate's globs, compiled once for every path one call decides. The protected ones
+/// (`gate.immutable`, and `gate.designPaths` while the design is locked) match without letter case
+/// on every operating system and volume (`security-privacy.md` S2): on a case-sensitive volume this
+/// only refuses more. `gate.allow` and an open design match with case.
 pub struct GateGlobs {
-    fold: bool,
-    /// `gate.immutable`, lower case when `fold`.
-    immutable: Vec<Regex>,
+    /// `gate.immutable`, without case.
+    immutable: FoldedGlobs,
     allow: Vec<Regex>,
     design: Vec<Regex>,
-    /// `gate.designPaths`, lower case when `fold`.
-    design_any_case: Vec<Regex>,
+    /// `gate.designPaths` without case: a locked design under any case of its name.
+    design_any_case: FoldedGlobs,
     /// The literal folder or file before the first wildcard of each `gate.immutable` glob, and of
-    /// each design path (lower case when `fold`).
-    immutable_heads: Vec<String>,
-    design_heads: Vec<String>,
+    /// each design path, matched without case as the folder itself or one that holds it: a folder
+    /// written as a whole is refused under any case too.
+    immutable_heads: FoldedGlobs,
+    design_heads: FoldedGlobs,
+    /// The design paths' heads as written: what [`Self::holds_workspace`] allows, with case.
+    design_heads_as_written: Vec<String>,
     /// The same for `gate.allow`, as written.
     allow_heads: Vec<String>,
 }
 
 impl GateGlobs {
-    pub fn new(config: &Value, fold: bool) -> Self {
-        let case = |g: &String| if fold { g.to_lowercase() } else { g.clone() };
-        let compile = |globs: &[String], lower: bool| -> Vec<Regex> {
-            globs
-                .iter()
-                .filter_map(|g| glob_to_regex(&if lower { case(g) } else { g.clone() }).ok())
-                .collect()
+    pub fn new(config: &Value) -> Self {
+        let compile = |globs: &[String]| -> Vec<Regex> {
+            globs.iter().filter_map(|g| glob_to_regex(g).ok()).collect()
         };
-        let heads = |globs: &[String]| -> Vec<String> {
-            globs.iter().filter_map(|g| glob_head(&case(g))).collect()
+        let heads = |globs: &[String]| -> FoldedGlobs {
+            let heads: Vec<String> = globs.iter().filter_map(|g| glob_head(g)).collect();
+            FoldedGlobs::holding(&heads)
         };
         let immutable = gate_immutable(config);
         let design = gate_design_paths(config);
+        let allow = gate_allow(config);
         GateGlobs {
-            fold,
-            immutable: compile(&immutable, true),
-            allow: compile(&gate_allow(config), false),
-            design: compile(&design, false),
-            design_any_case: compile(&design, true),
+            immutable: FoldedGlobs::new(&immutable),
+            allow: compile(&allow),
+            design: compile(&design),
+            design_any_case: FoldedGlobs::new(&design),
             immutable_heads: heads(&immutable),
             design_heads: heads(&design),
-            allow_heads: gate_allow(config)
-                .iter()
-                .filter_map(|g| glob_head(g))
-                .collect(),
-        }
-    }
-
-    fn case(&self, rel: &str) -> String {
-        if self.fold {
-            rel.to_lowercase()
-        } else {
-            rel.to_string()
+            design_heads_as_written: design.iter().filter_map(|g| glob_head(g)).collect(),
+            allow_heads: allow.iter().filter_map(|g| glob_head(g)).collect(),
         }
     }
 
@@ -222,21 +214,22 @@ impl GateGlobs {
 
     /// `rel` is a folder that design paths or allowed paths live in (`design`, `.dfw`): making or
     /// naming the folder itself is design work, though the globs (`design/**`) do not match it.
+    /// This side allows, so it compares with case on the real path, as `gate.allow` does: on a
+    /// case-sensitive volume `Design` is not `design`.
     fn holds_workspace(&self, rel: &str) -> bool {
-        let rel_case = self.case(rel);
-        let ancestor = |head: &String, rel: &str| head == rel || paths::rel::under(rel, head);
+        let ancestor = |head: &String| head == rel || paths::rel::under(rel, head);
         !rel.is_empty()
-            && (self.design_heads.iter().any(|h| ancestor(h, &rel_case))
-                || self.allow_heads.iter().any(|h| ancestor(h, rel)))
+            && (self.design_heads_as_written.iter().any(ancestor)
+                || self.allow_heads.iter().any(ancestor))
     }
 
     /// The refusal for writing the folder `rel` as a whole: a protected path lies under it.
+    /// The message names the protected folder as it is configured.
     fn folder_refusal(&self, state: &Value, rel: &str) -> Option<Decision> {
-        let rel = self.case(rel);
-        let under = |head: &String| head == &rel || paths::rel::under(&rel, head);
-        if let Some(head) = self.immutable_heads.iter().find(|h| under(h)) {
+        if let Some(head) = self.immutable_heads.matching(rel) {
+            let lower = head.to_lowercase();
             return Some(
-                if paths::rel::under(paths::rel::DFW, head) || head.as_str() == paths::rel::DFW {
+                if paths::rel::under(paths::rel::DFW, &lower) || lower == paths::rel::DFW {
                     Decision::deny(Why::GateState, message::gate_state(head))
                 } else {
                     Decision::deny(Why::Frozen, message::frozen(head))
@@ -245,8 +238,8 @@ impl GateGlobs {
         }
         let version = design_lock(state)?;
         self.design_heads
-            .iter()
-            .any(under)
+            .matching(rel)
+            .is_some()
             .then(|| Decision::deny(Why::Locked, message::locked(&version)))
     }
 }
@@ -285,7 +278,8 @@ impl RealPaths {
             }
         };
         let here = up?.join(name);
-        // Nothing is in a folder that does not exist, so no link either.
+        // Nothing is in a folder that does not exist, so no link either. The name keeps the case
+        // it was written in (`shell_refusal` looks up the stored case for a refused target).
         let link = exists && fs::symlink_metadata(&here).is_ok_and(|m| m.file_type().is_symlink());
         if link {
             real_path(&here)
@@ -375,75 +369,161 @@ pub fn relative(from: &Path, to: &Path) -> String {
 /// allowed. `state` is `None` when the project has no workflow.
 ///
 /// The decision is made on the real path. A path that cannot be resolved is decided by its
-/// written form, and is never "outside the project".
+/// written form, and is never "outside the project". Tests only: product code builds one
+/// [`WriteGate`] per call and decides each file with it (§0 row 47).
+#[cfg(test)]
 pub fn decide_write(
     root: &Path,
     state: Option<&Value>,
     config: &Value,
     abs_file: &Path,
 ) -> Result<Decision, DfwError> {
-    if let Some(refused) = GlobalFiles::default().refusal(&root.join(abs_file), false) {
-        return Ok(refused);
-    }
-    let Some(state) = state else {
-        return Ok(Decision::allow());
-    };
-    if state.get(field::ACTIVE) == Some(&Value::Bool(false)) {
-        return Ok(Decision::allow());
-    }
-    decide_with(root, state, &GateGlobs::new(config, FOLD_CASE), abs_file)
+    WriteGate::new(root, state, config).decide(abs_file)
 }
 
-/// [`decide_write`] for an active workflow, with the globs compiled once.
-fn decide_with(
-    root: &Path,
-    state: &Value,
-    globs: &GateGlobs,
-    abs_file: &Path,
-) -> Result<Decision, DfwError> {
-    // By real path: a symlink, a case variant or an alias of the root (`/tmp` and
-    // `/private/tmp`) names the file it reaches.
-    let place = paths::inside(root, &root.join(abs_file));
-    decide_at(root, state, globs, place, abs_file)
+/// The write gate of one call: dfw's global files, the project's globs and its snapshot folder,
+/// worked out once and used for every file the call writes (PF1, PF6). A call that writes many
+/// files (an apply_patch, `dfw_can_write` with a list) builds one and decides each file with it.
+pub struct WriteGate<'a> {
+    root: &'a Path,
+    global: GlobalFiles,
+    /// The state, globs and snapshot folder of an active workflow; `None` when writes are not
+    /// gated (no workflow, or a paused one).
+    active: Option<(&'a Value, GateGlobs, Snapshots)>,
+}
+
+impl<'a> WriteGate<'a> {
+    /// `state` is `None` when the project has no workflow.
+    pub fn new(root: &'a Path, state: Option<&'a Value>, config: &Value) -> Self {
+        let active = state
+            .filter(|s| s.get(field::ACTIVE) != Some(&Value::Bool(false)))
+            .map(|s| (s, GateGlobs::new(config), Snapshots::of(root)));
+        WriteGate {
+            root,
+            global: GlobalFiles::default(),
+            active,
+        }
+    }
+
+    /// Whether a write to `abs_file` is allowed, and why not.
+    pub fn decide(&self, abs_file: &Path) -> Result<Decision, DfwError> {
+        if let Some(refused) = self.global.refusal(&self.root.join(abs_file), false) {
+            return Ok(refused);
+        }
+        let Some((state, globs, snapshots)) = &self.active else {
+            return Ok(Decision::allow());
+        };
+        // By real path: a symlink, a case variant or an alias of the root (`/tmp` and
+        // `/private/tmp`) names the file it reaches.
+        let place = paths::inside(self.root, &self.root.join(abs_file));
+        decide_at(self.root, snapshots, state, globs, place, abs_file)
+    }
+}
+
+/// The folder the frozen snapshots really are in (what `design/approved` is, or links to inside
+/// the project), relative to the project and matched without case like the protected globs: on
+/// Linux a real path keeps the case it was written in, also on a volume that ignores case.
+struct Snapshots {
+    /// A path under the folder.
+    under: FoldedGlobs,
+    /// The folder itself, or a folder that holds it.
+    holding: FoldedGlobs,
+}
+
+impl Snapshots {
+    /// Resolved once per call. Nothing when the folder is a link out of the project, or its real
+    /// name holds a glob wildcard (the `gate.immutable` glob still applies).
+    fn of(root: &Path) -> Self {
+        let folder: Vec<String> = match paths::inside(root, &root.join(paths::rel::APPROVED)) {
+            Place::Inside { rel, .. } => Some(to_posix(&rel.to_string_lossy())),
+            _ => None,
+        }
+        .filter(|rel| !rel.is_empty() && !rel.contains(['*', '?']))
+        .into_iter()
+        .collect();
+        let under: Vec<String> = folder.iter().map(|f| paths::rel::all_under(f)).collect();
+        Snapshots {
+            under: FoldedGlobs::new(&under),
+            holding: FoldedGlobs::holding(&folder),
+        }
+    }
 }
 
 /// [`decide_with`] for a path whose place, compared with the root, is known.
 fn decide_at(
     root: &Path,
+    snapshots: &Snapshots,
     state: &Value,
     globs: &GateGlobs,
     place: Place,
     abs_file: &Path,
 ) -> Result<Decision, DfwError> {
-    let (rel, resolved) = match place {
-        Place::Inside { rel, .. } => (to_posix(&rel.to_string_lossy()), true),
+    let written = relative(&resolve(root), &resolve(root.join(abs_file)));
+    let spot = match place {
+        Place::Inside { rel, .. } => {
+            let rel = to_posix(&rel.to_string_lossy());
+            // The frozen folder by its real name: what `design/approved` links to is frozen too.
+            let in_approved = snapshots.under.first_match(&[&rel]).is_some();
+            Spot {
+                rel,
+                // The name as written, when it is in the project: a frozen snapshot or a gate
+                // file reached through a link inside the project is refused by that name.
+                written: (written != ".." && !written.starts_with("../")).then_some(written),
+                in_approved,
+                resolved: true,
+            }
+        }
         Place::Outside(_) => return Ok(Decision::allow()),
-        Place::Unresolved => (
-            relative(&resolve(root), &resolve(root.join(abs_file))),
-            false,
-        ),
+        Place::Unresolved => Spot {
+            rel: written,
+            written: None,
+            in_approved: false,
+            resolved: false,
+        },
     };
-    decide_rel(state, globs, &rel, resolved)
+    decide_rel(state, globs, &spot)
 }
 
-/// The decision for a path relative to the project. `outside_allowed` is false for a path that
-/// could not be resolved; the globs compare the frozen and locked paths without case when they
-/// were made with `fold`.
-fn decide_rel(
-    state: &Value,
-    globs: &GateGlobs,
-    rel: &str,
-    outside_allowed: bool,
-) -> Result<Decision, DfwError> {
+/// A path the gate decides, relative to the project.
+struct Spot {
+    /// The real path; the path as written when it could not be resolved.
+    rel: String,
+    /// The path as written, when the real path is inside and the written one names a place in the
+    /// project (no leading `..`): tried for `gate.immutable` only.
+    written: Option<String>,
+    /// The real path is under the real path of `design/approved/`.
+    in_approved: bool,
+    /// False for a path that could not be resolved: it is never "outside".
+    resolved: bool,
+}
+
+/// The decision for a path relative to the project. `gate.immutable` is decided first, on the real
+/// and the written path, then `gate.allow` and the locked design on the real path only (so
+/// `design/code -> src` stays app code while the design is locked).
+fn decide_rel(state: &Value, globs: &GateGlobs, spot: &Spot) -> Result<Decision, DfwError> {
+    let rel = spot.rel.as_str();
     // Outside the project; "..x.ts" is inside.
-    if outside_allowed && (rel == ".." || rel.starts_with("../")) {
+    if spot.resolved && (rel == ".." || rel.starts_with("../")) {
         return Ok(Decision::allow());
     }
-    if GateGlobs::any(&globs.immutable, &globs.case(rel)) {
-        if paths::rel::under(paths::rel::DFW, &rel.to_lowercase()) {
-            return Ok(Decision::deny(Why::GateState, message::gate_state(rel)));
+    // A refusal names the path as it was written when that is in the project (E2): the shell
+    // names its target the same way. The real path names it when only the real path matched.
+    let shown = spot.written.as_deref().unwrap_or(rel);
+    let names: Vec<&str> = spot
+        .written
+        .as_deref()
+        .into_iter()
+        .chain(std::iter::once(rel).filter(|r| Some(*r) != spot.written.as_deref()))
+        .collect();
+    // The reason comes from the path that matched.
+    if let Some(hit) = globs.immutable.first_match(&names) {
+        if paths::rel::under(paths::rel::DFW, &hit.to_lowercase()) {
+            return Ok(Decision::deny(Why::GateState, message::gate_state(hit)));
         }
-        return Ok(Decision::deny(Why::Frozen, message::frozen(rel)));
+        return Ok(Decision::deny(Why::Frozen, message::frozen(hit)));
+    }
+    if spot.in_approved {
+        return Ok(Decision::deny(Why::Frozen, message::frozen(shown)));
     }
     if GateGlobs::any(&globs.allow, rel) {
         return Ok(Decision::allow());
@@ -452,8 +532,7 @@ fn decide_rel(
         return Ok(Decision::deny(Why::ReviewOnly, message::review_only()));
     }
     // A locked design is refused under any case of its name; an open one is allowed as written.
-    let locked =
-        design_lock(state).filter(|_| GateGlobs::any(&globs.design_any_case, &globs.case(rel)));
+    let locked = design_lock(state).filter(|_| globs.design_any_case.first_match(&[rel]).is_some());
     if let Some(version) = locked {
         return Ok(Decision::deny(Why::Locked, message::locked(&version)));
     }
@@ -479,7 +558,7 @@ fn decide_rel(
     if !missing.is_empty() {
         return Ok(Decision::deny(
             Why::NotYet,
-            message::not_yet(rel, &missing.join(", ")),
+            message::not_yet(shown, &missing.join(", ")),
         ));
     }
     Ok(Decision::allow())
@@ -729,57 +808,98 @@ pub fn shell_refusal(
     paths: &ShellPaths,
     file_tools: &str,
 ) -> Result<Option<String>, DfwError> {
-    let globs = GateGlobs::new(config, FOLD_CASE);
+    let globs = GateGlobs::new(config);
     let mut reals = RealPaths::default();
     let real_root = real_path(root);
+    let snapshots = Snapshots::of(root);
+    let decide =
+        |place: &Place, abs: &Path| decide_at(root, &snapshots, state, &globs, place.clone(), abs);
     for (i, p) in &paths.paths {
         let target = &reading.targets[*i];
         {
-            let real = reals.of(&p.abs);
-            let place = match (&real_root, &real) {
+            let place_of = |real: &Option<PathBuf>| match (&real_root, real) {
                 (Some(r), Some(real)) => inside_real(r, real),
                 _ => Place::Unresolved,
             };
-            let decision = match (&place, p.kind) {
-                (Place::Inside { rel, .. }, Kind::Folder) if rel.as_os_str().is_empty() => {
-                    Decision::deny(Why::HoldsProject, message::holds_project("."))
-                }
-                (Place::Outside(real), Kind::Folder)
-                    if real_root
-                        .as_deref()
-                        .is_some_and(|r| matches!(inside_real(real, r), Place::Inside { .. })) =>
-                {
-                    Decision::deny(Why::HoldsProject, message::holds_project(&shown(&p.abs)))
-                }
-                (Place::Inside { rel, .. }, kind) => {
-                    let rel = to_posix(&rel.to_string_lossy());
-                    let folder = (kind != Kind::File)
-                        .then(|| globs.folder_refusal(state, &rel))
-                        .flatten();
-                    match folder {
-                        Some(refused) => refused,
-                        None => {
-                            let d = decide_at(root, state, &globs, place.clone(), &p.abs)?;
-                            // Making `design` is design work; removing or replacing a whole folder
-                            // is allowed only when everything under it is.
-                            if d.why == Why::NotYet
-                                && kind == Kind::File
-                                && globs.holds_workspace(&rel)
-                            {
-                                Decision::allow()
-                            } else {
-                                d
+            // The target by the name the command wrote, as the gate's reason names it (a link
+            // inside the project keeps its own name); its real path when that name is not inside.
+            let written = relative(&resolve(root), &resolve(&p.abs));
+            let written_inside =
+                !written.is_empty() && written != ".." && !written.starts_with("../");
+            let judge = |place: &Place| -> Result<Decision, DfwError> {
+                Ok(match (place, p.kind) {
+                    (Place::Inside { rel, .. }, Kind::Folder) if rel.as_os_str().is_empty() => {
+                        Decision::deny(Why::HoldsProject, message::holds_project("."))
+                    }
+                    (Place::Outside(real), Kind::Folder)
+                        if real_root.as_deref().is_some_and(|r| {
+                            matches!(inside_real(real, r), Place::Inside { .. })
+                        }) =>
+                    {
+                        Decision::deny(Why::HoldsProject, message::holds_project(&shown(&p.abs)))
+                    }
+                    (Place::Inside { rel, .. }, kind) => {
+                        let rel = to_posix(&rel.to_string_lossy());
+                        // A folder removed, moved or replaced whole that is, or holds, the real
+                        // snapshot folder: `design/approved` may be a link (to `design/.snapshots`).
+                        let holds_snapshots =
+                            kind == Kind::Folder && snapshots.holding.matching(&rel).is_some();
+                        // The protected folders by the name as written (a link inside the project,
+                        // `legacy -> old`, keeps its own name), then by the real one.
+                        let by_written = || {
+                            written_inside
+                                .then(|| globs.folder_refusal(state, &written))
+                                .flatten()
+                        };
+                        let folder = (kind != Kind::File)
+                            .then(|| by_written().or_else(|| globs.folder_refusal(state, &rel)))
+                            .flatten()
+                            .or_else(|| {
+                                let name = if written_inside { &written } else { &rel };
+                                holds_snapshots
+                                    .then(|| Decision::deny(Why::Frozen, message::frozen(name)))
+                            });
+                        match folder {
+                            Some(refused) => refused,
+                            None => {
+                                let d = decide(place, &p.abs)?;
+                                // Making `design` is design work; removing or replacing a whole folder
+                                // is allowed only when everything under it is.
+                                if d.why == Why::NotYet
+                                    && kind == Kind::File
+                                    && globs.holds_workspace(&rel)
+                                {
+                                    Decision::allow()
+                                } else {
+                                    d
+                                }
                             }
                         }
                     }
-                }
-                _ => decide_at(root, state, &globs, place.clone(), &p.abs)?,
+                    _ => decide(place, &p.abs)?,
+                })
             };
+            let real = reals.of(&p.abs);
+            let mut place = place_of(&real);
+            let mut decision = judge(&place)?;
+            // A refused target that exists is decided again by its real path, in the letter case
+            // stored on disk (macOS, Windows), as a file tool's path is: `design.md` beside
+            // `DESIGN.md` is design work there. Only refusals pay for the lookup (PF3).
+            if !decision.allow {
+                let stored = Some(&p.abs)
+                    .filter(|abs| fs::symlink_metadata(abs).is_ok())
+                    .and_then(|abs| real_path(abs));
+                if stored.is_some() && stored != real {
+                    place = place_of(&stored);
+                    decision = judge(&place)?;
+                }
+            }
             if decision.allow {
                 continue;
             }
             let word = match &place {
                 Place::Inside { rel, .. } if rel.as_os_str().is_empty() => ".".to_string(),
+                Place::Inside { .. } if written_inside => written,
                 Place::Inside { rel, .. } => to_posix(&rel.to_string_lossy()),
                 _ => shown(&p.abs),
             };
@@ -1010,45 +1130,69 @@ mod tests {
         s
     }
 
-    /// CO-4: a case variant of a frozen or locked path is refused where the volume ignores case.
+    /// The decision for a resolved path inside the project, written as it is named.
+    fn decide_text(s: &Value, config: &Value, rel: &str) -> Decision {
+        let spot = Spot {
+            rel: rel.to_string(),
+            written: None,
+            in_approved: false,
+            resolved: true,
+        };
+        decide_rel(s, &GateGlobs::new(config), &spot).unwrap()
+    }
+
+    /// CO-4: a case variant of a frozen, gate or locked path is refused on every operating system
+    /// and volume (the globs fold the text, whatever the volume does with case).
     #[test]
     fn case_variants_of_frozen_and_locked_paths() {
         /// `design/approved/v1/a.html` with another case.
         const FROZEN_VARIANT: &str = "Approved/v1/a.html";
         /// `design/screens/a.html` with another case.
         const LOCKED_VARIANT: &str = "Design/screens/a.html";
+        /// `design/screens/x.html` with another case.
+        const DESIGN_UPPER: &str = "DESIGN/screens/x.html";
         let config = defaults();
         let draft = new_state(NEW_PRODUCT, "".into()).unwrap();
-        let allow = |s: &Value, rel: &str, fold: bool| {
-            decide_rel(s, &GateGlobs::new(&config, fold), rel, true)
-                .unwrap()
-                .allow
-        };
-        assert!(!allow(&draft, &rel::design(FROZEN_VARIANT), true));
-        assert!(!allow(&draft, "DESIGN/APPROVED/v1/a.html", true));
-        assert!(
-            allow(&draft, &rel::design(FROZEN_VARIANT), false),
-            "case-sensitive: another folder"
+        let decide = |s: &Value, rel: &str| decide_text(s, &config, rel);
+        let frozen = rel::design(FROZEN_VARIANT);
+        for variant in [frozen.as_str(), "DESIGN/APPROVED/v1/a.html"] {
+            let d = decide(&draft, variant);
+            assert_eq!(d.reason.as_deref(), Some(message::frozen(variant).as_str()));
+        }
+        for variant in [
+            rel::STATE.to_uppercase(),
+            rel::join(rel::DFW, &file::STATE.to_uppercase()),
+        ] {
+            let d = decide(&draft, &variant);
+            assert_eq!(
+                d.reason.as_deref(),
+                Some(message::gate_state(&variant).as_str())
+            );
+        }
+        // An open design: a case variant of a design path is app code, as before.
+        assert_eq!(
+            decide(&draft, DESIGN_UPPER).reason.unwrap(),
+            message::not_yet(DESIGN_UPPER, &missing_in_draft())
         );
         let s = implementing();
-        assert!(!allow(&s, LOCKED_VARIANT, true), "locked under any case");
-        assert!(!allow(&s, "design.MD", true));
-        assert!(allow(&s, LOCKED_VARIANT, false), "case-sensitive: app code");
-        assert!(allow(&s, &rel::join(rel::HANDOFF, HANDOFF_NOTE), true));
+        for variant in [LOCKED_VARIANT, DESIGN_UPPER, "design.MD"] {
+            let d = decide(&s, variant);
+            assert_eq!(
+                d.reason.as_deref(),
+                Some(message::locked("1").as_str()),
+                "locked under any case: {variant}"
+            );
+        }
+        assert!(decide(&s, &rel::join(rel::HANDOFF, HANDOFF_NOTE)).allow);
         // On the file system of this machine: a reopened project, the frozen file by another case.
         let root = crate::core::util::test_dir("gate-case");
         fs::create_dir_all(root.join(rel::approved("v1"))).unwrap();
         fs::write(root.join(rel::approved("v1/a.html")), "x").unwrap();
         let mut reopened = draft.clone();
         reopened["design"]["version"] = 2.into();
-        let written = decide_write(
-            &root,
-            Some(&reopened),
-            &config,
-            &root.join(rel::design(FROZEN_VARIANT)),
-        )
-        .unwrap();
-        assert_eq!(written.allow, !FOLD_CASE);
+        let written = decide_write(&root, Some(&reopened), &config, &root.join(&frozen)).unwrap();
+        assert!(!written.allow);
+        assert_eq!(written.why, Why::Frozen);
     }
 
     /// CO-4: a symlink is decided by the file it reaches.
@@ -1086,6 +1230,105 @@ mod tests {
         );
         assert!(!decide(&rel::design(THROUGH_CODE)).allow);
         assert!(decide(&rel::screen(HTML_FILE)).allow);
+    }
+
+    /// A frozen snapshot or a gate file reached through a link inside the project is refused by
+    /// its written name, the folder `design/approved` links to by its real name; `gate.allow` and
+    /// the locked design stay on the real path.
+    #[cfg(unix)]
+    #[test]
+    fn protected_paths_through_links_inside_the_project() {
+        use crate::core::fixture::{APP_DIR, CODE_LINK, SNAPSHOTS_DIR};
+        use std::os::unix::fs::symlink;
+        let config = defaults();
+        let root = crate::core::util::test_dir("gate-link-inside");
+        let snapshots = rel::design(SNAPSHOTS_DIR);
+        fs::create_dir_all(root.join(&snapshots).join("v1")).unwrap();
+        fs::create_dir_all(root.join(APP_DIR)).unwrap();
+        fs::create_dir_all(root.join(rel::DFW)).unwrap();
+        fs::write(root.join(rel::STATE), "{}").unwrap();
+        // design/approved -> design/.snapshots, design/code -> src, design/notes.md -> .dfw/state.json
+        symlink(SNAPSHOTS_DIR, root.join(rel::APPROVED)).unwrap();
+        symlink(root.join(APP_DIR), root.join(rel::design(CODE_LINK))).unwrap();
+        symlink(root.join(rel::STATE), root.join(rel::design(NOTES_FILE))).unwrap();
+        let draft = new_state(NEW_PRODUCT, "".into()).unwrap();
+        let reason = |s: &Value, f: &str| {
+            decide_write(&root, Some(s), &config, &root.join(f))
+                .unwrap()
+                .reason
+        };
+        let page = crate::core::fixture::index_page("v1");
+        let by_link = rel::approved(&page);
+        assert_eq!(reason(&draft, &by_link), Some(message::frozen(&by_link)));
+        let by_real_name = rel::join(&snapshots, &page);
+        assert_eq!(
+            reason(&draft, &by_real_name),
+            Some(message::frozen(&by_real_name))
+        );
+        // The real folder under another case: refused on every volume (on Linux the real path
+        // keeps the case as written, also where the volume ignores case).
+        let upper = rel::join(&rel::design(&SNAPSHOTS_DIR.to_uppercase()), &page);
+        let d = decide_write(&root, Some(&draft), &config, &root.join(&upper)).unwrap();
+        assert_eq!(d.why, Why::Frozen, "{upper}");
+        assert_eq!(
+            reason(&draft, &rel::design(NOTES_FILE)),
+            Some(message::gate_state(rel::STATE))
+        );
+        // Locked, G3 passed, phase implement: the app's code through a design link is app code.
+        assert_eq!(
+            reason(
+                &implementing(),
+                &rel::design(&APP_FILE.replacen(APP_DIR, CODE_LINK, 1))
+            ),
+            None
+        );
+        assert_eq!(
+            fs::read_dir(root.join(&snapshots).join("v1"))
+                .unwrap()
+                .count(),
+            0,
+            "nothing was written"
+        );
+    }
+
+    /// While the design is locked, an allowed path written in another case is allowed only where
+    /// the real path has the case stored on disk (macOS, Windows); where it keeps the case as
+    /// written (Linux, also on a volume that ignores case) it is refused as locked: `gate.allow`
+    /// matches with case, the lock without.
+    #[test]
+    fn a_locked_allowed_path_in_another_case_follows_the_real_path() {
+        let config = defaults();
+        let root = crate::core::util::test_dir("gate-handoff-case");
+        fs::create_dir_all(root.join(rel::HANDOFF)).unwrap();
+        let variant = rel::join(&rel::HANDOFF.replacen("/h", "/H", 1), HANDOFF_NOTE);
+        let d = decide_write(&root, Some(&implementing()), &config, &root.join(&variant)).unwrap();
+        let real = real_path(&root.join(&variant)).unwrap();
+        let stored_case = real.ends_with(rel::join(rel::HANDOFF, HANDOFF_NOTE));
+        if stored_case {
+            assert!(d.allow, "{:?}", d.reason);
+        } else {
+            assert_eq!(d.reason, Some(message::locked("1")));
+        }
+    }
+
+    /// The reason of a `gate.immutable` refusal comes from the path that matched: under `.dfw/`
+    /// the gate's own files, elsewhere a frozen file.
+    #[test]
+    fn the_immutable_reason_follows_the_path_that_matched() {
+        use crate::core::fixture::SECRETS_FILE;
+        let mut config = defaults();
+        config["gate"]["immutable"] = json!([format!("**/{SECRETS_FILE}")]);
+        let draft = new_state(NEW_PRODUCT, "".into()).unwrap();
+        let in_dfw = rel::join(rel::DFW, SECRETS_FILE);
+        let in_app = rel::join(crate::core::fixture::APP_DIR, SECRETS_FILE);
+        assert_eq!(
+            decide_text(&draft, &config, &in_dfw).reason,
+            Some(message::gate_state(&in_dfw))
+        );
+        assert_eq!(
+            decide_text(&draft, &config, &in_app).reason,
+            Some(message::frozen(&in_app))
+        );
     }
 
     /// CO-4: an alias of the project folder (`/tmp` and `/private/tmp` on macOS, a symlinked
@@ -1234,6 +1477,189 @@ mod tests {
         let reading = crate::workflow::shell::read(cmd, HOME);
         let paths = ShellPaths::new(root, &reading);
         shell_refusal(root, state, &defaults(), &reading, &paths, TOOLS).unwrap()
+    }
+
+    /// Making the design folder or a design file through the shell is design work under the case
+    /// it is written in only: that side allows, so it compares with case on the real path, as
+    /// `gate.allow` does. Here nothing exists, so the real path keeps the case as written on every
+    /// volume, as it does on Linux for any path.
+    #[test]
+    fn a_shell_write_of_a_workspace_name_in_another_case_is_app_code() {
+        let root = crate::core::util::test_dir("shell-case-allow");
+        let s = draft();
+        let redirect = |word: &str| format!("echo x > {word}");
+        for word in [
+            rel::DESIGN.replacen('d', "D", 1),
+            rel::DESIGN_DOC.to_lowercase(),
+        ] {
+            let cmd = redirect(&word);
+            let r = shell(&root, &s, &cmd).unwrap_or_else(|| panic!("allowed: {cmd}"));
+            assert!(
+                r.contains(&format!("(\"{word}\")")) && r.contains(message::MISSING_G2),
+                "{r}"
+            );
+        }
+        for word in [rel::DESIGN, rel::DESIGN_DOC] {
+            assert_eq!(shell(&root, &s, &redirect(word)), None, "{word}");
+        }
+    }
+
+    /// A shell command may not remove, move or replace the folder the snapshots really are in,
+    /// by its own name or through the link `design/approved`; the refusal names the target as
+    /// the command wrote it, in both places.
+    #[cfg(unix)]
+    #[test]
+    fn a_shell_command_may_not_remove_the_snapshot_folder_through_a_link() {
+        use crate::core::fixture::SNAPSHOTS_DIR;
+        use std::os::unix::fs::symlink;
+        let root = crate::core::util::test_dir("shell-snapshot-link");
+        let snapshots = rel::design(SNAPSHOTS_DIR);
+        let version = crate::core::fixture::INDEX_SCREEN;
+        fs::create_dir_all(root.join(&snapshots).join(version)).unwrap();
+        symlink(SNAPSHOTS_DIR, root.join(rel::APPROVED)).unwrap();
+        let s = draft();
+        let moved = format!("{}/old", rel::DESIGN);
+        // The real folder under another case, and by Unicode simple case folding (`ſ` is `s`).
+        let upper = rel::design(&SNAPSHOTS_DIR.to_uppercase());
+        let long_s = rel::design(&SNAPSHOTS_DIR.replacen('s', "\u{17F}", 1));
+        // A folder inside it, under another case: the target and the reason use one name.
+        let inner = rel::join(&upper, version);
+        for (cmd, name) in [
+            (format!("rm -rf {snapshots}"), snapshots.as_str()),
+            (format!("rm -rf {}/", rel::APPROVED), rel::APPROVED),
+            (format!("mv {snapshots} {moved}"), snapshots.as_str()),
+            (format!("rm -rf {upper}"), upper.as_str()),
+            (format!("rm -rf {long_s}"), long_s.as_str()),
+            (format!("rm -rf {inner}"), inner.as_str()),
+        ] {
+            let r = shell(&root, &s, &cmd).unwrap_or_else(|| panic!("allowed: {cmd}"));
+            let says = format!("writes \"{name}\"");
+            let frozen = format!("\"{name}\" is part of a frozen, approved design snapshot");
+            assert!(r.contains(&says) && r.contains(&frozen), "{cmd}: {r}");
+        }
+        assert!(root.join(&snapshots).is_dir());
+    }
+
+    /// A protected folder reached through a link inside the project is refused to a whole-folder
+    /// shell write by the name the command wrote, as a file write is: `legacy -> old` with
+    /// `gate.immutable: legacy/**`, and `.dfw/reviews` linked elsewhere in the project. The
+    /// target and the reason use that one name.
+    #[cfg(unix)]
+    #[test]
+    fn a_shell_command_may_not_remove_a_protected_folder_through_a_link() {
+        use std::os::unix::fs::symlink;
+        /// A folder of the user's that `gate.immutable` protects, as a link, and its target.
+        const LEGACY: &str = "legacy";
+        const OLD: &str = "old";
+        /// Where `.dfw/reviews` links to.
+        const KEPT: &str = "keep";
+        let root = crate::core::util::test_dir("shell-protected-link");
+        fs::create_dir_all(root.join(OLD)).unwrap();
+        symlink(OLD, root.join(LEGACY)).unwrap();
+        fs::create_dir_all(root.join(KEPT).join(file::REVIEWS)).unwrap();
+        fs::create_dir_all(root.join(rel::DFW)).unwrap();
+        let reviews_target = format!("../{KEPT}/{}", file::REVIEWS);
+        symlink(reviews_target, root.join(rel::REVIEWS)).unwrap();
+        let mut config = defaults();
+        let mut immutable = gate_immutable(&config);
+        immutable.push(rel::all_under(LEGACY));
+        config["gate"]["immutable"] = json!(immutable);
+        let refusal = |cmd: &str| {
+            let reading = crate::workflow::shell::read(cmd, HOME);
+            let paths = ShellPaths::new(&root, &reading);
+            shell_refusal(&root, &implementing(), &config, &reading, &paths, TOOLS)
+                .unwrap()
+                .unwrap_or_else(|| panic!("allowed: {cmd}"))
+        };
+        const FROZEN: &str = "is part of a frozen";
+        for (cmd, name, reason) in [
+            (format!("rm -rf {LEGACY}/"), LEGACY, FROZEN),
+            (format!("mv {LEGACY}/ gone"), LEGACY, FROZEN),
+            (
+                format!("rm -rf {}/", rel::REVIEWS),
+                rel::REVIEWS,
+                "holds dfw's gates",
+            ),
+        ] {
+            let r = refusal(&cmd);
+            let says = format!("writes \"{name}\"");
+            let why = format!("\"{name}\" {reason}");
+            assert!(r.contains(&says) && r.contains(&why), "{cmd}: {r}");
+        }
+        assert!(root.join(OLD).is_dir());
+    }
+
+    /// A shell write of a design file that exists is decided by its real path, in the letter case
+    /// stored on disk where the volume keeps one (macOS, Windows), as a file tool's write is: there
+    /// `design.md` is `DESIGN.md`, design work. Elsewhere the real path keeps the case as written
+    /// and the file is app code before the gates.
+    #[test]
+    fn a_shell_write_of_an_existing_design_file_follows_its_stored_case() {
+        let root = crate::core::util::test_dir("shell-case-existing");
+        fs::write(root.join(rel::DESIGN_DOC), "x").unwrap();
+        let word = rel::DESIGN_DOC.to_lowercase();
+        let r = shell(&root, &draft(), &format!("echo x > {word}"));
+        let stored = real_path(&root.join(&word))
+            .unwrap()
+            .ends_with(rel::DESIGN_DOC);
+        if stored {
+            assert_eq!(r, None);
+        } else {
+            assert!(r.is_some_and(|r| r.contains(message::MISSING_G2)));
+        }
+    }
+
+    /// A folder written as a whole is refused under any case of a protected folder, by the
+    /// globs' Unicode simple case folding (`ſ` is `s`); the refusal names the folder as configured.
+    #[test]
+    fn whole_folder_writes_fold_like_the_protected_globs() {
+        let root = shell_project("shell-fold-heads");
+        let long_s = |p: &str| p.replacen('s', "\u{17F}", 1);
+        let refusal = |config: &Value, state: &Value, cmd: &str| {
+            let reading = crate::workflow::shell::read(cmd, HOME);
+            let paths = ShellPaths::new(&root, &reading);
+            shell_refusal(&root, state, config, &reading, &paths, TOOLS)
+                .unwrap()
+                .unwrap_or_else(|| panic!("allowed: {cmd}"))
+        };
+        let config = defaults();
+        // `deſign` holds the snapshots: frozen first; `deſign.md` is a locked design file.
+        let design = long_s(rel::DESIGN);
+        for cmd in [format!("rm -rf {design}"), format!("mv {design} old")] {
+            let r = refusal(&config, &implementing(), &cmd);
+            let frozen = format!("\"{}\" is part of", rel::APPROVED);
+            assert!(r.contains(&frozen), "{r}");
+        }
+        let doc = long_s(&rel::DESIGN_DOC.to_lowercase());
+        let r = refusal(&config, &implementing(), &format!("rm -rf {doc}"));
+        assert!(r.contains("v1 is approved and locked"), "{r}");
+        let reviews = long_s(rel::REVIEWS);
+        let r = refusal(&config, &draft(), &format!("rm -rf {reviews}"));
+        let named = format!("\"{}\" holds dfw's gates", rel::REVIEWS);
+        assert!(r.contains(&named), "{r}");
+        // A user's glob is named as configured.
+        const LEGACY: &str = "Legacy";
+        let mut config = defaults();
+        config["gate"]["immutable"] = json!([rel::all_under(LEGACY)]);
+        let r = refusal(
+            &config,
+            &draft(),
+            &format!("rm -rf {}", LEGACY.to_lowercase()),
+        );
+        assert!(
+            r.contains(&format!("\"{LEGACY}\" is part of a frozen")),
+            "{r}"
+        );
+    }
+
+    /// Without a link, the snapshot folder is refused by the glob's folder, as before.
+    #[test]
+    fn a_shell_command_may_not_remove_the_snapshot_folder() {
+        let root = shell_project("shell-snapshot-plain");
+        let r = shell(&root, &draft(), &format!("rm -rf {}", rel::APPROVED))
+            .unwrap_or_else(|| panic!("allowed"));
+        let frozen = format!("\"{}\" is part of a frozen", rel::APPROVED);
+        assert!(r.contains(&frozen), "{r}");
     }
 
     #[test]

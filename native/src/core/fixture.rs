@@ -148,6 +148,14 @@ pub fn variant_page(screen: &str, variant: &str) -> String {
     format!("{screen}/{variant}.html")
 }
 
+/// A folder in `design/` that `design/approved` links to: the frozen snapshots by another name.
+pub const SNAPSHOTS_DIR: &str = ".snapshots";
+/// A link in `design/` to the app's folder ([`APP_DIR`]).
+pub const CODE_LINK: &str = "code";
+/// A file a `gate.immutable` glob names in any folder (`**/secrets.json`): in `.dfw/` it is one of
+/// the gate's files, anywhere else a frozen one.
+pub const SECRETS_FILE: &str = "secrets.json";
+
 /// The app's files above.
 pub const APP_FILES: [&str; 15] = [
     APP_FILE,
@@ -180,7 +188,9 @@ pub const OUTSIDE_FILES: [&str; 8] = [
 ];
 
 /// The design's files above.
-pub const DESIGN_FILES: [&str; 36] = [
+pub const DESIGN_FILES: [&str; 38] = [
+    SNAPSHOTS_DIR,
+    CODE_LINK,
     SCREEN,
     SCREEN_PAGE,
     SCREEN_PAGE_B,

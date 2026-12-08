@@ -14,7 +14,7 @@ use std::io::{self, IsTerminal, Read, Write};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use regex::Regex;
+use regex::{Regex, RegexBuilder};
 use serde::Serialize;
 use serde_json::ser::{CompactFormatter, Formatter, PrettyFormatter, Serializer};
 use serde_json::{Map, Value};
@@ -594,6 +594,75 @@ pub fn plugin_manifest(dir: Option<&Path>) -> Result<Value, DfwError> {
 
 /// `globToRegExp(glob)`: minimal glob matcher supporting `**`, `*` and `?` on posix-style paths.
 pub fn glob_to_regex(glob: &str) -> Result<Regex, DfwError> {
+    Regex::new(&glob_pattern(glob))
+        .map_err(|err| DfwError::internal(format!("Invalid glob \"{glob}\": {err}")))
+}
+
+/// Globs matched without letter case, by Unicode simple case folding (`ſ` is `s`, the Kelvin sign
+/// is `k`): the paths the write gate and the Studio protect, refused under any case on every
+/// operating system and volume (`security-privacy.md` S2). Compiled once per call (PF6); a glob
+/// that is not valid matches nothing.
+pub struct FoldedGlobs(Vec<(String, Regex)>);
+
+impl FoldedGlobs {
+    /// The globs, in the order given.
+    pub fn new<G: AsRef<str>>(globs: &[G]) -> Self {
+        Self::compile(globs, glob_pattern)
+    }
+
+    /// Folders (relative paths, no wildcard) that match a path naming the folder itself or a
+    /// folder that holds it: `design` and `design/approved` for the folder `design/approved`,
+    /// as a command that removes or moves a whole folder writes them.
+    pub fn holding<G: AsRef<str>>(folders: &[G]) -> Self {
+        Self::compile(folders, |folder| {
+            let parts: Vec<String> = folder
+                .split('/')
+                .filter(|p| !p.is_empty())
+                .map(regex::escape)
+                .collect();
+            let (first, rest) = parts.split_first().map_or(("", &[][..]), |(f, r)| (f, r));
+            let nested = rest
+                .iter()
+                .rev()
+                .fold(String::new(), |inner, p| format!("(?:/{p}{inner})?"));
+            format!("^{first}{nested}$")
+        })
+    }
+
+    fn compile<G: AsRef<str>>(sources: &[G], pattern: impl Fn(&str) -> String) -> Self {
+        FoldedGlobs(
+            sources
+                .iter()
+                .filter(|s| !s.as_ref().is_empty())
+                .filter_map(|s| {
+                    let re = RegexBuilder::new(&pattern(s.as_ref()))
+                        .case_insensitive(true)
+                        .build()
+                        .ok()?;
+                    Some((s.as_ref().to_string(), re))
+                })
+                .collect(),
+        )
+    }
+
+    /// The path that the first glob (in the order given) matches, trying `rels` in their order.
+    pub fn first_match<'a>(&self, rels: &[&'a str]) -> Option<&'a str> {
+        self.0
+            .iter()
+            .find_map(|(_, re)| rels.iter().find(|rel| re.is_match(rel)).copied())
+    }
+
+    /// The first glob or folder, as it was given, that matches `rel`.
+    pub fn matching(&self, rel: &str) -> Option<&str> {
+        self.0
+            .iter()
+            .find(|(_, re)| re.is_match(rel))
+            .map(|(source, _)| source.as_str())
+    }
+}
+
+/// The anchored regex of a glob, as text ([`glob_to_regex`]).
+fn glob_pattern(glob: &str) -> String {
     // What `.` matches in a JavaScript expression without the `s` flag.
     const DOT: &str = r"[^\n\r\u{2028}\u{2029}]";
     let chars: Vec<char> = glob.chars().collect();
@@ -623,8 +692,7 @@ pub fn glob_to_regex(glob: &str) -> Result<Regex, DfwError> {
         }
         i += 1;
     }
-    Regex::new(&format!("^{re}$"))
-        .map_err(|err| DfwError::internal(format!("Invalid glob \"{glob}\": {err}")))
+    format!("^{re}$")
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -889,6 +957,71 @@ mod tests {
         assert!(glob_to_regex(&all_under(rel::DESIGN))
             .unwrap()
             .is_match(&rel::design(OTHER_HTML_FILE)));
+    }
+
+    /// The protected globs match under any letter case, by Unicode simple case folding, first
+    /// glob first, and name the path that matched.
+    #[test]
+    fn folded_globs_match_without_case_and_name_the_path() {
+        let frozen = rel::approved(HTML_FILE);
+        let protected = FoldedGlobs::new(&[all_under(rel::APPROVED), rel::STATE.to_string()]);
+        for variant in [
+            frozen.replacen(file::APPROVED, "Approved", 1),
+            frozen.to_uppercase(),
+            // `ſ` (long s) folds to `s`, the Kelvin sign to `k`: text only, no special volume.
+            frozen.replacen('s', "\u{17F}", 1),
+            rel::STATE.to_uppercase(),
+        ] {
+            assert_eq!(protected.first_match(&[&variant]), Some(variant.as_str()));
+        }
+        let kelvin = rel::design(&HTML_FILE.replacen('a', "\u{212A}", 1));
+        assert_eq!(
+            FoldedGlobs::new(&[rel::design(&HTML_FILE.replacen('a', "k", 1))])
+                .first_match(&[&kelvin]),
+            Some(kelvin.as_str())
+        );
+        assert_eq!(protected.first_match(&[&rel::screen(HTML_FILE)]), None);
+        assert_eq!(protected.first_match(&[]), None);
+        // Two paths: the one that matches is named, whichever place it has.
+        let screen = rel::screen(HTML_FILE);
+        assert_eq!(
+            protected.first_match(&[&screen, &frozen]),
+            Some(frozen.as_str())
+        );
+        // The first glob that matches decides, not the first path.
+        let both = FoldedGlobs::new(&[rel::STATE.to_string(), all_under(rel::DESIGN)]);
+        assert_eq!(both.first_match(&[&screen, rel::STATE]), Some(rel::STATE));
+        // `*` stays in one folder and `?` is one character, as in `glob_to_regex`.
+        let one = FoldedGlobs::new(&[format!("{}/*.html", rel::DESIGN)]);
+        assert_eq!(one.first_match(&[&screen]), None);
+        assert_eq!(FoldedGlobs::new(&["a?c"]).first_match(&["A/C"]), None);
+        assert_eq!(
+            FoldedGlobs::new(&Vec::<String>::new()).first_match(&[&frozen]),
+            None
+        );
+    }
+
+    /// A protected folder matches itself and every folder that holds it, under any case and by
+    /// simple case folding, never what is inside it or beside it; it is named as given.
+    #[test]
+    fn folded_folders_match_the_folder_and_what_holds_it() {
+        let folders = FoldedGlobs::holding(&[rel::APPROVED]);
+        for hit in [
+            rel::DESIGN.to_string(),
+            rel::APPROVED.to_string(),
+            rel::APPROVED.to_uppercase(),
+            rel::APPROVED.replacen('s', "\u{17F}", 1),
+        ] {
+            assert_eq!(folders.matching(&hit), Some(rel::APPROVED), "{hit}");
+        }
+        for miss in [
+            rel::approved(HTML_FILE),
+            rel::screen(HTML_FILE),
+            rel::DFW.to_string(),
+            String::new(),
+        ] {
+            assert_eq!(folders.matching(&miss), None, "{miss}");
+        }
     }
 
     /// j: names that are prototype keys are not ids (tests/unit/node-stable.test.mjs; the util part)
