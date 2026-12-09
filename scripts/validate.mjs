@@ -14,6 +14,7 @@ import {
   conflictLint,
   versionMismatch,
   workflowPipeCheck,
+  staticLinuxCheck,
 } from './lib/checks.mjs';
 import { createHash } from 'node:crypto';
 import { joinParts, unwrap } from './knowledge.mjs';
@@ -44,6 +45,8 @@ errors.push(...layoutCheck());
 errors.push(...trackedToolingCheck());
 // CI steps that pass or fail by timing: a pipe into grep -q under pipefail.
 errors.push(...workflowPipeCheck());
+// The Linux release binaries stay static (musl), and a dynamic one is refused before release.
+errors.push(...staticLinuxCheck());
 
 // 2. Lock <-> built copies.
 for (const s of registry.skills) {

@@ -1,8 +1,8 @@
 // @ts-check
 // A fake GitHub release for install.sh: a folder holding one binary under its release name and a
 // SHA256SUMS that names it, and a fake `curl` that answers any URL with the file of that name from
-// the folder. Nothing is downloaded. Used by tests/unit/install-sh.test.mjs and
-// tests/smoke/user-flow.test.mjs.
+// the folder. Nothing is downloaded. Used by tests/unit/install-sh.test.mjs,
+// tests/smoke/user-flow.test.mjs and the release workflow's Linux containers.
 //
 // From a workflow step (no test runner):
 //   node tests/support/fake-release.mjs <release dir> <fakebin dir> <binary> <asset name>

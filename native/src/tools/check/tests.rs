@@ -270,6 +270,22 @@ fn setup_only_downloads_and_the_result_must_verify() {
         },
         "exit 0 from the launcher is not enough"
     );
+    let no_glibc = Engine {
+        no_download: true,
+        detail: Some(crate::review::locate::NO_GLIBC_ENGINE.into()),
+        ..not_ready(&[])
+    };
+    let before = calls.borrow().len();
+    let skipped = setup_engine(&[], PAGE, &|| Ok(Some(no_glibc.clone())), &launch).unwrap();
+    assert!(!skipped.ok);
+    assert_eq!(
+        skipped.text,
+        format!(
+            "Impeccable setup skipped: {}",
+            crate::review::locate::NO_GLIBC_ENGINE
+        )
+    );
+    assert_eq!(calls.borrow().len(), before, "the launcher is not started");
     let missing = setup_engine(&[], "", &|| Ok(None), &launch).unwrap();
     assert_eq!(
         missing,

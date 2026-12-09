@@ -85,7 +85,7 @@ Stack and settings
   dfw config get <key> | set <key> <value> [--global|--project|--local]
   dfw doctor                                    Environment and installation checks
   dfw telemetry status|on|off|endpoint <url>|show [--raw]|flush   Anonymous usage counts (off unless a collector is set; nothing about your project)
-  dfw setup --browser                           Download a headless Chrome (only if no Chrome/Edge/Chromium is installed)
+  dfw setup --browser                           Download a headless Chrome (only if no Chrome/Edge/Chromium is installed; not on Linux without glibc)
   dfw setup --a11y                              Download axe-core (pinned, integrity-checked) for the rendered accessibility check
   dfw setup --binary                            Download the dfw binary of this plugin version (GitHub release, checked against SHA256SUMS)
   dfw setup --marketplace-repo <path>           Where the dfw-marketplace repository is (maintaining the vendored skills)

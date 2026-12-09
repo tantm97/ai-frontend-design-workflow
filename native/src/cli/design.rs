@@ -198,9 +198,10 @@ fn tokens_extract(ctx: &Ctx) -> Result<i32, DfwError> {
         }
     };
     if !crate::browser::launch::browser_status().installed() {
-        return Err(DfwError::new(
-            "dfw tokens extract renders in Chrome/Edge/Chromium: none found (dfw setup --browser).",
-        ));
+        return Err(DfwError::new(crate::browser::launch::needs_a_browser(
+            "dfw tokens extract",
+            crate::core::platform::system_libc(),
+        )));
     }
     let file = a.text("out").filter(|f| !f.is_empty());
     out(&crate::browser::extract::extract_tokens_to_file(

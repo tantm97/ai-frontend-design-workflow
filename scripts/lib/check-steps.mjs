@@ -14,6 +14,13 @@ const WIN32 = 'win32';
  * (#21, #39, #59, #63). The GNU target needs no Windows SDK; clippy never links.
  */
 export const WINDOWS_TARGET = 'x86_64-pc-windows-gnu';
+/**
+ * The C library of the Linux release binaries: they are static musl builds. Their tests run on it
+ * on Linux only, with musl-tools' compiler for ring's C code (`apt-get install musl-tools`).
+ */
+export const MUSL_TARGET = 'x86_64-unknown-linux-musl';
+export const MUSL_CC = 'musl-gcc';
+const LINUX = 'linux';
 /** Builds the C code of the dependencies for the Windows clippy: nothing (clippy never links). */
 export const NO_OP_CC = path.join(REPO, 'scripts', 'lib', 'no-op-cc.mjs');
 /** The cc crate's per-target compiler and archiver variables (`-` in the target becomes `_`). */
@@ -27,7 +34,8 @@ export const SKIP_LINE = /^SKIP: (.+)$/m;
 
 /**
  * @typedef {{ name: string, cmd: string, args: string[], cwd?: string, env?: Record<string, string>,
- *   chrome?: boolean, target?: string, skip?: RegExp }} Step
+ *   chrome?: boolean, target?: string, skip?: RegExp, optional?: boolean, compiler?: string,
+ *   only?: string }} Step
  * @param {{ platform?: string, stress?: boolean, threads?: number }} [opts]
  * @returns {Step[]}
  */
@@ -57,6 +65,17 @@ export function checkSteps({ platform = process.platform, stress = false, thread
     });
   steps.push(
     { name: 'cargo test', cmd: cargo, args: ['test'], cwd: NATIVE },
+    {
+      name: `cargo test (${MUSL_TARGET})`,
+      cmd: cargo,
+      args: ['test', '--no-fail-fast', '--target', MUSL_TARGET],
+      cwd: NATIVE,
+      env: { [ccVar('CC', MUSL_TARGET)]: MUSL_CC },
+      target: MUSL_TARGET,
+      optional: true,
+      compiler: MUSL_CC,
+      only: LINUX,
+    },
     { name: 'golden', cmd: 'node', args: ['--test', 'tests/golden/'], env: { DFW_REQUIRE_BIN: '1' } },
     // One user's path with the debug binary: install.sh, the launchers, each host's hook lines, the Studio.
     { name: 'smoke', cmd: 'node', args: ['--test', 'tests/smoke/*.test.mjs'], env: { DFW_REQUIRE_BIN: '1' } },
@@ -117,4 +136,21 @@ export function summary(notRun) {
   if (!notRun.length) return `All checks passed. ${windows}`;
   const list = notRun.map((s) => `${s.name} (${s.reason})`).join(', ');
   return `Not run: ${list}. The other checks passed; these are not verified. ${windows}`;
+}
+
+/**
+ * Why a step cannot run on this machine, or null when it can. A step for another platform, or an
+ * optional step whose target or compiler is missing, is reported as not run, never as passed; a
+ * required target that is missing is a failure (`check.mjs`).
+ * @param {Step} step
+ * @param {{ platform?: string, installedTargets: string[], onPath: (cmd: string) => boolean }} host
+ * @returns {string | null}
+ */
+export function notRunReason(step, { platform = process.platform, installedTargets, onPath }) {
+  if (step.only && step.only !== platform) return `${step.only === LINUX ? 'Linux' : step.only} only`;
+  if (!step.optional) return null;
+  if (step.target && !installedTargets.includes(step.target))
+    return `the Rust target ${step.target} is not installed (rustup target add ${step.target}, in native/)`;
+  if (step.compiler && !onPath(step.compiler)) return `${step.compiler} is not on PATH (apt-get install musl-tools)`;
+  return null;
 }

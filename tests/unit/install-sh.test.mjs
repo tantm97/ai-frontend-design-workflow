@@ -161,6 +161,33 @@ test('install.sh on Windows: ~/.local/bin/dfw is a script of its own that runs t
   assert.equal(r.stdout, printed('version a b'));
 });
 
+test('the release workflow container step: the fakes written from the command line serve install.sh as sh scripts', posixOnly, (t) => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dfw-install-sh-cli-')));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const [release, fakebin, home, binary] = ['release', 'fakebin', 'home', 'dfw'].map((p) => path.join(root, p));
+  fs.writeFileSync(binary, FAKE_SCRIPT, { mode: 0o755 });
+  const name = assetName({ version: VERSION, os: process.platform, arch: process.arch === 'arm64' ? 'arm64' : 'x64' });
+  const node = (/** @type {string[]} */ args) => spawnSync(process.execPath, args, { encoding: 'utf8', cwd: REPO });
+  assert.equal(node(['tests/support/fake-hosts.mjs']).status, 2, 'no folder: usage, exit 2');
+  for (const r of [
+    node(['tests/support/fake-release.mjs', release, fakebin, binary, name]),
+    node(['tests/support/fake-hosts.mjs', fakebin]),
+  ])
+    assert.equal(r.status, 0, r.stderr);
+  // Only the fakes and the system folders on PATH, as in the containers.
+  const env = { PATH: `${fakebin}:/usr/bin:/bin`, HOME: home, DFW_VERSION: VERSION, FAKE_LOG: path.join(root, 'calls.log') };
+  const r = spawnSync('/bin/sh', [path.join(REPO, 'install.sh'), '--no-runtime'], { encoding: 'utf8', env });
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(r.stdout.endsWith(printed('install --no-runtime')), r.stdout);
+  for (const cli of ['claude', 'copilot']) {
+    assert.ok(fs.readFileSync(path.join(fakebin, cli), 'utf8').startsWith('#!/bin/sh\n'), cli);
+    // Started by name from PATH, as dfw install starts it: needs the exec bit and the #! line.
+    const v = spawnSync(cli, ['--version'], { encoding: 'utf8', env });
+    assert.equal(v.error, undefined, `${cli}: ${v.error}`);
+    assert.match(v.stdout, new RegExp(`^9\\.9\\.9 \\(fake ${cli}\\)\\n`));
+  }
+});
+
 test('install.sh on Windows: replaces its own script on an upgrade, never a dfw of the user', runnable, () => {
   const { link, run } = fixture({ os: WIN32 });
   fs.mkdirSync(path.dirname(link), { recursive: true });

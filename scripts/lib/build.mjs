@@ -313,12 +313,27 @@ export function noticesText(registry, lock, { root = REPO_ROOT } = {}) {
     '|---|---|---|---|',
     '| pixelmatch 8.0.0 | https://github.com/mapbox/pixelmatch (Copyright (c) 2025, Mapbox) | ISC | Ported to Rust for `dfw diff` (`native/src/browser/pixeldiff.rs`); the original is kept in `core/assets/vendor/pixelmatch.js` with its licence |',
     '| Lucide icons | https://github.com/lucide-icons/lucide (Copyright (c) Lucide Icons and Contributors) | ISC | The icon set of `dfw icons`, vendored at tag 1.64.0 in `core/assets/icons/` (licence in `LICENSE-lucide`) and embedded in the binary |',
+    // The Linux binaries are static musl builds: the Rust musl targets' self-contained C runtime is
+    // linked in (lib/rustlib/<target>/lib/self-contained of the toolchain in native/rust-toolchain.toml).
+    "| musl libc 1.2.5 | https://musl.libc.org (Copyright © 2005-2020 Rich Felker, et al.) | MIT (some parts under other permissive notices, see musl's COPYRIGHT below) | The C library and its start files (`crt1.o`, `crti.o`, `crtn.o`), linked statically into the Linux binaries only, from the Rust musl target |",
+    '| LLVM libunwind | https://github.com/llvm/llvm-project (libunwind) | Apache-2.0 WITH LLVM-exception | Stack unwinding for Rust panics, linked statically into the Linux binaries only, from the Rust musl target |',
+    '| LLVM compiler-rt crtbegin.o, crtend.o | https://github.com/llvm/llvm-project (compiler-rt) | Apache-2.0 WITH LLVM-exception | Constructor and destructor start files, linked statically into the Linux binaries only, from the Rust musl target |',
     '',
-    "Downloaded on the user's machine, not shipped: axe-core 4.14.0 (https://github.com/dequelabs/axe-core, MPL-2.0), fetched by `dfw setup --a11y` (or `dfw install`) from the npm registry with its integrity hash checked and injected unmodified into rendered pages by `dfw check`; Google's chrome-headless-shell (Chrome for Testing, BSD-3-Clause and its own notices), fetched only by `dfw setup --browser`, or by `dfw install` when no Chromium-based browser is found (`--no-runtime` skips it). dfw otherwise drives an already-installed Chromium-based browser.",
+    "Downloaded on the user's machine, not shipped: axe-core 4.14.0 (https://github.com/dequelabs/axe-core, MPL-2.0), fetched by `dfw setup --a11y` (or `dfw install`) from the npm registry with its integrity hash checked and injected unmodified into rendered pages by `dfw check`; Google's chrome-headless-shell (Chrome for Testing, BSD-3-Clause and its own notices), fetched only by `dfw setup --browser`, or by `dfw install` when no Chromium-based browser is found (`--no-runtime` skips it), and not on Linux systems without glibc, where it cannot run. dfw otherwise drives an already-installed Chromium-based browser.",
     '',
     ...crateNotices(root),
+    '',
+    ...muslCopyright(root),
   );
   return lines.join('\n');
+}
+
+/** musl's COPYRIGHT (MIT, and the permissive notices of the parts under other terms), kept in `native/licenses/`. */
+export const MUSL_COPYRIGHT = path.join('native', 'licenses', 'musl-1.2.5-COPYRIGHT');
+
+function muslCopyright(root) {
+  const text = fs.readFileSync(path.join(root, MUSL_COPYRIGHT), 'utf8').trimEnd();
+  return ['## musl libc 1.2.5 COPYRIGHT (Linux binaries)', '', '```text', text, '```'];
 }
 
 export function writeNotices(registry, lock, { root = REPO_ROOT } = {}) {

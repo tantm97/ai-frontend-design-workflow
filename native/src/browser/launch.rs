@@ -38,6 +38,7 @@ use serde_json::{json, Value};
 use super::cdp::{lock, method, Connection, Context, ContextOptions, Page};
 use crate::core::error::DfwError;
 use crate::core::paths::{env_nonempty, global_dir};
+use crate::core::platform::{system_libc, Libc};
 use crate::core::util::make_temp_dir;
 
 /* ---------------------------------------------------------------- finding a browser */
@@ -157,31 +158,52 @@ fn system_candidates() -> Vec<PathBuf> {
 /// First usable browser: `$DFW_BROWSER` (or `$CHROME_PATH`), then the downloaded headless shell,
 /// then an installed browser.
 pub fn find_browser() -> Option<FoundBrowser> {
+    find_browser_on(system_libc())
+}
+
+/// [`find_browser`] on a system with this C library.
+pub(crate) fn find_browser_on(libc: Libc) -> Option<FoundBrowser> {
     let from_env = env_nonempty("DFW_BROWSER").or_else(|| env_nonempty("CHROME_PATH"));
-    if let Some(path) = from_env.map(PathBuf::from).filter(|p| p.exists()) {
+    pick_browser(
+        from_env.map(PathBuf::from),
+        downloaded_browser,
+        || system_candidates().into_iter().find(|p| p.is_file()),
+        libc,
+    )
+}
+
+/// [`find_browser`] with its sources given. The downloaded shell is a glibc build: on a system
+/// without glibc it is skipped (it cannot start), so a system Chromium is found instead.
+fn pick_browser(
+    from_env: Option<PathBuf>,
+    downloaded: impl FnOnce() -> Option<FoundBrowser>,
+    installed: impl FnOnce() -> Option<PathBuf>,
+    libc: Libc,
+) -> Option<FoundBrowser> {
+    if let Some(path) = from_env.filter(|p| p.exists()) {
         return Some(FoundBrowser {
             path,
             source: "env",
             version: None,
         });
     }
-    downloaded_browser().or_else(|| {
-        system_candidates()
-            .into_iter()
-            .find(|p| p.is_file())
-            .map(|path| FoundBrowser {
+    libc.runs_glibc_programs()
+        .then(downloaded)
+        .flatten()
+        .or_else(|| {
+            installed().map(|path| FoundBrowser {
                 path,
                 source: "system",
                 version: None,
             })
-    })
+        })
 }
 
 /// `browserStatus()`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BrowserStatus {
     Installed(FoundBrowser),
-    Missing { detail: &'static str },
+    Missing { detail: String },
 }
 
 impl BrowserStatus {
@@ -191,14 +213,62 @@ impl BrowserStatus {
     }
 }
 
+/// The next step on a Linux system without glibc, where the headless Chrome dfw downloads (a glibc
+/// build) cannot start. Every message about a missing browser uses it there.
+pub const NO_GLIBC_NEXT_STEP: &str = "this Linux has no glibc, which dfw's downloaded headless Chrome needs: install the system Chromium (apk add chromium on Alpine) or set DFW_BROWSER=/path/to/chromium";
+/// The same when dfw could not read which C library the system has.
+pub const UNKNOWN_LIBC_NEXT_STEP: &str = "dfw could not tell whether this Linux has glibc, which dfw's downloaded headless Chrome needs: install the system Chromium (apk add chromium on Alpine) or set DFW_BROWSER=/path/to/chromium";
+
+/// What to do when no browser is found on a system with this C library.
+pub fn browser_next_step(libc: Libc) -> &'static str {
+    match libc {
+        Libc::Glibc | Libc::NotLinux => "dfw setup --browser",
+        Libc::Musl => NO_GLIBC_NEXT_STEP,
+        Libc::Unknown => UNKNOWN_LIBC_NEXT_STEP,
+    }
+}
+
+/// The refusal of a command that renders and found no browser: `<command> renders in
+/// Chrome/Edge/Chromium: none found (<next step>).`
+pub fn needs_a_browser(command: &str, libc: Libc) -> String {
+    format!(
+        "{command} renders in Chrome/Edge/Chromium: none found ({}).",
+        browser_next_step(libc)
+    )
+}
+
 /// Whether a browser for renders is available, and which.
 pub fn browser_status() -> BrowserStatus {
-    match find_browser() {
+    let libc = system_libc();
+    match find_browser_on(libc) {
         Some(b) => BrowserStatus::Installed(b),
         None => BrowserStatus::Missing {
-            detail:
-                "no Chrome, Edge or Chromium found (dfw setup --browser downloads a headless one)",
+            detail: missing_detail(libc),
         },
+    }
+}
+
+/// Why no browser is ready, with the next step for this system's C library.
+fn missing_detail(libc: Libc) -> String {
+    if libc.runs_glibc_programs() {
+        "no Chrome, Edge or Chromium found (dfw setup --browser downloads a headless one)".into()
+    } else {
+        format!(
+            "no Chrome, Edge or Chromium found ({})",
+            browser_next_step(libc)
+        )
+    }
+}
+
+/// The error of a render that found no browser, with the next step for this system.
+fn no_browser_error(libc: Libc) -> DfwError {
+    if libc.runs_glibc_programs() {
+        DfwError::new("No Chrome, Edge or Chromium found. Install one, set DFW_BROWSER=/path/to/chrome, or run: dfw setup --browser")
+    } else {
+        DfwError::new(format!(
+            "No Chrome, Edge or Chromium found: {}.",
+            browser_next_step(libc)
+        ))
     }
 }
 
@@ -388,9 +458,12 @@ impl Guard {
 pub fn launch_with(opts: &LaunchOptions) -> Result<Browser, DfwError> {
     let exe = match &opts.browser {
         Some(path) => path.clone(),
-        None => find_browser().map(|b| b.path).ok_or_else(|| {
-            DfwError::new("No Chrome, Edge or Chromium found. Install one, set DFW_BROWSER=/path/to/chrome, or run: dfw setup --browser")
-        })?,
+        None => {
+            let libc = system_libc();
+            find_browser_on(libc)
+                .map(|b| b.path)
+                .ok_or_else(|| no_browser_error(libc))?
+        }
     };
     let timeout_ms = opts.timeout_ms.unwrap_or(20_000);
     let base = opts.temp_dir.clone().unwrap_or_else(env::temp_dir);
@@ -596,6 +669,88 @@ pub fn open_renderer_with(opts: &LaunchOptions) -> Result<Renderer, DfwError> {
 pub fn fonts_ready(page: &Page, ms: u64) -> Result<(), DfwError> {
     const READY: &str = "(t) => Promise.race([document.fonts ? document.fonts.ready.then(() => true) : true, new Promise((r) => setTimeout(r, t))])";
     page.evaluate(READY, Some(&json!(ms))).map(|_| ())
+}
+
+#[cfg(test)]
+mod libc_tests {
+    use super::*;
+
+    fn shell() -> FoundBrowser {
+        FoundBrowser {
+            path: PathBuf::from("/home/u/.config/dfw/browser/1/chrome-headless-shell"),
+            source: "downloaded",
+            version: Some("1".into()),
+        }
+    }
+
+    /// The browser a system package installs.
+    const SYSTEM_CHROMIUM: &str = "/usr/bin/chromium";
+    /// The next step on a system with glibc.
+    const SETUP: &str = "dfw setup --browser";
+
+    #[test]
+    fn a_downloaded_glibc_shell_is_skipped_on_a_system_without_glibc() {
+        let system = || Some(PathBuf::from(SYSTEM_CHROMIUM));
+        for libc in [Libc::Glibc, Libc::NotLinux] {
+            let b = pick_browser(None, || Some(shell()), system, libc).unwrap();
+            assert_eq!(b.source, "downloaded", "{libc:?}");
+        }
+        for libc in [Libc::Musl, Libc::Unknown] {
+            let b = pick_browser(None, || Some(shell()), system, libc).unwrap();
+            assert_eq!(
+                (b.source, b.path),
+                ("system", PathBuf::from("/usr/bin/chromium"))
+            );
+            assert_eq!(pick_browser(None, || Some(shell()), || None, libc), None);
+        }
+        // DFW_BROWSER wins everywhere.
+        let me = std::env::current_exe().unwrap();
+        let b = pick_browser(Some(me.clone()), || Some(shell()), system, Libc::Musl).unwrap();
+        assert_eq!((b.source, b.path), ("env", me));
+    }
+
+    #[test]
+    fn a_missing_browser_names_the_next_step_for_this_system() {
+        let glibc = missing_detail(Libc::Glibc);
+        assert!(glibc.contains(SETUP), "{glibc}");
+        assert!(no_browser_error(Libc::Glibc).message().contains(SETUP));
+        assert_eq!(browser_next_step(Libc::Musl), NO_GLIBC_NEXT_STEP);
+        assert_eq!(browser_next_step(Libc::Glibc), SETUP);
+        assert_eq!(browser_next_step(Libc::NotLinux), SETUP);
+        // The texts `dfw tokens extract` and `dfw penpot export` refuse with.
+        /// One of the commands that render.
+        const TOKENS_EXTRACT: &str = "dfw tokens extract";
+        for command in [TOKENS_EXTRACT, "dfw penpot export"] {
+            assert_eq!(
+                needs_a_browser(command, Libc::Glibc),
+                format!("{command} renders in Chrome/Edge/Chromium: none found ({SETUP}).")
+            );
+            let musl = needs_a_browser(command, Libc::Musl);
+            assert!(
+                musl.starts_with(command) && musl.contains(NO_GLIBC_NEXT_STEP),
+                "{musl}"
+            );
+        }
+        assert_eq!(browser_next_step(Libc::Unknown), UNKNOWN_LIBC_NEXT_STEP);
+        for (libc, step, says) in [
+            (Libc::Musl, NO_GLIBC_NEXT_STEP, "this Linux has no glibc"),
+            (
+                Libc::Unknown,
+                UNKNOWN_LIBC_NEXT_STEP,
+                "dfw could not tell whether this Linux has glibc",
+            ),
+        ] {
+            for text in [
+                missing_detail(libc),
+                no_browser_error(libc).message().to_string(),
+                needs_a_browser(TOKENS_EXTRACT, libc),
+            ] {
+                assert!(text.contains(step) && text.contains(says), "{text}");
+                assert!(text.contains("apk add chromium") && text.contains("DFW_BROWSER"));
+                assert!(!text.contains(SETUP), "{text}");
+            }
+        }
+    }
 }
 
 // clippy's allow-unwrap-in-tests looks for a plain cfg(test).

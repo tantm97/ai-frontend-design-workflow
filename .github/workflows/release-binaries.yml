@@ -61,18 +61,25 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Each runner builds its own target with its own toolchain: no cross-compilation.
+        # Each runner builds for its own architecture: no cross-compilation. The Linux rows build
+        # the musl target of the runner's architecture, linked statically, so the binary starts on
+        # any Linux whatever its C library (glibc of any version, musl); scripts/validate.mjs
+        # refuses a Linux target that is not musl.
         include:
           - { os: macos-15, platform: darwin-arm64, target: aarch64-apple-darwin }
           - { os: macos-15-intel, platform: darwin-x64, target: x86_64-apple-darwin }
-          - { os: ubuntu-24.04, platform: linux-x64, target: x86_64-unknown-linux-gnu }
-          - { os: ubuntu-24.04-arm, platform: linux-arm64, target: aarch64-unknown-linux-gnu }
+          - { os: ubuntu-24.04, platform: linux-x64, target: x86_64-unknown-linux-musl }
+          - { os: ubuntu-24.04-arm, platform: linux-arm64, target: aarch64-unknown-linux-musl }
           - { os: windows-2025, platform: win32-x64, target: x86_64-pc-windows-msvc }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     defaults:
       run:
         shell: bash
+    env:
+      # ring (rustls' crypto) compiles C for the musl targets with musl-tools' compiler.
+      CC_x86_64_unknown_linux_musl: musl-gcc
+      CC_aarch64_unknown_linux_musl: musl-gcc
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       - name: Tag matches the version
@@ -86,7 +93,23 @@ jobs:
           rustup toolchain install
           # Read the host first: `rustc -vV | grep -q` fails under pipefail when grep exits early.
           host=$(rustc -vV | sed -n 's/^host: //p')
-          [ "$host" = "${{ matrix.target }}" ] || { echo "this runner builds $host, not ${{ matrix.target }}"; exit 1; }
+          target="${{ matrix.target }}"
+          case "$target" in
+            *-linux-musl)
+              # Same architecture, other C library: compare the architecture only.
+              [ "${host%%-*}" = "${target%%-*}" ] || { echo "this runner builds ${host%%-*}, not ${target%%-*}"; exit 1; }
+              rustup target add "$target"
+              sudo apt-get update -q
+              sudo apt-get install -y -q musl-tools
+              ;;
+            *) [ "$host" = "$target" ] || { echo "this runner builds $host, not $target"; exit 1; } ;;
+          esac
+      # The shipped C library is the tested one (glibc is tested in job verify and in CI).
+      - name: Rust tests on the musl target
+        if: startsWith(matrix.platform, 'linux-')
+        working-directory: native
+        timeout-minutes: 15
+        run: cargo test --locked --no-fail-fast --target ${{ matrix.target }}
       # The collector address is compiled in from the repository secrets, on this step only and
       # only for a tag (see native/README-telemetry.md); a run by hand on a branch gets none. No
       # cache is shared with this build, and cargo runs without -vv so the build script's
@@ -106,6 +129,21 @@ jobs:
           ls -l dist
           echo "BIN=dist/dfw-$v-${{ matrix.platform }}$ext" >> "$GITHUB_ENV"
           echo "VERSION=$v" >> "$GITHUB_ENV"
+      # A Linux binary with a program interpreter or a needed shared library would need that C
+      # library on the user's system. The check must first refuse a dynamic program (/bin/ls).
+      - name: Linux binary is static
+        if: startsWith(matrix.platform, 'linux-')
+        run: |
+          is_static() {
+            headers=$(readelf -lW "$1") || return 1
+            dynamic=$(readelf -dW "$1") || return 1
+            case "$headers" in *INTERP*) echo "$1 names a program interpreter"; return 1 ;; esac
+            case "$dynamic" in *"(NEEDED)"*) echo "$1 needs a shared library"; return 1 ;; esac
+            return 0
+          }
+          if is_static /bin/ls; then echo "the check passed /bin/ls, a dynamic program"; exit 1; fi
+          is_static "$BIN"
+          echo "$BIN is static"
       # Prints only whether an address and headers are compiled in, never the values; fails when
       # the binary and the secret disagree.
       - name: Telemetry address compiled in when the secret is set
@@ -140,6 +178,31 @@ jobs:
           esac
           "$BIN" shoot --url "$url" --bp desktop --out "$RUNNER_TEMP/t.png"
           test -s "$RUNNER_TEMP/t.png"
+      # The static binary on an old glibc and on musl, installed by install.sh from a local release
+      # (the fakes of tests/support/, written here as sh: the containers have no Node.js). The
+      # release folder is mounted at the same path as here, so the fake curl and SHA256SUMS hold.
+      # Each image is pinned by the digest of its multi-arch index (one digest for both runners),
+      # pulled first; the containers then run without a network, so nothing can be downloaded.
+      - name: install.sh and the binary in old and musl Linux containers
+        if: startsWith(matrix.platform, 'linux-')
+        timeout-minutes: 10
+        run: |
+          box="$RUNNER_TEMP/containers"
+          node tests/support/fake-release.mjs "$box/release" "$box/fakebin" "$BIN" "$(basename "$BIN")"
+          node tests/support/fake-hosts.mjs "$box/fakebin"
+          debian=debian@sha256:58ce6f1271ae1c8a2006ff7d3e54e9874d839f573d8009c20154ad0f2fb0a225 # debian:10, glibc 2.28
+          ubuntu=ubuntu@sha256:8feb4d8ca5354def3d8fce243717141ce31e2c428701f6682bd2fafe15388214 # ubuntu:20.04, glibc 2.31
+          alpine=alpine@sha256:6baf43584bcb78f2e5847d1de515f23499913ac9f12bdf834811a3145eb11ca1 # alpine:3.19, musl
+          for row in "$debian glibc" "$ubuntu glibc" "$alpine musl"; do
+            image=${row% *}; libc=${row#* }
+            echo "› $image ($libc)"
+            docker pull -q "$image"
+            docker run --rm --network none -e DFW_TELEMETRY=off -e CI=true -e DFW_VERSION="$VERSION" \
+              -e PATH=/fakebin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+              -v "$box/release:$box/release:ro" -v "$box/fakebin:/fakebin:ro" \
+              -v "$PWD/install.sh:/dfw/install.sh:ro" -v "$PWD/tests/smoke/in-container.sh:/dfw/in-container.sh:ro" \
+              "$image" sh /dfw/in-container.sh "$libc"
+          done
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: dfw-${{ matrix.platform }}

@@ -5,6 +5,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { REPO_ROOT, RETIRED_PLUGINS, readJson, listFiles, rootDefaults } from './build.mjs';
 import { split, topLevelKeys } from './frontmatter.mjs';
+import { releaseTargets } from '../crate-licenses.mjs';
 
 /** Skills and agents a plugin directory provides, where its Claude Code manifest says they are. */
 export function provided(pluginDir) {
@@ -345,5 +346,33 @@ export function workflowPipeCheck(root = REPO_ROOT) {
         );
       });
   }
+  return errors;
+}
+
+/** The release workflow's step that refuses a dynamically linked Linux binary. */
+export const STATIC_LINUX_STEP = 'Linux binary is static';
+/** The `if:` that runs it on every Linux row and only there. */
+const LINUX_ROWS = "if: startsWith(matrix.platform, 'linux-')";
+const RELEASE_WORKFLOW = 'release-binaries.yml';
+
+/**
+ * The Linux release binaries are static musl builds, so they start on any Linux whatever its C
+ * library: every target with `-linux-` ends in `-linux-musl`, and the build job has the static-link
+ * step with its Linux `if:`. A gnu target came back once and the binaries needed glibc 2.39.
+ */
+export function staticLinuxCheck(root = REPO_ROOT) {
+  const file = path.join(root, WORKFLOWS_DIR, RELEASE_WORKFLOW);
+  if (!fs.existsSync(file)) return [];
+  const rel = path.join(WORKFLOWS_DIR, RELEASE_WORKFLOW);
+  const text = fs.readFileSync(file, 'utf8');
+  const linux = releaseTargets(text).filter((t) => t.includes('-linux-'));
+  const errors = linux
+    .filter((t) => !t.endsWith('-linux-musl'))
+    .map((t) => `${rel}: target ${t} is not static; Linux release targets end in -linux-musl`);
+  if (!linux.length) errors.push(`${rel}: no Linux target found in the build matrix; the check reads "- { ..., target: <triple> }" rows`);
+  const lines = text.split('\n');
+  const at = lines.findIndex((l) => l.trim() === `- name: ${STATIC_LINUX_STEP}`);
+  if (at < 0) errors.push(`${rel}: no step "${STATIC_LINUX_STEP}"; a dynamically linked Linux binary could be released`);
+  else if (lines[at + 1]?.trim() !== LINUX_ROWS) errors.push(`${rel}: step "${STATIC_LINUX_STEP}" must be followed by ${LINUX_ROWS}`);
   return errors;
 }

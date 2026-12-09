@@ -12,7 +12,7 @@ use crate::core::error::DfwError;
 use crate::core::host::HOSTS;
 use crate::core::js;
 use crate::core::paths::{claude_dir, file, global_dir, manifest_path, plugin_root, resolve};
-use crate::core::platform::{arch, node_arch, node_platform, os};
+use crate::core::platform::{arch, node_arch, node_platform, os, system_libc, Libc};
 use crate::core::process::{plan_for, Spawn, PATH_VAR};
 use crate::core::util::{read_json, sha256, write_json, MARKETPLACE_NAME};
 
@@ -119,6 +119,9 @@ pub struct Engine {
     pub unverified: Vec<PathBuf>,
     /// Why nothing may run (when not ready).
     pub detail: Option<String>,
+    /// No engine build runs on this system (Linux without glibc): `dfw check --setup` downloads
+    /// nothing.
+    pub no_download: bool,
 }
 
 /// Where and how to look for the engine; [`EngineLookup::current`] fills it from this process.
@@ -136,6 +139,8 @@ pub struct EngineLookup {
     pub stamp_file: PathBuf,
     /// The global opt-in `impeccable.allowUnverifiedEngine`.
     pub allow_unverified: bool,
+    /// The system's C library: the pinned engines are glibc builds.
+    pub libc: Libc,
 }
 
 impl EngineLookup {
@@ -149,6 +154,7 @@ impl EngineLookup {
             home: std::env::home_dir().unwrap_or_default(),
             stamp_file: global_dir().join(crate::core::paths::file::ENGINE_VERIFIED),
             allow_unverified: allow_unverified_engine(&global_config_path())?,
+            libc: system_libc(),
         })
     }
 
@@ -297,10 +303,11 @@ pub fn resolve_engine(o: &EngineLookup) -> Engine {
         verified: false,
         unverified: Vec::new(),
         detail: None,
+        no_download: !o.libc.runs_glibc_programs(),
     };
     let chosen = if o.allow_unverified && !before.is_empty() {
         Some((before[0].clone(), false))
-    } else if verify_engine(&cached, &digests, &o.stamp_file) {
+    } else if !engine.no_download && verify_engine(&cached, &digests, &o.stamp_file) {
         Some((cached.clone(), true))
     } else if o.allow_unverified && !on_path.is_empty() {
         Some((on_path[0].clone(), false))
@@ -412,11 +419,21 @@ fn first_on_path(o: &EngineLookup, win: bool) -> Vec<PathBuf> {
         .collect()
 }
 
+/// Why no engine is ready on a Linux system without glibc: the pinned engines are glibc builds.
+pub const NO_GLIBC_ENGINE: &str =
+    "No Impeccable engine build for Linux without glibc; nothing is downloaded.";
+/// The same when dfw could not read which C library the system has.
+pub const UNKNOWN_LIBC_ENGINE: &str = "dfw could not tell whether this Linux has glibc, which the Impeccable engine builds need; nothing is downloaded.";
+
 /// Why no engine is ready: no pinned digest for this platform, a cached engine that does not
 /// match, or nothing downloaded yet.
 fn missing_engine_detail(o: &EngineLookup, digests: &[String], cached: &Path) -> String {
     let setup = "run \"dfw check --setup\" once";
-    if digests.is_empty() {
+    if o.libc == Libc::Musl {
+        NO_GLIBC_ENGINE.to_string()
+    } else if o.libc == Libc::Unknown {
+        UNKNOWN_LIBC_ENGINE.to_string()
+    } else if digests.is_empty() {
         format!("No pinned Impeccable engine for {}-{}.", o.platform, o.arch)
     } else if is_file(cached) {
         format!(
@@ -564,6 +581,7 @@ mod tests {
             home: root.join("home"),
             stamp_file: root.join("dfwhome/engine-verified.json"),
             allow_unverified: false,
+            libc: Libc::Glibc,
         }
     }
 
@@ -738,6 +756,35 @@ mod tests {
             (Some(path_bin), false),
             "PATH is the last resort"
         );
+    }
+
+    /// engine on Linux without glibc: the pinned (glibc) engine is neither run nor downloaded
+    #[test]
+    fn no_glibc_engine_runs_or_downloads_on_a_system_without_glibc() {
+        let root = test_dir("engine-musl");
+        let glibc = skill(&root);
+        put(&glibc.home.join(".impeccable/bin/9.9.9/impeccable"), ENGINE);
+        assert!(resolve_engine(&glibc).ready);
+        for (libc, detail) in [
+            (Libc::Musl, NO_GLIBC_ENGINE),
+            (Libc::Unknown, UNKNOWN_LIBC_ENGINE),
+        ] {
+            let o = EngineLookup {
+                libc,
+                ..glibc.clone()
+            };
+            let e = resolve_engine(&o);
+            assert!(!e.ready && e.cmd.is_none() && e.no_download, "{libc:?}");
+            assert_eq!(e.detail.as_deref(), Some(detail));
+            // An engine the user built (a musl build, say) still runs with the global opt-in.
+            let own = put(&o.home.join("own/impeccable"), "musl build");
+            let e = resolve_engine(&EngineLookup {
+                allow_unverified: true,
+                env: vec![("IMPECCABLE_BIN".into(), own.to_string_lossy().into())],
+                ..o.clone()
+            });
+            assert_eq!((e.ready, e.verified, e.cmd), (true, false, Some(own)));
+        }
     }
 
     /// engine on Windows: .exe in the cache, the .cmd launcher, and no sh (the lookup part;

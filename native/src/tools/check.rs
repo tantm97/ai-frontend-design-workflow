@@ -515,6 +515,16 @@ pub fn setup_engine(
     if let Some(first) = engine.unverified.first() {
         return Ok(Setup { ok: false, text: format!("Impeccable setup stopped: the launcher would run an engine dfw cannot verify ({}). Remove it or unset IMPECCABLE_BIN, or allow it: dfw config set impeccable.allowUnverifiedEngine true --global", first.display()) });
     }
+    // No engine build runs here (Linux without glibc): the launcher would download one anyway.
+    if engine.no_download {
+        return Ok(Setup {
+            ok: false,
+            text: format!(
+                "Impeccable setup skipped: {}",
+                engine.detail.unwrap_or_default()
+            ),
+        });
+    }
     let args: Vec<String> = ["detect", "--json", target].map(String::from).to_vec();
     let command = launcher_command(&engine.launcher.to_string_lossy(), &args, node_platform());
     let launched = launch(&command, env);

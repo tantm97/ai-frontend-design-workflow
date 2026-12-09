@@ -201,7 +201,7 @@ fn check_browser_tools(report: &mut Report) {
             &format!("{}: {}", b.source, b.path.display()),
         ),
         BrowserStatus::Missing { detail } => {
-            report.add("browser for screenshots and layout check", false, detail);
+            report.add("browser for screenshots and layout check", false, &detail);
         }
     }
     match axe_status() {

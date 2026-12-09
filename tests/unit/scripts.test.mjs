@@ -8,8 +8,25 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
-import { leftoverCheck, versionMismatch, trackedToolingCheck, workflowPipeCheck, WORKFLOWS_DIR } from '../../scripts/lib/checks.mjs';
-import { checkSteps, skippedBecause, summary, WINDOWS_TARGET, NO_OP_CC } from '../../scripts/lib/check-steps.mjs';
+import {
+  leftoverCheck,
+  versionMismatch,
+  trackedToolingCheck,
+  workflowPipeCheck,
+  staticLinuxCheck,
+  STATIC_LINUX_STEP,
+  WORKFLOWS_DIR,
+} from '../../scripts/lib/checks.mjs';
+import {
+  checkSteps,
+  notRunReason,
+  skippedBecause,
+  summary,
+  WINDOWS_TARGET,
+  NO_OP_CC,
+  MUSL_TARGET,
+  MUSL_CC,
+} from '../../scripts/lib/check-steps.mjs';
 import { outputOf } from '../../scripts/lib/no-op-cc.mjs';
 import { blockedTitle, proposeOutcome, issueExists, findReport } from '../../scripts/ci-upstream.mjs';
 import { getHost, pluginUpdateSteps } from '../../scripts/lib/host.mjs';
@@ -219,6 +236,39 @@ test('checks: a workflow line that pipes into grep -q is an error; a comment is 
   assert.deepEqual(workflowPipeCheck(), []);
 });
 
+test('checks: Linux release targets are musl and the static-link step runs on Linux rows; the repo passes', () => {
+  const root = tmp('dfw-static-linux-');
+  const yml = ({ linux = 'x86_64-unknown-linux-musl', step = true, cond = "startsWith(matrix.platform, 'linux-')" } = {}) =>
+    write(
+      path.join(root, WORKFLOWS_DIR, 'release-binaries.yml'),
+      [
+        'jobs:',
+        '  build:',
+        '    strategy:',
+        '      matrix:',
+        '        include:',
+        '          - { os: macos-15, platform: darwin-arm64, target: aarch64-apple-darwin }',
+        `          - { os: ubuntu-24.04, platform: linux-x64, target: ${linux} }`,
+        '    steps:',
+        ...(step
+          ? [`      - name: ${STATIC_LINUX_STEP}`, ...(cond ? [`        if: ${cond}`] : []), '        run: is_static dist/dfw']
+          : []),
+        '',
+      ].join('\n'),
+    );
+  yml();
+  assert.deepEqual(staticLinuxCheck(root), []);
+  yml({ linux: 'x86_64-unknown-linux-gnu' });
+  assert.match(staticLinuxCheck(root).join('\n'), /x86_64-unknown-linux-gnu.*-linux-musl/);
+  yml({ step: false });
+  assert.match(staticLinuxCheck(root).join('\n'), new RegExp(STATIC_LINUX_STEP));
+  yml({ linux: 'x86_64-apple-darwin' });
+  assert.match(staticLinuxCheck(root).join('\n'), /no Linux target found/);
+  yml({ cond: '' });
+  assert.match(staticLinuxCheck(root).join('\n'), /if: startsWith\(matrix\.platform, 'linux-'\)/);
+  assert.deepEqual(staticLinuxCheck(), []);
+});
+
 test('check: macOS and Linux also run clippy for the Windows target with a no-op C compiler; Windows does not', () => {
   const windowsClippy = (platform) => checkSteps({ platform }).filter((s) => s.args.includes(WINDOWS_TARGET));
   for (const platform of ['darwin', 'linux']) {
@@ -256,6 +306,23 @@ test('check: a Studio e2e that skipped itself is "not run" with its reason, neve
   assert.doesNotMatch(last, /All checks passed/);
   assert.match(last, /^Not run: golden with Chrome \(--no-chrome\), Studio e2e \(playwright not found/);
   assert.match(last, /not verified/);
+});
+
+test('check: the Rust tests on the musl target run on Linux with the target and musl-gcc; otherwise not run, with the reason', () => {
+  const musl = (platform) => checkSteps({ platform }).find((s) => s.target === MUSL_TARGET);
+  const step = musl('linux');
+  assert.deepEqual(step.args, ['test', '--no-fail-fast', '--target', MUSL_TARGET]);
+  assert.deepEqual(step.env, { [`CC_${MUSL_TARGET.replaceAll('-', '_')}`]: MUSL_CC });
+  const names = checkSteps({ platform: 'linux' }).map((s) => s.name);
+  assert.equal(names.indexOf(step.name), names.indexOf('cargo test') + 1);
+  const ready = { platform: 'linux', installedTargets: [MUSL_TARGET], onPath: () => true };
+  assert.equal(notRunReason(step, ready), null);
+  assert.match(notRunReason(step, { ...ready, installedTargets: [] }), /rustup target add x86_64-unknown-linux-musl/);
+  assert.match(notRunReason(step, { ...ready, onPath: (c) => c !== MUSL_CC }), /musl-gcc is not on PATH \(apt-get install musl-tools\)/);
+  for (const platform of ['darwin', 'win32']) assert.equal(notRunReason(musl(platform), { ...ready, platform }), 'Linux only');
+  // A required target that is missing is not "not run": check.mjs fails on it.
+  const windows = checkSteps({ platform: 'darwin' }).find((s) => s.target === WINDOWS_TARGET);
+  assert.equal(notRunReason(windows, { ...ready, platform: 'darwin', installedTargets: [] }), null);
 });
 
 test('no-op compiler: writes the -o file and the archive empty, and nothing for a probe', () => {
@@ -331,6 +398,24 @@ test('crate licences: a list with an unread licence, a missing crate or other ta
   const oldShape = structuredClone(data);
   oldShape.crates[0].linked = 'none of x';
   assert.match(listProblems(lockText, oldShape, targets).join('\n'), /"linked" is not a list of release targets/);
+});
+
+test('noticesText credits the C runtime linked into the Linux binaries', async () => {
+  const { noticesText, loadRegistry, loadLock } = await import('../../scripts/lib/build.mjs');
+  const text = noticesText(loadRegistry(), loadLock());
+  const table = text.slice(text.indexOf('## Code and data in the dfw binary'), text.indexOf("Downloaded on the user's machine"));
+  assert.match(
+    table,
+    /\| musl libc 1\.2\.5 \|[^\n]*\| MIT \(some parts under other permissive notices, see musl's COPYRIGHT below\) \|[^\n]*Linux binaries only/,
+  );
+  const copyright = text.slice(text.indexOf('## musl libc 1.2.5 COPYRIGHT'));
+  assert.match(copyright, /musl as a whole is licensed under the following standard MIT license/);
+  assert.match(copyright, /Copyright © 1993,2004 Sun Microsystems/);
+  assert.match(copyright, /math library/i);
+  assert.match(table, /\| LLVM libunwind \|[^\n]*\| Apache-2\.0 WITH LLVM-exception \|[^\n]*Linux binaries only/);
+  assert.match(table, /\| LLVM compiler-rt crtbegin\.o, crtend\.o \|[^\n]*\| Apache-2\.0 WITH LLVM-exception \|[^\n]*Linux binaries only/);
+  assert.match(text, /chrome-headless-shell[^\n]*not on Linux systems without glibc/);
+  assert.match(text, /x86_64-unknown-linux-musl, aarch64-unknown-linux-musl/);
 });
 
 test('notices: the committed THIRD_PARTY_NOTICES.md is what the build writes, and names a licence for every crate', async () => {
