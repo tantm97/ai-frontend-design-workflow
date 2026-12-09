@@ -5,11 +5,13 @@
 //   --no-chrome  skip the checks that need Chrome (they are reported as "not run", never passed)
 // On macOS and Linux it also runs clippy for Windows (scripts/lib/check-steps.mjs WINDOWS_TARGET),
 // which needs that target once: `rustup target add <target>` in native/ (it says so when missing).
-// Stops at the first failure and prints which check failed and how to run it alone.
+// Stops at the first failure and prints which check failed and how to run it alone. A step that
+// skipped itself (its `skip` line in stdout, such as the Studio e2e without Playwright) is reported
+// as "not run" with its reason, like --no-chrome, and the last line names every step that did not run.
 import { spawnSync } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
-import { REPO, checkSteps } from './lib/check-steps.mjs';
+import { REPO, checkSteps, skippedBecause, summary } from './lib/check-steps.mjs';
 
 const args = new Set(process.argv.slice(2));
 const chrome = !args.has('--no-chrome');
@@ -34,7 +36,7 @@ const fail = (s, text) => {
 const notRun = [];
 for (const s of steps) {
   if (s.chrome && !chrome) {
-    notRun.push(s.name);
+    notRun.push({ name: s.name, reason: '--no-chrome' });
     continue;
   }
   if (s.target) {
@@ -46,7 +48,12 @@ for (const s of steps) {
   process.stdout.write(`… ${s.name}\n`);
   const r = run(s.cmd, s.args, s.cwd, s.env);
   if (r.status !== 0) fail(s, `${r.stdout || ''}${r.stderr || ''}`);
+  const reason = skippedBecause(s, r.stdout);
+  if (reason) {
+    notRun.push({ name: s.name, reason });
+    process.stdout.write(`- ${s.name}: not run (${reason})\n`);
+    continue;
+  }
   process.stdout.write(`✓ ${s.name} (${Math.round((Date.now() - started) / 1000)} s)\n`);
 }
-if (notRun.length) console.log(`Not run (--no-chrome): ${notRun.join(', ')}`);
-console.log('All checks passed. Windows runs in CI only: wait for its native job before calling the PR ready.');
+console.log(summary(notRun));

@@ -19,10 +19,15 @@ export const NO_OP_CC = path.join(REPO, 'scripts', 'lib', 'no-op-cc.mjs');
 /** The cc crate's per-target compiler and archiver variables (`-` in the target becomes `_`). */
 const ccVar = (tool, target) => `${tool}_${target.replaceAll('-', '_')}`;
 const STRESS_RUNS = 5;
+/**
+ * The line tests/e2e/studio.e2e.mjs prints when it skips itself (no Playwright) and exits 0 outside
+ * CI. The check then reports that step as not run, never as passed (testing.md T7, errors.md E8).
+ */
+export const SKIP_LINE = /^SKIP: (.+)$/m;
 
 /**
  * @typedef {{ name: string, cmd: string, args: string[], cwd?: string, env?: Record<string, string>,
- *   chrome?: boolean, target?: string }} Step
+ *   chrome?: boolean, target?: string, skip?: RegExp }} Step
  * @param {{ platform?: string, stress?: boolean, threads?: number }} [opts]
  * @returns {Step[]}
  */
@@ -75,6 +80,7 @@ export function checkSteps({ platform = process.platform, stress = false, thread
       args: ['tests/e2e/studio.e2e.mjs'],
       env: { DFW_BIN: bin, DFW_RUNTIME_DIR: path.join(os.homedir(), '.config', 'dfw', 'runtime') },
       chrome: true,
+      skip: SKIP_LINE,
     },
   );
   if (stress) {
@@ -88,4 +94,27 @@ export function checkSteps({ platform = process.platform, stress = false, thread
       });
   }
   return steps;
+}
+
+/**
+ * Why a step that exited 0 did not run, from its `skip` line in stdout, or null when it ran.
+ * @param {Step} step
+ * @param {string} stdout
+ * @returns {string | null}
+ */
+export function skippedBecause(step, stdout) {
+  const m = step.skip ? (stdout || '').match(step.skip) : null;
+  return m ? m[1].trim() : null;
+}
+
+/**
+ * The last line of the check: all passed, or which steps did not run and why.
+ * @param {{ name: string, reason: string }[]} notRun
+ * @returns {string}
+ */
+export function summary(notRun) {
+  const windows = 'Windows runs in CI only: wait for its native job before calling the PR ready.';
+  if (!notRun.length) return `All checks passed. ${windows}`;
+  const list = notRun.map((s) => `${s.name} (${s.reason})`).join(', ');
+  return `Not run: ${list}. The other checks passed; these are not verified. ${windows}`;
 }
