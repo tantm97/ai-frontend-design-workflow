@@ -838,8 +838,6 @@ fn audit_9_custom_property_case() {
 /// 10: the design/approved boundary holds for other letter case and for symlinks; missing files still get a clear error
 #[test]
 fn audit_10_boundary_on_real_paths() {
-    /// The refusal of an edit in a frozen snapshot.
-    const IN_SNAPSHOT: &str = "frozen";
     /// The approved version of the snapshot.
     const VERSION: &str = "v1";
     let frozen = r#"<html><body><p data-dfw-id="t">frozen</p></body></html>"#;
@@ -882,18 +880,66 @@ fn audit_10_boundary_on_real_paths() {
         refused(
             &root,
             op(&rel::join(SNAPSHOT_LINK, &index_page(VERSION))),
-            IN_SNAPSHOT,
+            &frozen_message(),
         );
     }
-    if root
-        .join(rel::design(&file::APPROVED.to_uppercase()))
-        .exists()
-    {
-        // Case-insensitive file system (macOS, Windows): "Approved/..." is the frozen file.
-        refused(&root, op("Approved/v1/index.html"), IN_SNAPSHOT);
+    // Another letter case is the frozen folder on every volume: on one that ignores case it is
+    // the frozen file, on one that does not, a path only a case differs from.
+    let upper = file::APPROVED.to_uppercase();
+    for variant in [
+        "Approved/v1/index.html".to_string(),
+        rel::design(&rel::join(&upper, &index_page(VERSION))),
+    ] {
+        refused(&root, op(&variant), &frozen_message());
     }
     assert_eq!(read(&root, &rel::approved(&index_page(VERSION))), frozen);
     assert_eq!(read(&root, OUTSIDE_DIR_PAGE), frozen);
+}
+
+/// The whole refusal of a Studio edit in `design/approved/`, as a pattern.
+fn frozen_message() -> String {
+    format!(r"^{}/ is frozen; edits there are refused\.$", rel::APPROVED)
+}
+
+/// The frozen folder stays frozen when `design/approved` is a link: by the link's name; and the
+/// Studio calls only `design/approved/` frozen, not another `gate.immutable` path.
+#[cfg(unix)]
+#[test]
+fn a_linked_snapshot_folder_stays_frozen_in_the_studio() {
+    use crate::core::fixture::{HTML_FILE, SNAPSHOTS_DIR};
+    use std::os::unix::fs::symlink;
+    /// A folder the project's config adds to `gate.immutable`.
+    const LEGACY: &str = "legacy";
+    let frozen = r#"<html><body><p data-dfw-id="t">frozen</p></body></html>"#;
+    let root = test_dir("edit-linked-snapshots");
+    let page = index_page("v1");
+    let snapshot = rel::design(&rel::join(SNAPSHOTS_DIR, &page));
+    write(&root, &snapshot, frozen);
+    symlink(SNAPSHOTS_DIR, root.join(rel::APPROVED)).unwrap();
+    write(&root, &rel::design(&rel::join(LEGACY, HTML_FILE)), frozen);
+    write(
+        &root,
+        rel::CONFIG,
+        &json!({ "gate": { "immutable": [rel::all_under(&rel::design(LEGACY))] } }).to_string(),
+    );
+    let op = |file: &str| json!({ "file": file, "op": ops::TEXT, "id": "t", "value": "X" });
+    refused(
+        &root,
+        op(&rel::join(file::APPROVED, &page)),
+        &frozen_message(),
+    );
+    // The real folder by its own name in another case: refused on every volume.
+    refused(
+        &root,
+        op(&rel::join(&SNAPSHOTS_DIR.to_uppercase(), &page)),
+        &frozen_message(),
+    );
+    assert_eq!(read(&root, &snapshot), frozen);
+    let legacy = apply_edit(&root, &op(&rel::join(LEGACY, HTML_FILE)));
+    assert!(
+        !legacy.is_err_and(|e| e.message().contains("frozen")),
+        "the Studio calls only the snapshot folder frozen"
+    );
 }
 
 // ---------------------------------------------------------------- beyond the JS tests

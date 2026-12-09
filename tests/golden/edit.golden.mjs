@@ -24,13 +24,6 @@ const FIXTURE = path.join(REPO, 'tests', 'fixtures', 'penpot', 'project');
 const KIT = path.join(CORE, 'kits', 'base', 'components');
 const TMP = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dfw-golden-edit-')));
 after(() => fs.rmSync(TMP, { recursive: true, force: true }));
-/** False on a file system that ignores letter case (the default on macOS and Windows), else why to skip. */
-const CASE_SENSITIVE = (() => {
-  fs.writeFileSync(path.join(TMP, 'probe-Case'), '');
-  return fs.existsSync(path.join(TMP, 'probe-case'))
-    ? false
-    : 'case-sensitive file system: the letter-case check of design/approved/ does not apply';
-})();
 
 const write = (root, rel, text) => {
   fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
@@ -451,7 +444,9 @@ describe('edit: refusals', { skip: skipReason() }, () => {
     }
   });
 
-  test('the boundary: approved/ in other letter case', { skip: CASE_SENSITIVE }, () => {
+  // On every volume: where it ignores case the variant is the frozen file, elsewhere a path only
+  // the case tells apart; both are refused.
+  test('the boundary: approved/ in other letter case', () => {
     const frozen = '<html><head></head><body><p data-dfw-id="t">frozen</p></body></html>';
     const roots = pair((root) => write(root, 'design/approved/v1/index.html', frozen));
     refused(edit(roots, { file: 'Approved/v1/index.html', op: 'text', id: 't', value: 'X' }), /frozen/);

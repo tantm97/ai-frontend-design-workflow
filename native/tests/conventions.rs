@@ -1393,6 +1393,25 @@ fn archives_are_read_by_unpack_only() {
     );
 }
 
+/// A hook that decides many paths builds its globs and lookups once per call (§0 row 47, PF1,
+/// PF6): product code decides a write through `workflow::gates::WriteGate`, built once and asked
+/// per file. `decide_write` builds the globs and the snapshot folder each time; it serves one
+/// file, in its own module and in tests. An apply_patch of 20 files cost 35.8 ms against 15.5 ms
+/// when the hook called it per file.
+#[test]
+fn many_writes_are_decided_with_one_write_gate() {
+    let homes = [(
+        "src/workflow/gates.rs",
+        "the home of decide_write, a WriteGate for one file",
+    )];
+    let found = product_lines_with("decide_write(", &homes);
+    assert!(
+        found.is_empty(),
+        "decide_write in product code; build a WriteGate once per call and call decide per file:\n{}",
+        found.join("\n")
+    );
+}
+
 /// What dfw fetches from a fixed host goes through `core::http::download` (§0 row 19, S11):
 /// https on the source's host, also after redirects, verified before use. The other clients,
 /// each with its reason.
