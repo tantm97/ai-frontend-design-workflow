@@ -2,7 +2,7 @@
 
 Goal: the user explicitly approves the implementation technology. Output: `.dfw/stack.json` approved.
 
-Mandatory before implementation. May be pulled forward when the stack constrains the design (e.g. an existing component library).
+Mandatory before implementation. When `dfw status` shows `G3=approved` and the change adds no dependency (a reopened design), ask nothing: `dfw phase implement`. When the stack constrains the design (e.g. a mandated component library), see "Doing the stack phase early" below.
 
 ## Existing projects
 1. `dfw stack detect --write` (if not done). Read the result and the codebase conventions (folder structure, component patterns, styling, state management, testing).
@@ -21,4 +21,10 @@ For JavaScript projects served by a bundler, propose one dev-only dependency in 
 - `dfw stack set --json '{"kind":"javascript","framework":{"name":"..."},"styling":[{"name":"..."}],"uiLibraries":[...],"dependencies":[{"name":"...","purpose":"...","license":"..."}],"packageManager":"...","notes":"..."}'`
 - Dev tooling goes in the same `dependencies` list with `"dev":true`, e.g. `{"name":"code-inspector-plugin","version":"<from dfw inspector setup>","dev":true,"license":"MIT","purpose":"live review source mapping"}`.
 - After explicit approval: `dfw approve G3 --note "<framework, styling, libraries>"`.
+- `dfw stack set` after G3 opens G3 again (the approval covered the old stack): ask the user again before `dfw approve G3`.
 - Next: `dfw phase implement` (requires G2 too).
+
+## Doing the stack phase early
+1. From the phase you are in: `dfw phase stack`, then the steps above.
+2. After the user's explicit approval: `dfw approve G3 --note "<framework, styling, libraries>"`.
+3. Go back: `dfw phase <the phase you left>`. `dfw phase implement` still needs G2.
