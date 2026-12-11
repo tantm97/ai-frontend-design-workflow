@@ -3,6 +3,9 @@ on:
   schedule:
     - cron: "0 6 * * 1" # Mondays 06:00 UTC
   workflow_dispatch: {}
+# Needs the repository setting Settings -> Actions -> General -> Workflow permissions ->
+# "Allow GitHub Actions to create and approve pull requests"; "pull-requests: write" below is not enough.
+# In an organization, the organization's Actions settings must allow it first.
 permissions:
   contents: write
   pull-requests: write
