@@ -68,6 +68,8 @@ pub mod file {
     pub const EDITS: &str = "edits";
     pub const PRESENCE: &str = "presence.json";
     pub const LAYOUT_CACHE: &str = "layout-cache.json";
+    /// The lock of [`LAYOUT_CACHE`] (`core::lock`).
+    pub const LAYOUT_CACHE_LOCK: &str = "layout-cache.lock";
     pub const GITIGNORE: &str = ".gitignore";
     pub const PENPOT: &str = "penpot";
     pub const PENPOT_EXPORT: &str = "export.json";

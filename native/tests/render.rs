@@ -233,7 +233,7 @@ fn layout_small_tappable_controls_on_touch_breakpoints_are_a_touch_target_findin
 }
 
 /// Screens with one known problem each: the MUST rules end the command with 2 and leave the
-/// design unmarked; a clean design is marked as checked.
+/// design unmarked; a clean screen is marked as checked.
 #[test]
 #[ignore = "needs Chrome"]
 fn layout_check_finds_overlap_overflow_anchor_and_void() {
@@ -282,10 +282,219 @@ fn layout_check_finds_overlap_overflow_anchor_and_void() {
     );
     assert!(stdout.contains("- [SHOULD] (void) void/a @ mobile: content ends early: 784px empty at the bottom of the first screen"), "{stdout}");
     assert!(root.join(rel::join(rel::DFW, file::LAYOUT_CACHE)).exists());
-    assert_eq!(
-        dfw(&sb, &[command::LAYOUT, sub::CHECK, "--changed"], "").1,
-        "Layout: nothing changed since the last check.\n"
+    // Only the clean screen is recorded: the three others are still to be checked.
+    assert!(dfw(&sb, &[command::LAYOUT, sub::CHECK, "--changed"], "")
+        .1
+        .starts_with("Layout: 15 render(s), "));
+    assert_no_browser_left(&sb);
+}
+
+/// The clean and the broken screen of the tests of what a run records.
+const ONE: &str = "one";
+const TWO: &str = "two";
+const CLEAN: &str = "<main><div style=\"height:900px;background:#eee\">Fine</div></main>";
+const TOO_WIDE: &str = "<main><div data-dfw-id=\"wide\" style=\"width:2000px;height:900px;background:#ccd\">Wide</div></main>";
+/// The flag that adds the states to a run.
+const STATES: &str = "--states";
+/// The flag that checks what changed since the last check.
+const CHANGED: &str = "--changed";
+/// The flag that names the breakpoints, and the first one of [`design`].
+const BP: &str = "--bp";
+const MOBILE: &str = "mobile";
+const NOTHING_CHANGED: &str = "Layout: nothing changed since the last check.\n";
+
+/// `dfw layout check <args>`: its exit code and its first line.
+fn check(sb: &Path, args: &[&str]) -> (i32, String) {
+    let (code, stdout, stderr) = dfw(sb, &[&[command::LAYOUT, sub::CHECK], args].concat(), "");
+    let first = stdout.lines().next().unwrap_or(&stderr).to_string();
+    (code, format!("{first}\n"))
+}
+
+/// A screen checked alone is the only one recorded: `--changed` and the Stop hook still find the
+/// other one. A run that rendered nothing records nothing.
+#[test]
+#[ignore = "needs Chrome"]
+fn one_checked_screen_does_not_hide_the_other() {
+    let sb = sandbox("one-checked");
+    let root = sb.join("project");
+    write(
+        &root,
+        rel::STATE,
+        r#"{"schema":1,"phase":"concepts","active":true}"#,
     );
+    design(&root, &[(ONE, &page(CLEAN)), (TWO, &page(TOO_WIDE))]);
+    let (code, line) = check(&sb, &[flag::SCREEN, "nope"]);
+    assert_eq!(
+        (code, line.as_str()),
+        (0, "Layout: 0 render(s), 0 must, 0 should.\n")
+    );
+    assert!(check(&sb, &[CHANGED])
+        .1
+        .starts_with("Layout: 10 render(s), "));
+    let (code, line) = check(&sb, &[flag::SCREEN, ONE]);
+    assert_eq!(code, 0, "{line}");
+    let (code, stdout, _) = dfw(&sb, &[command::LAYOUT, sub::CHECK, CHANGED], "");
+    assert_eq!(code, 2, "{stdout}");
+    assert!(
+        stdout.starts_with("Layout: 5 render(s), ")
+            && stdout.contains("- [MUST] (h-overflow) two/a @ "),
+        "{stdout}"
+    );
+    let payload = json!({ "hook_event_name": event::STOP, "cwd": root }).to_string();
+    let (_, stdout, stderr) = dfw(&sb, &[command::HOOK, hook_name::STOP], &payload);
+    assert!(
+        stdout.contains("(1 screen(s)):") && stdout.contains("(h-overflow) two/a @ "),
+        "{stdout} {stderr}"
+    );
+    assert_no_browser_left(&sb);
+}
+
+/// A run with fewer breakpoints, states or modes than the Stop hook's check records no screen
+/// that has more; the full run does.
+#[test]
+#[ignore = "needs Chrome"]
+fn a_narrowed_run_does_not_count_as_a_full_check() {
+    let sb = sandbox("narrowed");
+    let root = sb.join("project");
+    design(&root, &[(ONE, &page(CLEAN))]);
+    let manifest = fs::read_to_string(root.join(rel::MANIFEST)).unwrap();
+    let mut manifest: Value = serde_json::from_str(&manifest).unwrap();
+    manifest["states"] = json!(["empty"]);
+    write(&root, rel::MANIFEST, &manifest.to_string());
+    let full = "Layout: 7 render(s), 0 must, 0 should.\n";
+    for narrowed in [&[STATES, BP, MOBILE][..], &[STATES, "--no-stress"], &[]] {
+        assert_eq!(check(&sb, narrowed).0, 0);
+        let again = check(&sb, &[CHANGED, BP, MOBILE]).1;
+        assert_ne!(again, NOTHING_CHANGED, "{narrowed:?}");
+    }
+    assert_eq!(check(&sb, &[CHANGED, STATES]), (0, full.into()));
+    assert_eq!(check(&sb, &[CHANGED, STATES]), (0, NOTHING_CHANGED.into()));
+    assert_no_browser_left(&sb);
+}
+
+/// A Design System page that cannot be built does not hide the screens from the Stop hook.
+#[test]
+#[ignore = "needs Chrome"]
+fn a_page_that_cannot_be_built_hides_no_screen() {
+    let sb = sandbox("page-broken");
+    let root = sb.join("project");
+    write(
+        &root,
+        rel::STATE,
+        r#"{"schema":1,"phase":"concepts","active":true}"#,
+    );
+    design(&root, &[(ONE, &page(TOO_WIDE))]);
+    write(
+        &root,
+        &rel::component(fixture::BUTTON_MASTER),
+        "<dfw-component name=\"button\"><template><b></b></template></dfw-component>",
+    );
+    write(&root, rel::STYLE, "{ nope");
+    let payload = json!({ "hook_event_name": event::STOP, "cwd": root }).to_string();
+    let (code, stdout, stderr) = dfw(&sb, &[command::HOOK, hook_name::STOP], &payload);
+    assert_eq!(code, 0, "{stderr}");
+    assert!(
+        stdout.contains("(h-overflow) one/a @ "),
+        "{stdout} {stderr}"
+    );
+    assert!(stderr.contains(file::STYLE), "{stderr}");
+    assert_no_browser_left(&sb);
+}
+
+/// An edit made while the pages render is still to be checked: the hashes are read before the
+/// browser starts.
+#[test]
+#[ignore = "needs Chrome"]
+fn an_edit_while_the_pages_render_is_still_to_be_checked() {
+    let sb = sandbox("edited-meanwhile");
+    let root = sb.join("project");
+    design(&root, &[(ONE, &page(CLEAN))]);
+    let edited = std::thread::scope(|scope| {
+        let run = scope.spawn(|| check(&sb, &[]));
+        // The browser's profile folder says it has started; the run's renders come after.
+        while !run.is_finished() && fs::read_dir(sb.join("tmp")).unwrap().next().is_none() {
+            std::thread::yield_now();
+        }
+        let edited = !run.is_finished();
+        write(
+            &root,
+            &rel::screen(&screen_page(ONE)),
+            &page(&format!("{CLEAN}<!-- edited -->")),
+        );
+        assert_eq!(run.join().unwrap().0, 0);
+        edited
+    });
+    assert!(edited, "the edit came after the run");
+    assert_ne!(check(&sb, &[CHANGED]).1, NOTHING_CHANGED);
+    assert_eq!(check(&sb, &[CHANGED]).1, NOTHING_CHANGED);
+    assert_no_browser_left(&sb);
+}
+
+/// The Design System page is checked again after the tokens changed: by `--changed`, and later
+/// when a run left it out.
+#[test]
+#[ignore = "needs Chrome"]
+fn changed_tokens_check_the_design_system_page_too() {
+    /// Every render of the screen and the page.
+    const ALL: &str = "Layout: 6";
+    let sb = sandbox("tokens-changed");
+    let root = sb.join("project");
+    design(&root, &[(ONE, &page(CLEAN))]);
+    write(&root, &rel::component(fixture::BUTTON_MASTER), "<dfw-component name=\"button\"><template><button style=\"height:48px\"><dfw-slot></dfw-slot></button></template></dfw-component>");
+    write(&root, rel::TOKENS_JSON, "{}");
+    let renders = |args: &[&str]| {
+        let (code, line) = check(&sb, args);
+        assert_eq!(code, 0, "{line}");
+        line.split(" render(s)").next().unwrap().to_string()
+    };
+    assert_eq!(renders(&[]), ALL);
+    assert_eq!(check(&sb, &[CHANGED]).1, NOTHING_CHANGED);
+    write(&root, rel::TOKENS_JSON, "{ }");
+    assert_eq!(renders(&[CHANGED]), ALL, "with the page");
+    assert_eq!(check(&sb, &[CHANGED]).1, NOTHING_CHANGED);
+    write(&root, rel::TOKENS_JSON, "{  }");
+    assert_eq!(renders(&["--no-system"]), "Layout: 5");
+    assert_eq!(renders(&[CHANGED]), "Layout: 1", "the page was left");
+    assert_eq!(check(&sb, &[CHANGED]).1, NOTHING_CHANGED);
+    assert_no_browser_left(&sb);
+}
+
+/// A screen that cannot be rendered stays to be checked and does not repeat the findings of the
+/// others at the next stop. While only some of its renders fail, its own findings come back: it
+/// was never checked in full.
+#[test]
+#[ignore = "needs Chrome"]
+fn a_failed_render_is_not_recorded_and_repeats_no_other_finding() {
+    let sb = sandbox("failed-render");
+    let root = sb.join("project");
+    write(
+        &root,
+        rel::STATE,
+        r#"{"schema":1,"phase":"concepts","active":true}"#,
+    );
+    // The measuring script calls querySelectorAll: without it every render of the screen fails.
+    let broken = page("<main>x</main><script>document.querySelectorAll = null</script>");
+    design(&root, &[(ONE, &broken), (TWO, &page(TOO_WIDE))]);
+    let payload = json!({ "hook_event_name": event::STOP, "cwd": root }).to_string();
+    let stop = || dfw(&sb, &[command::HOOK, hook_name::STOP], &payload).1;
+    let first = stop();
+    assert!(first.contains("(h-overflow) two/a @ "), "{first}");
+    assert_eq!(stop(), "", "two was reported once");
+    let (code, stdout, _) = dfw(&sb, &[command::LAYOUT, sub::CHECK, CHANGED], "");
+    assert_eq!(code, 0);
+    assert!(
+        stdout.starts_with("Layout: 5 render(s), 0 must, 5 should.\n- [SHOULD] (render) one/a @ "),
+        "{stdout}"
+    );
+    // Wider than any viewport, and the script fails on the desktop only.
+    let half = format!(
+        "{TOO_WIDE}<script>if (innerWidth > 1000) document.querySelectorAll = null</script>"
+    );
+    write(&root, &rel::screen(&screen_page(ONE)), &page(&half));
+    for _ in 0..2 {
+        let again = stop();
+        assert!(again.contains("(h-overflow) one/a @ mobile"), "{again}");
+    }
     assert_no_browser_left(&sb);
 }
 
