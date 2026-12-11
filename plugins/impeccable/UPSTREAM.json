@@ -7,10 +7,6 @@
     {
       "from": "plugin/skills",
       "to": "skills"
-    },
-    {
-      "from": "plugin/agents",
-      "to": "agents"
     }
   ],
   "overlay": [

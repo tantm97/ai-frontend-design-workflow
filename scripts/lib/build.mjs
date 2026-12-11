@@ -58,27 +58,68 @@ function copyEntry(src, dest, exclude = []) {
   }
 }
 
-/** Build one vendored plugin into outRoot/<plugin>. Returns build metadata. */
-export function buildPlugin(skill, sha, { outRoot = path.join(REPO_ROOT, 'plugins'), root = REPO_ROOT } = {}) {
-  if (skill.plugin === 'dfw') throw new Error('Refusing to build over the local dfw plugin.');
-  const src = fetchAt(skill.repo, sha, CACHE, [...skill.include.map((i) => i.from), ...(skill.licenseFiles || [])]);
-  const dest = path.join(outRoot, skill.plugin);
-  fs.rmSync(dest, { recursive: true, force: true });
-  fs.mkdirSync(dest, { recursive: true });
-  for (const inc of skill.include) {
-    const from = path.join(src, inc.from);
-    if (!fs.existsSync(from))
+/** Where a build into the repository's plugins/ keeps its temporary folders: ignored by git, same volume. */
+export const STAGING = path.join('.cache', 'staging');
+
+/** The last line of every Markdown file an overlay op changed (the changes are in MODIFICATIONS.md). */
+export const CLOSING_LINE = '<!-- dfw-marketplace: this file differs from upstream; see MODIFICATIONS.md at the plugin root. -->';
+/** Written at the root of every vendored plugin that has at least one overlay op. */
+export const MODIFICATIONS = 'MODIFICATIONS.md';
+
+/** The folder for staging and replaced copies of plugins built into `outRoot`. */
+export function stagingDir(outRoot, root = REPO_ROOT) {
+  // A killed build must leave nothing inside the repository's plugins/ (the upstream bot stages that folder).
+  return path.resolve(outRoot) === path.resolve(root, 'plugins') ? path.join(root, STAGING) : path.join(outRoot, '.staging');
+}
+
+/** Folders an earlier, killed build or update left for this plugin (`<plugin>.build-*`, `.old-*`, `.replaced-*`). */
+function leftovers(dir, plugin) {
+  if (!fs.existsSync(dir)) return [];
+  return fs.readdirSync(dir).filter((n) => ['build', 'old', 'replaced'].some((k) => n.startsWith(`${plugin}.${k}-`)));
+}
+
+/** The text of MODIFICATIONS.md: the upstream commit and one line per overlay op (file, kind, reason). */
+function modificationsText(skill, sha, log) {
+  const one = (t) => String(t).replace(/\s+/g, ' ').trim();
+  return [
+    '# Modifications by dfw-marketplace',
+    '',
+    `This plugin is a copy of https://github.com/${skill.repo} at commit \`${sha}\`, adapted at build time by the ops of \`overlays/${skill.id}.json\` in the dfw-marketplace repository. Every upstream file not listed here is as upstream published it. Each changed Markdown file ends with a comment line that points at this file. \`.claude-plugin/plugin.json\`, \`UPSTREAM.json\` and this file are written by the build and are not upstream files.`,
+    '',
+    ...log.flatMap((e) => e.files.map((f) => `- \`${f}\`: ${e.kind}. ${one(e.why)}`)),
+    '',
+  ].join('\n');
+}
+
+/** Append the closing comment line to every Markdown file an op changed and that still exists. */
+function closeChangedFiles(dir, log) {
+  const changed = new Set(log.filter((e) => e.op !== 'delete').flatMap((e) => e.files));
+  for (const rel of [...changed].sort()) {
+    const file = path.join(dir, rel);
+    if (!rel.endsWith('.md') || !fs.existsSync(file)) continue;
+    const text = fs.readFileSync(file, 'utf8');
+    fs.writeFileSync(file, `${text}${text.endsWith('\n') ? '' : '\n'}${CLOSING_LINE}\n`);
+  }
+}
+
+/** Copy the included upstream files into `dest`, apply the overlay, write the manifest and the notes. */
+function assemblePlugin(skill, sha, dest, { root, cache }) {
+  const src = fetchAt(skill.repo, sha, cache, [...skill.include.map((i) => i.from), ...(skill.licenseFiles || [])]);
+  // All sources first, then the copies: a half-copied candidate would list files as removed that upstream still has.
+  for (const inc of skill.include)
+    if (!fs.existsSync(path.join(src, inc.from)))
       throw new Error(
         `${skill.id}: "${inc.from}" does not exist upstream at ${sha.slice(0, 7)}. Upstream layout changed; update registry/skills.json.`,
       );
-    copyEntry(from, path.join(dest, inc.to), inc.exclude || []);
-  }
-  for (const lf of skill.licenseFiles || []) {
-    const from = path.join(src, lf);
-    if (!fs.existsSync(from)) throw new Error(`${skill.id}: license file "${lf}" missing upstream.`);
-    fs.copyFileSync(from, path.join(dest, path.basename(lf)));
-  }
-  const overlayLog = applyOverlay(dest, loadOverlay(root, skill.id), root);
+  for (const lf of skill.licenseFiles || [])
+    if (!fs.existsSync(path.join(src, lf))) throw new Error(`${skill.id}: license file "${lf}" missing upstream.`);
+  fs.rmSync(dest, { recursive: true, force: true });
+  fs.mkdirSync(dest, { recursive: true });
+  for (const inc of skill.include) copyEntry(path.join(src, inc.from), path.join(dest, inc.to), inc.exclude || []);
+  for (const lf of skill.licenseFiles || []) fs.copyFileSync(path.join(src, lf), path.join(dest, path.basename(lf)));
+  const log = applyOverlay(dest, loadOverlay(root, skill.id), root);
+  closeChangedFiles(dest, log);
+  if (log.length) fs.writeFileSync(path.join(dest, MODIFICATIONS), modificationsText(skill, sha, log));
   const manifest = {
     name: skill.plugin,
     version: `0.0.0-${sha.slice(0, 7)}`,
@@ -96,11 +137,52 @@ export function buildPlugin(skill, sha, { outRoot = path.join(REPO_ROOT, 'plugin
     sha,
     track: skill.track,
     include: skill.include,
-    overlay: overlayLog,
+    overlay: log.map((e) => ({ op: e.op, file: e.file, why: e.why })),
     mode: skill.mode || 'plugin',
   };
   writeJson(path.join(dest, 'UPSTREAM.json'), upstream);
   return upstream;
+}
+
+/**
+ * Build one vendored plugin into outRoot/<plugin>. Returns build metadata.
+ *
+ * Staged (the default): the plugin is assembled in a staging folder and replaces the old folder by
+ * two renames only when every overlay op applied, so a failed op leaves the old folder as it was.
+ * `keepReplacedAt`: the replaced folder is renamed to this path instead of being deleted, so the
+ * caller can put it back (skills.mjs apply and rollback). `staged: false` builds in place: for a
+ * candidate in an empty temporary folder, whose half-built state the proposal still compares.
+ */
+export function buildPlugin(
+  skill,
+  sha,
+  { outRoot = path.join(REPO_ROOT, 'plugins'), root = REPO_ROOT, staged = true, keepReplacedAt, cache = CACHE } = {},
+) {
+  if (skill.plugin === 'dfw') throw new Error('Refusing to build over the local dfw plugin.');
+  const dest = path.join(outRoot, skill.plugin);
+  if (!staged) return assemblePlugin(skill, sha, dest, { root, cache });
+  const dir = stagingDir(outRoot, root);
+  fs.mkdirSync(dir, { recursive: true });
+  // A `finally` does not run when the process is killed: start by removing what such a run left.
+  for (const n of leftovers(dir, skill.plugin)) fs.rmSync(path.join(dir, n), { recursive: true, force: true });
+  const stage = fs.mkdtempSync(path.join(dir, `${skill.plugin}.build-`));
+  const old = keepReplacedAt || `${stage.replace('.build-', '.old-')}`;
+  try {
+    const upstream = assemblePlugin(skill, sha, stage, { root, cache });
+    const had = fs.existsSync(dest);
+    fs.mkdirSync(outRoot, { recursive: true });
+    if (had) fs.renameSync(dest, old);
+    try {
+      fs.renameSync(stage, dest);
+    } catch (e) {
+      if (had) fs.renameSync(old, dest);
+      throw e;
+    }
+    if (!keepReplacedAt) fs.rmSync(old, { recursive: true, force: true });
+    return upstream;
+  } finally {
+    fs.rmSync(stage, { recursive: true, force: true });
+  }
 }
 
 /** Copilot (and similar hosts) custom agents: <name>.agent.md with name + description frontmatter. */
@@ -294,7 +376,7 @@ export function noticesText(registry, lock, { root = REPO_ROOT } = {}) {
   const lines = [
     '# Third-party notices',
     '',
-    'This repository vendors unmodified copies of the following projects (adapted only by the declarative overlays in `overlays/`, applied at build time). Each plugin directory contains the upstream license file(s) and an `UPSTREAM.json` with the exact commit.',
+    'This repository vendors copies of the following projects at the commits listed, adapted at build time by the declarative overlays in `overlays/`. Each plugin directory contains the upstream license file(s), an `UPSTREAM.json` with the exact commit and, when at least one file was adapted, a `MODIFICATIONS.md` that lists every changed file and why; each changed Markdown file ends with a comment line that points at it.',
     '',
     '| Plugin | Upstream | Commit | License | Author |',
     '|---|---|---|---|---|',
@@ -340,7 +422,7 @@ export function writeNotices(registry, lock, { root = REPO_ROOT } = {}) {
   fs.writeFileSync(path.join(root, NOTICES), noticesText(registry, lock, { root }));
 }
 
-export function buildAll({ only, root = REPO_ROOT, outRoot } = {}) {
+export function buildAll({ only, root = REPO_ROOT, outRoot, staged, cache } = {}) {
   const registry = loadRegistry(root);
   const lock = loadLock(root);
   const results = [];
@@ -349,7 +431,7 @@ export function buildAll({ only, root = REPO_ROOT, outRoot } = {}) {
     if (only && !only.includes(s.id)) continue;
     const sha = lock.skills[s.id]?.sha;
     if (!sha) throw new Error(`registry has "${s.id}" but the lock has no entry for it. Run: node scripts/skills.mjs propose ${s.id}`);
-    results.push(buildPlugin(s, sha, { outRoot: outRoot || path.join(root, 'plugins'), root }));
+    results.push(buildPlugin(s, sha, { outRoot: outRoot || path.join(root, 'plugins'), root, staged, cache }));
   }
   if (!outRoot) {
     writeMarketplace(registry, lock, { root });

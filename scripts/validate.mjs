@@ -1,6 +1,9 @@
 #!/usr/bin/env node
 // Validate the marketplace: structure, lock/build consistency, cross-references,
-// no upstream hooks, conflict-lint warnings, and `claude plugin validate` when available.
+// no upstream hooks, the conflict lint against its baseline, and `claude plugin validate` when available.
+//   node scripts/validate.mjs                   everything, on this repository
+//   node scripts/validate.mjs --vendored <dir>  only the checks of the built vendored plugins
+//                                               (conflict lint, named parts, size limits) on <dir>
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -11,7 +14,7 @@ import {
   leftoverCheck,
   layoutCheck,
   trackedToolingCheck,
-  conflictLint,
+  vendoredChecks,
   versionMismatch,
   workflowPipeCheck,
   staticLinuxCheck,
@@ -22,6 +25,33 @@ import { listProblems, releaseTargets } from './crate-licenses.mjs';
 
 const errors = [];
 const warnings = [];
+
+/** Print warnings, then errors, then the count; the exit status is 1 when there is an error. */
+function finish(notes = []) {
+  for (const w of warnings) console.log(`warn  ${w}`);
+  for (const e of errors) console.log(`ERROR ${e}`);
+  for (const n of notes) console.log(n);
+  console.log(`\nvalidate: ${errors.length} error(s), ${warnings.length} warning(s)`);
+  process.exit(errors.length ? 1 : 0);
+}
+
+/** Take the result of the vendored checks: its errors set the exit status, in both modes. */
+function addVendored(v) {
+  errors.push(...v.errors);
+  warnings.push(...v.warnings);
+  return [v.summary];
+}
+
+const at = process.argv.indexOf('--vendored');
+if (at >= 0) {
+  const dir = process.argv[at + 1];
+  if (!dir || dir.startsWith('--') || !fs.existsSync(path.join(dir, 'registry', 'skills.json'))) {
+    console.error('validate: --vendored needs a folder that holds registry/skills.json and the built plugins/ (nothing was checked).');
+    process.exit(2);
+  }
+  finish(addVendored(vendoredChecks({ root: path.resolve(dir) })));
+}
+
 const registry = loadRegistry();
 const lock = loadLock();
 const mp = readJson(path.join(REPO_ROOT, '.claude-plugin', 'marketplace.json'));
@@ -122,24 +152,13 @@ for (const p of mp.plugins) {
       warnings.push(`${p.name}/${d}/SKILL.md is ${kb.toFixed(0)} KB (~${Math.round((kb * 1024) / 4 / 1000)}k tokens) when loaded`);
   }
 }
-// 6. Conflict lint (warnings).
-const lint = conflictLint();
-const byRule = {};
-for (const h of lint) (byRule[h.rule] ||= []).push(h);
-for (const [rule, list] of Object.entries(byRule))
-  warnings.push(
-    `conflict-lint ${rule}: ${list.length} line(s), e.g. ${list
-      .slice(0, 2)
-      .map((h) => `${h.plugin}/${h.file}:${h.line}`)
-      .join(', ')} (${list[0].note})`,
-  );
+// 6. The built vendored plugins against recorded data: the conflict lint and its baseline
+// (a line that is not recorded is an error), only named skills and agents, size limits.
+const vendoredNotes = addVendored(vendoredChecks());
 
 // 7. Claude Code's own validator when installed.
 const claude = spawnSync('claude', ['plugin', 'validate', REPO_ROOT], { encoding: 'utf8' });
 if (claude.error) warnings.push('claude CLI not found: skipped `claude plugin validate`');
 else if (claude.status !== 0) errors.push(`claude plugin validate failed:\n${(claude.stdout + claude.stderr).trim().slice(0, 2000)}`);
 
-for (const w of warnings) console.log(`warn  ${w}`);
-for (const e of errors) console.log(`ERROR ${e}`);
-console.log(`\nvalidate: ${errors.length} error(s), ${warnings.length} warning(s)`);
-process.exit(errors.length ? 1 : 0);
+finish(vendoredNotes);

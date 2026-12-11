@@ -1,6 +1,6 @@
 # Third-party notices
 
-This repository vendors unmodified copies of the following projects (adapted only by the declarative overlays in `overlays/`, applied at build time). Each plugin directory contains the upstream license file(s) and an `UPSTREAM.json` with the exact commit.
+This repository vendors copies of the following projects at the commits listed, adapted at build time by the declarative overlays in `overlays/`. Each plugin directory contains the upstream license file(s), an `UPSTREAM.json` with the exact commit and, when at least one file was adapted, a `MODIFICATIONS.md` that lists every changed file and why; each changed Markdown file ends with a comment line that points at it.
 
 | Plugin | Upstream | Commit | License | Author |
 |---|---|---|---|---|

@@ -102,13 +102,13 @@
       "homepage": "https://impeccable.style",
       "role": "Critique, audit, polish, harden; detector used by dfw check",
       "description": "Impeccable design commands (critique, audit, polish, harden, typeset, layout, ...) and its 62-rule detector. Hooks removed; telemetry and update checks disabled by dfw.",
-      "include": [
-        { "from": "plugin/skills", "to": "skills" },
-        { "from": "plugin/agents", "to": "agents" }
-      ],
+      "include": [{ "from": "plugin/skills", "to": "skills" }],
       "licenseFiles": ["LICENSE", "NOTICE.md"],
       "provides": ["impeccable"],
-      "excludedOnPurpose": ["plugin/hooks (dfw runs the detector itself)"]
+      "excludedOnPurpose": [
+        "plugin/hooks (dfw runs the detector itself)",
+        "plugin/agents (reached only from new-work, document and the visualize round, which dfw rules out; live applies edits inline)"
+      ]
     },
     {
       "id": "emil-design-eng",
@@ -119,17 +119,21 @@
       "author": "Emil Kowalski",
       "homepage": "https://github.com/emilkowalski/skills",
       "role": "Motion craft and motion review; library picks at the stack gate",
-      "description": "Emil Kowalski's design engineering skills used by dfw: animate, review-animations, improve-animations, animation-vocabulary, pick-ui-library.",
+      "description": "Emil Kowalski's design engineering skills used by dfw: animate, review-animations, pick-ui-library.",
       "include": [
         { "from": "skills/animate", "to": "skills/animate" },
         { "from": "skills/review-animations", "to": "skills/review-animations" },
-        { "from": "skills/improve-animations", "to": "skills/improve-animations" },
-        { "from": "skills/animation-vocabulary", "to": "skills/animation-vocabulary" },
         { "from": "skills/pick-ui-library", "to": "skills/pick-ui-library" }
       ],
       "licenseFiles": ["LICENSE"],
-      "provides": ["animate", "review-animations", "improve-animations", "animation-vocabulary", "pick-ui-library"],
-      "excludedOnPurpose": ["prototype (React picker; dfw studio covers variants)", "emil-design-eng umbrella", "native/mobile skills"]
+      "provides": ["animate", "review-animations", "pick-ui-library"],
+      "excludedOnPurpose": [
+        "prototype (React picker; dfw studio covers variants)",
+        "emil-design-eng umbrella",
+        "native/mobile skills",
+        "improve-animations (no dfw phase delegates to it)",
+        "animation-vocabulary (no dfw phase delegates to it)"
+      ]
     },
     {
       "id": "hallmark",

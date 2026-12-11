@@ -13,14 +13,6 @@
       "to": "skills/review-animations"
     },
     {
-      "from": "skills/improve-animations",
-      "to": "skills/improve-animations"
-    },
-    {
-      "from": "skills/animation-vocabulary",
-      "to": "skills/animation-vocabulary"
-    },
-    {
       "from": "skills/pick-ui-library",
       "to": "skills/pick-ui-library"
     }
