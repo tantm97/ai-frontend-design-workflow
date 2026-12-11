@@ -36,8 +36,8 @@ const GATE_WORDS: [&str; 6] = [
     command::MODE,
     command::DECIDE,
 ];
-/// The longest folder a command is looked for in (PATH_MAX of Linux).
-const MAX_PATH: usize = 4096;
+/// The longest folder a command is looked for in, and a `cd` is followed to (PATH_MAX of Linux).
+pub const MAX_PATH: usize = 4096;
 /// Most possible gate commands kept from one shell call; a fourth only sets [`Calls::more`].
 const MAX_CALLS: usize = 3;
 

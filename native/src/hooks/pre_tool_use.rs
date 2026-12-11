@@ -447,6 +447,8 @@ mod tests {
                 Some(HookResult::Deny(reason)) if !asks => {
                     assert!(reason.contains(r#"in a terminal"#), "{reason}")
                 }
+                // Copilot's shell on Windows is PowerShell, which the hook does not read.
+                None if !reads_shell(host, cfg!(windows)) => {}
                 other => panic!("{mode:?} {}: {other:?}", host.id),
             }
         }

@@ -8,7 +8,7 @@
 //! words, so no input can make it recurse or run long.
 
 use crate::core::paths::project_env;
-use crate::workflow::gate_command::{is_dfw, mentions, Arg, Calls, Folder};
+use crate::workflow::gate_command::{is_dfw, mentions, Arg, Calls, Folder, MAX_PATH};
 
 /// Deepest nesting of any kind (`{ }`, `( )`, `$( )`, backquotes, `if`, `case`, loops, ...).
 pub const MAX_DEPTH: usize = 32;
@@ -412,7 +412,17 @@ impl Scanner {
                 (Some(q), c) if c == q => quote = None,
                 (Some('"') | None, '\\') => {
                     self.at += 1;
-                    delim.extend(self.peek(0));
+                    match self.peek(0) {
+                        // A line continuation: neither character is in the delimiter.
+                        Some('\n') | None => {}
+                        Some(next) => {
+                            // In double quotes a backslash stays, except before these.
+                            if quote.is_some() && !matches!(next, '$' | '`' | '"' | '\\') {
+                                delim.push('\\');
+                            }
+                            delim.push(next);
+                        }
+                    }
                 }
                 // `$'E'` and `$"E"` are quotes too.
                 (None, '$') if matches!(self.peek(1), Some('\'' | '"')) => {}
@@ -1342,6 +1352,11 @@ impl<'a> Reader<'a> {
         }
         let also: Vec<String> = self.at.also.iter().map(|d| join(d, &to)).collect();
         let moved: Vec<String> = self.at.dirs.iter().map(|d| join(d, &to)).collect();
+        // The system refuses such a path, and every group and substitution would copy it.
+        if moved.iter().chain(&also).any(|d| d.len() > MAX_PATH) {
+            self.at.lost = true;
+            return;
+        }
         if op == "&&" {
             self.at.also.clear();
             self.at.dirs = moved;
@@ -2427,6 +2442,18 @@ EOF"#
             ),
             [r#"src/a.ts"#]
         );
+        // A line continuation is not in the delimiter, and double quotes keep most backslashes.
+        for head in [
+            "cat <<EOF\\\n > a\nx\nEOF\n",
+            "cat <<'EOF'\\\n > a\nx\nEOF\n",
+            "cat <<\\\nEOF > a\nx\nEOF\n",
+            "cat <<E\\\nOF > a\nx\nEOF\n",
+            "cat <<\\EOF > a\nx\nEOF\n",
+            "cat <<\"E\\OF\" > a\nx\nE\\OF\n",
+            "cat <<\"E\\$F\" > a\nx\nE$F\n",
+        ] {
+            assert_eq!(words(&format!("{head}echo y > b")), ["a", "b"], "{head}");
+        }
         // The rest of the heredoc's own line runs (bash warns about the missing end, then runs it).
         assert_eq!(words(r#"bash -c 'cat <<X; echo x > a'"#), ["a"]);
         let r = read(
@@ -2829,6 +2856,14 @@ echo ""##,
         assert_eq!(dirs(r#"cd && touch a"#), [vec![HOME.to_string()]]);
         let many = r#"cd a; "#.repeat(20) + r#"touch z"#;
         assert_eq!(dirs(&many), [vec![String::new()]]);
+        // A folder the system would refuse for its length is not followed, in one step or in many.
+        let long = "a/".repeat(MAX_PATH / 2 + 1);
+        assert_eq!(
+            dirs(&format!("cd {long} && touch z")),
+            [vec![String::new()]]
+        );
+        let steps = "cd a && ".repeat(MAX_PATH) + "touch z";
+        assert!(dirs(&steps)[0].iter().all(|d| d.len() <= MAX_PATH));
     }
 
     /// A long word with brace groups is not expanded past the character budget.
