@@ -1,6 +1,7 @@
 //! A lock shared by threads and processes: a folder that holds an `owner` file with a token
-//! only its holder knows (`process-and-io.md` P7). The reviews lock (`.dfw/reviews/.lock`) and
-//! the edit lock (`.dfw/edits/.lock`) are this lock.
+//! only its holder knows (`process-and-io.md` P7). The reviews lock (`.dfw/reviews/.lock`), the
+//! edit lock (`.dfw/edits/.lock`), the Penpot locks (`.dfw/penpot/`) and the layout cache's
+//! (`.dfw/layout-cache.lock`) are this lock.
 //!
 //! The protocol, the same in every dfw process:
 //! - **take**: make `<lock>.<token>.new.tmp` with the owner file (`<token>` and, on the next
@@ -44,8 +45,8 @@ pub struct LockTimes {
     pub retry: Duration,
 }
 
-/// The timings of the reviews and edit locks: retry every 15 ms, take over after 5 s of waiting
-/// for one holder or when the lock is older than 10 s.
+/// The timings of every lock but the Penpot export's: retry every 15 ms, take over after 5 s of
+/// waiting for one holder or when the lock is older than 10 s.
 pub const STANDARD: LockTimes = LockTimes {
     wait: Duration::from_millis(5000),
     stale: Duration::from_millis(10_000),

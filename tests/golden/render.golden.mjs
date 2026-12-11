@@ -176,10 +176,18 @@ describe('render: layout check', { skip: skipReason() }, () => {
       [json.status, json.renders, Object.keys(json.findings[0])],
       ['ran', 6, ['level', 'rule', 'file', 'line', 'message', 'source']],
     );
-    assert.match(render(['layout', 'check', '--no-stress', '--no-system']).stdout, /^Layout: 2 render/);
-    assert.match(render(['layout', 'check', '--bp', 'mobile', '--no-system', '--json']).stdout, /"renders": 3/);
-    assert.match(render(['layout', 'check', '--screen', 'nope,other']).stdout, /^Layout: 1 render/);
-    assert.match(render(['layout', '--bp', 'nope', '--no-system']).stdout, /^Layout: 1 render/, 'only the reflow render is left');
+    // A run that leaves renders out records no screen as checked.
+    const narrowed = (args, renders) => {
+      const r = render(args);
+      assert.match(r.stdout, renders);
+      assert.ok(!('.dfw/layout-cache.json' in r.files), `${args.join(' ')} covers no screen`);
+    };
+    narrowed(['layout', 'check', '--no-stress', '--no-system'], /^Layout: 2 render/);
+    narrowed(['layout', 'check', '--bp', 'mobile', '--no-system', '--json'], /"renders": 3/);
+    const pageOnly = render(['layout', 'check', '--screen', 'nope,other']);
+    assert.match(pageOnly.stdout, /^Layout: 1 render/);
+    assert.doesNotMatch(pageOnly.files['.dfw/layout-cache.json'], /"s:screens/, 'only the Design System page was checked');
+    narrowed(['layout', '--bp', 'nope', '--no-system'], /^Layout: 1 render/); // only the reflow render is left
     // Flags the command does not know (--stress is the default, --page does not exist) change nothing.
     assert.match(render(['layout', 'check', '--stress', '--page', 'stock', '--states']).stdout, /^Layout: 6 render/);
     // With masters but no breakpoint left, Node failed on the Design System job (`r.bp.id`); so does the binary.
@@ -207,6 +215,8 @@ describe('render: layout check', { skip: skipReason() }, () => {
     };
     const again = render(['layout', 'check', '--changed'], { setup: edited });
     assert.match(again.stdout, /^Layout: 5 render/, 'no Design System page: no master changed');
+    // The run wrote components.css, which was not there when the design was marked: a shared input.
+    assert.match(again.files['.dfw/layout-cache.json'], /"p:system":\s*false/, 'the page is still to be checked');
     const master = (root) => {
       markChecked(root);
       fs.appendFileSync(path.join(root, 'design/system/components/button.html'), '\n');
