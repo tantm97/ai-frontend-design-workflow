@@ -99,6 +99,16 @@ fn free_port() -> u16 {
         .port()
 }
 
+/// The server log of a project's `.dfw/`, for a failure message: a start that failed only on
+/// windows-latest named the log but CI kept no copy of it.
+fn server_log(root: &Path, name: &str) -> String {
+    let log = root.join(rel::DFW).join(name);
+    match fs::read_to_string(&log) {
+        Ok(text) => format!("\n--- {} ---\n{text}", log.display()),
+        Err(err) => format!("\n--- {}: {err} ---", log.display()),
+    }
+}
+
 fn status_of(port: u16, path: &str) -> Option<u16> {
     let mut s = TcpStream::connect(("127.0.0.1", port)).ok()?;
     s.set_read_timeout(Some(Duration::from_secs(5))).ok()?;
@@ -194,7 +204,12 @@ fn a_copied_project_does_not_trust_the_copied_studio_json() {
         let port = port.to_string();
         let args = [command::STUDIO, sub::START, "--port", &port];
         let (code, stdout, stderr) = cli(root, &args);
-        assert_eq!(code, 0, "{stdout}{stderr}");
+        assert_eq!(
+            code,
+            0,
+            "{stdout}{stderr}{}",
+            server_log(root, file::STUDIO_LOG)
+        );
         stdout
     };
     start(&original, port);
@@ -257,7 +272,12 @@ fn a_copied_project_does_not_trust_the_copied_review_json() {
             "--no-shots",
         ];
         let (code, stdout, stderr) = cli(root, &args);
-        assert_eq!(code, 0, "{stdout}{stderr}");
+        assert_eq!(
+            code,
+            0,
+            "{stdout}{stderr}{}",
+            server_log(root, file::REVIEW_LOG)
+        );
         stdout
     };
     start(&original, port);
