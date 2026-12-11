@@ -28,7 +28,25 @@ import {
   MUSL_CC,
 } from '../../scripts/lib/check-steps.mjs';
 import { outputOf } from '../../scripts/lib/no-op-cc.mjs';
-import { blockedTitle, proposeOutcome, issueExists, findReport } from '../../scripts/ci-upstream.mjs';
+import {
+  blockedTitle,
+  proposeOutcome,
+  issueExists,
+  findReport,
+  prState,
+  preflight,
+  reason,
+  remoteHead,
+  branchPlan,
+  prNotPermitted,
+  runAll,
+  failureSummary,
+  proposeOne,
+  APPLY_PATHS,
+  EXEC_OPTS,
+  PR_SETTING,
+  SETTING_ISSUE_TITLE,
+} from '../../scripts/ci-upstream.mjs';
 import { getHost, pluginUpdateSteps } from '../../scripts/lib/host.mjs';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -189,6 +207,254 @@ test('upstream bot: propose outcomes, one blocked issue per commit, missing repo
   fs.mkdirSync(path.join(root, 'reports', 'proposals'), { recursive: true });
   for (const d of ['2026-11-01', '2026-11-08']) fs.writeFileSync(path.join(root, 'reports', 'proposals', `${d}-hallmark-bbbbbbb.md`), '');
   assert.equal(findReport('hallmark', 'b'.repeat(40), root), path.join('reports', 'proposals', '2026-11-08-hallmark-bbbbbbb.md'));
+});
+
+/**
+ * A fake of the bot's world for proposeOne: no network, no git. `on` maps the start of a command
+ * line to its output (a string) or to a function that may throw; every command line is recorded.
+ */
+function botWorld(on = {}, { report = true } = {}) {
+  const root = tmp('dfw-bot-');
+  const calls = [];
+  const answer = (line) => {
+    calls.push(line);
+    const key = Object.keys(on).find((k) => line.startsWith(k));
+    const hit = key ? on[key] : '';
+    return typeof hit === 'function' ? hit(line) : hit;
+  };
+  const ctx = {
+    root,
+    base: 'main',
+    dry: false,
+    prDenied: false,
+    run: (cmd, args) => answer([cmd, ...args].join(' ')),
+    node: (...a) => {
+      const out = answer(['node', ...a].join(' '));
+      if (report && a[1] === 'propose') {
+        fs.mkdirSync(path.join(root, 'reports', 'proposals'), { recursive: true });
+        for (const ext of ['md', 'json'])
+          fs.writeFileSync(path.join(root, 'reports', 'proposals', `2026-12-07-${a[2]}-${a[4].slice(0, 7)}.${ext}`), '');
+      }
+      return out;
+    },
+  };
+  return { ctx, calls, ran: (start) => calls.filter((c) => c.startsWith(start)) };
+}
+const failWith = (stderr) => () => {
+  throw Object.assign(new Error('Command failed'), { stderr, status: 1 });
+};
+const DENIED =
+  'pull request create failed: GraphQL: GitHub Actions is not permitted to create or approve pull requests (createPullRequest)\n';
+const skill = (id, c = 'b') => ({ id, pinned: 'a'.repeat(40), latest: c.repeat(40) });
+
+test('upstream bot: one skill that fails does not stop the others, and the summary names it', () => {
+  const seen = [];
+  const errors = [];
+  const failed = runAll(
+    [skill('one'), skill('two'), skill('three')],
+    (u) => {
+      seen.push(u.id);
+      if (u.id === 'one') throw Object.assign(new Error('Command failed: gh pr create'), { stderr: 'first line\nGraphQL: refused\n' });
+    },
+    { error: (m) => errors.push(m) },
+  );
+  assert.deepEqual(seen, ['one', 'two', 'three']);
+  assert.deepEqual(failed, [{ id: 'one', why: 'first line | GraphQL: refused' }]);
+  assert.match(errors[0], /^one: FAILED: /);
+  const text = failureSummary(failed, 3);
+  assert.match(text, /^upstream-check: 1 of 3 update\(s\) failed\.\n- one: first line \| GraphQL: refused$/);
+  assert.ok(failureSummary(failed, 3, true).includes(PR_SETTING));
+  // A hung git or gh call fails its skill at the deadline; without one it would hold the whole job.
+  assert.equal(EXEC_OPTS.timeout, 15 * 60 * 1000);
+});
+
+test('upstream bot: "already proposed" is an open pull request, not a branch on origin', () => {
+  let seen;
+  const gh = (out) => (cmd, args) => ((seen = [cmd, ...args]), out);
+  assert.equal(prState('upstream/x-bbbbbbb', gh('[{"state":"OPEN","isCrossRepository":false}]')), 'open');
+  assert.deepEqual(seen.slice(0, 5), ['gh', 'pr', 'list', '--head', 'upstream/x-bbbbbbb']);
+  assert.equal(seen[seen.indexOf('--state') + 1], 'all');
+  assert.equal(prState('b', gh('[{"state":"CLOSED","isCrossRepository":false},{"state":"MERGED","isCrossRepository":false}]')), 'closed');
+  assert.equal(prState('b', gh('[]')), 'none');
+  assert.equal(prState('b', gh('')), 'none');
+  assert.equal(prState('b', gh('[{"state":"OPEN","isCrossRepository":true}]')), 'none'); // a fork's branch of the same name
+  // Only the exact ref counts: ls-remote also lists refs that end with the name.
+  const refs = 'dead\trefs/heads/foo/upstream/x-bbbbbbb\nc0ffee\trefs/heads/upstream/x-bbbbbbb';
+  assert.equal(remoteHead('upstream/x-bbbbbbb', gh(refs)), 'c0ffee');
+  assert.equal(seen.at(-1), 'refs/heads/upstream/x-bbbbbbb');
+  assert.equal(remoteHead('upstream/x-bbbbbbb', gh('dead\trefs/heads/foo/upstream/x-bbbbbbb')), '');
+  assert.equal(remoteHead('upstream/x-bbbbbbb', gh('')), '');
+  assert.equal(branchPlan('open', true), 'proposed');
+  assert.equal(branchPlan('closed', true), 'declined');
+  assert.equal(branchPlan('closed', false), 'declined');
+  assert.equal(branchPlan('none', true), 'rebuild');
+  assert.equal(branchPlan('none', false), 'create');
+
+  // An open PR: nothing is proposed, built or pushed.
+  const open = botWorld({
+    'git ls-remote': 'c0ffee\trefs/heads/upstream/x-bbbbbbb',
+    'gh pr list': '[{"state":"OPEN","isCrossRepository":false}]',
+  });
+  assert.equal(proposeOne(skill('x'), open.ctx), 'proposed');
+  assert.deepEqual(open.ran('node'), []);
+  assert.deepEqual(open.ran('git push'), []);
+
+  // A branch without a PR (a failed earlier run): built again and pushed over that exact commit.
+  const orphan = botWorld({ 'git ls-remote': 'c0ffee\trefs/heads/upstream/x-bbbbbbb', 'gh pr list': '[]' });
+  assert.equal(proposeOne(skill('x'), orphan.ctx), 'opened');
+  assert.deepEqual(orphan.ran('git push'), [
+    'git push -q --force-with-lease=refs/heads/upstream/x-bbbbbbb:c0ffee origin HEAD:refs/heads/upstream/x-bbbbbbb',
+  ]);
+  assert.equal(orphan.ran('gh pr create').length, 1);
+
+  // No branch: a plain push, never a forced one.
+  const fresh = botWorld({ 'gh pr list': '[]' });
+  assert.equal(proposeOne(skill('x'), fresh.ctx), 'opened');
+  assert.deepEqual(fresh.ran('git push'), ['git push -q origin HEAD:refs/heads/upstream/x-bbbbbbb']);
+});
+
+test('upstream bot: a refused pull request names the repository setting, removes its branch and opens one issue', () => {
+  assert.equal(prNotPermitted({ stderr: DENIED }), true);
+  assert.equal(prNotPermitted({ stderr: 'pull request create failed: GraphQL: No commits between main and x' }), false);
+  assert.equal(prNotPermitted(null), false);
+  assert.match(PR_SETTING, /Settings -> Actions -> General .*"Allow GitHub Actions to create and approve pull requests"/);
+
+  const w = botWorld({ 'gh pr list': '[]', 'gh pr create': failWith(DENIED) });
+  assert.throws(
+    () => proposeOne(skill('x'), w.ctx),
+    (e) => e.message.includes(PR_SETTING) && !e.message.includes('still on origin'),
+  );
+  assert.equal(w.ctx.prDenied, true);
+  assert.deepEqual(w.ran('git push -q origin --delete'), ['git push -q origin --delete upstream/x-bbbbbbb']);
+  const issue = w.ran('gh issue create');
+  assert.equal(issue.length, 1);
+  assert.ok(issue[0].includes(`--title ${SETTING_ISSUE_TITLE}`) && issue[0].includes(PR_SETTING));
+  assert.deepEqual(w.ran('gh workflow run'), []);
+  assert.equal(w.calls.at(-2), 'git checkout -q -f main'); // the checkout is put back for the next skill
+
+  // The next skill in the same run: no push that would only be deleted again, still a failure.
+  const before = w.calls.length;
+  assert.throws(
+    () => proposeOne(skill('y'), w.ctx),
+    (e) => e.message.includes(PR_SETTING),
+  );
+  assert.deepEqual(
+    w.calls.slice(before).filter((c) => /^git (push|commit)|^gh (pr create|issue create)/.test(c)),
+    [],
+  );
+
+  // The reply was lost but GitHub opened the PR: the branch stays (deleting it would close the PR) and the skill is proposed.
+  let lists = 0;
+  const late = botWorld({
+    'gh pr list': () => (lists++ ? '[{"state":"OPEN","isCrossRepository":false}]' : '[]'),
+    'gh pr create': failWith('HTTP 502\n'),
+  });
+  assert.equal(proposeOne(skill('x'), late.ctx), 'opened');
+  assert.deepEqual(late.ran('git push -q origin --delete'), []);
+  assert.equal(late.ran('gh workflow run').length, 1);
+  // Any other failure, whatever the PR list says or fails to say: the branch is never deleted on a guess
+  // (GitHub may have opened the PR and not list it yet); the next run finds the PR or rebuilds the branch.
+  for (const list of [() => '[]', () => '[{"state":"CLOSED","isCrossRepository":false}]', failWith('HTTP 503\n')]) {
+    lists = 0;
+    const w2 = botWorld({ 'gh pr list': (line) => (lists++ ? list(line) : '[]'), 'gh pr create': failWith('HTTP 502\n') });
+    assert.throws(
+      () => proposeOne(skill('x'), w2.ctx),
+      (e) => /HTTP 502.*upstream\/x-bbbbbbb is still on origin/.test(e.message) && !e.message.includes('Allow GitHub Actions'),
+    );
+    assert.deepEqual(w2.ran('git push -q origin --delete'), []);
+    assert.deepEqual(w2.ran('gh issue create'), []);
+    assert.equal(w2.ctx.prDenied, false);
+  }
+  // Refused by the setting, and the branch could not be removed: the message names it.
+  const stuck = botWorld({
+    'gh pr list': '[]',
+    'gh pr create': failWith(DENIED),
+    'git push -q origin --delete': failWith('remote: denied\n'),
+  });
+  assert.throws(() => proposeOne(skill('x'), stuck.ctx), /Allow GitHub Actions.*upstream\/x-bbbbbbb is still on origin.*remote: denied/);
+
+  // The issue is opened once: an open one with this title is enough.
+  const again = botWorld({ 'gh pr list': '[]', 'gh pr create': failWith(DENIED), 'gh issue list': `${SETTING_ISSUE_TITLE}\n` });
+  assert.throws(() => proposeOne(skill('x'), again.ctx));
+  assert.deepEqual(again.ran('gh issue create'), []);
+});
+
+test('upstream bot: commits the named paths only, and stops when the update changed anything else', () => {
+  const w = botWorld({ 'gh pr list': '[]' });
+  assert.equal(proposeOne(skill('x'), w.ctx), 'opened');
+  const report = path.join('reports', 'proposals', '2026-12-07-x-bbbbbbb');
+  assert.deepEqual(w.ran('git add'), [`git add -- ${[...APPLY_PATHS, `${report}.md`, `${report}.json`].join(' ')}`]);
+  assert.ok(APPLY_PATHS.every((p) => p !== '.' && !p.startsWith('-') && !p.includes('*')));
+  assert.ok(w.calls.indexOf('git commit -q -m chore(skills): update x to bbbbbbb\n\nProposal report: ' + `${report}.md`) > 0);
+
+  const stray = botWorld({ 'gh pr list': '[]', 'git ls-files --others': 'core/new-file.txt\n' });
+  assert.throws(() => proposeOne(skill('x'), stray.ctx), /does not commit .*core\/new-file\.txt/);
+  const edited = botWorld({ 'gh pr list': '[]', 'git diff --name-only': 'core/manifest.json\n' });
+  assert.throws(() => proposeOne(skill('x'), edited.ctx), /does not commit .*core\/manifest\.json/);
+  assert.deepEqual(edited.ran('git commit'), []);
+  assert.deepEqual(stray.ran('git commit'), []);
+  assert.deepEqual(stray.ran('git push'), []);
+});
+
+test('upstream bot: a failed proposal or build is an error for that skill and leaves the checkout on the base', () => {
+  const noReport = botWorld({ 'gh pr list': '[]' }, { report: false });
+  assert.throws(() => proposeOne(skill('x'), noReport.ctx), /proposal failed: no report written/);
+  const crash = botWorld({ 'gh pr list': '[]', 'node scripts/skills.mjs propose': failWith('fetch failed\n') });
+  assert.throws(() => proposeOne(skill('x'), crash.ctx), /proposal failed: fetch failed/);
+  const build = botWorld({
+    'gh pr list': '[]',
+    'node scripts/skills.mjs apply': failWith('Validation failed; lock restored to aaaaaaa.\n'),
+  });
+  assert.deepEqual(
+    runAll([skill('x')], (u) => proposeOne(u, build.ctx), { error() {} }),
+    [{ id: 'x', why: 'Validation failed; lock restored to aaaaaaa.' }],
+  );
+  for (const w of [noReport, crash, build]) {
+    assert.deepEqual(w.ran('git push'), []);
+    assert.deepEqual(w.calls.slice(-2), ['git checkout -q -f main', 'git clean -q -fd']);
+  }
+  // The reset between skills is safe only on a clean tree with a branch checked out: a real run refuses otherwise.
+  const tree = (out) => (cmd, args) => (assert.deepEqual([cmd, ...args], ['git', 'status', '--porcelain']), out);
+  assert.match(preflight('main', false, tree('?? notes.txt')), /working tree has changes/);
+  assert.match(preflight('HEAD', false, tree('')), /detached HEAD/);
+  assert.equal(preflight('main', false, tree('')), '');
+  assert.equal(preflight('HEAD', true, tree('?? notes.txt')), '');
+  // The cause of a failed command, not git's hints; stdout when stderr is empty.
+  assert.equal(
+    reason({
+      stderr: ' ! [rejected] HEAD -> x (fetch first)\nerror: failed to push some refs\nhint: Updates were rejected\nhint: See the note\n',
+    }),
+    '! [rejected] HEAD -> x (fetch first) | error: failed to push some refs',
+  );
+  assert.equal(
+    reason({ stderr: '', stdout: 'nothing to commit, working tree clean\n', message: 'Command failed: git commit' }),
+    'nothing to commit, working tree clean',
+  );
+  assert.equal(reason(new Error('spawn ENOENT')), 'spawn ENOENT');
+  // A real run stops when it cannot tell whether a PR exists; a dry run reports without gh.
+  const noGh = botWorld({ 'gh pr list': failWith('gh: not logged in\n') });
+  assert.throws(() => proposeOne(skill('x'), noGh.ctx));
+  assert.deepEqual(noGh.ran('node'), []);
+  noGh.ctx.dry = true;
+  assert.equal(proposeOne(skill('x'), noGh.ctx), 'ready');
+  assert.deepEqual(noGh.ran('git push'), []);
+  // Blocked: an issue with the report, once per upstream commit; no branch.
+  const blocked = botWorld({ 'gh pr list': '[]', 'node scripts/skills.mjs propose': failWith('blocking') });
+  blocked.ctx.node = (
+    (inner) =>
+    (...a) => {
+      try {
+        return inner(...a);
+      } catch (e) {
+        fs.mkdirSync(path.join(blocked.ctx.root, 'reports', 'proposals'), { recursive: true });
+        fs.writeFileSync(path.join(blocked.ctx.root, 'reports', 'proposals', '2026-12-07-x-bbbbbbb.md'), '');
+        throw Object.assign(e, { status: 2 });
+      }
+    }
+  )(blocked.ctx.node);
+  assert.equal(proposeOne(skill('x'), blocked.ctx), 'blocked');
+  assert.equal(blocked.ran('gh issue create --title Upstream update blocked: x aaaaaaa -> bbbbbbb').length, 1);
+  assert.deepEqual(blocked.ran('git push'), []);
 });
 
 test('versions: core/manifest.json, package.json, package-lock.json and native/Cargo.toml must agree; the repo does', () => {
