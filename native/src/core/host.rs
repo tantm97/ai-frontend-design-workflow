@@ -23,7 +23,7 @@ use super::paths::env_nonempty;
 use super::util::{ArgValue, MARKETPLACE_NAME};
 
 mod wire;
-pub use self::wire::{event, input, patch, reply, result, tool};
+pub use self::wire::{event, input, mode, patch, reply, result, tool};
 
 pub mod id;
 
@@ -52,6 +52,9 @@ pub struct Host {
     pub text: Option<&'static [(&'static str, &'static str)]>,
     /// Skills are named `plugin:skill` (else by the bare skill name).
     pub qualified_skill_names: bool,
+    /// The host shows the user a prompt when a hook answers "ask". True only for a host where
+    /// that is known: one that ignores "ask" would run the call.
+    pub prompts: bool,
 }
 
 const fn planned(id: &'static str, name: &'static str, cli: &'static str) -> Host {
@@ -63,6 +66,7 @@ const fn planned(id: &'static str, name: &'static str, cli: &'static str) -> Hos
         context: None,
         text: None,
         qualified_skill_names: false,
+        prompts: false,
     }
 }
 
@@ -84,6 +88,7 @@ pub static HOSTS: [Host; 6] = [
             ("INVOKE_SKILL", "Invoke skills with the Skill tool by their full `plugin:skill` name."),
         ]),
         qualified_skill_names: true,
+        prompts: true,
     },
     Host {
         id: id::COPILOT,
@@ -105,6 +110,8 @@ pub static HOSTS: [Host; 6] = [
             ("INVOKE_SKILL", "Load a skill by its name (for example `impeccable`, `frontend-design`); custom agents by their name (for example `screen-builder`)."),
         ]),
         qualified_skill_names: false,
+        // Its documentation describes "ask"; the version read (0.0.412) acts on "deny" only.
+        prompts: false,
     },
     // Text rendering only: the guide served by "dfw mcp" to tools without a dfw plugin.
     Host {
@@ -129,6 +136,7 @@ pub static HOSTS: [Host; 6] = [
             ),
         ]),
         qualified_skill_names: false,
+        prompts: false,
     },
     // Planned plugins (hooks): same core, new adapter. Until then they use "dfw mcp install <tool>".
     planned(id::OPENCODE, "OpenCode", "opencode"),
@@ -416,23 +424,37 @@ pub enum HookResult {
     Context(String),
     /// The tool call is refused, with the reason.
     Deny(String),
+    /// The user decides whether the tool call runs, with what they are asked. Only for a host
+    /// that [`Host::prompts`].
+    Ask(String),
     /// The agent may not stop yet, with the reason.
     Block(String),
 }
 
 impl HookResult {
-    /// The neutral object of Node: `{ context }`, `{ deny }` or `{ block }`.
+    /// The neutral object of Node: `{ context }`, `{ deny }` or `{ block }`; and `{ ask }`.
     pub fn to_value(&self) -> Value {
         match self {
             HookResult::Context(text) => json!({ (result::CONTEXT): text }),
             HookResult::Deny(text) => json!({ (result::DENY): text }),
+            HookResult::Ask(text) => json!({ (result::ASK): text }),
             HookResult::Block(text) => json!({ (result::BLOCK): text }),
         }
     }
 }
 
+/// A decision about a tool call in the host's shape.
+fn permission(host_id: &str, event: &str, decision: &str, reason: &Value) -> Value {
+    if host_id == id::CLAUDE {
+        json!({ (reply::HOOK_SPECIFIC_OUTPUT): { (reply::HOOK_EVENT_NAME): event, (reply::PERMISSION_DECISION): decision, (reply::PERMISSION_DECISION_REASON): reason } })
+    } else {
+        json!({ (reply::PERMISSION_DECISION): decision, (reply::PERMISSION_DECISION_REASON): reason })
+    }
+}
+
 /// `formatHookOutput(hostId, event, result)`: turn a neutral hook result (`{ context }`,
-/// `{ deny }`, `{ block }` or null) into the host's output JSON; `None` when nothing is printed.
+/// `{ deny }`, `{ ask }`, `{ block }` or null) into the host's output JSON; `None` when nothing
+/// is printed. An "ask" for a host that does not prompt is printed as a deny.
 pub fn format_hook_output(
     host_id: &str,
     event: &str,
@@ -449,11 +471,15 @@ pub fn format_hook_output(
         ));
     }
     if let Some(deny) = field(result::DENY) {
-        return Ok(Some(if host.id == id::CLAUDE {
-            json!({ (reply::HOOK_SPECIFIC_OUTPUT): { (reply::HOOK_EVENT_NAME): event, (reply::PERMISSION_DECISION): reply::DENY, (reply::PERMISSION_DECISION_REASON): deny } })
+        return Ok(Some(permission(host.id, event, reply::DENY, deny)));
+    }
+    if let Some(ask) = field(result::ASK) {
+        let decision = if host.prompts {
+            reply::ASK
         } else {
-            json!({ (reply::PERMISSION_DECISION): reply::DENY, (reply::PERMISSION_DECISION_REASON): deny })
-        }));
+            reply::DENY
+        };
+        return Ok(Some(permission(host.id, event, decision, ask)));
     }
     if let Some(context) = field(result::CONTEXT) {
         // A host without a context table (mcp, planned hosts) gets the generic form.
@@ -605,6 +631,30 @@ mod tests {
             Some(json!({ "decision": "block", "reason": "r" }))
         );
         assert_eq!(format(CLAUDE, STOP, Value::Null), None);
+        assert_eq!(
+            format(CLAUDE, PRE_TOOL_USE, json!({ "ask": r#"sure?"# })),
+            Some(
+                json!({ "hookSpecificOutput": { "hookEventName": PRE_TOOL_USE, "permissionDecision": reply::ASK, "permissionDecisionReason": r#"sure?"# } })
+            )
+        );
+    }
+
+    /// An "ask" a host would ignore runs the call: only Claude Code is known to prompt, and an
+    /// "ask" that reaches another host's output is a deny.
+    #[test]
+    fn a_host_that_cannot_prompt_gets_a_deny() {
+        for host in &HOSTS {
+            assert_eq!(host.prompts, host.id == CLAUDE, "{}", host.id);
+        }
+        // The flat shape, for the day another host is known to prompt.
+        assert_eq!(
+            permission(COPILOT, PRE_TOOL_USE, reply::ASK, &json!(r#"sure?"#)),
+            json!({ "permissionDecision": reply::ASK, "permissionDecisionReason": r#"sure?"# })
+        );
+        assert_eq!(
+            format(COPILOT, PRE_TOOL_USE, json!({ "ask": r#"sure?"# })),
+            Some(json!({ "permissionDecision": DENY, "permissionDecisionReason": r#"sure?"# }))
+        );
     }
 
     /// host: renders skill text per host (tests/unit/host.test.mjs)

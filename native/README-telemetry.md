@@ -34,7 +34,7 @@ cannot be put in an event, and a spool line that is not such an event is never s
 | Event | Fields |
 |---|---|
 | `dfw.command` | command name (`unknown` for a first argument that is no command), duration range, exit code; not sent for `hook`, `telemetry` and `__debug` |
-| `dfw.hook` | hook name, host, duration range, outcome kind (`none`, `context`, `deny`, `block`, `error`) |
+| `dfw.hook` | hook name, host, duration range, outcome kind (`none`, `context`, `deny`, `ask`, `block`, `error`) |
 | `dfw.gate_approved` | gate id (after an `approve` that exits 0) |
 | `dfw.checks` | finding count per check tool |
 | `dfw.workflow` | mode, phase (after `init`, `mode`, `phase`, `approve`, `reopen`, `pause`, `resume` exit 0) |

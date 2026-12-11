@@ -36,8 +36,8 @@ use crate::review::inbox::{is_listening, WAIT_COMMAND};
 use crate::review::status::{self, field as comment, Status};
 use crate::tools::check::{format_report, run_checks, CheckOptions};
 use crate::workflow::decisions::{
-    decide, format_decisions, read_decisions, record_override, Accepted, Override, Place,
-    MAX_FINDINGS,
+    decide, format_decisions, read_decisions, record_change, record_override, topic, Accepted,
+    Change, Override, Place, MAX_FINDINGS,
 };
 use crate::workflow::freeze::{freeze_design, reopen_design, verify_snapshot};
 use crate::workflow::lang::{language_status, set_language};
@@ -365,7 +365,8 @@ fn next_step(
 fn mode(ctx: &Ctx) -> Result<i32, DfwError> {
     let root = ctx.root();
     let mut state = require_checked_state(&root)?;
-    set_mode(&root, &mut state, ctx.args.pos(1))?;
+    let reason = arg_raw(&ctx.args, "reason");
+    set_mode(&root, &mut state, ctx.args.pos(1), reason)?;
     out(&summarize(Some(&state))?);
     Ok(0)
 }
@@ -621,6 +622,7 @@ fn pause_resume(ctx: &Ctx) -> Result<i32, DfwError> {
     let root = ctx.root();
     let cmd = ctx.args.pos(0).unwrap_or_default();
     let resume = cmd == "resume";
+    let reason = arg_raw(&ctx.args, "reason");
     let mut state = require_state(&root)?;
     set_field(&mut state, field::ACTIVE, Some(resume.into()))?;
     push_history(
@@ -628,10 +630,24 @@ fn pause_resume(ctx: &Ctx) -> Result<i32, DfwError> {
         js::object(vec![
             (field::AT, Some(now_iso().into())),
             (field::EVENT, Some(cmd.into())),
-            (field::REASON, arg_raw(&ctx.args, "reason")),
+            (field::REASON, reason.clone()),
         ]),
     )?;
     save_state(&root, &mut state)?;
+    let (topic, text) = if resume {
+        (topic::RESUME, "Gates and hooks resumed")
+    } else {
+        (topic::PAUSE, "Gates and hooks paused")
+    };
+    record_change(
+        &root,
+        Change {
+            topic,
+            text: text.into(),
+            reason: reason.as_ref(),
+            details: Vec::new(),
+        },
+    )?;
     out(&format!(
         "dfw {} for {}",
         if resume {

@@ -2,6 +2,7 @@
 
 pub mod decisions;
 pub mod freeze;
+pub mod gate_command;
 pub mod gates;
 pub mod lang;
 pub mod names;

@@ -30,7 +30,7 @@ mod workflow;
 use crate::cli::word::command;
 use crate::cli::Ctx;
 use crate::core::error::DfwError;
-use crate::core::util::{parse_args, require_flag_values, Args};
+use crate::core::util::{parse_args, require_flag_values, wants_help, Args};
 
 fn main() {
     let started = std::time::Instant::now();
@@ -88,7 +88,7 @@ fn command_name(argv: &[String], args: &Args) -> String {
     let cmd = args.pos(0).unwrap_or_default();
     if cmd == command::VERSION || args.truthy("version") {
         command::VERSION.into()
-    } else if cmd.is_empty() || cmd == command::HELP || cmd == "-h" || cli::wants_help(argv, args) {
+    } else if cmd.is_empty() || cmd == command::HELP || cmd == "-h" || wants_help(argv, args) {
         command::HELP.into()
     } else {
         cmd.into()

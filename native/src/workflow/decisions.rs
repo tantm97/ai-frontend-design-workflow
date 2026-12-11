@@ -1,14 +1,19 @@
 //! The decision log (`.dfw/decisions.jsonl`): entries written by `approveGate` in `core/lib/state.mjs`
 //! and by `dfw decide`, and the listing of `dfw decisions`, in `core/lib/cli.mjs`; and the entry
-//! of every override a gate or a phase move let through ([`record_override`]).
+//! of every override a gate or a phase move let through ([`record_override`]) and of a pause, a
+//! resume, a mode change and a reopen ([`record_change`]).
+//!
+//! `by` says only what dfw knows: a level 1 entry names the way the command ran ([`actor`]),
+//! because dfw cannot tell who typed or allowed it. Lines of earlier versions may say `user`.
 
 use std::path::Path;
 
 use serde_json::{json, Value};
 
 use crate::core::error::DfwError;
+use crate::core::host::id;
 use crate::core::js;
-use crate::core::paths::{project_paths, rel};
+use crate::core::paths::{env_nonempty, project_paths, rel};
 use crate::core::state::field as state_field;
 use crate::core::util::{append_jsonl_inside, now_iso, read_jsonl};
 
@@ -22,7 +27,7 @@ pub mod field {
     pub const TOPIC: &str = "topic";
     /// The decision's text.
     pub const DECISION: &str = "decision";
-    /// `user` or `orchestrator`.
+    /// [`super::by`].
     pub const BY: &str = "by";
     /// The earlier decision this one overrides.
     pub const OVERRIDES: &str = "overrides";
@@ -42,18 +47,46 @@ pub mod field {
     pub const COUNT: &str = "count";
     /// The user's words with an override: the `--note` of `approve`, the `--reason` of `phase`.
     pub const NOTE: &str = "note";
+    /// The mode before and after a mode change, and the gates the new one waives.
+    pub const FROM: &str = "from";
+    pub const TO: &str = "to";
+    pub const WAIVED: &str = "waived";
+    /// The approved version a reopen opened again.
+    pub const VERSION: &str = "version";
+}
+
+/// The values of [`field::BY`].
+pub mod by {
+    /// A command from a shell: the agent's or the user's own terminal, dfw cannot tell which.
+    pub const CLI: &str = "cli";
+    /// A command through dfw's MCP server.
+    pub const AGENT: &str = "agent";
+    /// `dfw decide` with a level under the user's.
+    pub const ORCHESTRATOR: &str = "orchestrator";
+}
+
+/// What `by` says for a level 1 entry: how the command ran. The MCP server names itself in
+/// `DFW_HOST` for the commands it runs.
+pub fn actor() -> &'static str {
+    actor_of(env_nonempty("DFW_HOST").as_deref())
+}
+
+fn actor_of(host: Option<&str>) -> &'static str {
+    if host == Some(id::MCP) {
+        by::AGENT
+    } else {
+        by::CLI
+    }
 }
 
 /// The level of a decision the user made (`dfw decide --level 1`, every gate and override).
 pub const USER_LEVEL: u8 = 1;
-/// Who made a level 1 decision.
-pub const BY_USER: &str = "user";
 /// The MUST findings an override entry keeps; `count` has them all.
 pub const MAX_FINDINGS: usize = 50;
 /// What a command line flag starts with.
 const FLAG_PREFIX: &str = "--";
 
-/// A check that a flag lets a gate or a phase move pass. Each one is recorded as the user's
+/// A check that a flag lets a gate or a phase move pass. Each one is recorded as a
 /// decision by [`record_override`], never let through silently (AGENTS.md rule 1).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Override {
@@ -176,7 +209,7 @@ pub fn acceptance_entry(at: &str, accepted: &Accepted) -> Value {
             field::DECISION,
             Some(
                 format!(
-                    "User accepted {} {} at {place}{list}.",
+                    "Accepted {} {} at {place}{list}.",
                     accepted.count,
                     kind.noun()
                 )
@@ -193,7 +226,7 @@ pub fn acceptance_entry(at: &str, accepted: &Accepted) -> Value {
             field::NOTE,
             accepted.note.filter(|v| js::truthy(v)).cloned(),
         ),
-        (field::BY, Some(BY_USER.into())),
+        (field::BY, Some(actor().into())),
     ])
 }
 
@@ -210,6 +243,45 @@ pub fn record_override(root: &Path, accepted: &Accepted) -> Result<(), DfwError>
     )
 }
 
+/// A change to the workflow that is a decision of its own: a pause, a resume, a mode change or a
+/// reopen.
+#[derive(Debug)]
+pub struct Change<'a> {
+    /// [`topic`].
+    pub topic: &'static str,
+    pub text: String,
+    /// The `--reason` given with the command.
+    pub reason: Option<&'a Value>,
+    /// What the entry holds besides the text.
+    pub details: Vec<(&'static str, Option<Value>)>,
+}
+
+/// The topics of a [`Change`].
+pub mod topic {
+    pub const PAUSE: &str = "gate:pause";
+    pub const RESUME: &str = "gate:resume";
+    pub const MODE: &str = "mode";
+    pub const REOPEN: &str = "design:reopen";
+}
+
+/// Append a change to the decision log, once the change itself is saved (`errors.md` E6).
+pub fn record_change(root: &Path, change: Change) -> Result<(), DfwError> {
+    let reason = js::truthy_value(change.reason)
+        .map_or(String::new(), |r| format!(" - {}", js::to_string(Some(r))));
+    let mut entry = vec![
+        (field::AT, Some(now_iso().into())),
+        (field::LEVEL, Some(USER_LEVEL.into())),
+        (field::TOPIC, Some(change.topic.into())),
+        (
+            field::DECISION,
+            Some(format!("{}{reason}", change.text).into()),
+        ),
+    ];
+    entry.extend(change.details);
+    entry.push((field::BY, Some(actor().into())));
+    append_jsonl_inside(root, &project_paths(root).decisions, &js::object(entry))
+}
+
 /// The entry `approveGate` appends: a level 1 (user) decision named after the gate.
 pub fn gate_entry(at: &str, gate: &str, title: &str, note: Option<&Value>) -> Value {
     let note = note.map_or(String::new(), |n| format!(" - {}", js::to_string(Some(n))));
@@ -218,7 +290,7 @@ pub fn gate_entry(at: &str, gate: &str, title: &str, note: Option<&Value>) -> Va
         (field::LEVEL): USER_LEVEL,
         (field::TOPIC): format!("gate:{gate}"),
         (field::DECISION): format!("{title}{note}"),
-        (field::BY): BY_USER,
+        (field::BY): actor(),
     })
 }
 
@@ -253,9 +325,9 @@ pub fn decide(
             field::BY,
             Some(
                 if level == f64::from(USER_LEVEL) {
-                    BY_USER
+                    actor()
                 } else {
-                    "orchestrator"
+                    by::ORCHESTRATOR
                 }
                 .into(),
             ),
@@ -271,7 +343,7 @@ pub fn read_decisions(root: &Path) -> Result<Vec<Value>, DfwError> {
     read_jsonl(&project_paths(root).decisions)
 }
 
-/// The text of `dfw decisions`: one line per decision.
+/// The text of `dfw decisions`: one line per decision, with who it names as stored.
 pub fn format_decisions(list: &[Value]) -> Result<String, DfwError> {
     if list.is_empty() {
         return Ok("No decisions recorded.".into());
@@ -287,8 +359,11 @@ pub fn format_decisions(list: &[Value]) -> Result<String, DfwError> {
             })?;
             // slice(0, 16) counts UTF-16 units; a timestamp is ASCII.
             let units: Vec<u16> = at.encode_utf16().take(16).collect();
+            let by = js::truthy_value(d.get(field::BY)).map_or(String::new(), |by| {
+                format!(" (by {})", js::to_string(Some(by)))
+            });
             Ok(format!(
-                "{} L{} [{}] {}",
+                "{} L{} [{}] {}{by}",
                 String::from_utf16_lossy(&units),
                 js::to_string(d.get(field::LEVEL)),
                 js::to_string(d.get(field::TOPIC)),
@@ -343,7 +418,7 @@ mod tests {
         assert!(read_decisions(&root).unwrap().is_empty());
         assert_eq!(format_decisions(&[]).unwrap(), "No decisions recorded.");
         let user = decide(&root, 1.0, None, Some("Blue accent".into()), None).unwrap();
-        assert_eq!(user["by"], "user");
+        assert_eq!(user["by"], by::CLI);
         assert_eq!(user["topic"], "general");
         let other = decide(
             &root,
@@ -363,12 +438,34 @@ mod tests {
         let at = &list[0]["at"].as_str().unwrap()[..16];
         assert_eq!(
             format_decisions(&list).unwrap(),
-            format!("{at} L1 [general] Blue accent\n{at} L3 [type] Inter")
+            format!(
+                "{at} L1 [general] Blue accent (by cli)\n{at} L3 [type] Inter (by orchestrator)"
+            )
+        );
+    }
+
+    #[test]
+    fn the_actor_is_agent_through_mcp_and_cli_otherwise() {
+        assert_eq!(actor_of(Some(id::MCP)), by::AGENT);
+        for host in [None, Some(id::CLAUDE), Some(id::COPILOT)] {
+            assert_eq!(actor_of(host), by::CLI);
+        }
+    }
+
+    /// A line of an earlier dfw may name the user: it is printed as it is stored.
+    #[test]
+    fn old_lines_keep_their_text_and_print_their_actor() {
+        let old = json!({ "at": r#"2026-01-02T03:04:05.678Z"#, "level": 1, "topic": r#"gate:G1"#, "decision": r#"User accepted it"#, "by": "user" });
+        let mut bare = old.clone();
+        bare.as_object_mut().unwrap().shift_remove(field::BY);
+        assert_eq!(
+            format_decisions(&[old, bare]).unwrap(),
+            "2026-01-02T03:04 L1 [gate:G1] User accepted it (by user)\n2026-01-02T03:04 L1 [gate:G1] User accepted it"
         );
     }
 
     /// Every override is written the same way: flag, count, items under its key, the note
-    /// only when given, by the user at level 1.
+    /// only when given, at level 1.
     #[test]
     fn every_override_is_written_the_same_way() {
         let note: Value = "as is".into();
@@ -378,35 +475,35 @@ mod tests {
                 Place::Gate("DS"),
                 vec![json!({ "rule": "rationale" })],
                 3,
-                r#"{"at":"t","level":1,"topic":"gate:DS:accepted-findings","decision":"User accepted 3 MUST finding(s) at DS.","flag":"--accept-findings","count":3,"findings":[{"rule":"rationale"}],"note":"as is","by":"user"}"#,
+                r#"{"at":"t","level":1,"topic":"gate:DS:accepted-findings","decision":"Accepted 3 MUST finding(s) at DS.","flag":"--accept-findings","count":3,"findings":[{"rule":"rationale"}],"note":"as is","by":"cli"}"#,
             ),
             (
                 Override::Unverified,
                 Place::Gate("G2"),
                 vec![json!("impeccable"), json!("axe")],
                 2,
-                r#"{"at":"t","level":1,"topic":"gate:G2:accepted-unverified","decision":"User accepted 2 check(s) not run at G2: impeccable, axe.","flag":"--accept-unverified","count":2,"unverified":["impeccable","axe"],"note":"as is","by":"user"}"#,
+                r#"{"at":"t","level":1,"topic":"gate:G2:accepted-unverified","decision":"Accepted 2 check(s) not run at G2: impeccable, axe.","flag":"--accept-unverified","count":2,"unverified":["impeccable","axe"],"note":"as is","by":"cli"}"#,
             ),
             (
                 Override::OpenComments,
                 Place::Gate("G2"),
                 vec![json!(COMMENT_ID)],
                 1,
-                r#"{"at":"t","level":1,"topic":"gate:G2:accepted-open-comments","decision":"User accepted 1 open review comment(s) at G2: fb_001.","flag":"--accept-open-comments","count":1,"comments":["fb_001"],"note":"as is","by":"user"}"#,
+                r#"{"at":"t","level":1,"topic":"gate:G2:accepted-open-comments","decision":"Accepted 1 open review comment(s) at G2: fb_001.","flag":"--accept-open-comments","count":1,"comments":["fb_001"],"note":"as is","by":"cli"}"#,
             ),
             (
                 Override::Options,
                 Place::Gate("DS"),
                 vec![json!("opt-soft.json")],
                 1,
-                r#"{"at":"t","level":1,"topic":"gate:DS:accepted-options","decision":"User accepted 1 active preset option theme(s) at DS: opt-soft.json.","flag":"--force","count":1,"options":["opt-soft.json"],"note":"as is","by":"user"}"#,
+                r#"{"at":"t","level":1,"topic":"gate:DS:accepted-options","decision":"Accepted 1 active preset option theme(s) at DS: opt-soft.json.","flag":"--force","count":1,"options":["opt-soft.json"],"note":"as is","by":"cli"}"#,
             ),
             (
                 Override::Blockers,
                 Place::Phase("system"),
                 vec![json!("G1 is not approved yet.")],
                 1,
-                r#"{"at":"t","level":1,"topic":"phase:system:forced","decision":"User accepted 1 phase blocker(s) at phase system.","flag":"--force","count":1,"blockers":["G1 is not approved yet."],"note":"as is","by":"user"}"#,
+                r#"{"at":"t","level":1,"topic":"phase:system:forced","decision":"Accepted 1 phase blocker(s) at phase system.","flag":"--force","count":1,"blockers":["G1 is not approved yet."],"note":"as is","by":"cli"}"#,
             ),
         ];
         assert_eq!(cases.len(), Override::ALL.len(), "a case per override");
@@ -459,7 +556,7 @@ mod tests {
         assert_eq!(list[0][field::TOPIC], "gate:DS:accepted-open-comments");
         assert!(format_decisions(&list)
             .unwrap()
-            .ends_with("L1 [gate:DS:accepted-open-comments] User accepted 1 open review comment(s) at DS: fb_001."));
+            .ends_with("L1 [gate:DS:accepted-open-comments] Accepted 1 open review comment(s) at DS: fb_001. (by cli)"));
     }
 
     #[test]
@@ -467,7 +564,7 @@ mod tests {
         let e = gate_entry("t", "G1", "Design direction approved", Some(&"A".into()));
         assert_eq!(
             to_json_compact(&e),
-            r#"{"at":"t","level":1,"topic":"gate:G1","decision":"Design direction approved - A","by":"user"}"#
+            r#"{"at":"t","level":1,"topic":"gate:G1","decision":"Design direction approved - A","by":"cli"}"#
         );
         assert_eq!(gate_entry("t", "G1", "T", None)["decision"], "T");
     }

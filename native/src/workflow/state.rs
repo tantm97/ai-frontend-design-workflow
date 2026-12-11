@@ -15,7 +15,10 @@ use crate::core::util::{
     append_jsonl_inside, now_iso, read_json, write_json_inside, ArgValue, Args,
 };
 
-use super::decisions::{gate_entry, record_override, Accepted, Override, Place};
+use super::decisions::{
+    field as decision, gate_entry, record_change, record_override, topic, Accepted, Change,
+    Override, Place,
+};
 
 /// The names of the phases and of the modes (their home is `workflow::names`, which the binary
 /// tests include).
@@ -367,7 +370,10 @@ fn state_mode(state: &Value) -> Result<&'static Mode, DfwError> {
         .and_then(Value::as_str)
         .and_then(mode_info)
         .ok_or_else(|| {
-            state_field_error(field::MODE, "a known mode (\"dfw mode <mode>\" sets one)")
+            state_field_error(
+                field::MODE,
+                "a known mode (\"dfw mode <mode> --reason <text>\" sets one)",
+            )
         })
 }
 
@@ -386,7 +392,7 @@ pub fn transition_blockers(state: &Value, to: Option<&str>) -> Result<Vec<String
     let phase = state.get(field::PHASE).and_then(Value::as_str);
     if [STACK, IMPLEMENT, VERIFY].contains(&to) && !mode.writes_code && mode.name != REVIEW_ONLY {
         reasons.push(format!(
-            "Mode \"{}\" does not include implementation; switch mode first (dfw mode <mode>).",
+            "Mode \"{}\" does not include implementation; switch mode first (dfw mode <mode> --reason \"<why>\").",
             mode.name
         ));
     }
@@ -544,8 +550,14 @@ pub fn approve_gate(
     save_state(root, state)
 }
 
-/// `setMode(root, state, mode)`; `mode` is `None` when the command line named none.
-pub fn set_mode(root: &Path, state: &mut Value, mode: Option<&str>) -> Result<(), DfwError> {
+/// `setMode(root, state, mode)`; `mode` is `None` when the command line named none. The change
+/// and its `reason` are recorded as a decision: a mode can waive gates.
+pub fn set_mode(
+    root: &Path,
+    state: &mut Value,
+    mode: Option<&str>,
+    reason: Option<Value>,
+) -> Result<(), DfwError> {
     let mode = normalize_mode(mode.unwrap_or("undefined"));
     let info = mode_info(mode).ok_or_else(|| unknown_mode(mode))?;
     if info.requires_approved_design && current_approval(state)?.is_none() {
@@ -553,6 +565,11 @@ pub fn set_mode(root: &Path, state: &mut Value, mode: Option<&str>) -> Result<()
             "Mode \"{mode}\" needs an approved design (G2). None exists for the current version."
         )));
     }
+    let Some(reason) = reason.filter(|v| js::truthy(v)) else {
+        return Err(DfwError::new(
+            "Changing the mode changes the gates that apply: pass --reason \"<why the mode changes>\" (it is recorded as a decision).",
+        ));
+    };
     let from = state.get(field::MODE).cloned();
     set_field(state, field::MODE, Some(mode.into()))?;
     set_field(state, field::WAIVED, Some(waived_by(info)))?;
@@ -561,11 +578,27 @@ pub fn set_mode(root: &Path, state: &mut Value, mode: Option<&str>) -> Result<()
         js::object(vec![
             (field::AT, Some(Value::String(now_iso()))),
             (field::EVENT, Some(field::MODE.into())),
-            (field::FROM, from),
+            (field::FROM, from.clone()),
             (field::TO, Some(mode.into())),
         ]),
     )?;
-    save_state(root, state)
+    save_state(root, state)?;
+    record_change(
+        root,
+        Change {
+            topic: topic::MODE,
+            text: format!(
+                "Mode changed from {} to {mode}",
+                js::to_string(from.as_ref())
+            ),
+            reason: Some(&reason),
+            details: vec![
+                (decision::FROM, from),
+                (decision::TO, Some(mode.into())),
+                (decision::WAIVED, Some(json!(info.waive))),
+            ],
+        },
+    )
 }
 
 /// `summarize(state)`: the three status lines every command and the SessionStart hook print.
@@ -883,16 +916,16 @@ mod tests {
             .clone();
         assert_eq!(last["forced"].as_array().unwrap().len(), 2);
         assert_eq!(last["reason"], REASON);
-        assert!(set_mode(&root, &mut s, Some("implement"))
+        assert!(set_mode(&root, &mut s, Some("implement"), None)
             .unwrap_err()
             .message()
             .contains("needs an approved design"));
-        set_mode(&root, &mut s, Some("quick")).unwrap();
+        set_mode(&root, &mut s, Some("quick"), Some(REASON.into())).unwrap();
         assert_eq!(s[field::WAIVED]["DS"], "waived by mode quick-change");
         let saved = load_state(&root).unwrap().unwrap();
         assert_eq!(saved, s);
         let log = std::fs::read_to_string(root.join(rel::DECISIONS)).unwrap();
-        assert!(log.contains("\"topic\":\"gate:G1\",\"decision\":\"Design direction approved - Direction A\",\"by\":\"user\""));
+        assert!(log.contains("\"topic\":\"gate:G1\",\"decision\":\"Design direction approved - Direction A\",\"by\":\"cli\""));
         assert_eq!(
             summarize(Some(&s)).unwrap(),
             "dfw: product=\"(unnamed)\" mode=quick-change phase=implement\ndesign: v1 draft\ngates: G1=approved DS=waived G2=open G3=open G4=open"
@@ -901,6 +934,46 @@ mod tests {
             summarize(None).unwrap(),
             "dfw: no workflow in this project (run /dfw to start)."
         );
+    }
+
+    /// A mode change can waive gates: it needs a reason and is recorded with the gates it waives.
+    #[test]
+    fn a_mode_change_is_recorded_with_its_reason_and_what_it_waives() {
+        use crate::workflow::decisions::read_decisions;
+        let root = test_dir("state-mode");
+        let mut s = fresh(REVIEW_ONLY);
+        save_state(&root, &mut s).unwrap();
+        let before = s.clone();
+        for reason in [None, Some("".into())] {
+            let err = set_mode(&root, &mut s, Some(QUICK_CHANGE), reason).unwrap_err();
+            assert!(err.message().contains("--reason"), "{err}");
+        }
+        // The name is checked first, so an unknown one keeps its message.
+        let unknown = set_mode(&root, &mut s, Some(r#"nope"#), None).unwrap_err();
+        assert!(unknown.message().starts_with("Unknown mode"), "{unknown}");
+        assert_eq!(s, before);
+        assert!(read_decisions(&root).unwrap().is_empty());
+        for (to, waived) in [
+            (DESIGN_ONLY, json!([])),
+            (QUICK_CHANGE, json!(["G1", "DS"])),
+        ] {
+            let from = s[field::MODE].clone();
+            set_mode(&root, &mut s, Some(to), Some(r#"one button"#.into())).unwrap();
+            let last = read_decisions(&root).unwrap().pop().unwrap();
+            assert_eq!(last[decision::TOPIC], topic::MODE);
+            assert_eq!(
+                last[decision::DECISION],
+                format!(
+                    "Mode changed from {} to {to} - one button",
+                    from.as_str().unwrap()
+                )
+            );
+            assert_eq!(
+                (&last[decision::FROM], &last[decision::TO]),
+                (&from, &json!(to))
+            );
+            assert_eq!(last[decision::WAIVED], waived);
+        }
     }
 
     /// c: phase --force never writes a missing or unknown phase (tests/unit/node-stable.test.mjs)
@@ -925,10 +998,10 @@ mod tests {
         );
     }
 
-    /// A forced move is the user's decision: its blockers and reason are in the decision log,
+    /// A forced move is a decision: its blockers and reason are in the decision log,
     /// after the state is saved; a move without blockers and a refused move record nothing.
     #[test]
-    fn a_forced_phase_move_is_recorded_as_the_users_decision() {
+    fn a_forced_phase_move_is_recorded_as_a_decision() {
         use crate::workflow::decisions::{field as decision, read_decisions};
         let root = test_dir("state-forced");
         let mut s = fresh(NEW_PRODUCT);
@@ -951,10 +1024,10 @@ mod tests {
             json!(["G1 (design direction) is not approved yet."])
         );
         assert_eq!(e[decision::NOTE], REASON);
-        assert_eq!(e[decision::BY], "user");
+        assert_eq!(e[decision::BY], "cli");
         assert_eq!(
             e[decision::DECISION],
-            "User accepted 1 phase blocker(s) at phase system."
+            "Accepted 1 phase blocker(s) at phase system."
         );
         // The state history still holds the blockers.
         let last = s[field::HISTORY]
@@ -973,7 +1046,7 @@ mod tests {
         let mut s = fresh(NEW_PRODUCT);
         for name in ["constructor", "toString", "__proto__", "hasOwnProperty"] {
             let unknown = format!("Unknown mode \"{name}\".");
-            assert!(set_mode(&root, &mut s, Some(name))
+            assert!(set_mode(&root, &mut s, Some(name), None)
                 .unwrap_err()
                 .message()
                 .starts_with(&unknown));
