@@ -86,3 +86,4 @@ Dropped  none
 Yours    2 claims kept as found ("50,000+ teams", the Acme quote) · 4 lines reworded, listed below
 Compare  .hallmark/compare.html
 ```
+<!-- dfw-marketplace: this file differs from upstream; see MODIFICATIONS.md at the plugin root. -->

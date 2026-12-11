@@ -58,8 +58,8 @@ The workflow is called **dfw** (design-first workflow): `/dfw` in Claude Code, `
 | `frontend-design` | [anthropics/skills](https://github.com/anthropics/skills) (Apache-2.0) | Aesthetic base in design phases |
 | `ux-research` | [anthropics/knowledge-work-plugins](https://github.com/anthropics/knowledge-work-plugins) (Apache-2.0) | Discovery research and UX copy |
 | `ui-ux-pro-max` | [nextlevelbuilder/ui-ux-pro-max-skill](https://github.com/nextlevelbuilder/ui-ux-pro-max-skill) (MIT) | Data: palettes, font pairings, UX guidelines (core skill only) |
-| `impeccable` | [pbakaus/impeccable](https://github.com/pbakaus/impeccable) (Apache-2.0) | Critique/audit/polish; detector used by `dfw check` (hooks stripped) |
-| `emil-design-eng` | [emilkowalski/skills](https://github.com/emilkowalski/skills) (MIT) | Motion craft and review; library picks at G3 |
+| `impeccable` | [pbakaus/impeccable](https://github.com/pbakaus/impeccable) (Apache-2.0) | Critique/audit/polish; detector used by `dfw check` (hooks stripped; its agents are not shipped) |
+| `emil-design-eng` | [emilkowalski/skills](https://github.com/emilkowalski/skills) (MIT) | Motion craft and review; library picks at G3 (three skills: `animate`, `review-animations`, `pick-ui-library`) |
 | `hallmark` | [nutlope/hallmark](https://github.com/nutlope/hallmark) (MIT) | Lead for marketing/landing pages; `sloplint` used by `dfw check` |
 | `taste-reference` | [Leonxlnx/taste-skill](https://github.com/Leonxlnx/taste-skill) (MIT) | Reference mode only: website copy/section references + `copy-lint` |
 
@@ -73,7 +73,7 @@ Also used, pinned and unmodified:
 | Data | [Lucide](https://github.com/lucide-icons/lucide) icons (ISC) | The icon set of `dfw icons`, embedded in the binary (`core/assets/icons/`) |
 | Tool, optional | [Lighthouse](https://github.com/GoogleChrome/lighthouse) 13.6.0 (Apache-2.0) | `dfw check --url <u> --lighthouse` at G4 only, through npx, error reporting off |
 
-Vendored plugins are built from pinned commits (`registry/skills.lock.json`) with declarative overlays (`overlays/`); upstream files are never edited by hand. See `THIRD_PARTY_NOTICES.md`.
+Vendored plugins are built from pinned commits (`registry/skills.lock.json`) with declarative overlays (`overlays/`); upstream files are never edited by hand. Each plugin an overlay changed lists every changed file and the reason in `plugins/<plugin>/MODIFICATIONS.md`, and each changed Markdown file ends with a comment line that points at it. Only the skills the dfw workflow names are shipped. See `THIRD_PARTY_NOTICES.md`.
 
 ## Requirements
 
@@ -188,7 +188,7 @@ adapters/claude-code/     Claude Code packaging: hooks + assemble.json -> plugin
 adapters/copilot/         GitHub Copilot packaging: hooks + assemble.json -> plugins/dfw/hosts/copilot + plugin.json
 plugins/                  GENERATED marketplace plugins (dfw, one folder for both hosts, and the vendored skills); do not edit by hand
 .claude-plugin/, .github/plugin/  GENERATED marketplaces for Claude Code and GitHub Copilot
-registry/                 vendored skill registry, lock (pinned commits), xref and conflict-lint rules
+registry/                 vendored skill registry, lock (pinned commits), xref and size limits, conflict-lint rules and their baseline
 overlays/                 declarative adaptations applied to vendored skills at build time
 scripts/                  build, validate, the checks (check.mjs), the npx installer, the demo GIF (demo-gif.mjs), skill update management, presets, style guides, icon vendoring, CI helper
 tests/                    golden tests of the binary (tests/golden), unit tests of the scripts and browser code,
@@ -219,7 +219,7 @@ node scripts/demo-gif.mjs   # re-record media/demo.gif after a Studio change (Pl
 npm run lint             # ESLint, Prettier and tsc on the Studio code, scripts and tests
 npm run build            # the Studio bundles, plugins/dfw and the vendored plugins from the lock
 npm run build:check      # committed plugins/ must equal a clean build
-npm run validate         # structure, cross-references, no upstream hooks or hook installers, no unresolved <skill-dir>, no pipe into grep -q in CI workflows, conflict lint, claude plugin validate
+npm run validate         # structure, cross-references, no upstream hooks or hook installers, no unresolved <skill-dir>, no pipe into grep -q in CI workflows, the conflict lint against its baseline (a line that is not recorded fails; for the rule `imposes-stack` it is a warning), only named skills and agents, size limits, claude plugin validate
 npm run check            # every check above in CI's order; on macOS and Linux also clippy for Windows (once: rustup target add x86_64-pc-windows-gnu); on Linux also the Rust tests on the musl target of the release binaries (once: rustup target add x86_64-unknown-linux-musl, apt-get install musl-tools; reported as not run without them)
 npm run styles           # regenerate the 12 style guides with the binary's colour maths (fails on any senior-audit error)
 npm run presets          # regenerate the neutral presets
@@ -236,10 +236,12 @@ node scripts/skills.mjs check                 # what changed upstream
 node scripts/skills.mjs propose impeccable    # isolated build + report in reports/proposals/
 node scripts/skills.mjs apply impeccable --to <sha>   # only after you approve the report
 node scripts/skills.mjs rollback impeccable
+node scripts/skills.mjs baseline              # record new conflict-lint lines in registry/conflict-baseline.json; you write each reason
+node scripts/skills.mjs baseline --prune impeccable   # drop entries that match nothing, once the previous pin is no rollback point
 npm test && npm run build:check && npm run validate
 ```
 
-Proposal reports cover: trigger/description changes, added/changed executable code and hooks, files dfw depends on (cross-reference check), new conflict-lint hits, and instruction size. A weekly GitHub Action (`.github/workflows/upstream-check.yml`) opens one PR per update (merging is the approval) and starts `validate.yml` on it, or opens an issue when an update is blocked (one issue per upstream commit). After merging: in Claude Code `claude plugin marketplace update dfw-marketplace` and `/reload-plugins`; in GitHub Copilot CLI `copilot plugin marketplace update dfw-marketplace` and `copilot plugin update <plugin>` (`skills.mjs apply` prints both).
+Proposal reports cover: trigger/description changes, added/changed executable code and hooks, files dfw depends on (cross-reference check), new conflict-lint hits (each with the baseline entry to write), and instruction size. A proposal is blocked by an overlay op that no longer applies, a new line of a conflict-lint rule that is not in `registry/conflict-baseline.json` (only a warning for `imposes-stack`), a skill or agent the dfw workflow does not name, or a file over its size limit; a failed `apply` leaves the lock and the plugin as they were, and so does a `rollback` whose build fails (a rollback that builds and then fails validation stays at the old pin and says why). A weekly GitHub Action (`.github/workflows/upstream-check.yml`) opens one PR per update (merging is the approval) and starts `validate.yml` on it, or opens an issue when an update is blocked (one issue per upstream commit). An update counts as proposed when a PR exists for its branch `upstream/<skill>-<sha>`: an open PR is left alone, a closed one is not proposed again (reopen it to take the update), and a branch for the same upstream commit without a PR is rebuilt (a branch left for an older commit is not touched: delete it by hand). A skill that fails does not stop the others; the run then ends red with a summary. The repository needs Settings -> Actions -> General -> Workflow permissions -> "Allow GitHub Actions to create and approve pull requests" (in an organization, its Actions settings must allow it first); without it the action removes the branch it pushed, opens one issue that names the setting and fails. After merging: in Claude Code `claude plugin marketplace update dfw-marketplace` and `/reload-plugins`; in GitHub Copilot CLI `copilot plugin marketplace update dfw-marketplace` and `copilot plugin update <plugin>` (`skills.mjs apply` prints both).
 
 When you change `core/` or an adapter, run `npm run build`; a change to files the binary embeds (`core/studio`, `templates`, `kits`, `assets`, `workflow`) also needs a new `cargo build` (`DFW_PLUGIN_ROOT=core` makes a debug binary read them from the source instead). Bump `version` in `core/manifest.json`, `package.json`, `package-lock.json`, `native/Cargo.toml` and `native/Cargo.lock` together (`node scripts/validate.mjs` fails when they differ) so installed copies update. A release tag builds binaries only after the `verify` job passes: the tagged commit is on `main`, lint, unit tests, `build --check`, validate, `cargo fmt`, `cargo test`, clippy and the golden tests pass; then each runner builds its own target with cargo and the release gets `SHA256SUMS`. Workflow actions are pinned by commit SHA.
 
