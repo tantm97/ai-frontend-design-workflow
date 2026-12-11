@@ -1144,6 +1144,23 @@ describe('hot: hooks', { skip: skipReason() }, () => {
     assert.equal(decision(pre([], shellWrite, { state: null })), 'deny');
   });
 
+  test("pre-tool-use: a protected folder's own entry, for both hosts", () => {
+    const bash = (command) => [
+      json((root) => ({ cwd: root, tool_name: 'Bash', tool_input: { command } })),
+      json((root) => ({ cwd: root, toolName: 'bash', toolArgs: JSON.stringify({ command }) })),
+    ];
+    const decision = (r) => (r.stdout ? (JSON.parse(r.stdout).hookSpecificOutput || JSON.parse(r.stdout)).permissionDecision : 'allow');
+    // Removing, replacing or changing the mode of a protected folder itself, or of a folder that
+    // holds the project: refused, with the reason recorded.
+    const DENIED = ['chmod 000 .dfw', 'rm .dfw/reviews', 'chmod 000 design/approved', 'chmod 000 ..'];
+    const ALLOWED = ['touch design/approved', 'chmod 644 design/screens/a.html'];
+    for (const host of HOSTS) {
+      for (const cmd of DENIED) for (const p of bash(cmd)) assert.equal(decision(pre(host, p)), 'deny', `${host} ${cmd}`);
+      for (const cmd of ALLOWED) for (const p of bash(cmd)) assert.equal(decision(pre(host, p)), 'allow', `${host} ${cmd}`);
+    }
+    assert.equal(decision(pre([], bash('chmod 000 .')[0], { state: STATES.implement })), 'deny');
+  });
+
   test('pre-tool-use: apply_patch bodies, paths relative to the session cwd', () => {
     const body = (...lines) => ['*** Begin Patch', ...lines, '*** End Patch'].join('\n');
     const bodies = [
