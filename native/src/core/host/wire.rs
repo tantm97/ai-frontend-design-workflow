@@ -80,12 +80,14 @@ pub mod reply {
     pub const HOOK_EVENT_NAME: &str = "hookEventName";
     /// Text added to the model's context.
     pub const ADDITIONAL_CONTEXT: &str = "additionalContext";
-    /// Whether a tool call may run; [`DENY`] refuses it.
+    /// Whether a tool call may run: [`DENY`] refuses it, [`ASK`] asks the user.
     pub const PERMISSION_DECISION: &str = "permissionDecision";
-    /// Why a tool call is refused.
+    /// Why a tool call is refused, or what the user is asked.
     pub const PERMISSION_DECISION_REASON: &str = "permissionDecisionReason";
     /// The value of [`PERMISSION_DECISION`] that refuses a tool call.
     pub const DENY: &str = "deny";
+    /// The value of [`PERMISSION_DECISION`] that has the host ask the user.
+    pub const ASK: &str = "ask";
     /// Whether the agent may stop; [`BLOCK`] holds it back.
     pub const DECISION: &str = "decision";
     /// Why the agent may not stop yet.
@@ -105,6 +107,8 @@ pub mod input {
     pub const SESSION_ID_CAMEL: &str = "sessionId";
     /// The project folder the host runs in.
     pub const CWD: &str = "cwd";
+    /// How Claude Code treats tool calls that need the user's permission ([`super::mode`]).
+    pub const PERMISSION_MODE: &str = "permission_mode";
     pub const TOOL_NAME: &str = "tool_name";
     pub const TOOL_NAME_CAMEL: &str = "toolName";
     /// The arguments of the tool call (an object, or JSON text in the camelCase format).
@@ -136,12 +140,22 @@ pub mod input {
     pub const COMMAND: &str = "command";
 }
 
-/// The keys of the neutral result of a hook handler: `{ context }`, `{ deny }` or `{ block }`.
+/// Values of Claude Code's [`input::PERMISSION_MODE`].
+pub mod mode {
+    /// The modes known to show the user a prompt when a hook asks. A mode that is not here is
+    /// taken as one that does not, until someone has checked it.
+    pub const PROMPTS: [&str; 4] = ["default", "acceptEdits", "plan", "auto"];
+}
+
+/// The keys of the neutral result of a hook handler: `{ context }`, `{ deny }`, `{ ask }` or
+/// `{ block }`.
 pub mod result {
     /// Text added to the model's context.
     pub const CONTEXT: &str = "context";
     /// The reason a tool call is refused.
     pub const DENY: &str = "deny";
+    /// What the user is asked before a tool call runs.
+    pub const ASK: &str = "ask";
     /// The reason the agent may not stop yet.
     pub const BLOCK: &str = "block";
 }

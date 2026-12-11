@@ -1,5 +1,5 @@
 {
-  "description": "dfw: session context, write gate (no implementation before design + stack approval; frozen designs are immutable; common shell writes are read too, as a guard rail), fast design checks after edits, delivery of new Studio review comments, and a rendered layout check of changed screens before Claude stops. All handlers fail open on internal errors.",
+  "description": "dfw: session context, write gate (no implementation before design + stack approval; frozen designs are immutable; common shell writes are read too, as a guard rail), a question to the user before a dfw command in the shell records their decision, fast design checks after edits, delivery of new Studio review comments, and a rendered layout check of changed screens before Claude stops. All handlers fail open on internal errors.",
   "hooks": {
     "SessionStart": [
       {

@@ -9,7 +9,7 @@ use serde_json::{json, Value};
 
 use crate::core::config::load_config;
 use crate::core::error::DfwError;
-use crate::core::host::{file_tools, tool, HookInput, HookResult, Host};
+use crate::core::host::{file_tools, mode, tool, HookInput, HookResult, Host};
 use crate::core::js;
 use crate::core::paths::{
     file, find_project_root, home_dir, project_dir_from_env, project_paths, rel, resolve,
@@ -17,11 +17,12 @@ use crate::core::paths::{
 use crate::core::presence::key as presence;
 use crate::core::util::{now_iso, write_json_inside};
 use crate::design::html::{Attr, Quote, Token, Tokenizer};
+use crate::workflow::gate_command::{self, Answer, Session};
 use crate::workflow::gates::{
     files_from_tool_input, message as gate_message, relative, shell_global_refusal, shell_refusal,
     GlobalFiles, ShellPaths, WriteGate,
 };
-use crate::workflow::shell::{read as read_shell, MAX_TARGETS};
+use crate::workflow::shell::{read as read_shell, Reading, MAX_TARGETS};
 use crate::workflow::state::{field, load_state};
 
 use crate::core::host::input as payload;
@@ -158,9 +159,21 @@ fn reads_shell(host: &Host, windows: bool) -> bool {
 /// Largest shell command the gate reads: 1 MB.
 const MAX_COMMAND_BYTES: usize = 1_048_576;
 
-/// The write gate's pre-check of a shell call: refuse a command whose text visibly writes a path
-/// the gate refuses. A guard rail, not a protection (`workflow::shell`). A command it cannot read
-/// at all is an error, so the hook allows the call with one line on standard error.
+/// Whether the user sees a prompt when the hook asks. Claude Code names the session's permission
+/// mode in every payload of this hook: one that is missing or not known to prompt counts as one
+/// that does not.
+fn prompts(input: &HookInput, host: &Host) -> bool {
+    let mode = input.raw.get(payload::PERMISSION_MODE);
+    host.prompts
+        && mode
+            .and_then(Value::as_str)
+            .is_some_and(|m| mode::PROMPTS.contains(&m))
+}
+
+/// The pre-check of a shell call: refuse a command whose text visibly writes a path the write
+/// gate refuses, then ask the user about a dfw command that records their decision
+/// (`workflow::gate_command`). A guard rail, not a protection (`workflow::shell`). A command it
+/// cannot read at all is an error, so the hook allows the call with one line on standard error.
 fn shell_gate(input: &HookInput, host: &Host) -> Result<Option<HookResult>, DfwError> {
     if !reads_shell(host, cfg!(windows)) {
         return Ok(None);
@@ -178,16 +191,36 @@ fn shell_gate(input: &HookInput, host: &Host) -> Result<Option<HookResult>, DfwE
     if reading.nul {
         return unreadable("holds a NUL character outside quotes");
     }
-    if reading.targets.is_empty() {
+    if reading.targets.is_empty() && reading.calls.is_empty() {
         return Ok(None);
     }
     let cwd = session_cwd(input)?;
-    let paths = ShellPaths::new(&cwd, &reading);
+    if !reading.targets.is_empty() {
+        if let Some(refused) = write_refusal(input, host, &cwd, &reading)? {
+            return Ok(Some(HookResult::Deny(refused)));
+        }
+    }
+    let session = Session::new(&cwd, prompts(input, host));
+    Ok(match gate_command::answer(&reading.calls, &session)? {
+        Answer::Nothing => None,
+        Answer::Ask(reason) => Some(HookResult::Ask(reason)),
+        Answer::Deny(reason) => Some(HookResult::Deny(reason)),
+    })
+}
+
+/// The refusal of the paths a shell command writes, if the gate refuses one.
+fn write_refusal(
+    input: &HookInput,
+    host: &Host,
+    cwd: &Path,
+    reading: &Reading,
+) -> Result<Option<String>, DfwError> {
+    let paths = ShellPaths::new(cwd, reading);
     if reading.capped || paths.capped {
         eprintln!("{}", gate_message::too_many_targets(MAX_TARGETS));
     }
-    if let Some(reason) = shell_global_refusal(&reading, &paths) {
-        return Ok(Some(HookResult::Deny(reason)));
+    if let Some(reason) = shell_global_refusal(reading, &paths) {
+        return Ok(Some(reason));
     }
     let root = root_from(input)?;
     let Some(state) = load_state(&root)? else {
@@ -197,8 +230,7 @@ fn shell_gate(input: &HookInput, host: &Host) -> Result<Option<HookResult>, DfwE
         return Ok(None);
     }
     let config = load_config(Some(&root))?;
-    let refusal = shell_refusal(&root, &state, &config, &reading, &paths, file_tools(host))?;
-    Ok(refusal.map(HookResult::Deny))
+    shell_refusal(&root, &state, &config, reading, &paths, file_tools(host))
 }
 
 /// `notePresence(root, input, absFile)`: tell the Studio what the agent is about to edit
@@ -372,6 +404,70 @@ mod tests {
         assert!(!reads_shell(copilot, true));
         assert!(reads_shell(copilot, false));
         assert!(reads_shell(claude(), true));
+    }
+
+    /// A project in discovery, and a shell call in it in a session of the permission mode `mode`.
+    fn gated(
+        label: &str,
+        command: &str,
+        mode: Option<&str>,
+    ) -> (crate::core::test_dir::TestDir, HookInput) {
+        let root = test_dir(label);
+        let mut state = crate::workflow::state::new_state("new-product", "".into()).unwrap();
+        crate::workflow::state::save_state(&root, &mut state).unwrap();
+        let mut input = shell_call(&root, Some(json!(command)));
+        if let Some(mode) = mode {
+            input.raw[payload::PERMISSION_MODE] = json!(mode);
+        }
+        (root, input)
+    }
+
+    /// The user is asked only where the host is known to show the question; everywhere else the
+    /// command goes to a terminal.
+    #[test]
+    fn an_unknown_or_missing_permission_mode_is_denied() {
+        let command = r#"dfw approve G1 --note a"#;
+        let copilot = crate::core::host::get_host(Some(crate::core::host::id::COPILOT)).unwrap();
+        for (mode, host, asks) in [
+            (Some(r#"default"#), claude(), true),
+            (Some(r#"acceptEdits"#), claude(), true),
+            (Some("plan"), claude(), true),
+            (Some("auto"), claude(), true),
+            (Some(r#"bypassPermissions"#), claude(), false),
+            (Some(r#"dontAsk"#), claude(), false),
+            (Some(r#"someNewMode"#), claude(), false),
+            (None, claude(), false),
+            (Some(r#"default"#), copilot, false),
+        ] {
+            let (_root, input) = gated("ask-mode", command, mode);
+            match pre_tool_use(&input, host).unwrap() {
+                Some(HookResult::Ask(reason)) if asks => {
+                    assert!(reason.contains(r#"gate G1"#), "{reason}")
+                }
+                Some(HookResult::Deny(reason)) if !asks => {
+                    assert!(reason.contains(r#"in a terminal"#), "{reason}")
+                }
+                other => panic!("{mode:?} {}: {other:?}", host.id),
+            }
+        }
+    }
+
+    /// A write the gate refuses is named first; a paused workflow still asks.
+    #[test]
+    fn a_refused_write_wins_over_the_question() {
+        let command = r#"dfw approve G1 --note a > src/log.ts"#;
+        let (root, input) = gated("ask-write", command, Some(r#"default"#));
+        let Some(HookResult::Deny(reason)) = pre_tool_use(&input, claude()).unwrap() else {
+            panic!("expected a deny");
+        };
+        assert!(reason.contains(r#"src/log.ts"#), "{reason}");
+        let mut state = load_state(&root).unwrap().unwrap();
+        state[field::ACTIVE] = json!(false);
+        crate::workflow::state::save_state(&root, &mut state).unwrap();
+        assert!(matches!(
+            pre_tool_use(&input, claude()).unwrap(),
+            Some(HookResult::Ask(_))
+        ));
     }
 
     /// Without a workflow a shell call is allowed, and one that writes nothing reads no state.

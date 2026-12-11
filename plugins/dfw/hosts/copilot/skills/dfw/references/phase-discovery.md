@@ -19,7 +19,7 @@ Skills: lead `user-research` (planning questions, research methods) and, when th
    - **Donors:** 2-3 adjacent domains with the same user task under higher stakes (counter lending studies library and tool-crib checkout; fintech studies aviation checklists). Write the structural map: their entity -> ours, their constraint -> ours. Borrow structure, never surface.
    - **Reviews:** when the product or competitors have public reviews (app stores, G2, Trustpilot, forums), read the 2-3 star ones: unmet needs in users' words. Rank themes by severity x frequency and turn the top 3-5 into concrete feature or content recommendations.
    - Record all of it in PRODUCT.md "Research" (sources as links) and the important calls with `dfw decide --level 2`.
-7. Record key confirmations: `dfw decide --level 1 --topic <topic> "<decision>"`.
+7. Record key confirmations: `dfw decide --level 1 --topic <topic> "<decision>"`, one per shell call (the user confirms each).
 8. Summarize discovery to the user in 5-10 lines and move on: `dfw phase direction`.
 
 Do not produce visual designs in this phase.

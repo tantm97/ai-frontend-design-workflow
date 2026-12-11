@@ -1,0 +1,577 @@
+//! The dfw commands that record the user's approval, switch the gates off or change which gates
+//! apply, and what the pre-tool-use hook answers when the agent's shell runs one: it asks the
+//! user, or refuses with the next step.
+//!
+//! A guard rail, not a protection, like the shell write check: the calls come from
+//! `workflow::shell`, which reads the common forms. A gate command it does not see runs without a
+//! question (README, "Known limits").
+
+use std::path::{Path, PathBuf};
+
+use crate::core::error::DfwError;
+use crate::core::js;
+use crate::core::paths::{env_nonempty, find_project_root, project_env, real_path, resolve};
+use crate::core::util::{parse_args, require_flag_values, wants_help, Args};
+use crate::core::word::command;
+use crate::workflow::state::{gate_title, load_state, mode_info, normalize_mode, PHASES};
+
+/// The flags the list and the answers read, by key.
+mod key {
+    pub const NOTE: &str = "note";
+    pub const REASON: &str = "reason";
+    pub const FORCE: &str = "force";
+    pub const LEVEL: &str = "level";
+    pub const VERSION: &str = "version";
+    pub const TEXT: &str = "text";
+}
+
+/// `--root`, as the command line writes it.
+const ROOT_FLAG: &str = "--root";
+/// The commands with a form that is a gate command.
+const GATE_WORDS: [&str; 6] = [
+    command::APPROVE,
+    command::REOPEN,
+    command::PHASE,
+    command::PAUSE,
+    command::MODE,
+    command::DECIDE,
+];
+/// The longest folder a command is looked for in (PATH_MAX of Linux).
+const MAX_PATH: usize = 4096;
+/// Most possible gate commands kept from one shell call; a fourth only sets [`Calls::more`].
+const MAX_CALLS: usize = 3;
+
+/// A gate command, with the word its sentence names.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum GateCommand {
+    Approve(String),
+    Reopen,
+    /// `phase <phase> --force`.
+    Phase(String),
+    Pause,
+    Mode(String),
+    /// `decide --level 1`.
+    Decide,
+}
+
+/// One word of a dfw call after the program, as the command would receive it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Arg {
+    pub text: String,
+    /// False for a word with a variable, a substitution, a glob or a brace list: `text` is then
+    /// only its readable part.
+    pub literal: bool,
+}
+
+/// A folder named by the text of the call.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Folder {
+    Path(String),
+    /// Not a literal path.
+    Unreadable,
+}
+
+/// A dfw call that is a gate command, or could be one because a word hides it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DfwCall {
+    pub args: Vec<Arg>,
+    /// The folders the command may run in, relative to the session's folder; `None` when one of
+    /// them cannot be read. More than one when a `cd` may or may not have happened.
+    pub dirs: Option<Vec<String>>,
+    /// `DFW_PROJECT_DIR` and `CLAUDE_PROJECT_DIR` written in front of the command, in the order
+    /// the command reads them ([`project_env::PROJECT_DIR`]); `Unreadable` also after an `export`.
+    pub env: [Option<Folder>; 2],
+}
+
+/// The dfw calls of one shell command the hook has to answer for.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Calls {
+    /// At most [`MAX_CALLS`].
+    pub list: Vec<DfwCall>,
+    /// There were more.
+    pub more: bool,
+    /// A `dfw init` is in the call.
+    pub init: bool,
+    /// A `dfw hook` or `dfw __*` is in the call.
+    pub internal: bool,
+    /// A part of the call that was not read names one of these commands ([`mentions`]).
+    pub unread: bool,
+}
+
+/// The program is dfw (also by a Windows path in quotes).
+pub fn is_dfw(program: &str) -> bool {
+    let name = program.rsplit(['/', '\\']).next().unwrap_or(program);
+    matches!(name, "dfw" | "dfw.cmd" | "dfw.exe")
+}
+
+/// Whether text that cannot be read as a command still names one this module answers for: `dfw`
+/// and a word of the list in one simple command. Quotes are not understood here, so it may be
+/// prose; the hook then asks for a call of its own, it does not guess.
+pub fn mentions(text: &str) -> bool {
+    let joined = text.replace("\\\n", " ");
+    joined.split(['\n', ';', '|', '&', '(', ')']).any(|part| {
+        let mut words = part
+            .split(|c: char| c.is_whitespace() || "'\"`".contains(c))
+            .filter(|w| !w.is_empty());
+        words.by_ref().any(is_dfw)
+            && words.any(|w| GATE_WORDS.contains(&w) || w == command::HOOK || w.starts_with("__"))
+    })
+}
+
+impl Calls {
+    /// Whether the hook has nothing to answer for.
+    pub fn is_empty(&self) -> bool {
+        self.list.is_empty() && !self.internal && !self.unread
+    }
+
+    /// Take note of a dfw call with these arguments; `call` builds the rest when it is kept.
+    pub fn add(
+        &mut self,
+        args: Vec<Arg>,
+        call: impl FnOnce() -> (Option<Vec<String>>, [Option<Folder>; 2]),
+    ) {
+        let words = words_of(&args);
+        let parsed = parse_args(&words);
+        if internal(&words, &parsed) {
+            self.internal = true;
+        } else if runs(&words, &parsed) == Some(command::INIT) {
+            self.init = true;
+        } else if possible(&args, &words, &parsed) {
+            if self.list.len() >= MAX_CALLS {
+                self.more = true;
+                return;
+            }
+            let (dirs, env) = call();
+            self.list.push(DfwCall { args, dirs, env });
+        }
+    }
+}
+
+/// What stands for a word that cannot be read, where the arguments are parsed. No argument holds
+/// a NUL.
+const HIDDEN: &str = "\0";
+
+/// The arguments as `parse_args` takes them. A hidden word keeps its place; one whose readable
+/// part is a flag (`--note="$N"`) stays that flag.
+fn words_of(args: &[Arg]) -> Vec<String> {
+    args.iter()
+        .map(|a| {
+            if a.literal || a.text.starts_with("--") {
+                a.text.clone()
+            } else {
+                HIDDEN.to_string()
+            }
+        })
+        .collect()
+}
+
+/// The command word when dfw would run it (not its help or the version).
+fn runs<'a>(words: &[String], args: &'a Args) -> Option<&'a str> {
+    if args.truthy(key::VERSION) || wants_help(words, args) {
+        return None;
+    }
+    args.pos(0)
+}
+
+/// One of dfw's internal commands: for the host and dfw's own tests, never for an agent's shell.
+fn internal(words: &[String], args: &Args) -> bool {
+    let hidden_server = words.first().is_some_and(|w| w.starts_with("__"));
+    hidden_server || runs(words, args).is_some_and(|c| c == command::HOOK || c.starts_with("__"))
+}
+
+/// The gate command these arguments are, read as the command line is read.
+fn classify(words: &[String], args: &Args) -> Option<GateCommand> {
+    let named = || args.pos(1).unwrap_or_default().to_string();
+    Some(match runs(words, args)? {
+        command::APPROVE => GateCommand::Approve(named().to_uppercase()),
+        command::REOPEN => GateCommand::Reopen,
+        command::PHASE if args.truthy(key::FORCE) => GateCommand::Phase(named()),
+        command::PAUSE => GateCommand::Pause,
+        command::MODE => GateCommand::Mode(named()),
+        command::DECIDE if args.text(key::LEVEL).map(js::str_to_number) == Some(1.0) => {
+            GateCommand::Decide
+        }
+        _ => return None,
+    })
+}
+
+/// Whether the call is a gate command, or could be one because a word hides it.
+fn possible(args: &[Arg], words: &[String], parsed: &Args) -> bool {
+    let cmd = parsed.pos(0).unwrap_or_default();
+    let hidden = args.iter().any(|a| !a.literal);
+    cmd == HIDDEN
+        || (hidden && GATE_WORDS.contains(&cmd) && runs(words, parsed).is_some())
+        || classify(words, parsed).is_some()
+}
+
+/// Why dfw would refuse the command whatever the user answers: it names no gate, phase or mode
+/// dfw knows, or a flag's value or the decision's text is missing.
+fn incomplete(gate: &GateCommand, args: &Args) -> Option<String> {
+    if let Err(err) = require_flag_values(args) {
+        return Some(err.message().into());
+    }
+    let (what, known) = match gate {
+        GateCommand::Approve(name) => ("a gate", gate_title(name).is_some()),
+        GateCommand::Phase(name) => ("a phase", PHASES.contains(&name.as_str())),
+        GateCommand::Mode(name) => ("a mode", mode_info(normalize_mode(name)).is_some()),
+        GateCommand::Decide => (
+            "a text for the decision",
+            args.pos(1).is_some() || args.text(key::TEXT).is_some_and(|t| !t.is_empty()),
+        ),
+        GateCommand::Reopen | GateCommand::Pause => return None,
+    };
+    let command = args.pos(0).unwrap_or_default();
+    (!known).then(|| format!("\"dfw {command}\" needs {what} dfw knows."))
+}
+
+/// The flag dfw would refuse the command for, when it is missing or empty.
+fn missing_flag(gate: &GateCommand, args: &Args) -> Option<&'static str> {
+    let flag = match gate {
+        GateCommand::Approve(_) => key::NOTE,
+        GateCommand::Reopen | GateCommand::Mode(_) => key::REASON,
+        _ => return None,
+    };
+    args.text(flag).is_none_or(str::is_empty).then_some(flag)
+}
+
+/// What the hook knows about the session a shell call comes from.
+#[derive(Debug)]
+pub struct Session<'a> {
+    /// The folder the shell starts in.
+    pub cwd: &'a Path,
+    /// `DFW_PROJECT_DIR` of the hook's environment, which the agent's shell has too. The host's
+    /// own project variable is given to hooks only, so it is not read here.
+    pub project_dir: Option<String>,
+    /// The host shows the user a prompt when a hook asks.
+    pub prompts: bool,
+    /// The shell is a POSIX shell on Windows, with its own names for drives.
+    pub windows: bool,
+}
+
+impl<'a> Session<'a> {
+    pub fn new(cwd: &'a Path, prompts: bool) -> Self {
+        Session {
+            cwd,
+            project_dir: env_nonempty(project_env::DFW_PROJECT_DIR),
+            prompts,
+            windows: cfg!(windows),
+        }
+    }
+}
+
+/// What the hook answers for the dfw calls of a shell command.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Answer {
+    Nothing,
+    Ask(String),
+    Deny(String),
+}
+
+/// A project with a workflow, and the folder the command's search for it starts in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Project {
+    start: PathBuf,
+    root: PathBuf,
+}
+
+/// Where a call works.
+#[derive(Debug, PartialEq, Eq)]
+enum Target {
+    /// No project with a workflow: the command fails there by itself.
+    NoWorkflow,
+    One(Project),
+    Several(Vec<Project>),
+    Unreadable,
+}
+
+/// The answer for the dfw calls of one shell command. Every refusal comes before the question.
+/// An error (a `state.json` that cannot be read) makes the hook fail open.
+pub fn answer(calls: &Calls, session: &Session) -> Result<Answer, DfwError> {
+    if calls.internal {
+        return Ok(Answer::Deny(message::internal()));
+    }
+    if calls.unread {
+        return Ok(Answer::Deny(message::unread()));
+    }
+    if calls.list.is_empty() {
+        return Ok(Answer::Nothing);
+    }
+    if calls.init {
+        return Ok(Answer::Deny(message::init_first()));
+    }
+    if calls.more {
+        return Ok(Answer::Deny(message::one_per_call()));
+    }
+    if let [call] = calls.list.as_slice() {
+        return answer_one(call, target(call, session)?, session.prompts);
+    }
+    for call in &calls.list {
+        if target(call, session)? != Target::NoWorkflow {
+            return Ok(Answer::Deny(message::one_per_call()));
+        }
+    }
+    Ok(Answer::Nothing)
+}
+
+fn answer_one(call: &DfwCall, target: Target, prompts: bool) -> Result<Answer, DfwError> {
+    let project = match target {
+        Target::NoWorkflow => return Ok(Answer::Nothing),
+        Target::Unreadable => return Ok(Answer::Deny(message::folder_unreadable())),
+        Target::Several(found) => {
+            let roots: Vec<String> = found.iter().map(|p| p.root.display().to_string()).collect();
+            return Ok(Answer::Deny(message::several_projects(&roots)));
+        }
+        Target::One(project) => project,
+    };
+    let words = words_of(&call.args);
+    let parsed = parse_args(&words);
+    let folder = project.root.display().to_string();
+    // A hidden word first: it may hold the flag that looks missing.
+    let literal = call.args.iter().all(|a| a.literal);
+    let Some(gate) = classify(&words, &parsed).filter(|_| literal) else {
+        return Ok(Answer::Deny(message::write_out(&folder)));
+    };
+    if let Some(flag) = missing_flag(&gate, &parsed) {
+        return Ok(Answer::Deny(message::missing(&gate, flag, &folder)));
+    }
+    if let Some(why) = incomplete(&gate, &parsed) {
+        return Ok(Answer::Deny(message::incomplete(&why)));
+    }
+    Ok(if prompts {
+        Answer::Ask(message::ask(&shown(&words), &folder, &gate))
+    } else {
+        let pasted = shown(&with_root(&words, &project.start));
+        Answer::Deny(message::in_a_terminal(&pasted, &folder))
+    })
+}
+
+/// The project the command will work on, found as the command finds it in the agent's shell:
+/// `--root`, the project variables, then the folder it runs in.
+fn target(call: &DfwCall, session: &Session) -> Result<Target, DfwError> {
+    let Some(starts) = starts(call, session) else {
+        return Ok(Target::Unreadable);
+    };
+    let mut found: Vec<Project> = Vec::new();
+    for start in starts {
+        let root = find_project_root(Some(&start));
+        if load_state(&root)?.is_none() {
+            continue;
+        }
+        let root = real_path(&root).unwrap_or(root);
+        if found.iter().all(|p| p.root != root) {
+            found.push(Project { start, root });
+        }
+    }
+    Ok(match (found.pop(), found.is_empty()) {
+        (None, _) => Target::NoWorkflow,
+        (Some(one), true) => Target::One(one),
+        (Some(last), false) => {
+            found.push(last);
+            Target::Several(found)
+        }
+    })
+}
+
+/// The folders the command may search its project from; `None` when one cannot be read.
+fn starts(call: &DfwCall, session: &Session) -> Option<Vec<PathBuf>> {
+    let named = match named_folder(call, session) {
+        Some(Folder::Unreadable) => return None,
+        Some(Folder::Path(path)) => Some(readable(path, session.windows)?),
+        None => None,
+    };
+    if let Some(path) = named.as_deref().map(Path::new).filter(|p| p.is_absolute()) {
+        return Some(vec![resolve(path)]);
+    }
+    call.dirs
+        .as_ref()?
+        .iter()
+        .map(|dir| {
+            let dir = resolve(session.cwd.join(readable(dir.clone(), session.windows)?));
+            // The command starts in the real folder, also after a `cd` through a link.
+            let dir = real_path(&dir).unwrap_or(dir);
+            Some(match &named {
+                Some(path) => resolve(dir.join(path)),
+                None => dir,
+            })
+        })
+        .collect()
+}
+
+/// The folder the command is told to work on: its `--root`, else the first project variable
+/// that is set and not empty.
+fn named_folder(call: &DfwCall, session: &Session) -> Option<Folder> {
+    let given = |folder: &Folder| !matches!(folder, Folder::Path(p) if p.is_empty());
+    let [dfw, claude] = &call.env;
+    let dfw = dfw
+        .clone()
+        .or_else(|| session.project_dir.clone().map(Folder::Path));
+    root_arg(&call.args)
+        .filter(given)
+        .or_else(|| dfw.filter(given))
+        .or_else(|| claude.clone().filter(given))
+}
+
+/// The value of `--root`, the last one given as `parse_args` takes it.
+fn root_arg(args: &[Arg]) -> Option<Folder> {
+    let mut found = None;
+    for (i, arg) in args.iter().enumerate() {
+        let (text, literal) = if arg.literal && arg.text == ROOT_FLAG {
+            match args.get(i + 1).filter(|next| !next.text.starts_with("--")) {
+                Some(next) => (next.text.as_str(), next.literal),
+                None => continue,
+            }
+        } else if let Some(inline) = inline_root(&arg.text) {
+            (inline, arg.literal)
+        } else {
+            continue;
+        };
+        found = Some(if literal {
+            Folder::Path(text.to_string())
+        } else {
+            Folder::Unreadable
+        });
+    }
+    found
+}
+
+/// The value in `--root=<value>`.
+fn inline_root(text: &str) -> Option<&str> {
+    text.strip_prefix(ROOT_FLAG)?.strip_prefix('=')
+}
+
+/// The folder `path`, unless it cannot be read: on Windows a path that starts with `/` is named
+/// after Git Bash's own mounts (`/c/work`), which Windows reads as another folder, and a drive
+/// after other folders (`web/C:/x`, a `cd` joined to a `cd`) is no path. Nor is one longer than
+/// any file system takes.
+fn readable(path: String, windows: bool) -> Option<String> {
+    let foreign = path.starts_with('/') || path.chars().skip(2).any(|c| c == ':');
+    (path.len() <= MAX_PATH && !(windows && foreign)).then_some(path)
+}
+
+/// The arguments with every `--root` value made the absolute folder it means, so the command
+/// works from whatever folder it is pasted in.
+fn with_root(words: &[String], start: &Path) -> Vec<String> {
+    let folder = start.display().to_string();
+    let mut out: Vec<String> = Vec::with_capacity(words.len());
+    let mut value = false;
+    for word in words {
+        let is_value = std::mem::take(&mut value) && !word.starts_with("--");
+        if is_value {
+            out.push(folder.clone());
+        } else if inline_root(word).is_some() {
+            out.push(format!("{ROOT_FLAG}={folder}"));
+        } else {
+            value = word == ROOT_FLAG;
+            out.push(word.clone());
+        }
+    }
+    out
+}
+
+/// The command line as a POSIX shell reads it back: pasting it runs the same arguments.
+fn shown(words: &[String]) -> String {
+    let plain = |c: char| c.is_ascii_alphanumeric() || "_-./:=,@%+".contains(c);
+    std::iter::once("dfw".to_string())
+        .chain(words.iter().map(|word| {
+            if !word.is_empty() && word.chars().all(plain) {
+                word.clone()
+            } else {
+                format!("'{}'", word.replace('\'', r"'\''"))
+            }
+        }))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// What the hook says. Each refusal names the next step.
+mod message {
+    use super::{command, GateCommand};
+    use crate::workflow::state::gate;
+
+    /// The question, in the host's own prompt.
+    pub fn ask(shown: &str, folder: &str, gate: &GateCommand) -> String {
+        let (does, only_if) = match gate {
+            GateCommand::Approve(name) if name == gate::G2 => (
+                format!("records your approval of gate {name} and freezes the design"),
+                "you approve this",
+            ),
+            GateCommand::Approve(name) => (
+                format!("records your approval of gate {name}"),
+                "you approve this",
+            ),
+            GateCommand::Reopen => (
+                "opens your approved, frozen design again as a new version".into(),
+                "you asked for this",
+            ),
+            GateCommand::Phase(name) => (
+                format!("moves the project to phase {name} past the checks that block it"),
+                "you asked for this",
+            ),
+            GateCommand::Pause => (
+                "switches the gates and hooks off for this project".into(),
+                "you asked for this",
+            ),
+            GateCommand::Mode(name) => (
+                format!("changes the workflow mode to {name}, which changes the gates that apply"),
+                "you asked for this",
+            ),
+            GateCommand::Decide => (
+                "records a decision as yours".into(),
+                "you made this decision",
+            ),
+        };
+        format!("dfw: \"{shown}\" in {folder} {does}. Allow it only if {only_if}.")
+    }
+
+    /// The host or the session shows no prompt.
+    pub fn in_a_terminal(shown: &str, folder: &str) -> String {
+        format!("dfw: this command records the user's decision, and dfw cannot ask them here. Ask the user to run it themselves in a terminal, from {folder}: {shown}")
+    }
+
+    pub fn missing(gate: &GateCommand, flag: &str, folder: &str) -> String {
+        let (form, says) = match gate {
+            GateCommand::Approve(_) => ("dfw approve <gate>", "what the user approved"),
+            GateCommand::Mode(_) => ("dfw mode <mode>", "why the mode changes"),
+            _ => ("dfw reopen", "why the design changes"),
+        };
+        format!("dfw: this command needs --{flag} (project {folder}). Run: {form} --{flag} \"<{says}>\"")
+    }
+
+    pub fn write_out(folder: &str) -> String {
+        format!("dfw: this command may record the user's decision in {folder}, and dfw can only ask them about a command it can read. Run it again with every argument written out (no variables, substitutions, globs or brace lists).")
+    }
+
+    pub fn incomplete(why: &str) -> String {
+        format!("dfw: this command would fail, so the user is not asked about it: {why} Complete it and run it again.")
+    }
+
+    pub fn unread() -> String {
+        "dfw: dfw could not read all of this call, and the part it could not read may hold a command that records the user's decision. Run that dfw command in a call of its own, with every argument written out.".into()
+    }
+
+    pub fn folder_unreadable() -> String {
+        "dfw: this command records the user's decision, and dfw cannot tell which project it is for. Run it from the project's folder, in a call of its own, with no cd or --root.".into()
+    }
+
+    pub fn several_projects(roots: &[String]) -> String {
+        format!("dfw: this command records the user's decision, and it may run in more than one project ({}), because the cd before it may not have happened. Join the cd with && or run the command in a call of its own.", roots.join(", "))
+    }
+
+    pub fn one_per_call() -> String {
+        "dfw: this call holds more than one command that records the user's decision. Run one per call, so the user answers for each.".into()
+    }
+
+    pub fn init_first() -> String {
+        format!(
+            "dfw: run \"dfw {}\" first, in a call of its own; then run the command that records the user's decision.",
+            command::INIT
+        )
+    }
+
+    pub fn internal() -> String {
+        "dfw: this is an internal dfw command, for the host's hooks and dfw's own tests; the agent does not run it. \"dfw help\" lists the commands to use.".into()
+    }
+}
+
+#[cfg(test)]
+mod tests;
