@@ -9,8 +9,8 @@
     },
     "ux-research": {
       "repo": "anthropics/knowledge-work-plugins",
-      "sha": "02717ef04446b6ef5aa4b8af15bb536d79f42ed0",
-      "lockedAt": "2026-11-13"
+      "sha": "cda82fc853026cda5cfac488ea6d931cf5c89859",
+      "lockedAt": "2026-12-21"
     },
     "ui-ux-pro-max": {
       "repo": "nextlevelbuilder/ui-ux-pro-max-skill",

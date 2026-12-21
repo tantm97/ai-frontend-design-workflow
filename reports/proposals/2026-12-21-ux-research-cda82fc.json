@@ -1,0 +1,25 @@
+{
+  "id": "ux-research",
+  "plugin": "ux-research",
+  "repo": "anthropics/knowledge-work-plugins",
+  "from": "02717ef04446b6ef5aa4b8af15bb536d79f42ed0",
+  "to": "cda82fc853026cda5cfac488ea6d931cf5c89859",
+  "createdAt": "2026-12-21T06:20:34.273Z",
+  "blocking": [],
+  "warnings": [],
+  "commits": 28,
+  "added": [],
+  "removed": [],
+  "changed": [],
+  "descriptionChanges": [],
+  "executables": {
+    "added": [],
+    "changed": [],
+    "removed": []
+  },
+  "newConflictHits": [],
+  "skillMdBytes": {
+    "before": 8063,
+    "after": 8063
+  }
+}
