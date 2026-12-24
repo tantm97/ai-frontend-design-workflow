@@ -8,6 +8,8 @@ use super::error::DfwError;
 
 mod layout;
 
+#[cfg(test)]
+pub use self::layout::OS_FILES;
 pub use self::layout::{
     file, in_design, is_content, is_content_or_elsewhere, project_env, rel, NOT_CONTENT,
 };

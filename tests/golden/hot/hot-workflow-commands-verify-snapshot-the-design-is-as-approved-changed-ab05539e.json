@@ -1,0 +1,103 @@
+{
+  "test": "hot: workflow commands > verify-snapshot: the design is as approved, changed, a draft, never approved",
+  "results": [
+    {
+      "code": 0,
+      "stdout": "Design v1 matches its lock.\n",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "Design v1 matches its lock.\n",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "Design v1 matches its lock.\n",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "Design v1 matches its lock.\n",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 2,
+      "stdout": "Design v1 is not as it was approved:\nmodified: screens/items/a.html\nmissing: tokens/tokens.json\nmissing: docs/DESIGN.md\nadded: new/a.css\nRestore the approved files from git, or, if the user wants the change, run \"dfw reopen --reason <why>\".\n",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 2,
+      "stdout": "Design v1 is not as it was approved:\nmodified: screens/items/a.html\nmissing: tokens/tokens.json\nmissing: docs/DESIGN.md\nadded: new/a.css\nRestore the approved files from git, or, if the user wants the change, run \"dfw reopen --reason <why>\".\n",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 2,
+      "stdout": "{\n  \"results\": [\n    {\n      \"tool\": \"dfw-lint\",\n      \"status\": \"ran\",\n      \"findings\": [\n        {\n          \"level\": \"warn\",\n          \"rule\": \"blueprint\",\n          \"file\": \"design/design.json\",\n          \"line\": 1,\n          \"message\": \"Screen \\\"items\\\" has no blueprint (goal, layout, aboveFold, data, feedback). Agree it with the user before building: it is cheaper to fix a blueprint than a screen.\",\n          \"source\": \"dfw\"\n        },\n        {\n          \"level\": \"error\",\n          \"rule\": \"screen-visual-style\",\n          \"file\": \"design/screens/items/a.html\",\n          \"line\": 8,\n          \"message\": \"\\\"background\\\" set in a screen. Visual styling lives in the design system: use or extend a component variant (design/system/components/) or a token; screens only handle layout.\",\n          \"source\": \"dfw\"\n        },\n        {\n          \"level\": \"error\",\n          \"rule\": \"screen-visual-style\",\n          \"file\": \"design/screens/items/a.html\",\n          \"line\": 8,\n          \"message\": \"\\\"color\\\" set in a screen. Visual styling lives in the design system: use or extend a component variant (design/system/components/) or a token; screens only handle layout.\",\n          \"source\": \"dfw\"\n        },\n        {\n          \"level\": \"error\",\n          \"rule\": \"screen-visual-style\",\n          \"file\": \"design/screens/items/a.html\",\n          \"line\": 8,\n          \"message\": \"\\\"font-family\\\" set in a screen. Visual styling lives in the design system: use or extend a component variant (design/system/components/) or a token; screens only handle layout.\",\n          \"source\": \"dfw\"\n        },\n        {\n          \"level\": \"error\",\n          \"rule\": \"screen-visual-style\",\n          \"file\": \"design/screens/items/a.html\",\n          \"line\": 8,\n          \"message\": \"\\\"font-size\\\" set in a screen. Visual styling lives in the design system: use or extend a component variant (design/system/components/) or a token; screens only handle layout.\",\n          \"source\": \"dfw\"\n        },\n        {\n          \"level\": \"error\",\n          \"rule\": \"screen-visual-style\",\n          \"file\": \"design/screens/items/a.html\",\n          \"line\": 11,\n          \"message\": \"\\\"background\\\" set in a screen. Visual styling lives in the design system: use or extend a component variant (design/system/components/) or a token; screens only handle layout.\",\n          \"source\": \"dfw\"\n        },\n        {\n          \"level\": \"error\",\n          \"rule\": \"screen-visual-style\",\n          \"file\": \"design/screens/items/a.html\",\n          \"line\": 11,\n          \"message\": \"\\\"border\\\" set in a screen. Visual styling lives in the design system: use or extend a component variant (design/system/components/) or a token; screens only handle layout.\",\n          \"source\": \"dfw\"\n        },\n        {\n          \"level\": \"error\",\n          \"rule\": \"screen-visual-style\",\n          \"file\": \"design/screens/items/a.html\",\n          \"line\": 11,\n          \"message\": \"\\\"border-radius\\\" set in a screen. Visual styling lives in the design system: use or extend a component variant (design/system/components/) or a token; screens only handle layout.\",\n          \"source\": \"dfw\"\n        },\n        {\n          \"level\": \"error\",\n          \"rule\": \"screen-visual-style\",\n          \"file\": \"design/screens/items/a.html\",\n          \"line\": 12,\n          \"message\": \"\\\"border-bottom\\\" set in a screen. Visual styling lives in the design system: use or extend a component variant (design/system/components/) or a token; screens only handle layout.\",\n          \"source\": \"dfw\"\n        },\n        {\n          \"level\": \"warn\",\n          \"rule\": \"component-states\",\n          \"file\": \"design/system/components/button.html\",\n          \"line\": 1,\n          \"message\": \"Interactive component has no :hover / disabled style. Design its state matrix (default, hover, focus-visible, active, disabled, plus loading/selected where they apply).\",\n          \"source\": \"dfw\"\n        }\n      ]\n    },\n    {\n      \"tool\": \"dfw-approved-design\",\n      \"status\": \"ran\",\n      \"findings\": [\n        {\n          \"level\": \"error\",\n          \"rule\": \"approved-design-changed\",\n          \"file\": \"design/screens/items/a.html\",\n          \"line\": 1,\n          \"message\": \"Design v1 is approved and is not as it was approved: modified: screens/items/a.html. Restore the file from git, or, if the user wants the change, run \\\"dfw reopen --reason <why>\\\".\",\n          \"source\": \"dfw\"\n        },\n        {\n          \"level\": \"error\",\n          \"rule\": \"approved-design-changed\",\n          \"file\": \"design/tokens/tokens.json\",\n          \"line\": 1,\n          \"message\": \"Design v1 is approved and is not as it was approved: missing: tokens/tokens.json. Restore the file from git, or, if the user wants the change, run \\\"dfw reopen --reason <why>\\\".\",\n          \"source\": \"dfw\"\n        },\n        {\n          \"level\": \"error\",\n          \"rule\": \"approved-design-changed\",\n          \"file\": \"DESIGN.md\",\n          \"line\": 1,\n          \"message\": \"Design v1 is approved and is not as it was approved: missing: docs/DESIGN.md. Restore the file from git, or, if the user wants the change, run \\\"dfw reopen --reason <why>\\\".\",\n          \"source\": \"dfw\"\n        },\n        {\n          \"level\": \"error\",\n          \"rule\": \"approved-design-changed\",\n          \"file\": \"design/new/a.css\",\n          \"line\": 1,\n          \"message\": \"Design v1 is approved and is not as it was approved: added: new/a.css. Restore the file from git, or, if the user wants the change, run \\\"dfw reopen --reason <why>\\\".\",\n          \"source\": \"dfw\"\n        }\n      ]\n    },\n    {\n      \"tool\": \"dfw-ds-audit\",\n      \"status\": \"ran\",\n      \"findings\": []\n    },\n    {\n      \"tool\": \"impeccable\",\n      \"status\": \"not-installed\",\n      \"detail\": \"Engine not downloaded yet; run \\\"dfw check --setup\\\" once.\",\n      \"findings\": []\n    },\n    {\n      \"tool\": \"sloplint\",\n      \"status\": \"ran\",\n      \"findings\": [\n        {\n          \"level\": \"warn\",\n          \"rule\": \"hallmark-26a\",\n          \"file\": \"design/screens/items/a.html\",\n          \"line\": 1,\n          \"message\": \"no :focus-visible styling anywhere | fix: A focus ring at 3:1 or better, instant\",\n          \"source\": \"sloplint\"\n        },\n        {\n          \"level\": \"warn\",\n          \"rule\": \"hallmark-34\",\n          \"file\": \"design/screens/items/a.html\",\n          \"line\": 1,\n          \"message\": \"no overflow-x: clip on html and body | fix: overflow-x: clip on both html and body\",\n          \"source\": \"sloplint\"\n        },\n        {\n          \"level\": \"warn\",\n          \"rule\": \"hallmark-26b\",\n          \"file\": \"design/screens/items/a.html\",\n          \"line\": 1,\n          \"message\": \"no :active styling anywhere | fix: All eight states; guard: not a form control, no aria-disabled anywhere\",\n          \"source\": \"sloplint\"\n        },\n        {\n          \"level\": \"warn\",\n          \"rule\": \"hallmark-26b\",\n          \"file\": \"design/screens/items/a.html\",\n          \"line\": 1,\n          \"message\": \"no :disabled styling anywhere | fix: All eight states; guard: not a form control, no aria-disabled anywhere\",\n          \"source\": \"sloplint\"\n        },\n        {\n          \"level\": \"warn\",\n          \"rule\": \"hallmark-F23\",\n          \"file\": \"design/screens/items/a.html\",\n          \"line\": 1,\n          \"message\": \"the document lacks a meta description | fix: Name the language, title the page in its own words, and describe it in one sentence for link previews\",\n          \"source\": \"sloplint\"\n        }\n      ]\n    },\n    {\n      \"tool\": \"axe\",\n      \"status\": \"unverifiable\",\n      \"detail\": \"axe-core not downloaded (dfw setup --a11y, ~550 KB, once)\",\n      \"findings\": []\n    }\n  ],\n  \"tally\": {\n    \"error\": 12,\n    \"warn\": 7,\n    \"info\": 0\n  },\n  \"unverified\": [\n    \"impeccable\",\n    \"axe\"\n  ]\n}\n",
+      "stderr": "",
+      "files": {
+        ".dfw/build/design/screens/items/a.html": "<!doctype html>\n<html lang=\"en\">\n<head>\n<base href=\"../../../../../design/screens/items/\">\n  <meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n  <title>Items - Fixture</title>\n  <link rel=\"stylesheet\" href=\"../../tokens/tokens.css\">\n<link rel=\"stylesheet\" href=\"../../system/components.css\">\n  <style>\n    body { margin: 0; background: var(--color-canvas); color: var(--color-ink); font-family: var(--font-family-body); font-size: var(--font-size-md); }\n    main { padding: var(--space-4); display: grid; gap: var(--space-4); }\n    .bar { display: flex; gap: var(--space-2); align-items: center; }\n    .panel { background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-md); padding: var(--space-4); }\n    .rule { border-bottom: 1px solid var(--color-border); padding-bottom: var(--space-2); }\n  </style>\n</head>\n<body>\n  <main data-dfw-id=\"items\">\n    <div class=\"bar\">\n      <h1 data-dfw-id=\"items.title\">Inventory</h1>\n      <button class=\"btn btn--primary\" type=\"button\" data-dfw-id=\"items.add\" data-dfw-component=\"button\" data-dfw-variant=\"primary\"><span>Add item</span></button>\n      <button class=\"btn btn--ghost\" type=\"button\" data-dfw-id=\"items.export\" data-dfw-component=\"button\" data-dfw-variant=\"ghost\"><span>Export</span></button>\n    </div>\n    <section class=\"panel\" data-dfw-id=\"items.panel\">\n      <p class=\"rule\" data-dfw-id=\"items.summary\">12 items, <strong>3</strong> low on stock</p>\n      <p data-dfw-id=\"items.note\">Counted on Monday.</p>\n    </section>\n  </main>\n</body>\n</html>\n<!-- edited -->"
+      }
+    },
+    {
+      "code": 2,
+      "stdout": "Design v1 is not as it was approved:\nthe lock of v1 cannot be read\nRestore the approved files from git, or, if the user wants the change, run \"dfw reopen --reason <why>\".\n",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 2,
+      "stdout": "Design v1 is not as it was approved:\nno lock: design/approval.lock.json does not exist\nRestore the approved files from git, or, if the user wants the change, run \"dfw reopen --reason <why>\".\n",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 2,
+      "stdout": "Design v1 is not as it was approved:\nthe lock is of another design: it names v2 (other), and .dfw/state.json approved v1 (4ee8e6fcb811)\nRestore the approved files from git, or, if the user wants the change, run \"dfw reopen --reason <why>\".\n",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "The current design version is a draft: there is no lock to compare it with. The last approved version is v1.\n",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "Snapshot v1 intact.\n",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "No approved design.\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "No approval.lock.json in <root>/design/approved/v9\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "No dfw workflow in <root>. Run \"dfw init\" first.\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "No approved design.\n",
+      "files": {}
+    }
+  ]
+}

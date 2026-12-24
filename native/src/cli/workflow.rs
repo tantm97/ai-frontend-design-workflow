@@ -40,10 +40,9 @@ use crate::workflow::decisions::{
     decide, format_decisions, read_decisions, record_change, record_override, topic, Accepted,
     Change, Override, Place, MAX_FINDINGS,
 };
-use crate::workflow::freeze::{
-    freeze_design, reopen_design, require_git_takes_design, verify_snapshot,
-};
+use crate::workflow::freeze::{freeze_design, reopen_design, require_git_takes_design};
 use crate::workflow::lang::{language_status, set_language};
+use crate::workflow::lock::{approved_differences, verify_snapshot};
 use crate::workflow::names::word_kind;
 use crate::workflow::server::field as record;
 use crate::workflow::stack::{detect_stack, framework_name};
@@ -716,34 +715,52 @@ fn lang(ctx: &Ctx) -> Result<i32, DfwError> {
 fn verify_snapshot_cmd(ctx: &Ctx) -> Result<i32, DfwError> {
     let root = ctx.root();
     let state = require_state(&root)?;
-    let version_of = |v: Option<&Value>| {
-        js::truthy_value(v.and_then(|v| v.get(field::VERSION))).map(|v| js::to_string(Some(v)))
-    };
-    let named = ctx
-        .args
-        .pos(1)
-        .filter(|v| !v.is_empty())
-        .map(str::to_string);
-    let version = match named.or(version_of(current_approval(&state)?.as_ref())) {
-        Some(v) => Some(v),
-        None => {
-            let approved = approved_versions(&state)
-                .and_then(Value::as_array)
-                .ok_or_else(|| state_field_error("design.approved", "a list"))?;
-            version_of(approved.last())
+    let current = current_approval(&state)?;
+    let version_of = |approval: &Value| js::to_string(approval.get(field::VERSION));
+    let named = ctx.args.pos(1).filter(|v| !v.is_empty());
+    match (named, &current) {
+        (Some(v), Some(appr)) if v == version_of(appr) => {}
+        // Another version: only the copies that dfw made before 0.7.0 can be looked at.
+        (Some(v), _) => {
+            let problems = verify_snapshot(&root, v)?;
+            return Ok(if problems.is_empty() {
+                out(&format!("Snapshot {v} intact."));
+                0
+            } else {
+                out(&format!(
+                    "Snapshot {v} was modified:\n{}",
+                    problems.join("\n")
+                ));
+                exit::PROBLEMS
+            });
         }
+        (None, _) => {}
+    }
+    let Some((version, found)) = current
+        .as_ref()
+        .map(version_of)
+        .zip(approved_differences(&root, &state)?)
+    else {
+        let approved = approved_versions(&state)
+            .and_then(Value::as_array)
+            .ok_or_else(|| state_field_error("design.approved", "a list"))?;
+        let Some(last) = approved.last() else {
+            return Err(DfwError::new("No approved design."));
+        };
+        out(&format!(
+            "The current design version is a draft: there is no lock to compare it with. The last approved version is {}.",
+            version_of(last)
+        ));
+        return Ok(0);
     };
-    let Some(version) = version else {
-        return Err(DfwError::new("No approved snapshot."));
-    };
-    let problems = verify_snapshot(&root, &version)?;
-    if problems.is_empty() {
-        out(&format!("Snapshot {version} intact."));
+    if found.is_empty() {
+        out(&format!("Design {version} matches its lock."));
         return Ok(0);
     }
+    let lines: Vec<String> = found.iter().map(ToString::to_string).collect();
     out(&format!(
-        "Snapshot {version} was modified:\n{}",
-        problems.join("\n")
+        "Design {version} is not as it was approved:\n{}\nRestore the approved files from git, or, if the user wants the change, run \"dfw reopen --reason <why>\".",
+        lines.join("\n")
     ));
     Ok(exit::PROBLEMS)
 }

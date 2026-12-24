@@ -756,7 +756,7 @@ describe('hot: workflow commands', { skip: skipReason() }, () => {
       assert.equal(sameButStderr(['lang', ...args], { env }).code, 1);
   });
 
-  test('verify-snapshot: intact, modified, missing, added, no snapshot', () => {
+  test('verify-snapshot: the design is as approved, changed, a draft, never approved', () => {
     /** A project frozen as v1 by the binary (`__debug hot freeze`, the freeze of "dfw approve G2"). */
     const frozen =
       (after = () => {}) =>
@@ -766,43 +766,67 @@ describe('hot: workflow commands', { skip: skipReason() }, () => {
         helper(['hot', 'freeze', root, 'v1']);
         after(root);
       };
-    const v1 = (root, rel) => path.join(root, 'design', 'approved', 'v1', rel);
-    const intact = same(['verify-snapshot'], { setup: frozen() });
-    assert.deepEqual([intact.code, intact.stdout], [0, 'Snapshot v1 intact.\n']);
-    same(['verify-snapshot', 'v1'], { setup: frozen() });
-    const tampered = same(['verify-snapshot'], {
-      setup: frozen((root) => {
-        fs.appendFileSync(v1(root, 'screens/items/a.html'), '<!-- edited -->');
-        fs.rmSync(v1(root, 'tokens/tokens.json'));
-        fs.rmSync(v1(root, 'docs/DESIGN.md'));
-        fs.writeFileSync(v1(root, 'zz-extra.txt'), 'x');
-        fs.mkdirSync(v1(root, 'new'), { recursive: true });
-        fs.writeFileSync(v1(root, 'new/a.css'), 'x');
-      }),
-    });
-    assert.equal(tampered.code, 2);
-    assert.equal(
-      tampered.stdout,
-      'Snapshot v1 was modified:\nmodified: screens/items/a.html\nmissing: tokens/tokens.json\nmissing: docs/DESIGN.md\nadded: new/a.css\nadded: zz-extra.txt\n',
+    const design = (root, rel) => path.join(root, 'design', rel);
+    const copy = 'design/approved/v1/approval.lock.json';
+    /** The lock where 0.7.0 keeps it, and no copy. */
+    const moved = (after) =>
+      frozen((root) => {
+        fs.renameSync(path.join(root, copy), design(root, 'approval.lock.json'));
+        fs.rmSync(design(root, 'approved'), { recursive: true });
+        after?.(root);
+      });
+    for (const setup of [frozen(), moved()]) {
+      const ok = same(['verify-snapshot'], { setup });
+      assert.deepEqual([ok.code, ok.stdout], [0, 'Design v1 matches its lock.\n']);
+      same(['verify-snapshot', 'v1'], { setup });
+    }
+    const changes = (root) => {
+      fs.appendFileSync(design(root, 'screens/items/a.html'), '<!-- edited -->');
+      fs.rmSync(design(root, 'tokens/tokens.json'));
+      fs.rmSync(path.join(root, 'DESIGN.md'));
+      write(root, 'design/new/a.css', 'x');
+      write(root, 'design/screens/.DS_Store', 'x');
+      write(root, 'design/handoff/v1.md', 'x');
+    };
+    for (const setup of [frozen(changes), moved(changes)]) {
+      const changed = same(['verify-snapshot'], { setup });
+      assert.equal(changed.code, 2);
+      assert.match(
+        changed.stdout,
+        /^Design v1 is not as it was approved:\nmodified: screens\/items\/a\.html\nmissing: tokens\/tokens\.json\nmissing: docs\/DESIGN\.md\nadded: new\/a\.css\nRestore /,
+      );
+    }
+    const check = same(['check', '--json'], { setup: moved(changes) });
+    assert.equal(check.code, 2);
+    const about = JSON.parse(check.stdout).results.filter((r) => r.tool === 'dfw-approved-design');
+    assert.deepEqual(
+      about.flatMap((r) => r.findings.map((f) => f.file)),
+      ['design/screens/items/a.html', 'design/tokens/tokens.json', 'DESIGN.md', 'design/new/a.css'],
     );
-    // After a reopen the last approved version is still the one checked.
-    same(['verify-snapshot'], {
-      setup: frozen((root) =>
-        write(root, '.dfw/state.json', { ...FROZEN, design: { ...APPROVED_DESIGN, version: 2, status: 'draft', locked: false } }),
-      ),
-    });
+    // A lock that says nothing about the approved version.
+    for (const [setup, says] of [
+      [moved((root) => write(root, 'design/approval.lock.json', '<<<<<<< HEAD\n{')), /cannot be read/],
+      [moved((root) => fs.rmSync(design(root, 'approval.lock.json'))), /no lock/],
+      [moved((root) => write(root, 'design/approval.lock.json', { version: 'v2', hash: 'other', files: [] })), /another design/],
+    ]) {
+      const r = same(['verify-snapshot'], { setup });
+      assert.equal(r.code, 2);
+      assert.match(r.stdout, says);
+      assert.match(r.stdout, /dfw reopen/);
+    }
+    // After a reopen there is nothing to compare; a copy of 0.6 is still looked at by its name.
+    const draft = frozen((root) =>
+      write(root, '.dfw/state.json', { ...FROZEN, design: { ...APPROVED_DESIGN, version: 2, status: 'draft', locked: false } }),
+    );
+    assert.equal(same(['verify-snapshot'], { setup: draft }).code, 0);
+    assert.equal(same(['verify-snapshot', 'v1'], { setup: draft }).stdout, 'Snapshot v1 intact.\n');
     for (const [args, opts] of [
       [['verify-snapshot'], {}],
       [['verify-snapshot', 'v9'], { setup: frozen() }],
-      [['verify-snapshot'], { state: FROZEN }],
       [['verify-snapshot'], { state: null }],
     ])
       assert.equal(same(args, opts).code, 1);
-    assert.equal(same(['verify-snapshot']).stderr, 'No approved snapshot.\n');
-    assert.equal(
-      sameButStderr(['verify-snapshot'], { setup: frozen((root) => fs.writeFileSync(v1(root, 'approval.lock.json'), '{ nope')) }).code,
-      1,
-    );
+    assert.equal(same(['verify-snapshot']).stderr, 'No approved design.\n');
   });
 });
 

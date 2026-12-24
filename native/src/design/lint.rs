@@ -99,7 +99,7 @@ pub(crate) mod state {
 type Add<'a> = dyn FnMut(&'static str, &'static str, Option<usize>, String) + 'a;
 
 /// A finding of dfw's own lint, with the keys in the order the Node code wrote them.
-fn finding(level: &str, rule: &str, file: &str, line: usize, message: String) -> Value {
+pub fn finding(level: &str, rule: &str, file: &str, line: usize, message: String) -> Value {
     json!({ (finding::LEVEL): level, (finding::RULE): rule, (finding::FILE): file, (finding::LINE): line, (finding::MESSAGE): message, (finding::SOURCE): "dfw" })
 }
 

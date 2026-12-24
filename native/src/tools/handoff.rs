@@ -17,8 +17,8 @@ use crate::core::util::{get_path, list_files, read_json, write_atomic_inside};
 use crate::design::manifest::key;
 use crate::review::comments::all_comments;
 use crate::review::status::{self, field as comment, Status};
-use crate::workflow::freeze::snapshot_dir;
 use crate::workflow::gates::relative;
+use crate::workflow::lock::snapshot_dir;
 use crate::workflow::stack::{field as stack_key, framework_name, guide, name_of};
 use crate::workflow::state::{current_approval, field, require_state};
 

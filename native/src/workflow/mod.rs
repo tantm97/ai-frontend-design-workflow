@@ -5,6 +5,7 @@ pub mod freeze;
 pub mod gate_command;
 pub mod gates;
 pub mod lang;
+pub mod lock;
 pub mod names;
 pub mod server;
 pub mod shell;

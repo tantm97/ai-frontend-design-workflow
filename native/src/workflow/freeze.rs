@@ -1,45 +1,24 @@
 //! Ports `core/lib/freeze.mjs`: design freeze (G2), snapshot verification and re-open for a new version.
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use serde_json::{json, Map, Value};
 
 use crate::core::error::DfwError;
 use crate::core::git::Git;
 use crate::core::js;
-use crate::core::paths::{file, project_paths, rel, resolve, ProjectPaths};
+use crate::core::paths::{file, project_paths, rel, resolve};
 use crate::core::util::{
-    copy_files, design_files, ensure_inside, list_files, now_iso, read_json, sha256,
-    write_json_inside,
+    copy_files, design_files, ensure_inside, now_iso, sha256, write_json_inside,
 };
 
 use super::decisions::{field as decision, record_change, topic, Change};
 use super::gates::relative;
+use super::lock::{field, snapshot_dir, ROOT_DOCS};
 use super::state::field as state_key;
 use super::state::phase::{CONCEPTS, DONE, VERIFY};
 use super::state::{approve_gate, gate, push_history, save_state, state_field_error};
-
-/// The keys of a snapshot's lock file (`design/approved/v<N>/approval.lock.json`):
-/// `{ version, approvedAt, hash, note?, files: [{ path, sha256 }] }`.
-pub mod field {
-    /// The snapshot name (`v1`).
-    pub const VERSION: &str = "version";
-    pub const APPROVED_AT: &str = "approvedAt";
-    /// The hash over every file of the snapshot.
-    pub const HASH: &str = "hash";
-    /// What the user approved.
-    pub const NOTE: &str = "note";
-    /// One `{ path, sha256 }` per file of the snapshot.
-    pub const FILES: &str = "files";
-    /// A file of the snapshot, relative to its folder.
-    pub const PATH: &str = "path";
-    pub const SHA256: &str = "sha256";
-}
-
-/// Canonical product/design documents live at the project root because Impeccable and Hallmark
-/// read them there; they are frozen with the design.
-pub const ROOT_DOCS: [&str; 2] = [rel::PRODUCT_DOC, rel::DESIGN_DOC];
 
 /// One file of a design hash.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -222,67 +201,6 @@ pub fn freeze_design(root: &Path, state: &mut Value, note: Option<Value>) -> Res
     approve_gate(root, state, gate::G2, note, extra)
 }
 
-/// The folder of the approved snapshot `version` (`design/approved/v1`): the one join of a
-/// version onto `design/approved`, made only for the form `freezeDesign` writes (v1, v2, ...).
-pub fn snapshot_dir(p: &ProjectPaths, version: &str) -> Result<PathBuf, DfwError> {
-    check_snapshot_name(version)?;
-    Ok(p.approved.join(version))
-}
-
-/// The version names a folder: only the form `freezeDesign` writes (v1, v2, ...).
-fn check_snapshot_name(version: &str) -> Result<(), DfwError> {
-    let digits = version.strip_prefix('v').unwrap_or_default();
-    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
-        return Err(DfwError::new(format!(
-            "Unknown snapshot \"{version}\". A snapshot is named v<number>, for example v1."
-        )));
-    }
-    Ok(())
-}
-
-/// `verifySnapshot(root, version)`: verify an approved snapshot is intact (nobody edited it).
-/// Returns one line per missing, modified or added file.
-pub fn verify_snapshot(root: &Path, version: &str) -> Result<Vec<String>, DfwError> {
-    let dir = snapshot_dir(&project_paths(root), version)?;
-    let lock = read_json(&dir.join(file::APPROVAL_LOCK), Some(Value::Null))?;
-    if !js::truthy(&lock) {
-        return Err(DfwError::new(format!(
-            "No approval.lock.json in {}",
-            dir.display()
-        )));
-    }
-    let listed = lock
-        .get(field::FILES)
-        .and_then(Value::as_array)
-        .ok_or_else(|| DfwError::internal("lock.files is not iterable"))?;
-    let path_of = |f: &Value| {
-        f.get(field::PATH)
-            .and_then(Value::as_str)
-            .map(str::to_string)
-    };
-    let mut problems = Vec::new();
-    for f in listed {
-        let path = path_of(f).ok_or_else(|| {
-            DfwError::internal("The \"path\" argument must be of type string. Received undefined")
-        })?;
-        let abs = dir.join(&path);
-        if !abs.exists() {
-            problems.push(format!("missing: {path}"));
-        } else if Some(sha256(fs::read(&abs)?).as_str())
-            != f.get(field::SHA256).and_then(Value::as_str)
-        {
-            problems.push(format!("modified: {path}"));
-        }
-    }
-    for rel in list_files(&dir, &[])? {
-        let known = listed.iter().any(|f| path_of(f).as_deref() == Some(&rel));
-        if rel != file::APPROVAL_LOCK && !known {
-            problems.push(format!("added: {rel}"));
-        }
-    }
-    Ok(problems)
-}
-
 /// `reopenDesign(root, state, { reason })`: start the next design version as a draft. G2 and G4
 /// are cleared; a phase after the design goes back to `concepts`.
 pub fn reopen_design(
@@ -355,6 +273,7 @@ mod tests {
     use super::*;
     use crate::core::fixture::{SCREEN, SCREEN_PAGE};
     use crate::core::util::{test_dir, write_json};
+    use crate::workflow::lock::verify_snapshot;
     use crate::workflow::state::mode_name::DESIGN;
     use crate::workflow::state::{load_state, new_state};
 

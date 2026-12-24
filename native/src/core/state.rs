@@ -13,7 +13,7 @@ use crate::core::util::read_json;
 
 /// The keys of `.dfw/state.json`, of its gate records (`gates.G1`, ...), of the entries of
 /// `design.approved` and of the history entries. The other workflow files name their own keys:
-/// `decisions::field`, `stack::field`, `freeze::field`, `server::field`.
+/// `decisions::field`, `stack::field`, `lock::field`, `server::field`.
 pub mod field {
     /* ------------------------------------------------------------------------ the state */
 

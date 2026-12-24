@@ -1628,14 +1628,14 @@ fn file_names_from_ids_go_through_the_file_helpers() {
     );
 }
 
-/// A version names a snapshot folder only through `freeze::snapshot_dir`, which checks it is
+/// A version names a snapshot folder only through `lock::snapshot_dir`, which checks it is
 /// `v<number>` first (`security-privacy.md` S3, 71e6fde, 04e1754).
 #[test]
 fn snapshot_folders_are_joined_in_snapshot_dir() {
     let mut found = Vec::new();
     for (rel, lines) in product_sources(&[]) {
         for (inside, n, line) in by_function(&lines) {
-            let allowed = rel == "src/workflow/freeze.rs" && inside.starts_with("fn snapshot_dir(");
+            let allowed = rel == "src/workflow/lock.rs" && inside.starts_with("fn snapshot_dir(");
             if line.contains("approved.join(") && !allowed {
                 found.push(format!("{rel}:{n}: {}", line.trim()));
             }
@@ -1643,7 +1643,7 @@ fn snapshot_folders_are_joined_in_snapshot_dir() {
     }
     assert!(
         found.is_empty(),
-        "a version joined onto design/approved by hand; use freeze::snapshot_dir:\n{}",
+        "a version joined onto design/approved by hand; use lock::snapshot_dir:\n{}",
         found.join("\n")
     );
 }
@@ -1814,7 +1814,7 @@ fn gate_state_writers_write_only_gate_state() {
     let mut writes = 0;
     for rel in writers {
         let text = product_text(rel);
-        // `freeze::snapshot_dir` is the one join of `approved/` (snapshot_folders_are_joined_...).
+        // `lock::snapshot_dir` is the one join of `approved/` (snapshot_folders_are_joined_...).
         let names_allowed = |expr: &str| {
             expr.contains("snapshot_dir(")
                 || field

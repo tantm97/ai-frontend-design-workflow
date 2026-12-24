@@ -11,6 +11,7 @@
 // Split by job: `run` (starting a tool), `report` (the text and the exit code), this file (the tools and the run
 // over all of them).
 
+mod approved;
 mod decided;
 mod report;
 mod source_map;
@@ -56,6 +57,7 @@ pub const UI_EXT: [&str; 11] = [
 pub mod tool {
     pub const DFW_LINT: &str = "dfw-lint";
     pub const DS_AUDIT: &str = "dfw-ds-audit";
+    pub const APPROVED_DESIGN: &str = "dfw-approved-design";
     pub(crate) use crate::review::locate::IMPECCABLE;
     pub const SLOPLINT: &str = "sloplint";
     pub const TASTE_COPY_LINT: &str = "taste-copy-lint";
@@ -931,6 +933,12 @@ pub fn run_checks_with(
             other => lint_design(root, other.as_deref())?,
         };
         results.push(result(tool::DFW_LINT, outcome::RAN, None, findings));
+        // The whole design, not the files of one edit: every file is hashed.
+        if targets.is_none() {
+            if let Some(findings) = approved::changed_since_approval(root)? {
+                results.push(result(tool::APPROVED_DESIGN, outcome::RAN, None, findings));
+            }
+        }
         let system_touched = lint_targets.as_ref().is_none_or(|list| {
             list.iter()
                 .any(|t| rel::under(rel::TOKENS, t) || rel::under(rel::SYSTEM, t))
