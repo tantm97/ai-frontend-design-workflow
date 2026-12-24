@@ -3,6 +3,7 @@
 // Run: node --test tests/golden/history.golden.mjs
 import { describe } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
@@ -685,6 +686,37 @@ describe('history: an earlier version', { skip: skipReason() }, () => {
     assert.match(lines[0], /^ok {3}approved design matches its lock/);
     assert.match(lines[1], /^ok {3}approved v1 can be read back - commit [0-9a-f]{12} holds it$/);
     assert.match(lines[2], /^WARN approved v2 can be read back - Design v2 is in no commit: .*a squash merge/);
+  });
+
+  test('a long history: the version in the oldest of 2,000 commits, and one that is in none', () => {
+    const long = (root) => {
+      steps(lock('v1'), commitAll, draftOf(2), edit, commitAll)(root);
+      const commit = (n) =>
+        [
+          'commit refs/heads/main',
+          `committer Test <test@example.com> ${1767225600 + n} +0000`,
+          'data 0',
+          n ? '' : 'from refs/heads/main^0',
+          'M 100644 inline design/note.html',
+          `data ${String(n).length}`,
+          `${n}\n`,
+        ]
+          .filter(Boolean)
+          .join('\n');
+      const input = Array.from({ length: 2000 }, (_, n) => commit(n)).join('\n');
+      execFileSync('git', ['fast-import', '--quiet'], { cwd: root, input });
+      assert.equal(git(root, 'rev-list', '--count', 'HEAD').trim(), '2002');
+    };
+    const asked = (setup) => runWith(nativeBinary(), [], ['verify-snapshot', 'v1'], { state, setup });
+    const found = asked(long);
+    assert.match(found.stdout, COMMIT, found.stderr);
+    const dropped = asked((root) => {
+      long(root);
+      const file = path.join(root, '.dfw/state.json');
+      fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace(/"hash": ?"[0-9a-f]{4}/g, '"hash":"0000'));
+    });
+    assert.equal(dropped.code, 3);
+    assert.match(dropped.stderr, /is in no commit/);
   });
 
   test('names: one that differs in letter case only, two of them, an unknown version, a path that leaves', () => {

@@ -401,11 +401,11 @@ impl<'a> Approval<'a> {
                     .collect::<Vec<_>>()
             })
             .collect();
-        if let Some((commit, lock)) = first_by_ids(git, &with_lock)? {
+        let mut read = Read::default();
+        if let Some((commit, lock)) = first_by_ids(git, &with_lock, &mut read)? {
             return Ok(Search::Held(commit.clone(), Box::new(lock.clone())));
         }
-        // An attribute, a filter or a name that changed since, or a lock of 0.6: file by file.
-        let mut read = Read::default();
+        // An attribute, a filter or a name that changed since: file by file.
         let mut nearest: Option<(String, Vec<String>)> = None;
         for (commit, lock) in with_lock {
             let files = missing(git, &git.tree(commit)?, lock, &mut read)?;
@@ -489,35 +489,68 @@ impl Read {
 /// How many names one question to git may have.
 const ASKED_AT_ONCE: usize = 20_000;
 
-/// The first commit where every file of the lock has the id the lock says: a question or two to
-/// git, however many commits there are.
+/// The files of a lock that are design content: 0.6 also locked what an operating system leaves in
+/// a folder.
+fn content_of(lock: &Lock) -> impl Iterator<Item = &LockedFile> {
+    lock.files.iter().filter(|f| is_content(&f.path))
+}
+
+/// The names a file of the lock may have in `commit`: its own when the lock has its id, else (a lock
+/// of 0.6) also its place in the copy.
+fn names_at(git: &Git, commit: &str, lock: &Lock, f: &LockedFile) -> Vec<String> {
+    let mut places = places_of(&f.path);
+    match f.blob {
+        Some(_) => places.truncate(1),
+        None => places.push(rel::join(&rel::approved(&lock.version), &f.path)),
+    }
+    places.iter().map(|place| git.at(commit, place)).collect()
+}
+
+/// The first commit where every file of the lock has the id the lock says, or the content when it
+/// says none: a question or two to git, however many commits there are, and one for each content
+/// that was not read before.
 fn first_by_ids<'a>(
     git: &Git,
     commits: &[(&'a String, &'a Lock)],
+    read: &mut Read,
 ) -> Result<Option<(&'a String, &'a Lock)>, GitError> {
-    let listed = |lock: &'a Lock| lock.files.iter().filter(|f| is_content(&f.path));
-    let of_ids: Vec<_> = commits
-        .iter()
-        .filter(|(_, lock)| listed(lock).all(|f| f.blob.is_some()))
-        .collect();
-    let most = of_ids.iter().map(|(_, lock)| lock.files.len()).max();
-    for some in of_ids.chunks((ASKED_AT_ONCE / most.unwrap_or(1).max(1)).max(1)) {
-        let asked: Vec<String> = some
+    let most = commits.iter().map(|(_, lock)| lock.files.len()).max();
+    for some in commits.chunks((ASKED_AT_ONCE / most.unwrap_or(1).max(1)).max(1)) {
+        let asked: Vec<Vec<Vec<String>>> = some
             .iter()
-            .flat_map(|(commit, lock)| listed(lock).map(|f| git.at(commit, &places_of(&f.path)[0])))
+            .map(|(commit, lock)| {
+                let files = content_of(lock);
+                files.map(|f| names_at(git, commit, lock, f)).collect()
+            })
             .collect();
-        let mut ids = git.ids_of(&asked)?.into_iter();
-        for (commit, lock) in some {
-            // Every answer is taken, so the next commit starts at its own.
-            let same: Vec<bool> = listed(lock)
-                .map(|f| ids.next().flatten() == f.blob)
-                .collect();
-            if same.iter().all(|same| *same) {
+        let names: Vec<String> = asked.iter().flatten().flatten().cloned().collect();
+        let mut ids = git.ids_of(&names)?.into_iter();
+        for ((commit, lock), files) in some.iter().zip(asked) {
+            let mut same = true;
+            for (f, names) in content_of(lock).zip(files) {
+                // Every answer is taken, so the next file starts at its own.
+                let found: Vec<String> = ids.by_ref().take(names.len()).flatten().collect();
+                same = same && has(git, f, &found, read)?;
+            }
+            if same {
                 return Ok(Some((commit, lock)));
             }
         }
     }
     Ok(None)
+}
+
+/// Whether one of the files with these ids is the locked one.
+fn has(git: &Git, f: &LockedFile, ids: &[String], read: &mut Read) -> Result<bool, GitError> {
+    if let Some(blob) = &f.blob {
+        return Ok(ids.contains(blob));
+    }
+    for id in ids {
+        if read.fits(git, id, &f.sha256)? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// Whether a path of a lock, which is outside input when it comes from the history, is a file
@@ -637,7 +670,7 @@ fn missing(
 ) -> Result<Vec<String>, GitError> {
     let names = Names::of(tree);
     let mut out = Vec::new();
-    for locked in lock.files.iter().filter(|f| is_content(&f.path)) {
+    for locked in content_of(lock) {
         if names.holds(git, &lock.version, locked, read)?.is_none() {
             out.push(places_of(&locked.path)[0].clone());
         }
@@ -698,4 +731,27 @@ pub fn commit_command(root: &Path, git: Option<&Git>) -> String {
         .filter(|f| !ignored.contains(*f))
         .collect();
     format!("git add {} && git commit", named.join(" "))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::git::tests::repository;
+    use serde_json::json;
+
+    /// Not "missing": nobody looked to the end.
+    #[test]
+    fn a_search_without_time_does_not_call_a_version_lost() {
+        let root = repository("committed-time");
+        let approval = json!({ (state_key::VERSION): "v1", (state_key::HASH): "0" });
+        let state = json!({ (state_key::DESIGN): { (state_key::APPROVED): [approval.clone()] } });
+        let mut history = History::open(&root, &state);
+        let asked = |history: &History| history.read_back(&approval).unwrap_err();
+        assert!(asked(&history).message().contains("in no commit"));
+        history.git = Ok(Git::out_of_time(&root));
+        let late = asked(&history);
+        assert_eq!(late.exit_code(), exit::UNVERIFIED);
+        assert!(late.message().contains("ran out of time"));
+        assert!(!late.message().contains("no commit"));
+    }
 }

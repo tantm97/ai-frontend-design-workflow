@@ -486,6 +486,17 @@ pub mod tests {
         root
     }
 
+    impl Git {
+        /// A search in the repository of `root` that has no time left.
+        pub fn out_of_time(root: &Path) -> Git {
+            let deadline = Some(Instant::now());
+            Git {
+                deadline,
+                ..Git::open(root).unwrap()
+            }
+        }
+    }
+
     /// The names git gives `files`, which exist.
     fn names(root: &Path, files: &[&str]) -> Vec<Option<String>> {
         let files: Vec<String> = files.iter().map(|f| f.to_string()).collect();
