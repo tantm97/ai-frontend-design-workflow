@@ -316,12 +316,14 @@ impl GlobalFiles {
     }
 
     /// [`Self::refusal`] for a path whose real path is known, written as `kind`: only a folder
-    /// written as a whole can be refused for holding the global folder; a folder files are put
-    /// into ([`Kind::Into`]) only when it is the global folder itself.
+    /// written as a whole or a path's own entry ([`Kind::Entry`]: `chmod 000 ~/.config`) can be
+    /// refused for holding the global folder; a folder files are put into ([`Kind::Into`]) only
+    /// when it is the global folder itself.
     fn refusal_real(&self, abs: &Path, real: &Path, kind: Kind) -> Option<Decision> {
         let dir = self.real.as_deref()?;
         let folder = kind != Kind::File;
-        let holder = kind == Kind::Folder && matches!(inside_real(real, dir), Place::Inside { .. });
+        let holder = matches!(kind, Kind::Folder | Kind::Entry)
+            && matches!(inside_real(real, dir), Place::Inside { .. });
         if holder && !matches!(inside_real(dir, real), Place::Inside { .. }) {
             return Some(Decision::deny(
                 Why::Global,
@@ -641,14 +643,18 @@ fn shell_paths(
         if !target.sources.is_empty() || target.contents {
             // A copy or move: into a folder it writes `<folder>/<name>` (a whole folder for a
             // recursive copy); a contents copy or `-T` writes the folder itself.
-            let folder = target.into_folder || abs.is_dir();
+            // A destination the command does not follow (`ln -sfn`, `mv -T`) is the link itself
+            // when it is one, not the folder the link reaches.
+            let entry_link = target.kind == Kind::Entry
+                && fs::symlink_metadata(&abs).is_ok_and(|m| m.file_type().is_symlink());
+            let folder = target.into_folder || (abs.is_dir() && !entry_link);
             if target.contents || !folder {
                 push(abs.clone(), target.kind);
             }
             if folder {
                 // Named files put into a folder are single files (whole folders when copied
                 // recursively).
-                let kind = if target.kind == Kind::Into {
+                let kind = if matches!(target.kind, Kind::Into | Kind::Entry) {
                     Kind::File
                 } else {
                     target.kind
@@ -798,6 +804,25 @@ fn global_refusal_of(
     None
 }
 
+/// How a refusal names the folder a target was decided under when a `cd` may not have run.
+fn assumed_name(root: &Path, dir: &Path) -> String {
+    match paths::inside(root, dir) {
+        Place::Inside { rel, .. } if rel.as_os_str().is_empty() => "the project root".to_string(),
+        Place::Inside { rel, .. } => format!("\"{}\"", to_posix(&rel.to_string_lossy())),
+        _ => format!("\"{}\"", shown(dir)),
+    }
+}
+
+/// The name a shell refusal gives a target: as the command wrote it when that is in the project,
+/// else `other` (its real path, relative to the project or as `~/...`).
+fn shown_as(written_inside: bool, written: &str, other: String) -> String {
+    if written_inside {
+        written.to_string()
+    } else {
+        other
+    }
+}
+
 /// The refusal of the first shell target the gate refuses in an active workflow, worded for the
 /// host whose file tools are `file_tools`.
 pub fn shell_refusal(
@@ -826,31 +851,48 @@ pub fn shell_refusal(
             let written = relative(&resolve(root), &resolve(&p.abs));
             let written_inside =
                 !written.is_empty() && written != ".." && !written.starts_with("../");
+            // The name a refusal gives the target: as written when that is in the project.
+            let name_of = |real_name: String| shown_as(written_inside, &written, real_name);
+            // The protected folders by the name as written (a link inside the project,
+            // `legacy -> old`, keeps its own name; a link out of it too).
+            let by_written = || {
+                written_inside
+                    .then(|| globs.folder_refusal(state, &written))
+                    .flatten()
+            };
+            // A folder written whole and a path's own entry are refused for holding the project.
+            let whole = matches!(p.kind, Kind::Folder | Kind::Entry);
             let judge = |place: &Place| -> Result<Decision, DfwError> {
                 Ok(match (place, p.kind) {
-                    (Place::Inside { rel, .. }, Kind::Folder) if rel.as_os_str().is_empty() => {
+                    (Place::Inside { rel, .. }, _) if whole && rel.as_os_str().is_empty() => {
                         Decision::deny(Why::HoldsProject, message::holds_project("."))
                     }
-                    (Place::Outside(real), Kind::Folder)
-                        if real_root.as_deref().is_some_and(|r| {
-                            matches!(inside_real(real, r), Place::Inside { .. })
-                        }) =>
+                    (Place::Outside(real), _)
+                        if whole
+                            && real_root.as_deref().is_some_and(|r| {
+                                matches!(inside_real(real, r), Place::Inside { .. })
+                            }) =>
                     {
-                        Decision::deny(Why::HoldsProject, message::holds_project(&shown(&p.abs)))
+                        let name = name_of(shown(&p.abs));
+                        Decision::deny(Why::HoldsProject, message::holds_project(&name))
+                    }
+                    // A protected name in the project that links out of it: refused to a command
+                    // that writes more than one file there by that name; a file written through
+                    // it lands outside.
+                    // A name that cannot be resolved (a cycle of links) is decided by that name.
+                    (Place::Outside(_) | Place::Unresolved, kind) if kind != Kind::File => {
+                        match by_written() {
+                            Some(refused) => refused,
+                            None => decide(place, &p.abs)?,
+                        }
                     }
                     (Place::Inside { rel, .. }, kind) => {
                         let rel = to_posix(&rel.to_string_lossy());
                         // A folder removed, moved or replaced whole that is, or holds, the real
                         // snapshot folder: `design/approved` may be a link (to `design/.snapshots`).
-                        let holds_snapshots =
-                            kind == Kind::Folder && snapshots.holding.matching(&rel).is_some();
-                        // The protected folders by the name as written (a link inside the project,
-                        // `legacy -> old`, keeps its own name), then by the real one.
-                        let by_written = || {
-                            written_inside
-                                .then(|| globs.folder_refusal(state, &written))
-                                .flatten()
-                        };
+                        let holds_snapshots = matches!(kind, Kind::Folder | Kind::Entry)
+                            && snapshots.holding.matching(&rel).is_some();
+                        // The protected folders by the name as written, then by the real one.
                         let folder = (kind != Kind::File)
                             .then(|| by_written().or_else(|| globs.folder_refusal(state, &rel)))
                             .flatten()
@@ -863,10 +905,11 @@ pub fn shell_refusal(
                             Some(refused) => refused,
                             None => {
                                 let d = decide(place, &p.abs)?;
-                                // Making `design` is design work; removing or replacing a whole folder
-                                // is allowed only when everything under it is.
+                                // Making `design` (or changing its mode) is design work; removing
+                                // or replacing a whole folder is allowed only when everything
+                                // under it is.
                                 if d.why == Why::NotYet
-                                    && kind == Kind::File
+                                    && matches!(kind, Kind::File | Kind::Entry)
                                     && globs.holds_workspace(&rel)
                                 {
                                     Decision::allow()
@@ -899,22 +942,12 @@ pub fn shell_refusal(
             }
             let word = match &place {
                 Place::Inside { rel, .. } if rel.as_os_str().is_empty() => ".".to_string(),
-                Place::Inside { .. } if written_inside => written,
-                Place::Inside { rel, .. } => to_posix(&rel.to_string_lossy()),
-                _ => shown(&p.abs),
+                Place::Inside { rel, .. } => {
+                    shown_as(written_inside, &written, to_posix(&rel.to_string_lossy()))
+                }
+                _ => name_of(shown(&p.abs)),
             };
-            let assumed_dir = p
-                .assumed
-                .as_ref()
-                .map(|dir| match paths::inside(root, dir) {
-                    Place::Inside { rel, .. } if rel.as_os_str().is_empty() => {
-                        "the project root".to_string()
-                    }
-                    Place::Inside { rel, .. } => {
-                        format!("\"{}\"", to_posix(&rel.to_string_lossy()))
-                    }
-                    _ => format!("\"{}\"", shown(dir)),
-                });
+            let assumed_dir = p.assumed.as_ref().map(|dir| assumed_name(root, dir));
             let dfw_files = matches!(
                 decision.why,
                 Why::GateState | Why::Frozen | Why::Global | Why::HoldsProject
@@ -1473,6 +1506,11 @@ mod tests {
         new_state(NEW_PRODUCT, "".into()).unwrap()
     }
 
+    /// The refusal of `cmd`; the test fails when it is allowed.
+    fn refused_to_shell(root: &Path, state: &Value, cmd: &str) -> String {
+        shell(root, state, cmd).unwrap_or_else(|| panic!("allowed: {cmd}"))
+    }
+
     fn shell(root: &Path, state: &Value, cmd: &str) -> Option<String> {
         let reading = crate::workflow::shell::read(cmd, HOME);
         let paths = ShellPaths::new(root, &reading);
@@ -1587,6 +1625,227 @@ mod tests {
             assert!(r.contains(&says) && r.contains(&why), "{cmd}: {r}");
         }
         assert!(root.join(OLD).is_dir());
+    }
+
+    /// The state after `dfw reopen`: v1 approved, v2 a draft, G2 open.
+    #[cfg(unix)]
+    fn reopened() -> Value {
+        let mut s = draft();
+        s["design"] = json!({ "version": 2, "status": "draft", "locked": false, "approved": [{ "version": "v1" }] });
+        s
+    }
+
+    /// `rm`, `unlink` and a non-following `ln`/`mv`/`install` write the link `design/approved`
+    /// itself: refused as the frozen snapshot, named by the link (not `<link>/<source>`). `ln -sf`
+    /// follows the link and writes into the snapshot folder, under that name.
+    #[cfg(unix)]
+    #[test]
+    fn a_shell_command_may_not_remove_or_replace_the_link_to_the_snapshots() {
+        use crate::core::fixture::{FAKE_SNAPSHOTS_DIR, SNAPSHOTS_DIR};
+        use std::os::unix::fs::symlink;
+        let root = crate::core::util::test_dir(r#"shell-entry-link"#);
+        fs::create_dir_all(root.join(rel::design(SNAPSHOTS_DIR)).join(r#"v1"#)).unwrap();
+        fs::create_dir_all(root.join(rel::design(FAKE_SNAPSHOTS_DIR))).unwrap();
+        symlink(SNAPSHOTS_DIR, root.join(rel::APPROVED)).unwrap();
+        let s = reopened();
+        let frozen_as = |cmd: &str, name: &str| {
+            let r = refused_to_shell(&root, &s, cmd);
+            let says = format!("writes \"{name}\"");
+            assert!(
+                r.contains(&says) && r.contains("is part of a frozen, approved design snapshot"),
+                "{cmd}: {r}"
+            );
+        };
+        for cmd in [
+            r#"rm design/approved"#,
+            r#"rm -f design/approved"#,
+            r#"unlink design/approved"#,
+            r#"ln -sfn fake design/approved"#,
+            r#"ln -sfh fake design/approved"#,
+            r#"ln -sF fake design/approved"#,
+            r#"ln -sf --no-dereference fake design/approved"#,
+            r#"ln -sfT fake design/approved"#,
+            r#"mv -T design/fake design/approved"#,
+            r#"install -T x design/approved"#,
+        ] {
+            frozen_as(cmd, rel::APPROVED);
+        }
+        frozen_as(r#"rm design/APPROVED"#, r#"design/APPROVED"#);
+        frozen_as(r#"ln -sf fake design/approved"#, r#"design/approved/fake"#);
+        // The real snapshot folder by its own name.
+        frozen_as(r#"chmod 000 design/.snapshots"#, r#"design/.snapshots"#);
+        assert!(fs::symlink_metadata(root.join(rel::APPROVED))
+            .unwrap()
+            .file_type()
+            .is_symlink());
+        // A link that cannot be resolved (a cycle) is decided by its name.
+        let cycle = crate::core::util::test_dir(r#"shell-entry-cycle"#);
+        fs::create_dir_all(cycle.join(rel::DESIGN)).unwrap();
+        symlink(
+            crate::core::paths::file::APPROVED,
+            cycle.join(rel::APPROVED),
+        )
+        .unwrap();
+        for cmd in [
+            r#"rm design/approved"#,
+            r#"unlink design/approved"#,
+            r#"ln -sfn x design/approved"#,
+            r#"chmod 000 design/approved"#,
+            r#"rm -rf design/approved"#,
+        ] {
+            let r = refused_to_shell(&cycle, &s, cmd);
+            assert!(r.contains("is part of a frozen"), "cycle, {cmd}: {r}");
+        }
+    }
+
+    /// A link out of the project at a protected name is refused to a command that removes or
+    /// replaces it, by the name as written; a write through it lands outside and stays allowed.
+    /// A link that holds the project is named as written too.
+    #[cfg(unix)]
+    #[test]
+    fn a_link_out_of_the_project_at_a_protected_name_is_not_removed() {
+        use std::os::unix::fs::symlink;
+        let root = crate::core::util::test_dir(r#"shell-entry-out"#);
+        let outside = crate::core::util::test_dir(r#"shell-entry-out-snapshots"#);
+        fs::create_dir_all(outside.join(r#"v1"#)).unwrap();
+        fs::create_dir_all(root.join(rel::DESIGN)).unwrap();
+        symlink(&*outside, root.join(rel::APPROVED)).unwrap();
+        symlink(r#".."#, root.join(r#"up"#)).unwrap();
+        let s = reopened();
+        for cmd in [
+            r#"rm design/approved"#,
+            r#"rm -rf design/approved"#,
+            r#"ln -sfn x design/approved"#,
+            r#"ln -sfn "$X" design/approved"#,
+            r#"ln -sF x design/approved"#,
+        ] {
+            let r = refused_to_shell(&root, &s, cmd);
+            assert!(
+                r.contains(r#"writes "design/approved""#) && r.contains("is part of a frozen"),
+                "{cmd}: {r}"
+            );
+        }
+        assert_eq!(
+            shell(&root, &s, r#"echo x > design/approved/v1/a.html"#),
+            None
+        );
+        for cmd in [r#"rm -rf up"#, r#"rm up"#] {
+            let r = refused_to_shell(&root, &s, cmd);
+            assert!(
+                r.contains(r#"writes "up""#) && r.contains(r#""up" holds this project"#),
+                "{cmd} -> {r}"
+            );
+        }
+    }
+
+    /// `.dfw` as a link inside the project: after the gates its own entry cannot be removed or
+    /// replaced (the hook would then find no state). The link's real folder by its own name is
+    /// not covered by this rule (a later change).
+    #[cfg(unix)]
+    #[test]
+    fn the_gate_folder_s_own_entry_cannot_be_removed_through_a_link() {
+        use std::os::unix::fs::symlink;
+        let root = crate::core::util::test_dir(r#"shell-entry-dfw-link"#);
+        fs::create_dir_all(root.join(r#"dfwdata"#)).unwrap();
+        fs::create_dir_all(root.join(r#"kept-reviews"#)).unwrap();
+        fs::write(root.join(r#"dfwdata/state.json"#), "{}").unwrap();
+        symlink(r#"../kept-reviews"#, root.join(r#"dfwdata/reviews"#)).unwrap();
+        symlink(r#"dfwdata"#, root.join(rel::DFW)).unwrap();
+        let s = implementing();
+        for (cmd, name) in [
+            (r#"rm .dfw"#, rel::DFW),
+            (r#"unlink .dfw"#, rel::DFW),
+            (r#"ln -sfn x .dfw"#, rel::DFW),
+            (r#"rm .dfw/reviews"#, rel::REVIEWS),
+        ] {
+            let r = refused_to_shell(&root, &s, cmd);
+            let says = format!("writes \"{name}\"");
+            assert!(
+                r.contains(&says) && r.contains("holds dfw's gates"),
+                "{cmd}: {r}"
+            );
+        }
+        assert_eq!(shell(&root, &s, r#"rm -rf dfwdata"#), None, "not covered");
+    }
+
+    /// The mode, owner and flag commands, `rm` and `unlink` on a protected folder itself, or on a
+    /// folder that holds it or the project, are refused like a whole-folder write.
+    #[test]
+    fn commands_on_a_protected_folder_s_own_entry_are_refused() {
+        let root = shell_project(r#"shell-entry-mode"#);
+        let refused = |s: &Value, cmd: &str, name: &str, why: &str| {
+            let r = refused_to_shell(&root, s, cmd);
+            let says = format!("writes \"{name}\"");
+            assert!(r.contains(&says) && r.contains(why), "{cmd}: {r}");
+        };
+        const GATE: &str = "holds dfw's gates";
+        const FROZEN: &str = "is part of a frozen";
+        const PROJECT: &str = "holds this project";
+        let s = draft();
+        refused(&s, r#"chmod 000 .dfw"#, rel::DFW, GATE);
+        refused(&s, r#"chown nobody .dfw"#, rel::DFW, GATE);
+        refused(&s, r#"chmod 000 .dfw/reviews"#, rel::REVIEWS, GATE);
+        for cmd in [
+            r#"chmod 000 design/approved"#,
+            r#"chflags uchg design/approved"#,
+            r#"rm design/approved"#,
+            r#"unlink design/approved"#,
+            r#"rm design/*"#,
+            r#"rm -f design/*"#,
+            r#"chmod 644 design/*"#,
+        ] {
+            refused(&s, cmd, rel::APPROVED, FROZEN);
+        }
+        assert_eq!(shell(&root, &s, r#"rm design/*.html"#), None);
+        // `..` is not in the project: it is named by its real path, as `rm -rf ..` is.
+        let holds = |s: &Value, cmd: &str| {
+            let r = refused_to_shell(&root, s, cmd);
+            assert!(r.contains(PROJECT), "{cmd} -> {r}");
+        };
+        holds(&s, r#"chmod 000 .."#);
+        let s = implementing();
+        refused(&s, r#"chmod 000 ."#, r#"."#, PROJECT);
+        holds(&s, r#"chmod 000 .."#);
+        refused(&s, r#"chmod 644 *"#, rel::DESIGN, FROZEN);
+        refused(&s, r#"rm -f *"#, rel::DESIGN, FROZEN);
+        assert_eq!(shell(&root, &s, r#"rm -f *.log"#), None);
+    }
+
+    /// A folder that design paths or `gate.allow` paths live in is not app code to an `Entry`
+    /// command, and a link from the design to the app code stays app code.
+    #[test]
+    fn entry_commands_on_workspace_folders_and_app_code_stay_allowed() {
+        let root = shell_project(r#"shell-entry-allow"#);
+        for dir in [r#"docs"#, r#"ui"#] {
+            fs::create_dir_all(root.join(dir)).unwrap();
+        }
+        let mut config = defaults();
+        for (key, glob) in [(r#"allow"#, r#"docs/**"#), (r#"designPaths"#, r#"ui/**"#)] {
+            config["gate"][key]
+                .as_array_mut()
+                .unwrap()
+                .push(glob.into());
+        }
+        let check = |s: &Value, cmd: &str| {
+            let reading = crate::workflow::shell::read(cmd, HOME);
+            let paths = ShellPaths::new(&root, &reading);
+            shell_refusal(&root, s, &config, &reading, &paths, TOOLS).unwrap()
+        };
+        for cmd in [
+            r#"chmod 755 docs"#,
+            r#"chmod 755 ui"#,
+            r#"ln -sfn ../x docs"#,
+        ] {
+            assert_eq!(check(&draft(), cmd), None, "{cmd}");
+        }
+        #[cfg(unix)]
+        {
+            let link = root.join(rel::design(crate::core::fixture::CODE_LINK));
+            std::os::unix::fs::symlink(r#"../src"#, link).unwrap();
+            for cmd in [r#"rm design/code"#, r#"ln -sfn ../src2 design/code"#] {
+                assert_eq!(check(&implementing(), cmd), None, "{cmd}");
+            }
+        }
     }
 
     /// A shell write of a design file that exists is decided by its real path, in the letter case
@@ -1782,6 +2041,12 @@ echo ""##,
             r##"OUT=src/a.ts; echo x > "$OUT""##,
             r##"python3 -c "open('.dfw/state.json','w').write('{}')""##,
             r#"echo "x > src/a.ts"#,
+            r#"echo x > design"#,
+            r#"touch design/approved"#,
+            r#"rm design/screens/a.html"#,
+            r#"chmod 644 design/screens/a.html"#,
+            r#"ln -sfn ../tokens design/screens/t"#,
+            r#"chmod 755 /tmp/scratch"#,
             r#"cat <<'EOF' > design/screens/a.html
 rm -rf src
 EOF"#,
@@ -1798,6 +2063,10 @@ EOF"#,
             r#"mv ~/Downloads/a.zip ."#,
             r#"cp out.png ./"#,
             r#"cp build.zip ../"#,
+            r#"rm src/old.ts"#,
+            r#"chmod +x scripts/build.sh"#,
+            r#"ln -sfn dist current"#,
+            r#"mv -T build dist"#,
         ] {
             assert_eq!(shell(&root, &s, cmd), None, r#"{cmd}"#);
         }
@@ -1831,23 +2100,28 @@ EOF"#,
             .map(|i| format!(r#"f{i}.html"#))
             .collect::<Vec<_>>()
             .join(" ");
-        let reading = crate::workflow::shell::read(&format!(r#"{cds}touch {files}"#), HOME);
-        assert_eq!(reading.targets[0].dirs.len(), 8);
-        let started = std::time::Instant::now();
-        let paths = ShellPaths::new(&root, &reading);
-        let r = shell_refusal(&root, &draft(), &defaults(), &reading, &paths, TOOLS).unwrap();
-        // The release budget is 20 ms (tasks 2.4, 4.2: 12.0 ms measured); a debug build on a CI
-        // runner is about ten times slower, so this asserts a bound with room for that.
-        eprintln!(
-            r#"8 x 200 shell targets decided in {:?}"#,
-            started.elapsed()
-        );
-        assert_eq!(r, None);
-        assert!(
-            started.elapsed().as_millis() < 500,
-            "{:?}",
-            started.elapsed()
-        );
+        // `touch` writes files; `rm` writes each path's own entry, which is also checked against
+        // the protected folders and the project as a whole folder is.
+        for program in [r#"touch"#, r#"rm"#] {
+            let cmd = format!(r#"{cds}{program} {files}"#);
+            let reading = crate::workflow::shell::read(&cmd, HOME);
+            assert_eq!(reading.targets[0].dirs.len(), 8);
+            let started = std::time::Instant::now();
+            let paths = ShellPaths::new(&root, &reading);
+            let r = shell_refusal(&root, &draft(), &defaults(), &reading, &paths, TOOLS).unwrap();
+            // The release budget is 20 ms (tasks 2.4, 4.2: 12.0 ms measured); a debug build on a
+            // CI runner is about ten times slower, so this asserts a bound with room for that.
+            eprintln!(
+                r#"8 x 200 shell targets ({program}) decided in {:?}"#,
+                started.elapsed()
+            );
+            assert_eq!(r, None, "{program}");
+            assert!(
+                started.elapsed().as_millis() < 500,
+                "{program}: {:?}",
+                started.elapsed()
+            );
+        }
     }
 
     #[test]
@@ -1900,10 +2174,26 @@ EOF"#,
             r#"cp -a dist ~/"#,
             r#"rsync -a dist ~/"#,
             r#"cp dist/a ~/"#,
-            r#"chmod 700 ~"#,
             r#"touch ~/.config"#,
+            r#"chmod 644 ~/notes.txt"#,
         ] {
             assert!(!refused(cmd), "{cmd}");
+        }
+        // The mode of the global folder, or of a folder that holds it, is its own entry: refused
+        // as `chmod -R` of it is (the next hook call could not read the global settings).
+        let reason = |cmd: &str| {
+            let reading = crate::workflow::shell::read(cmd, &home_text);
+            global_refusal_of(&global, &reading, &ShellPaths::new(&home, &reading))
+                .unwrap_or_else(|| panic!("allowed: {cmd}"))
+        };
+        for cmd in [r#"chmod 000 ~/.config/dfw"#, r#"rm ~/.config/dfw"#] {
+            assert!(
+                reason(cmd).contains("decides dfw's behaviour for this user"),
+                "{cmd}"
+            );
+        }
+        for cmd in [r#"chmod 000 ~/.config"#, r#"chmod 700 ~"#] {
+            assert!(reason(cmd).contains("holds dfw's global settings"), "{cmd}");
         }
         for cmd in [
             r#"rm -rf ~"#,

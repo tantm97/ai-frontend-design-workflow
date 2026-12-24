@@ -30,6 +30,10 @@ pub enum Kind {
     /// or a variable source): any path under it may be written, but the folder itself is not
     /// replaced.
     Into,
+    /// The path's own entry: removed (`rm`, `unlink`), replaced without following a link (`ln -n`,
+    /// `mv -T`, ...), or its mode, owner or flags changed (`chmod` without `-R`). A protected
+    /// folder, or one that holds it, is refused to it as to a folder written as a whole.
+    Entry,
 }
 
 /// One path a command writes.
@@ -879,11 +883,12 @@ impl<'a> Reader<'a> {
 
     /// The programs whose operands are the files they write.
     fn files(&mut self, program: &str, args: &[Word], base: Option<&Option<String>>) {
+        // The mode, owner and flag commands change the operand itself, or everything under it.
         let recursive_kind = |p: &Parsed| {
             if p.has('R') || p.long("recursive") {
                 Kind::Folder
             } else {
-                Kind::File
+                Kind::Entry
             }
         };
         match program {
@@ -906,8 +911,14 @@ impl<'a> Reader<'a> {
                     vals,
                     &["reference", "date", "mode", "size", "iterations"],
                 );
+                // `unlink` removes the entry itself, a link or a file.
+                let kind = if program == "unlink" {
+                    Kind::Entry
+                } else {
+                    Kind::File
+                };
                 for w in &p.operands {
-                    self.target(w, program, Kind::File, base);
+                    self.target(w, program, kind, base);
                 }
             }
             "chmod" | "chown" | "chgrp" | "chflags" => {
@@ -951,7 +962,7 @@ impl<'a> Reader<'a> {
                 let (kind, how) = if recursive {
                     (Kind::Folder, "rm -r")
                 } else {
-                    (Kind::File, "rm")
+                    (Kind::Entry, "rm")
                 };
                 for w in &p.operands {
                     self.target(w, how, kind, base);
@@ -1109,13 +1120,7 @@ impl<'a> Reader<'a> {
         }
         let Some(dest) = dest else { return };
         let into = target_dir.is_some() || sources.len() > 1;
-        let kind = if recursive || (no_target_dir && program == "cp") {
-            Kind::Folder
-        } else if unnamed {
-            Kind::Into
-        } else {
-            Kind::File
-        };
+        let kind = destination_kind(program, &p, recursive, no_target_dir, unnamed);
         let names = if no_target_dir { Vec::new() } else { names };
         let contents = no_target_dir || unnamed || sources.iter().any(contents_copy);
         self.target_into(
@@ -1390,6 +1395,33 @@ impl<'a> Reader<'a> {
 // ---------------------------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------------------------
+
+/// How the destination of a copy, move or link is written: a whole folder (a recursive copy), a
+/// folder files land in under unread names, the entry itself (a destination the command does not
+/// follow when it is a link: `ln -n/-h/-F/-T`, `mv -h/-T`, `install -T`), or one file.
+fn destination_kind(
+    program: &str,
+    p: &Parsed,
+    recursive: bool,
+    no_target_dir: bool,
+    unnamed: bool,
+) -> Kind {
+    let no_follow = no_target_dir
+        || match program {
+            "ln" => p.has('n') || p.has('h') || p.has('F') || p.long("no-dereference"),
+            "mv" => p.has('h'),
+            _ => false,
+        };
+    if recursive || (no_target_dir && program == "cp") {
+        Kind::Folder
+    } else if unnamed {
+        Kind::Into
+    } else if no_follow && matches!(program, "ln" | "mv" | "install") {
+        Kind::Entry
+    } else {
+        Kind::File
+    }
+}
 
 /// Where the program of a simple command starts, after assignments and wrappers, and the base
 /// folder a wrapper set (`env -C`, `sudo -D`; `Some(None)` when it cannot be read). `None` when
@@ -2118,9 +2150,58 @@ echo ""##,
         assert_eq!(t.len(), 1);
         assert!(t[0].glob);
         let t = read(r#"rm *.log"#, HOME).targets;
-        assert!(t[0].glob && t[0].kind == Kind::File);
+        assert!(t[0].glob && t[0].kind == Kind::Entry);
         assert_eq!(read(r#"rm -r src/*"#, HOME).targets[0].kind, Kind::Folder);
         assert!(!read(r#"touch '*.log'"#, HOME).targets[0].glob);
+    }
+
+    /// Commands that write a path's own entry (remove it, replace it without following a link,
+    /// change its mode) give `Entry`; recursive forms stay `Folder`, content writes `File`.
+    #[test]
+    fn commands_on_a_path_s_own_entry() {
+        let kind_of = |cmd: &str, word: &str| {
+            read(cmd, HOME)
+                .targets
+                .into_iter()
+                .find(|t| t.word == word)
+                .map(|t| t.kind)
+                .unwrap_or_else(|| panic!("no target {word} in {cmd}"))
+        };
+        for cmd in [
+            r#"rm x"#,
+            r#"rm -f x"#,
+            r#"unlink x"#,
+            r#"chmod 000 x"#,
+            r#"chown nobody x"#,
+            r#"chgrp g x"#,
+            r#"chflags uchg x"#,
+            r#"setfacl -m u:a:r x"#,
+            r#"ln -sfn a x"#,
+            r#"ln -sfh a x"#,
+            r#"ln -sF a x"#,
+            r#"ln -sf --no-dereference a x"#,
+            r#"ln -sfT a x"#,
+            r#"ln -s --no-target-directory a x"#,
+            r#"mv -T a x"#,
+            r#"mv -h a x"#,
+            r#"install -T a x"#,
+        ] {
+            assert_eq!(kind_of(cmd, "x"), Kind::Entry, "{cmd}");
+        }
+        for (cmd, kind) in [
+            (r#"rm -r x"#, Kind::Folder),
+            (r#"rm -Rf x"#, Kind::Folder),
+            (r#"chmod -R 0 x"#, Kind::Folder),
+            (r#"ln -sf a x"#, Kind::File),
+            (r#"mv a x"#, Kind::File),
+            (r#"touch x"#, Kind::File),
+            (r#"mkdir x"#, Kind::File),
+            (r#"echo > x"#, Kind::File),
+            (r#"shred x"#, Kind::File),
+            (r#"ln -sfn "$X" x"#, Kind::Into),
+        ] {
+            assert_eq!(kind_of(cmd, "x"), kind, "{cmd}");
+        }
     }
 
     #[test]
