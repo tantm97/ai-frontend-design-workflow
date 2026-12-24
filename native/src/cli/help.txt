@@ -3,9 +3,9 @@ dfw - design-first workflow CLI
 Workflow
   dfw init [--mode <mode>] [--product <name>] [--canvas studio|penpot]   Start the workflow; review in the Studio (default) or Penpot
   dfw status [--json]                           Phase, gates, design version, comments
-  dfw mode <mode> --reason <text>               Change workflow mode (new-product, existing-project, design-only, implement-approved, ui-refinement, quick-change, review-only)
-  dfw phase <phase> [--force --reason <r>]      Move to a phase (discovery, direction, system, concepts, stack, implement, verify, audit, done; --force past gate blockers is recorded)
-  dfw approve <G1|DS|G2|G3|G4> --note <text>    Record the user's approval (DS = design system, G2 freezes the design)
+  dfw mode <mode> --reason <text>               Change workflow mode (design, existing-project, ui-refinement, quick-change, review-only)
+  dfw phase <phase> [--force --reason <r>]      Move to a phase (discovery, direction, system, concepts, verify, audit, done; --force past gate blockers is recorded)
+  dfw approve <G1|DS|G2|G4> --note <text>       Record the user's approval (DS = design system, G2 freezes the design)
         [--accept-findings]                     DS and G2: approve despite MUST findings (recorded)
         [--accept-unverified]                   G2 only: freeze although a configured check did not run (recorded)
         [--accept-open-comments]                G2 only: freeze with review comments still open (only when the user says so; recorded)
@@ -51,7 +51,7 @@ Design workspace
   dfw studio start|stop|status [--port <n>]     Local Design Studio (canvas + click-to-comment)
   dfw review start --url <dev server> [--port <n>] [--shortcut <combo>] [--no-shots] | stop | status
                                                 Click-to-comment on the running app (local proxy; comments carry file:line with the inspector)
-  dfw inspector setup [--write] [--json]        Source mapping for review: code-inspector-plugin (dev-only); --write only after G3 approved it
+  dfw inspector setup [--write] [--json]        Source mapping for review: code-inspector-plugin (dev-only); --write applies the printed change
   dfw shoot [--screen <id>|--page <id>] [--variant <id>] [--bp <ids>] [--state <s>|--states] [--theme <t>|--themes] [--system]
         [--selector <css>] [--viewport]
                                                 Screenshots in one browser run (your Chrome/Edge, headless); --url <u> --out <file> for any URL; --selector: one element; --viewport: the visible part only, not the whole page
@@ -80,7 +80,7 @@ Penpot (optional bridge; dfw's HTML + tokens stay the source of truth; local onl
 
 Stack and settings
   dfw stack detect [--write]                    Inspect the existing stack (.dfw/stack.json draft)
-  dfw stack set --json '<stack>' | --file <stack.json>   Write the proposed stack (approve with G3)
+  dfw stack set --json '<stack>' | --file <stack.json>   Record the stack for the handoff (changes no gate)
   dfw lang status|set <code> [--session <id>]   Communication language for this session
   dfw config get <key> | set <key> <value> [--global|--project|--local]
   dfw doctor                                    Environment and installation checks

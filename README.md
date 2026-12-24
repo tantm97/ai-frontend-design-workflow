@@ -1,10 +1,14 @@
 # AI Frontend Design Workflow
 
-**An AI-powered UI/UX and frontend design workflow for AI coding agents: Claude Code and GitHub Copilot as plugins, OpenCode, Codex and Cursor through MCP.** It takes a product from requirements to an approved visual design to working frontend code: UX research, a reasoned design direction, a design system built first, a local Figma-like design studio with live click-to-comment review, design and technology approval gates, implementation in the stack you choose (React, Vue, Angular, Svelte, plain HTML...), and verification against the approved design.
+**An AI-powered UI/UX and frontend design workflow for AI coding agents: Claude Code and GitHub Copilot as plugins, OpenCode, Codex and Cursor through MCP.** It takes a product from requirements to an approved, frozen visual design with a handoff: UX research, a reasoned design direction, a design system built first, a local Figma-like design studio with live click-to-comment review, approval gates, and a check of the finished app against the approved design.
+
+**dfw does not lead the coding.** Since 0.7.0 it has no stack or implementation phase, and its write gate does not stop code that is written before the design is approved: your project's own process decides that. dfw designs, freezes, hands over (`dfw handoff`) and, when you ask, checks an app against the design (`dfw phase verify`), in any stack. Everybody on one project should update to 0.7.0 together: 0.6 does not know the new names in `.dfw/state.json` and goes on refusing code.
 
 ```
 discovery -> direction (G1) -> design system (DS) -> pages of screens + review (G2: design frozen)
-          -> technology approval (G3) -> implementation -> verification (G4)
+          -> handoff -> done
+
+any time later: a running app -> verify against the design (G4)
 ```
 
 ![The dfw Studio: a canvas of screens, pan and zoom, the inspector, a direct text edit, then a comment sent to the AI](media/demo.gif)
@@ -45,9 +49,9 @@ The workflow is called **dfw** (design-first workflow): `/dfw` in Claude Code, `
   - `dfw diff` for a pixel diff of design vs. implementation screenshots (pixelmatch: % changed plus a diff image).
 
   A check that could not run is reported as NOT VERIFIED, never as passing. `npm run bench` measures the checks on seeded defects.
-- **Hard gates.** A PreToolUse hook blocks implementation files until the design is approved (G2) and you approved the stack (G3). Approved designs are frozen in `design/approved/vN/` with a sha256 lock. G2 also needs every configured check to have run; `dfw approve G2 --accept-unverified` freezes without them only when the user accepts that. Every override of a gate check (`--accept-findings` at DS and G2, `--accept-unverified` and `--accept-open-comments` at G2, `approve DS --force` with option themes left, `phase --force`) is recorded in `.dfw/decisions.jsonl` with the flag, what it let through and the note; `dfw decisions` lists them.
+- **Hard gates.** Direction (G1), design system (DS), design (G2) and the check of the app (G4) are yours to approve. A PreToolUse hook refuses writes to a locked design, to its frozen snapshots and to dfw's own records, and every write in `review-only`; it does not refuse app code. Approved designs are frozen in `design/approved/vN/` with a sha256 lock. G2 also needs every configured check to have run; `dfw approve G2 --accept-unverified` freezes without them only when the user accepts that. Every override of a gate check (`--accept-findings` at DS and G2, `--accept-unverified` and `--accept-open-comments` at G2, `approve DS --force` with option themes left, `phase --force`) is recorded in `.dfw/decisions.jsonl` with the flag, what it let through and the note; `dfw decisions` lists them.
 - **You confirm what records your decision.** When the agent runs `dfw approve`, `dfw reopen`, `dfw phase --force`, `dfw pause`, `dfw mode` or `dfw decide --level 1` in its shell, dfw has Claude Code ask you first, with a sentence that says what the command records and in which project. Where dfw cannot count on that question (GitHub Copilot, and Claude Code in `bypassPermissions`, `dontAsk` or an unknown permission mode) it refuses the command, and the agent asks you to run it in a terminal. Pause, resume, mode changes and reopens are in the decision log too. The log says how a command ran, not who typed it: `cli` for a shell (the agent's or yours), `agent` through the MCP server.
-- **No silent stack choices.** The design phase never assumes React/Tailwind/etc.; the stack is decided at G3 (existing projects keep their stack unless you approve a change).
+- **No silent stack choices.** The design phase never assumes React/Tailwind/etc.; the stack is yours to name. dfw only records it (`dfw stack set`, `dfw stack detect --write`) so the handoff can point at a guide for it.
 - **One orchestrator, curated skills.** dfw routes to at most one lead + at most two supporting skills per phase, with written precedence rules and conflict rulings.
 - **Your AI coding agent is the only paid service.** Everything else is open source and local. Telemetry and update checks of bundled tools are off; dfw's own usage counts are described under [Telemetry and privacy](#telemetry-and-privacy).
 
@@ -60,7 +64,7 @@ The workflow is called **dfw** (design-first workflow): `/dfw` in Claude Code, `
 | `ux-research` | [anthropics/knowledge-work-plugins](https://github.com/anthropics/knowledge-work-plugins) (Apache-2.0) | Discovery research and UX copy |
 | `ui-ux-pro-max` | [nextlevelbuilder/ui-ux-pro-max-skill](https://github.com/nextlevelbuilder/ui-ux-pro-max-skill) (MIT) | Data: palettes, font pairings, UX guidelines (core skill only) |
 | `impeccable` | [pbakaus/impeccable](https://github.com/pbakaus/impeccable) (Apache-2.0) | Critique/audit/polish; detector used by `dfw check` (hooks stripped; its agents are not shipped) |
-| `emil-design-eng` | [emilkowalski/skills](https://github.com/emilkowalski/skills) (MIT) | Motion craft and review; library picks at G3 (three skills: `animate`, `review-animations`, `pick-ui-library`) |
+| `emil-design-eng` | [emilkowalski/skills](https://github.com/emilkowalski/skills) (MIT) | Motion craft and review; library picks when you ask (three skills: `animate`, `review-animations`, `pick-ui-library`) |
 | `hallmark` | [nutlope/hallmark](https://github.com/nutlope/hallmark) (MIT) | Lead for marketing/landing pages; `sloplint` used by `dfw check` |
 | `taste-reference` | [Leonxlnx/taste-skill](https://github.com/Leonxlnx/taste-skill) (MIT) | Reference mode only: website copy/section references + `copy-lint` |
 
@@ -68,7 +72,7 @@ Also used, pinned and unmodified:
 
 | Item | Source | Use |
 |---|---|---|
-| Knowledge | [vercel-labs/web-interface-guidelines](https://github.com/vercel-labs/web-interface-guidelines) (MIT) | `references/web-interface-guidelines.md` (interactions), `-visual.md` (concepts and review) and `-performance.md` (implement and verify), split by phase |
+| Knowledge | [vercel-labs/web-interface-guidelines](https://github.com/vercel-labs/web-interface-guidelines) (MIT) | `references/web-interface-guidelines.md` (interactions), `-visual.md` (concepts and review) and `-performance.md` (verify), split by phase |
 | Tool | [axe-core](https://github.com/dequelabs/axe-core) 4.14.0 (MPL-2.0) | Downloaded once by `dfw setup --a11y` with its npm integrity hash checked; injected into rendered screens by `dfw check` |
 | Code | [pixelmatch](https://github.com/mapbox/pixelmatch) 8.0.0 (ISC) | Ported into the binary for `dfw diff` (`native/src/browser/pixeldiff.rs`); the original is kept in `core/assets/vendor/pixelmatch.js` |
 | Data | [Lucide](https://github.com/lucide-icons/lucide) icons (ISC) | The icon set of `dfw icons`, embedded in the binary (`core/assets/icons/`) |
@@ -99,7 +103,7 @@ Open Claude Code or GitHub Copilot CLI in a project and ask, for example:
 
 > /dfw Design a professional inventory management application based on these requirements, screenshots and brand assets.
 
-dfw asks your communication language once per session (artifacts stay in English), detects whether the project is new or existing, and walks the phases. Modes: `new`, `existing`, `design-only`, `implement` (approved design), `refine`, `quick`, `review`, `skills`.
+dfw asks your communication language once per session (artifacts stay in English), detects whether the project is new or existing, and walks the phases. Modes: `new`, `existing`, `refine`, `quick`, `review`, `skills`.
 
 Review loop: the agent starts the Studio (`dfw studio start`, default http://127.0.0.1:4600), writes its link in the reply (after the design system step also the Design System page, `http://127.0.0.1:4600/?page=system`) and listens for your comments. `dfw studio status` prints both links again. `start`, `status` and `stop` act only on a Studio that serves this project folder, so a copied project (with the original's `.dfw/studio.json`) starts its own.
 
@@ -126,7 +130,7 @@ Useful commands (`dfw help` for all, with every flag; `-h`, `--help` or `dfw hel
 | Review | `dfw studio start\|stop\|status`, `dfw comments list\|wait\|ack\|fixed\|reply`, `dfw review start --url <u>`, `dfw inspector setup` |
 | Stack and setup | `dfw stack detect\|set`, `dfw lang`, `dfw config get\|set`, `dfw doctor`, `dfw setup --browser\|--a11y\|--binary`, `dfw telemetry`, `dfw mcp` |
 
-Review the running app (phase verify): `dfw review start --url http://localhost:5173` opens a local proxy (loopback only; HMR passes through; printed as `http://localhost:<port>/` for a localhost app so its login cookies still apply, and a strict CSP is extended only for the injected review scripts) with a **Comment** button (or Alt/Option+C; change it with `--shortcut <combo>` or `dfw config set review.shortcut <combo>`, `off` for the button only; never while typing in a field) on the app itself. Comments go to the same inbox as Studio comments, with the route, a screenshot, and the element's `file:line:col` when the project has [code-inspector-plugin](https://github.com/zh-lx/code-inspector) (MIT, dev builds only). dfw never adds that dependency silently: `dfw inspector setup` prints the pinned devDependency and the Vite/webpack/Next config change to propose at G3; `--write` applies it only after G3 approved it and keeps your original config as `<config>.dfw-backup` (other bundlers, and a config written as a function with a body: printed instructions). Without it, comments carry selector + text. `dfw review start`, `status` and `stop` act only on a review proxy that serves this project folder, so a copied project (with the original's `.dfw/review.json`) starts its own.
+Review the running app (phase verify): `dfw review start --url http://localhost:5173` opens a local proxy (loopback only; HMR passes through; printed as `http://localhost:<port>/` for a localhost app so its login cookies still apply, and a strict CSP is extended only for the injected review scripts) with a **Comment** button (or Alt/Option+C; change it with `--shortcut <combo>` or `dfw config set review.shortcut <combo>`, `off` for the button only; never while typing in a field) on the app itself. Comments go to the same inbox as Studio comments, with the route, a screenshot, and the element's `file:line:col` when the project has [code-inspector-plugin](https://github.com/zh-lx/code-inspector) (MIT, dev builds only). dfw never adds that dependency silently: `dfw inspector setup` prints the pinned devDependency and the Vite/webpack/Next config change to show you; `--write` applies it after you agreed and keeps your original config as `<config>.dfw-backup` (other bundlers, and a config written as a function with a body: printed instructions). Without it, comments carry selector + text. `dfw review start`, `status` and `stop` act only on a review proxy that serves this project folder, so a copied project (with the original's `.dfw/review.json`) starts its own.
 
 ### Penpot
 
@@ -154,7 +158,7 @@ The Studio and the review proxy listen on 127.0.0.1 only, and no other part of d
 
 ## Why plain HTML/CSS as the design format
 
-Designs are framework-neutral HTML/CSS composed from design-system components, not a proprietary canvas format. Any stack can implement them (the stack is chosen at G3), the browser renders them directly (Studio, screenshots, Impeccable and sloplint all read HTML), they diff cleanly in git, and HTML/CSS is what language models write best. The Studio adds the Figma/pencil.dev experience on top: pages, canvas, layers, inspector, direct edits and comments.
+Designs are framework-neutral HTML/CSS composed from design-system components, not a proprietary canvas format. Any stack can implement them (dfw does not choose it), the browser renders them directly (Studio, screenshots, Impeccable and sloplint all read HTML), they diff cleanly in git, and HTML/CSS is what language models write best. The Studio adds the Figma/pencil.dev experience on top: pages, canvas, layers, inspector, direct edits and comments.
 
 ## Project files created by dfw
 
