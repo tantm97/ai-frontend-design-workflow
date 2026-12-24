@@ -128,6 +128,17 @@ impl<'a> History<'a> {
         })
     }
 
+    /// The approvals whose version the design folder is not, oldest first.
+    pub fn earlier(&self) -> Result<Vec<Value>, DfwError> {
+        let current = current_approval(self.state)?;
+        let all = approved_versions(self.state).and_then(Value::as_array);
+        let all = all.into_iter().flatten();
+        Ok(all
+            .filter(|a| Some(*a) != current.as_ref())
+            .cloned()
+            .collect())
+    }
+
     /// Where the approved version `appr` can be read, and its lock.
     ///
     /// # Errors

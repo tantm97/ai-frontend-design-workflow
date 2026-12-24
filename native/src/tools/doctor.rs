@@ -22,6 +22,7 @@ use crate::review::locate::{
 use crate::tools::binary::binary_status;
 use crate::tools::install::copilot_plugin_state;
 use crate::tools::mcp_install::mcp_installed;
+use crate::workflow::committed::History;
 use crate::workflow::lock::approved_differences;
 use crate::workflow::state::{field, load_state};
 
@@ -268,6 +269,25 @@ fn check_project(report: &mut Report, root: &Path) -> Result<(), DfwError> {
             "approved design matches its lock",
             found.is_empty(),
             &first.join("; "),
+        );
+    }
+    let history = History::open(root, state);
+    for appr in history.earlier()? {
+        let version = js::to_string(appr.get(field::VERSION));
+        let (found, detail) = match history.read_back(&appr) {
+            Ok((source, _)) => (true, source.to_string()),
+            Err(why) => (
+                false,
+                why.message()
+                    .split_whitespace()
+                    .collect::<Vec<_>>()
+                    .join(" "),
+            ),
+        };
+        report.add(
+            &format!("approved {version} can be read back"),
+            found,
+            &detail,
         );
     }
     Ok(())

@@ -669,6 +669,24 @@ describe('history: an earlier version', { skip: skipReason() }, () => {
     assert.match(lost.stderr, /was given up at 2026-01-02T/);
   });
 
+  test('doctor: each earlier version, a squashed one as a warning, the exit code as before', () => {
+    const squashed = (root) => {
+      steps(lock('v1'), commitAll, (r) => git(r, 'checkout', '-q', '-b', 'feature'))(root);
+      steps(edit, lock('v2'), commitAll, edit, lock('v3'), commitAll)(root);
+      git(root, 'checkout', '-q', 'main');
+      git(root, 'merge', '-q', '--squash', 'feature');
+      git(root, 'commit', '-q', '-m', 'squashed');
+      git(root, 'branch', '-q', '-D', 'feature');
+    };
+    const { code, stdout } = runWith(nativeBinary(), [], ['doctor'], { state, setup: squashed });
+    assert.equal(code, 0);
+    const lines = stdout.split('\n').filter((l) => /approved (v\d|design)/.test(l));
+    assert.equal(lines.length, 3, stdout);
+    assert.match(lines[0], /^ok {3}approved design matches its lock/);
+    assert.match(lines[1], /^ok {3}approved v1 can be read back - commit [0-9a-f]{12} holds it$/);
+    assert.match(lines[2], /^WARN approved v2 can be read back - Design v2 is in no commit: .*a squash merge/);
+  });
+
   test('names: one that differs in letter case only, two of them, an unknown version, a path that leaves', () => {
     /** The folder in the commit is `Screens`, the lock says `screens`. */
     const renamed = (root) => {
