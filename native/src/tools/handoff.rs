@@ -3,7 +3,7 @@
 
 use std::fs;
 use std::ops::Range;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use regex::Regex;
 use serde_json::{json, Value};
@@ -17,12 +17,14 @@ use crate::core::util::{get_path, list_files, read_json, write_atomic_inside};
 use crate::design::manifest::key;
 use crate::review::comments::all_comments;
 use crate::review::status::{self, field as comment, Status};
+use crate::workflow::approved_tree::{approved_tree, ApprovedTree};
 use crate::workflow::changelog::catch_up;
+use crate::workflow::committed::History;
 use crate::workflow::gates::relative;
 use crate::workflow::lock::snapshot_dir;
 use crate::workflow::lock::{approved_differences, short_hash};
 use crate::workflow::stack::{field as stack_key, framework_name, guide, name_of};
-use crate::workflow::state::{current_approval, field, require_state};
+use crate::workflow::state::{approved_versions, current_approval, field, require_state};
 
 /// `text.replaceAll(needle, replacement)` with a string pattern: `$$`, `$&`, `` $` `` and `$'`
 /// in the replacement mean what JavaScript says, so a product name or a comment with a dollar
@@ -228,43 +230,87 @@ fn refuse_changed(root: &Path, state: &Value, version: &str) -> Result<(), DfwEr
     )))
 }
 
-/// `cmdHandoff(root)`: write the `design/handoff/<version>.md` skeleton of the approved design
-/// and return the line to print. One that is there gets its stack line renewed.
-pub fn write_handoff(root: &Path) -> Result<String, DfwError> {
+/// The folder, laid out like a project, that has the design approved as `appr`; `current` when that
+/// is the design folder's own version.
+fn tree_of(
+    root: &Path,
+    state: &Value,
+    history: &History,
+    appr: &Value,
+    current: bool,
+) -> Result<PathBuf, DfwError> {
+    if current {
+        // The document names this version and lists the files of `design/`: they must be the same.
+        refuse_changed(root, state, &js::to_string(appr.get(field::VERSION)))?;
+        catch_up(root, state)?;
+        return Ok(root.to_path_buf());
+    }
+    // Nothing is written, so this fails like any command that could not do its job.
+    let failed = |err: DfwError| DfwError::new(err.message());
+    let (source, lock) = history.read_back(appr).map_err(failed)?;
+    match approved_tree(root, history, &source, &lock)? {
+        ApprovedTree::At(folder) => Ok(folder),
+        ApprovedTree::Filtered(message) => Err(DfwError::new(message)),
+    }
+}
+
+/// How many custom properties the token file has.
+fn custom_properties(css: &Path) -> Result<usize, DfwError> {
+    if !css.exists() {
+        return Ok(0);
+    }
+    // `--[\w-]+(?=:)`: the colon cannot start another match, so counting it in is the same.
+    let property =
+        Regex::new(r"--[A-Za-z0-9_-]+:").map_err(|err| DfwError::internal(err.to_string()))?;
+    Ok(property.find_iter(&fs::read_to_string(css)?).count())
+}
+
+/// What to add while the design folder is a draft: which version the handoff is of.
+fn draft_note(state: &Value, draft: bool, version: &str) -> String {
+    if !draft {
+        return String::new();
+    }
+    let next = js::to_string(get_path(state, "design.version"));
+    format!("\nv{next} is a draft: this handoff is of {version}, and the paths in it are relative to the folder \"dfw verify-snapshot {version}\" prints.")
+}
+
+/// `cmdHandoff(root)`: write the `design/handoff/<version>.md` skeleton of the approved version
+/// `named` (the last one without a name) and return the lines to print. One that is there gets its
+/// stack line renewed.
+pub fn write_handoff(root: &Path, named: Option<&str>) -> Result<String, DfwError> {
     let p = project_paths(root);
     let state = require_state(root)?;
-    let Some(appr) = current_approval(&state)? else {
+    let approved = approved_versions(&state).and_then(Value::as_array);
+    if approved.is_none_or(Vec::is_empty) {
         return Err(DfwError::new(
             "Handoff is generated from an approved design (G2).",
         ));
-    };
+    }
+    let history = History::open(root, &state);
+    let appr = history.approval(named)?;
+    let current = current_approval(&state)?;
     let version = js::to_string(appr.get(field::VERSION));
     // The state is the user's file: its version names folders and files only in the form
     // freeze writes (`v<number>`), never `../x`.
     snapshot_dir(&p, &version).map_err(|_| {
         DfwError::new(format!(
-            "{}: the last design.approved entry has version \"{version}\", not a snapshot name (v1, v2, ...). Restore the file from version control, or set that version to the folder under {}/, and run the command again.",
+            "{}: a design.approved entry has version \"{version}\", not a snapshot name (v1, v2, ...). Restore the file from version control, or set that version to the folder under {}/, and run the command again.",
             rel::STATE,
             rel::APPROVED
         ))
     })?;
-    // The document names this version and lists the files of `design/`: they must be the same.
-    refuse_changed(root, &state, &version)?;
-    catch_up(root, &state)?;
-    let m = read_json(&p.manifest, Some(json!({})))?;
+    let tree = tree_of(
+        root,
+        &state,
+        &history,
+        &appr,
+        current.as_ref() == Some(&appr),
+    )?;
+    let of_version = project_paths(&tree);
+    let m = read_json(&of_version.manifest, Some(json!({})))?;
     let stack = read_json(&p.stack, Some(Value::Null))?;
-    let tokens_css = p.design.join(in_design::TOKENS_CSS);
-    let tokens = if tokens_css.exists() {
-        // `--[\w-]+(?=:)`: the colon cannot start another match, so counting it in is the same.
-        let property =
-            Regex::new(r"--[A-Za-z0-9_-]+:").map_err(|err| DfwError::internal(err.to_string()))?;
-        property
-            .find_iter(&fs::read_to_string(&tokens_css)?)
-            .count()
-    } else {
-        0
-    };
-    let comps: Vec<String> = list_files(&root.join(rel::COMPONENTS), &[])?
+    let tokens = custom_properties(&of_version.design.join(in_design::TOKENS_CSS))?;
+    let comps: Vec<String> = list_files(&tree.join(rel::COMPONENTS), &[])?
         .into_iter()
         .filter(|f| f.ends_with(".html"))
         .collect();
@@ -352,7 +398,8 @@ pub fn write_handoff(root: &Path) -> Result<String, DfwError> {
         body = js_replace_all(&body, mark, &value);
     }
     write_atomic_inside(root, &file, body)?;
-    Ok(format!("Wrote {rel}. Fill in the sections marked TODO with the user's requirements before implementing."))
+    let draft = draft_note(&state, current.is_none(), &version);
+    Ok(format!("Wrote {rel}. Fill in the sections marked TODO with the user's requirements before implementing.{draft}"))
 }
 
 #[cfg(test)]
@@ -395,7 +442,7 @@ mod tests {
             &json!({ "design": { "status": "approved", "approved": [{ "version": "../../x", "hash": "h" }] } }),
         )
         .unwrap();
-        let err = write_handoff(&root).unwrap_err();
+        let err = write_handoff(&root, None).unwrap_err();
         assert!(
             err.message().contains("not a snapshot name"),
             "{}",

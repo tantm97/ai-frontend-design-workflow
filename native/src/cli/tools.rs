@@ -247,8 +247,9 @@ fn stack(ctx: &Ctx) -> Result<i32, DfwError> {
     Ok(0)
 }
 
-/// `dfw handoff` (`cmdHandoff`).
+/// `dfw handoff [<version>]` (`cmdHandoff`).
 fn handoff(ctx: &Ctx) -> Result<i32, DfwError> {
-    out(&write_handoff(&ctx.root())?);
+    let named = ctx.args.pos(1).filter(|v| !v.is_empty());
+    out(&write_handoff(&ctx.root(), named)?);
     Ok(0)
 }

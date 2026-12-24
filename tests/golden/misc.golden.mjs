@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { run, assertSame, skipReason, nativeBinary, lockDesign, MINIMAL_STATE, REPO, suite, expected } from './harness.mjs';
+import { run, assertSame, skipReason, nativeBinary, lockDesign, commitAll, MINIMAL_STATE, REPO, suite, expected } from './harness.mjs';
 
 const test = suite('misc');
 
@@ -226,7 +226,7 @@ describe('handoff', { skip: skipReason() }, () => {
     assert.match(body, /\| `empty` \| {2}\| `undefined` /);
     assert.match(body, /3 CSS custom properties in `design\/tokens\/tokens\.css`/);
     assert.match(body, /\n- `design\/system\/components\/button\.html`\n- `design\/system\/components\/forms\/input\.html`\n/);
-    assert.match(body, /design: v1 in `design\/` \(sha256 starts with `[0-9a-f]{12}`, /);
+    assert.match(body, /design: v1 \(sha256 starts with `[0-9a-f]{12}`, /);
     assert.match(body, /- fb_002: no note -> \n/);
     assert.equal(
       r.stdout,
@@ -287,6 +287,35 @@ describe('handoff', { skip: skipReason() }, () => {
     // A stack recorded after the handoff says so at once.
     const set = same(['stack', 'set', '--json', JSON.stringify(vue)], at('React'));
     assert.match(set.stdout, /"dfw handoff" updates that line/);
+  });
+
+  test('an earlier version: from git, while the next one is a draft', () => {
+    /** v1 is committed with the screens of `design`; the draft of v2 has another component. */
+    const draft = (root) => {
+      locked(design)(root);
+      commitAll(root);
+      write(root, 'design/system/components/late.html', '<b></b>');
+      const s = JSON.parse(fs.readFileSync(path.join(root, '.dfw/state.json'), 'utf8'));
+      s.design = { ...s.design, version: 2, status: 'draft', locked: false };
+      write(root, '.dfw/state.json', s);
+    };
+    const opts = { state: approved({ phase: 'concepts' }), setup: draft };
+    const r = same(['handoff'], opts);
+    assert.equal(r.code, 0, r.stderr);
+    const body = r.files['design/handoff/v1.md'];
+    assert.match(body, /design: v1 \(sha256 starts with `[0-9a-f]{12}`, .*`dfw verify-snapshot v1`/);
+    assert.match(body, /`design\/screens\/cart\/r\.html`/);
+    assert.match(body, /button\.html/);
+    assert.doesNotMatch(body, /late\.html|cache/);
+    assert.match(r.stdout, /\nv2 is a draft: this handoff is of v1/);
+    assert.equal(same(['handoff', '1'], opts).files['design/handoff/v1.md'], body);
+    const unknown = same(['handoff', 'v7'], opts);
+    assert.equal(unknown.code, 1);
+    assert.match(unknown.stderr, /There is no approved design "v7"\. Approved: v1\./);
+    const nowhere = same(['handoff'], { ...opts, setup: (root) => (draft(root), fs.rmSync(path.join(root, '.git'), { recursive: true })) });
+    assert.equal(nowhere.code, 1);
+    assert.deepEqual(nowhere.files, {});
+    assert.match(nowhere.stderr, /needs git/);
   });
 
   test('errors: no workflow, no approved design, the file exists, a screen without variants', () => {

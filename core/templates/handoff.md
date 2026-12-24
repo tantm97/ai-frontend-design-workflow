@@ -1,6 +1,6 @@
 # Handoff: {{product}} design {{version}}
 
-- Approved design: {{version}} in `design/` (sha256 starts with `{{hash}}`, approved {{approvedAt}}). It is locked: `dfw verify-snapshot` compares the files with the approval, and git history holds every approved version.
+- Approved design: {{version}} (sha256 starts with `{{hash}}`, approved {{approvedAt}}). `dfw verify-snapshot {{version}}` says whether its files are as they were approved and prints the folder that has them; the paths below are relative to that folder.
 - Stack: {{stack}}
 - Breakpoints: {{breakpoints}}
 - Rule: the app must match the approved design. Any material visual deviation needs user approval (dfw reopen) before it ships.
