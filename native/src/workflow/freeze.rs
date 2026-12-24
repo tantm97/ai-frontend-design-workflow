@@ -12,6 +12,7 @@ use crate::core::util::{
     copy_dir, ensure_inside, list_files, now_iso, read_json, sha256, write_json_inside,
 };
 
+use super::decisions::{field as decision, record_change, topic, Change};
 use super::gates::relative;
 use super::state::field as state_key;
 use super::state::phase::{CONCEPTS, DONE, IMPLEMENT, STACK, VERIFY};
@@ -278,7 +279,17 @@ pub fn reopen_design(
             (state_key::REASON): reason,
         }),
     )?;
-    save_state(root, state)
+    save_state(root, state)?;
+    let version = format!("v{}", js::to_string(from.as_ref()));
+    record_change(
+        root,
+        Change {
+            topic: topic::REOPEN,
+            text: format!("Design {version} re-opened"),
+            reason: Some(&reason),
+            details: vec![(decision::VERSION, Some(version.into()))],
+        },
+    )
 }
 
 #[cfg(test)]
@@ -444,7 +455,18 @@ mod tests {
             .message()
             .contains("nothing to re-open"));
         s[state_key::PHASE] = VERIFY.into();
+        let log = || crate::workflow::decisions::read_decisions(&root).unwrap();
+        let before = log().len();
+        assert!(reopen_design(&root, &mut s, None).is_err());
+        assert_eq!(log().len(), before, "a refused reopen records nothing");
         reopen_design(&root, &mut s, Some(REASON.into())).unwrap();
+        let last = log().pop().unwrap();
+        assert_eq!(last[decision::TOPIC], topic::REOPEN);
+        assert_eq!(
+            last[decision::DECISION],
+            format!("Design v1 re-opened - {REASON}")
+        );
+        assert_eq!(last[decision::VERSION], "v1");
         assert_eq!(s[state_key::PHASE], CONCEPTS);
         let last = s[state_key::HISTORY].as_array().unwrap().last().unwrap();
         assert_eq!(

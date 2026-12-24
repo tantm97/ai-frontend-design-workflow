@@ -22,6 +22,7 @@ use sha2::{Digest, Sha256};
 
 use super::error::DfwError;
 use super::paths::{env_nonempty, inside, manifest_path, plugin_root, to_posix, Place, SafeName};
+use super::word::command;
 
 /// Name of the marketplace the plugins are published in.
 pub const MARKETPLACE_NAME: &str = "dfw-marketplace";
@@ -773,6 +774,14 @@ pub fn parse_args<S: AsRef<str>>(argv: &[S]) -> Args {
         i += 1;
     }
     args
+}
+
+/// Whether the arguments ask for a command's help instead of running it: `--help`, `-h`
+/// anywhere (also where `parse_args` would read it as a flag's value: `setup --browser -h`), or
+/// `help` as the only word after the command.
+pub fn wants_help(argv: &[String], args: &Args) -> bool {
+    let words = args.positionals.get(1..).unwrap_or_default();
+    args.truthy("help") || argv.iter().any(|w| w == "-h") || words == [command::HELP]
 }
 
 /// `VALUE_FLAGS` of cli.mjs: flags that take a value. Given without one they would read as `true`:
