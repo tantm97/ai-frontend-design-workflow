@@ -1,5 +1,4 @@
-// core/schemas/state.schema.json describes what dfw writes to .dfw/state.json (change
-// state-schema-matches-code): every state in the golden recordings fits it. That its lists of
+// core/schemas/state.schema.json describes what dfw writes to .dfw/state.json: every state in the golden recordings fits it. That its lists of
 // phases, modes and gates are the ones in the code is a unit test of native/src/workflow/state.rs.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

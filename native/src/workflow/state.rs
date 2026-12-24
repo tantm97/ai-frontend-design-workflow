@@ -1204,7 +1204,7 @@ mod tests {
     }
 
     /// Every mode and phase of 0.6, with an approved design or a draft, G1 and DS open, approved
-    /// or waived, and each schema number: the table of the change `design-tool-only`.
+    /// or waived, and each schema number: the whole table of the conversion.
     #[test]
     fn every_state_of_0_6_becomes_one_of_this_version() {
         const OLD_MODES: [&str; 7] = [
