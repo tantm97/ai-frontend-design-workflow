@@ -65,7 +65,22 @@ export function applyOverlay(pluginDir, overlay, repoRoot) {
       default:
         throw new OverlayError(`${where}: unknown op.`);
     }
-    log.push({ op: op.op, file: op.file || op.paths?.join(','), why: op.why });
+    log.push({
+      op: op.op,
+      file: op.file || op.paths?.join(','),
+      why: op.why,
+      files: op.file ? [op.file] : [...op.paths],
+      kind: kindOf(op),
+    });
   }
   return log;
+}
+
+/** What an op did to its file, in plain words (for MODIFICATIONS.md). */
+function kindOf(op) {
+  if (op.op === 'description') return 'description replaced';
+  if (op.op === 'dropKeys') return `frontmatter keys removed (${op.keys.join(', ')})`;
+  if (op.op === 'replace') return 'text replaced';
+  if (op.op === 'delete') return 'file removed';
+  return 'file written by dfw-marketplace';
 }

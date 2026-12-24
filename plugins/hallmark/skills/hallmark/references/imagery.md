@@ -97,3 +97,4 @@ Only when `TOGETHER_API_KEY` is set and the user asked for generated images, or 
 ## 9. Stamp, log and handoff
 
 Stamp `imagery: photographs, library 5, mono · product sample in hero and demo-2` (or `imagery: none`); the log's `imagery` field carries the same words and `photos` the ids used, so the next build's picks rotate. The handoff lists every stand-in and built sample with its slot, its size and what the user's own picture should show.
+<!-- dfw-marketplace: this file differs from upstream; see MODIFICATIONS.md at the plugin root. -->

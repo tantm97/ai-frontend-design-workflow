@@ -105,3 +105,4 @@ If **~~design tool** is connected:
 1. **Be specific about context** — "Error message when payment fails" is better than "error message."
 2. **Share your brand voice** — "We're professional but warm" helps me match your tone.
 3. **Consider the user's emotional state** — Error messages need empathy. Success messages can celebrate.
+<!-- dfw-marketplace: this file differs from upstream; see MODIFICATIONS.md at the plugin root. -->
