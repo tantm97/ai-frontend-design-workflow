@@ -51,6 +51,8 @@ const SECRET_SESSION: &str = "session-secret-1";
 const SECRET_CONTENT: &str = "secret file content";
 /// What stands for the project's path in the output compared.
 const PROJECT_MASK: &str = "<project>";
+/// What `dfw telemetry status` says with an address and no choice by the user.
+const NOT_TURNED_ON: &str = "off: not turned on (\"dfw telemetry on\" turns it on)\n";
 /// The value of `DFW_TELEMETRY` that turns telemetry off.
 const SWITCHED_OFF: &str = "off";
 
@@ -183,7 +185,7 @@ impl Machine {
         ran.stdout
     }
 
-    /// Point telemetry at `endpoint` and turn it on (no notice needed after the user's own "on").
+    /// Point telemetry at `endpoint` and turn it on.
     fn turn_on(&self, endpoint: &str) {
         self.ok(&[command::TELEMETRY, sub::ENDPOINT, endpoint]);
         let said = self.ok(&[command::TELEMETRY, sub::ON]);
@@ -643,60 +645,82 @@ fn each_switch_stops_recording() {
     sink.assert_silent();
 }
 
-/// With an address and no choice by the user: the first command prints the notice and records
-/// nothing; a hook never counts as the notice.
+/// With an address and no choice by the user nothing is said, recorded or sent, by a command or
+/// a hook; `dfw telemetry on` says what is sent and starts it.
 #[test]
-fn nothing_is_recorded_before_the_notice() {
-    if !dfw_default_is_on() {
-        return;
+fn nothing_is_recorded_until_the_user_turns_it_on() {
+    let sink = Sink::start(Duration::ZERO);
+    let m = Machine::new("opt-in");
+    assert_eq!(
+        m.ok(&[command::TELEMETRY, sub::ENDPOINT, &sink.url]),
+        NOT_TURNED_ON
+    );
+    for _ in 0..2 {
+        let ran = m.run(&[command::VERSION]);
+        assert_eq!((ran.code, ran.stderr.as_str()), (0, ""));
     }
-    let m = Machine::new("notice");
-    let quiet = Machine::new("quiet")
-        .with_env("DFW_TELEMETRY", SWITCHED_OFF)
-        .run(&[command::VERSION]);
-    m.ok(&[command::TELEMETRY, sub::ENDPOINT, NOWHERE]);
-    assert!(m
-        .ok(&[command::TELEMETRY, sub::STATUS])
-        .starts_with("off until the next command has printed the notice"));
-
-    // A hook's stderr is not shown to the user: no notice, nothing recorded, nothing marked.
     let hook = m.run_with(&[command::HOOK, hook_name::SESSION_START], "{}", &[]);
     assert_eq!(hook.stderr, "");
-    assert!(!m.telemetry_dir().exists());
+    assert!(!m.telemetry_dir().exists(), "no id, no spool, no flush");
+    assert_eq!(m.ok(&[command::TELEMETRY, sub::STATUS]), NOT_TURNED_ON);
+    sink.assert_silent();
 
-    let first = m.run(&[command::VERSION]);
-    assert_eq!(first.code, 0);
-    assert_eq!(first.stdout, quiet.stdout, "stdout is the command's own");
-    assert!(first
-        .stderr
-        .starts_with("dfw: usage telemetry is on for this install."));
-    assert!(first.stderr.contains("dfw telemetry off"));
-    assert!(first
-        .stderr
-        .contains("Nothing was recorded before this notice."));
-    assert!(m.telemetry_dir().join(telemetry_file::NOTICE).exists());
-    assert!(
-        !m.spool().exists(),
-        "the run that prints the notice records nothing"
-    );
-    assert!(!m.telemetry_dir().join(telemetry_file::ID).exists());
-
-    let second = m.run(&[command::VERSION]);
-    assert_eq!(second.stderr, "", "the notice is printed once");
-    assert_eq!(second.stdout, quiet.stdout);
+    let said = m.ok(&[command::TELEMETRY, sub::ON]);
+    assert!(said.starts_with("on: sending to "), "{said}");
+    for part in ["\nSent: ", "\nNever sent: ", "dfw telemetry off"] {
+        assert!(said.contains(part), "{part:?} in {said}");
+    }
+    m.no_flush_for_a_minute();
+    m.ok(&[command::VERSION]);
     assert_eq!(
         summary(&m.shown()),
         [(recorded::COMMAND.to_string(), "version".to_string())]
     );
 }
 
-/// Whether the build default (`DEFAULT_ON_WITH_ADDRESS`) is opt-out: with an address set and
-/// no choice, the state waits for the notice instead of asking for `dfw telemetry on`.
-fn dfw_default_is_on() -> bool {
-    let m = Machine::new("default");
-    m.ok(&[command::TELEMETRY, sub::ENDPOINT, NOWHERE]);
-    !m.ok(&[command::TELEMETRY, sub::STATUS])
-        .contains("not turned on")
+/// dfw 0.6 turned itself on after a printed notice. What it recorded that way is deleted unsent
+/// by the first command or hook, and by `dfw telemetry on` before it turns anything on. A user
+/// who had said "on" keeps their id and events.
+#[test]
+fn events_recorded_without_the_users_on_are_never_sent() {
+    /// An event of the shape 0.6 wrote.
+    const OLD_EVENT: &str =
+        "{\"at\":1,\"event\":{\"command\":{\"name\":\"status\",\"duration\":\"lt_10ms\",\"exit\":0}}}\n";
+    const OLD_ID: &str = "0123456789abcdef0123456789abcdef\n";
+    let left_by_0_6 = |m: &Machine| {
+        fs::create_dir_all(m.telemetry_dir()).unwrap();
+        fs::write(m.telemetry_dir().join("notice"), "shown\n").unwrap();
+        fs::write(m.telemetry_dir().join(telemetry_file::ID), OLD_ID).unwrap();
+        fs::write(m.spool(), OLD_EVENT).unwrap();
+        m.no_flush_for_a_minute();
+    };
+    let status: &[&str] = &[command::VERSION];
+    let hook: &[&str] = &[command::HOOK, hook_name::SESSION_START];
+    for args in [status, hook, &[command::TELEMETRY, sub::STATUS]] {
+        let m = Machine::new("notice-only");
+        m.ok(&[command::TELEMETRY, sub::ENDPOINT, NOWHERE]);
+        left_by_0_6(&m);
+        assert_eq!(m.run_with(args, "{}", &[]).code, 0);
+        assert!(!m.telemetry_dir().exists(), "after dfw {args:?}");
+    }
+
+    // Straight to "on", also where a switch keeps the session off meanwhile.
+    for switch in [None, Some(("DO_NOT_TRACK", "1"))] {
+        let m = Machine::new("then-on");
+        m.ok(&[command::TELEMETRY, sub::ENDPOINT, NOWHERE]);
+        left_by_0_6(&m);
+        m.run_with(&[command::TELEMETRY, sub::ON], "", switch.as_slice());
+        assert_eq!(m.shown(), Vec::<Value>::new(), "{switch:?}");
+        assert!(!m.telemetry_dir().join(telemetry_file::ID).exists());
+    }
+
+    let m = Machine::new("said-on");
+    m.turn_on(NOWHERE);
+    left_by_0_6(&m);
+    m.ok(&[command::VERSION]);
+    assert_eq!(m.shown().len(), 2, "the old event and the new one");
+    let id = fs::read_to_string(m.telemetry_dir().join(telemetry_file::ID)).unwrap();
+    assert_eq!(id, OLD_ID);
 }
 
 /// The command returns before the POST completes: the collector answers after two seconds.

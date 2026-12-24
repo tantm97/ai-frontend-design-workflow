@@ -141,13 +141,14 @@ Mapping, data flow and limits: `core/workflow/references/penpot.md` and the job 
 
 ## Telemetry and privacy
 
-dfw can send anonymous usage counts to help decide what to improve. It is off unless the binary knows a collector address.
+dfw can send anonymous usage counts to help decide what to improve. It is off in every build until you run `dfw telemetry on`.
 
-- **Off without an address.** A binary you build yourself, and any fork, has no address and sends nothing (`dfw telemetry status` says so). Release binaries may carry an address: the release workflow compiles it in from the repository's build secrets (`DFW_OTLP_ENDPOINT`, `DFW_OTLP_HEADERS`), so the address is not in the source.
+- **Off until you turn it on.** Until then dfw records nothing, writes nothing and sends nothing. `dfw telemetry on` prints what is sent and turns it on for your user on this machine; it needs a collector address. A binary you build yourself, and any fork, has none (`dfw telemetry status` says so); release binaries may carry one: the release workflow compiles it in from the repository's build secrets (`DFW_OTLP_ENDPOINT`, `DFW_OTLP_HEADERS`), so the address is not in the source.
 - **What is sent:** a random install id, the dfw version, OS and CPU type, the host (Claude Code, Copilot...), command and hook names, a duration range, the exit code, the workflow mode and phase, approved gate ids, and check names with finding counts. Every text field is a name from a list built into the binary.
 - **Never sent:** project names, paths, file names or contents, comments, design tokens, URLs, usernames, environment variables.
-- **When:** with an address, the first command prints a notice on stderr and records nothing; later commands record. Hooks and the MCP server never print the notice, so they record nothing until a command has shown it. Events wait in `~/.config/dfw/telemetry/spool.jsonl` (at most 1 MB) and are sent at most once a minute, in the background, with a 3 second timeout.
-- **See and control it:** `dfw telemetry show` prints what is waiting to be sent; `dfw telemetry off` turns it off and deletes the install id; `DO_NOT_TRACK=1` or `DFW_TELEMETRY=off` turn it off for a session, and it is always off when `CI` is set. `dfw telemetry endpoint <url>` sends to your own collector instead.
+- **When:** after `dfw telemetry on`, each command and hook records. Events wait in `~/.config/dfw/telemetry/spool.jsonl` (at most 1 MB) and are sent at most once a minute, in the background, with a 3 second timeout.
+- **See and control it:** `dfw telemetry show` prints what is waiting to be sent; `dfw telemetry off` turns it off and deletes the install id; `DO_NOT_TRACK=1` or `DFW_TELEMETRY=off` turn it off for a session, and it is always off when `CI` is set. `dfw telemetry endpoint <url>` sends to your own collector instead (it does not turn telemetry on).
+- **If you used 0.6 or older:** a release build turned telemetry on by itself after a printed notice. From 0.7.0 that no longer counts: it is off, and the install id and the events still waiting are deleted unsent. If you ran `dfw telemetry on` yourself, it stays on.
 
 The Studio and the review proxy listen on 127.0.0.1 only, and no other part of dfw calls home. The downloads it makes are the ones listed above (the release binary, Chrome only when none is installed, axe-core, the Impeccable engine), each from a fixed host and verified before use.
 

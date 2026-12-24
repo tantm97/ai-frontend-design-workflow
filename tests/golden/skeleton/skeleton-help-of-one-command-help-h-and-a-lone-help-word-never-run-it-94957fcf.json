@@ -57,7 +57,7 @@
     },
     {
       "code": 0,
-      "stdout": "  dfw telemetry status|on|off|endpoint <url>|show [--raw]|flush   Anonymous usage counts (off unless a collector is set; nothing about your project)\n\nRun \"dfw help\" for every command.\n",
+      "stdout": "  dfw telemetry status|on|off|endpoint <url>|show [--raw]|flush   Anonymous usage counts (off until you run \"on\"; nothing about your project)\n\nRun \"dfw help\" for every command.\n",
       "stderr": "",
       "files": {}
     },
@@ -118,7 +118,7 @@
     {
       "code": 1,
       "stdout": "",
-      "stderr": "Unexpected word \"now\" for \"dfw telemetry\".\n  dfw telemetry status|on|off|endpoint <url>|show [--raw]|flush   Anonymous usage counts (off unless a collector is set; nothing about your project)\n\nRun \"dfw help\" for every command.\n",
+      "stderr": "Unexpected word \"now\" for \"dfw telemetry\".\n  dfw telemetry status|on|off|endpoint <url>|show [--raw]|flush   Anonymous usage counts (off until you run \"on\"; nothing about your project)\n\nRun \"dfw help\" for every command.\n",
       "files": {}
     },
     {

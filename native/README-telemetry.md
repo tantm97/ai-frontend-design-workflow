@@ -13,13 +13,15 @@ In this order (`telemetry::decide`):
    `false` is **off**; `true` is **on** when an address exists. A config file that cannot be read is **off**.
 3. No address (none compiled in, none set with `dfw telemetry endpoint <url>`): **off**. This is every
    local build and every fork.
-4. An address and no setting: the first command prints the notice on stderr and records nothing; from
-   the next command on it is **on**. A hook and the MCP server never print the notice (the user would
-   not see their stderr), so they record nothing until a command has printed it.
+4. An address and no setting: **off**, in every build, until the user runs `dfw telemetry on`. Nothing is
+   printed, recorded or written. `dfw telemetry on` prints what is sent and what never is
+   (`telemetry::TERMS`).
 
-Step 4 is the open question of the design (opt-out or opt-in). It is one constant:
-`telemetry::DEFAULT_ON_WITH_ADDRESS` in `src/telemetry/mod.rs`. `true` (today) is opt-out with the
-notice; `false` makes step 4 "off until `dfw telemetry on`".
+Until 0.6 a release build with an address turned itself on after a notice on stderr. For a user who
+had it on that way (no `telemetry.enabled` in the config) it is off from 0.7.0, and the first
+command or hook deletes the telemetry folder: the old install id and the events that were waiting are not
+sent, also when the user turns telemetry on later (`telemetry::forget_without_consent`). A user who
+ran `dfw telemetry on` keeps it on, with the same id; `off` stays off.
 
 An address the user sets wins over the compiled one, and the compiled headers are sent only to the
 compiled address.
@@ -48,9 +50,9 @@ event is cut to whole seconds.
 ## Files
 
 All under `<dfw home>/telemetry/` (`~/.config/dfw/telemetry/`): `spool.jsonl` (events waiting, at most
-1 MB, the oldest half is dropped when it is full), `id`, `notice` (the notice was printed),
-`last-flush` (its modification time), and the lock folders `.lock` and `.flushing`. A build without an
-address never creates the folder.
+1 MB, the oldest half is dropped when it is full), `id`,
+`last-flush` (its modification time), and the lock folders `.lock` and `.flushing`. The folder does not
+exist before `dfw telemetry on`.
 
 ## Sending
 
