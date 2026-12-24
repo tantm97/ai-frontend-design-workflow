@@ -5,6 +5,8 @@ pub mod encoding;
 pub mod error;
 #[cfg(test)]
 pub mod fixture;
+#[cfg(test)]
+pub mod growth;
 pub mod host;
 pub mod http;
 pub mod js;

@@ -1020,6 +1020,7 @@ mod tests {
         ADDED_APP_FILE, APP_COMPONENT, APP_FILE, APP_MODULE, ELSEWHERE_FILE, HANDOFF_NOTE,
         HTML_FILE, NOTES_FILE, OTHER_HTML_FILE, SIBLING_FILE,
     };
+    use crate::core::growth::assert_linear;
     use crate::core::host::normalize_hook_input;
     #[cfg(unix)]
     use crate::core::paths::real_path;
@@ -2293,7 +2294,8 @@ EOF"#,
         );
     }
 
-    /// Deciding has a bound too: concrete paths are capped, so huge commands end quickly.
+    /// Deciding has a bound too: concrete paths are capped, so the time of a huge command grows
+    /// with its length and no faster (`core::growth`).
     #[test]
     fn deciding_huge_commands_is_bounded() {
         let root = shell_project("shell-huge");
@@ -2302,25 +2304,24 @@ EOF"#,
             .map(|i| format!("d{i}"))
             .collect::<Vec<_>>()
             .join(",");
-        let cases = [
-            format!(r#"cp {}{{{dests}}}/"#, "a ".repeat((MB - 300) / 2)),
-            format!(r#"rm {}"#, "/usr/bin/* ".repeat(MB / 11)),
-            format!(r#"cp {}src/"#, "a ".repeat(MB / 2 - 10)),
-            format!(r#"touch {}"#, "{a,b}".repeat(MB / 5 - 2)),
-        ];
-        for cmd in &cases {
-            let started = std::time::Instant::now();
+        let decide = |cmd: &str| {
             let reading = crate::workflow::shell::read(cmd, HOME);
             let paths = ShellPaths::new(&root, &reading);
             let _ = shell_global_refusal(&reading, &paths);
             let _ = shell_refusal(&root, &implementing(), &defaults(), &reading, &paths, TOOLS)
                 .unwrap();
             assert!(paths.paths.len() <= MAX_TARGETS);
-            assert!(
-                started.elapsed().as_millis() < 2000,
-                "{:?}",
-                started.elapsed()
-            );
+        };
+        let into_many = format!("{{{dests}}}/");
+        for (program, part, end) in [
+            ("cp", "a ", into_many.as_str()),
+            ("rm", "/usr/bin/* ", ""),
+            ("cp", "a ", "src/"),
+            ("touch", "{a,b}", ""),
+        ] {
+            let command = |n| format!("{program} {}{end}", part.repeat(n));
+            let full = (MB - 300) / part.len(); // 300: room for the start and the end
+            assert_linear(&format!("{program} {part}"), full, command, decide);
         }
     }
 
