@@ -4,6 +4,7 @@
 use super::*;
 use crate::core::fixture::ITEMS_PAGE;
 use crate::core::paths::rel;
+use crate::core::util::list_files;
 use crate::core::util::{iso_from_millis, to_json_compact};
 use crate::penpot::export::tests::{draft, fixture_export_at, project, with_export};
 use crate::penpot::wire;

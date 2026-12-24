@@ -38,7 +38,7 @@ use crate::core::js;
 use crate::core::js::regex::{blank_css_comments, js_re, js_regex};
 use crate::core::level::{finding, Level};
 use crate::core::paths::{self, project_paths, resolve, to_posix};
-use crate::core::util::{list_files, read_json};
+use crate::core::util::{design_files, list_files, read_json};
 use crate::design::manifest::{key as manifest_key, Manifest};
 
 /// The rule ids of the findings a test names, as the lint reports them.
@@ -762,7 +762,7 @@ fn is_token_file(rel: &str) -> bool {
 /// path itself otherwise.
 fn lint_targets(root: &Path, files: Option<&[String]>) -> Result<Vec<String>, DfwError> {
     let Some(files) = files else {
-        let all = list_files(&project_paths(root).design, &[paths::file::APPROVED])?;
+        let all = design_files(&project_paths(root).design)?;
         return Ok(all.into_iter().map(|r| paths::rel::design(&r)).collect());
     };
     let mut targets = Vec::new();
@@ -791,7 +791,7 @@ pub fn lint_design(root: &Path, files: Option<&[String]>) -> Result<Vec<Value>, 
     }
     let lib = load_components(root)?;
     for rel in &targets {
-        if paths::rel::under(paths::rel::APPROVED, rel) {
+        if !paths::is_content_or_elsewhere(rel) {
             continue;
         }
         let abs = root.join(rel);

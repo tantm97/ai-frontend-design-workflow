@@ -25,7 +25,9 @@ pub use self::report::{check_exit_code, format_report};
 use crate::core::config::{checks_flag, checks_timeout_ms, env_map, key as config_key};
 use crate::core::error::DfwError;
 use crate::core::js;
-use crate::core::paths::{canonicalize, file, project_paths, rel, resolve, to_posix};
+use crate::core::paths::{
+    canonicalize, is_content_or_elsewhere, project_paths, rel, resolve, to_posix,
+};
 use crate::core::process::{node_executable, plan_for, run_timed, Ran, Spawn};
 use crate::core::util::read_json;
 use crate::design::compose::{
@@ -659,7 +661,7 @@ fn project_rel(root: &Path, target: &str) -> String {
 /// `listDesignUi`: every UI file under design/, without the approved snapshots, the handoff
 /// and the component masters.
 fn list_design_ui(root: &Path) -> Result<Vec<String>, DfwError> {
-    fn walk(abs: &Path, rel: &str, out: &mut Vec<String>) -> Result<(), DfwError> {
+    fn walk(abs: &Path, dir: &str, out: &mut Vec<String>) -> Result<(), DfwError> {
         // Node lists a directory sorted by bytes.
         let mut entries: Vec<(String, bool)> = Vec::new();
         for entry in fs::read_dir(abs)? {
@@ -669,12 +671,9 @@ fn list_design_ui(root: &Path) -> Result<Vec<String>, DfwError> {
         }
         entries.sort_by(|a, b| a.0.as_bytes().cmp(b.0.as_bytes()));
         for (name, is_dir) in entries {
-            let r = format!("{rel}/{name}");
+            let r = rel::join(dir, &name);
             if is_dir {
-                let skipped = name == file::APPROVED
-                    || name == file::HANDOFF
-                    || (name == "components" && rel.ends_with("/system"));
-                if !skipped {
+                if r != rel::COMPONENTS && is_content_or_elsewhere(&r) {
                     walk(&abs.join(&name), &r, out)?;
                 }
             } else if UI_EXT.contains(&extname(&name)) {

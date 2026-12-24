@@ -9,7 +9,8 @@ use crate::core::error::DfwError;
 use crate::core::js;
 use crate::core::paths::{file, project_paths, rel, resolve, ProjectPaths};
 use crate::core::util::{
-    copy_dir, ensure_inside, list_files, now_iso, read_json, sha256, write_json_inside,
+    copy_files, design_files, ensure_inside, list_files, now_iso, read_json, sha256,
+    write_json_inside,
 };
 
 use super::decisions::{field as decision, record_change, topic, Change};
@@ -35,8 +36,6 @@ pub mod field {
     pub const SHA256: &str = "sha256";
 }
 
-const EXCLUDE: [&str; 2] = [file::APPROVED, file::HANDOFF];
-
 /// Canonical product/design documents live at the project root because Impeccable and Hallmark
 /// read them there; they are frozen with the design.
 pub const ROOT_DOCS: [&str; 2] = [rel::PRODUCT_DOC, rel::DESIGN_DOC];
@@ -60,7 +59,7 @@ pub struct DesignHash {
 pub fn hash_design(root: &Path) -> Result<DesignHash, DfwError> {
     let design_dir = project_paths(root).design;
     let mut files = Vec::new();
-    for rel in list_files(&design_dir, &EXCLUDE)? {
+    for rel in design_files(&design_dir)? {
         let sha256 = sha256(fs::read(design_dir.join(&rel))?);
         files.push(HashedFile { path: rel, sha256 });
     }
@@ -125,7 +124,7 @@ pub fn freeze_design(root: &Path, state: &mut Value, note: Option<Value>) -> Res
     let DesignHash { files, hash } = hash_design(root)?;
     // The snapshot is new: `design/approved` linked out of the project must not receive it.
     ensure_inside(root, &dest)?;
-    copy_dir(&p.design, &dest, &EXCLUDE)?;
+    copy_files(&p.design, &dest, &design_files(&p.design)?)?;
     for doc in ROOT_DOCS {
         let abs = root.join(doc);
         if abs.exists() {

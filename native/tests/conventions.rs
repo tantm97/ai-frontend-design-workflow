@@ -1543,6 +1543,37 @@ fn real_paths_are_compared_in_core_paths() {
     );
 }
 
+/// What in `design/` is no content has one home (`design-files.md`): `NOT_CONTENT` of
+/// core/paths/layout.rs, asked through `is_content` and `design_files`. Refused: product code
+/// that names one of its folders itself, outside the paths, the default config and the write gate.
+#[test]
+fn what_is_no_design_content_has_one_home() {
+    let homes = [
+        "src/core/paths.rs",
+        "src/core/config.rs",
+        "src/workflow/gates.rs",
+    ];
+    let mut found = Vec::new();
+    for (rel, lines) in product_sources(&homes) {
+        if rel.starts_with("src/core/paths/") {
+            continue;
+        }
+        for (i, line) in lines.iter().enumerate() {
+            if ["file::APPROVED", "file::HANDOFF"]
+                .iter()
+                .any(|name| line.contains(name))
+            {
+                found.push(format!("{rel}:{}: {}", i + 1, line.trim()));
+            }
+        }
+    }
+    assert!(
+        found.is_empty(),
+        "a folder that is no design content named by hand; use is_content or design_files:\n{}",
+        found.join("\n")
+    );
+}
+
 /// A file named after an id is built by the `*_file(&SafeName)` helper of its folder, so the id
 /// matched its whole pattern first (`security-privacy.md` S3). Refused: a `format!` that ends a
 /// name with `.json`, `.html` or `.svg` (or `.{}` with `file::JSON_EXT`) outside those helpers.

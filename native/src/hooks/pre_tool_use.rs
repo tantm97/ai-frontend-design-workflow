@@ -12,7 +12,7 @@ use crate::core::error::DfwError;
 use crate::core::host::{file_tools, mode, tool, HookInput, HookResult, Host};
 use crate::core::js;
 use crate::core::paths::{
-    file, find_project_root, home_dir, project_dir_from_env, project_paths, rel, resolve,
+    find_project_root, home_dir, is_content, project_dir_from_env, project_paths, resolve,
 };
 use crate::core::presence::key as presence;
 use crate::core::util::{now_iso, write_json_inside};
@@ -254,7 +254,7 @@ pub fn note_presence(
     let p = project_paths(root);
     let rel = relative(&resolve(&p.design), &resolve(abs_file));
     // "..x.html" is a design file; only ".." and "../..." are outside.
-    if rel == ".." || rel.starts_with("../") || rel::under(file::APPROVED, &rel) {
+    if rel == ".." || rel.starts_with("../") || !is_content(&rel) {
         return Ok(None);
     }
     let first_edit = tool_input
@@ -288,6 +288,7 @@ pub fn note_presence(
 mod tests {
     use super::*;
     use crate::core::fixture::{APP_MODULE, DEMO_PAGE};
+    use crate::core::paths::{file, rel};
     use crate::core::util::test_dir;
 
     /// presence: the hook names the element the agent is about to edit

@@ -14,7 +14,7 @@ use crate::core::config::load_config;
 use crate::core::config::{checks_max_findings, checks_on_edit, checks_timeout_ms, OnEdit};
 use crate::core::error::DfwError;
 use crate::core::host::{HookInput, HookResult, Host};
-use crate::core::paths::{rel, resolve};
+use crate::core::paths::{is_content_or_elsewhere, rel, resolve};
 use crate::design::compose::build_system;
 use crate::design::tokens::build_tokens;
 use crate::tools::check::{extname, format_report, run_checks, CheckOptions, UI_EXT};
@@ -37,11 +37,12 @@ fn design_json(rel: &str, dir: &str) -> bool {
 }
 
 /// Whether the checks look at a project-relative file: a UI file or design JSON, inside the
-/// project (only ".." and "../x" are outside: "..x.html" is a file in it), not in a snapshot.
+/// project (only ".." and "../x" are outside: "..x.html" is a file in it), and
+/// content of the design when it lies in `design/`.
 fn is_checked(rel: &str) -> bool {
     rel != ".."
         && !rel.starts_with("../")
-        && !rel::under(rel::APPROVED, rel)
+        && is_content_or_elsewhere(rel)
         && (UI_EXT.contains(&extname(rel)) || design_json(rel, ""))
 }
 

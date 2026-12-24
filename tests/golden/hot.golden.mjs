@@ -1407,7 +1407,7 @@ describe('hot: hooks', { skip: skipReason() }, () => {
     assert.equal(note({}, 'design/screens/new/b.html').file, 'screens/new/b.html');
     // No note for files outside design/, snapshots, or a paused workflow.
     assert.equal(note({}, '.dfw/notes.md'), null);
-    assert.equal(note({}, 'design/handoff/v1.md', { state: FROZEN }).file, 'handoff/v1.md');
+    assert.equal(note({}, 'design/handoff/v1.md', { state: FROZEN }), null, 'no design content');
     assert.equal(note(edits[0], file, { state: STATES.paused }), null);
     assert.equal(note({}, 'src/a.ts'), null);
   });

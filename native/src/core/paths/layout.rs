@@ -31,6 +31,10 @@ pub mod file {
     pub const HANDOFF: &str = "handoff";
     /// The hashes of a snapshot's files.
     pub const APPROVAL_LOCK: &str = "approval.lock.json";
+    /// The history of the approvals, in [`DESIGN`].
+    pub const CHANGELOG: &str = "CHANGELOG.md";
+    /// Kept for a later version: no design content, so its arrival changes no hash.
+    pub const TRACKING: &str = "tracking.json";
 
     /// The workflow folder.
     pub const DFW: &str = ".dfw";
@@ -123,6 +127,33 @@ pub mod in_design {
     pub const TOKENS_CSS: &str = "tokens/tokens.css";
     pub const TOKENS_JSON: &str = "tokens/tokens.json";
     pub const BASE_CSS: &str = "styles/base.css";
+}
+
+/// What lies in `design/` and is not design content, by the first part of its path: what dfw
+/// writes about the design. Its one home (`design-files.md`): the hash of an approval, the
+/// checks, the Studio and the hooks ask [`is_content`].
+pub const NOT_CONTENT: [&str; 5] = [
+    file::APPROVED,
+    file::HANDOFF,
+    file::APPROVAL_LOCK,
+    file::CHANGELOG,
+    file::TRACKING,
+];
+
+/// Files an operating system drops into any folder.
+pub const OS_FILES: [&str; 3] = [".DS_Store", "Thumbs.db", "desktop.ini"];
+
+/// Whether `rel`, a path relative to `design/` with `/`, belongs to the design's content.
+pub fn is_content(rel: &str) -> bool {
+    let first = rel.split('/').next().unwrap_or_default();
+    let name = rel.rsplit('/').next().unwrap_or_default();
+    !NOT_CONTENT.contains(&first) && !OS_FILES.contains(&name)
+}
+
+/// [`is_content`] for a project-relative path: `false` only for a file of `design/` that is no
+/// content of it.
+pub fn is_content_or_elsewhere(rel: &str) -> bool {
+    rel::inside(rel::DESIGN, rel).is_none_or(is_content)
 }
 
 /// Project paths relative to the project root, with `/` as messages, output and

@@ -21,7 +21,10 @@ use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 
 use super::error::DfwError;
-use super::paths::{env_nonempty, inside, manifest_path, plugin_root, to_posix, Place, SafeName};
+use super::paths::{
+    env_nonempty, inside, is_content, manifest_path, plugin_root, to_posix, Place, SafeName,
+    NOT_CONTENT,
+};
 use super::word::command;
 
 /// Name of the marketplace the plugins are published in.
@@ -537,6 +540,14 @@ pub fn list_files(dir: &Path, exclude: &[&str]) -> Result<Vec<String>, DfwError>
     Ok(out)
 }
 
+/// The files of the design folder `design` that are its content ([`is_content`]), as
+/// [`list_files`] gives them.
+pub fn design_files(design: &Path) -> Result<Vec<String>, DfwError> {
+    let mut files = list_files(design, &NOT_CONTENT)?;
+    files.retain(|rel| is_content(rel));
+    Ok(files)
+}
+
 fn walk(abs: &Path, rel: &str, exclude: &[&str], out: &mut Vec<String>) -> Result<(), DfwError> {
     for entry in fs::read_dir(abs)? {
         let entry = entry?;
@@ -562,15 +573,21 @@ fn walk(abs: &Path, rel: &str, exclude: &[&str], out: &mut Vec<String>) -> Resul
     Ok(())
 }
 
-/// `copyDir(src, dest, { exclude })`: copies the files [`list_files`] returns, with their mode.
+/// Copies the files [`list_files`] returns, with their mode, for a test's folder.
+#[cfg(test)]
 pub fn copy_dir(src: &Path, dest: &Path, exclude: &[&str]) -> Result<(), DfwError> {
-    for rel in list_files(src, exclude)? {
-        let to = dest.join(&rel);
+    copy_files(src, dest, &list_files(src, exclude)?)
+}
+
+/// Copies the files `rels` of the folder `src` into `dest`, with their mode.
+pub fn copy_files(src: &Path, dest: &Path, rels: &[String]) -> Result<(), DfwError> {
+    for rel in rels {
+        let to = dest.join(rel);
         if let Some(dir) = to.parent() {
             fs::create_dir_all(dir)?;
         }
         // fs::copy carries the permission bits, as copyFileSync + chmodSync did.
-        fs::copy(src.join(&rel), &to)?;
+        fs::copy(src.join(rel), &to)?;
     }
     Ok(())
 }
