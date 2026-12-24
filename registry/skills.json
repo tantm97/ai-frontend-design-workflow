@@ -25,7 +25,7 @@
           "dest": "core/workflow/references/web-interface-guidelines.md",
           "title": "Web Interface Guidelines (Vercel Labs): Interactions",
           "sections": ["Interactions"],
-          "usage": "How dfw uses this list: during concepts, review and implement, check screens against these Interactions rules (keyboard, targets, forms, state, feedback, touch, autofocus); they apply to static HTML designs. The rest of the list: `references/web-interface-guidelines-visual.md` (animation, layout, content, theming, design; design phases) and `references/web-interface-guidelines-performance.md` (performance and hydration; only after G3). dfw lint already enforces the mechanical rules (transition: all, outline removal, three dots instead of the ellipsis character, form text under 16px, emoji icons); axe (dfw check) covers names, contrast and targets in the rendered page. When a rule conflicts with the approved design system or a recorded decision, the decision wins; say so once."
+          "usage": "How dfw uses this list: during concepts, review and verify, check screens against these Interactions rules (keyboard, targets, forms, state, feedback, touch, autofocus); they apply to static HTML designs. The rest of the list: `references/web-interface-guidelines-visual.md` (animation, layout, content, theming, design; design phases) and `references/web-interface-guidelines-performance.md` (performance and hydration; the verify phase). dfw lint already enforces the mechanical rules (transition: all, outline removal, three dots instead of the ellipsis character, form text under 16px, emoji icons); axe (dfw check) covers names, contrast and targets in the rendered page. When a rule conflicts with the approved design system or a recorded decision, the decision wins; say so once."
         },
         {
           "dest": "core/workflow/references/web-interface-guidelines-visual.md",
@@ -37,7 +37,7 @@
           "dest": "core/workflow/references/web-interface-guidelines-performance.md",
           "title": "Web Interface Guidelines (Vercel Labs): Performance and Hydration",
           "sections": ["Performance", "Hydration"],
-          "usage": "How dfw uses this list: only after G3, during implement and verify, check the implementation against these sections; they do not apply to the static HTML designs. When a rule conflicts with the approved stack or a recorded decision, the decision wins; say so once."
+          "usage": "How dfw uses this list: in the verify phase, check the app against these sections; they do not apply to the static HTML designs. When a rule conflicts with the recorded stack or a recorded decision, the decision wins; say so once."
         }
       ]
     }
@@ -118,7 +118,7 @@
       "license": "MIT",
       "author": "Emil Kowalski",
       "homepage": "https://github.com/emilkowalski/skills",
-      "role": "Motion craft and motion review; library picks at the stack gate",
+      "role": "Motion craft and motion review; library picks when the user asks for one",
       "description": "Emil Kowalski's design engineering skills used by dfw: animate, review-animations, pick-ui-library.",
       "include": [
         { "from": "skills/animate", "to": "skills/animate" },

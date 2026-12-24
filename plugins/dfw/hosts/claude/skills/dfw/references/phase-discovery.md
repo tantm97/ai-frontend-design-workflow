@@ -8,7 +8,7 @@ Skills: lead `ux-research:user-research` (planning questions, research methods).
 
 1. **Collect inputs.** Read everything the user supplied: documents, screenshots, logos, icons, brand colors, references, links. Copy brand assets into `design/assets/` (keep original names; never alter logos). For screenshots of an existing product, note what works and what fails.
 2. **Existing codebase (existing-project / ui-refinement):**
-   - `dfw stack detect --write` (draft for G3; do not approve yet).
+   - `dfw stack detect --write`, then read `.dfw/stack.json` and correct what it got wrong with `dfw stack set`. It is information for the handoff; nothing approves it.
    - Inspect routes/pages, shared components, styling approach, existing tokens/theme, icon set, i18n, accessibility state. Summarize in PRODUCT.md "Platforms and constraints" and DESIGN.md (current state).
    - If the UI runs locally, capture it: `dfw shoot --url http://localhost:<port>/<route>`, and seed its current tokens with `dfw tokens extract --url http://localhost:<port>/<route>` (a starting point for the design system, not the design system) (uses the installed Chrome/Edge; if `dfw doctor` finds none, ask before `dfw setup --browser`, a one-time download; on Linux without glibc, such as Alpine, `dfw doctor` names the system Chromium to install instead).
 3. **Fill PRODUCT.md** (template sections): summary, roles with goals and tasks, core workflows (trigger, steps, success, failure), business rules, data shapes and extremes, platforms, brand inputs, success metrics.

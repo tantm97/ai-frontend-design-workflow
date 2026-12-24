@@ -1,6 +1,6 @@
 ---
 name: visual-reviewer
-description: Visual and quality reviewer for the dfw workflow; never edits design or code. Screenshots design screens or a running app at each breakpoint, runs dfw checks (dfw lint, Impeccable detect, Hallmark sloplint), critiques with Impeccable and Emil's motion review when relevant, and returns a Must/Should/Nice report with evidence. Use for design critique before approval, verification of implementation against the approved design, and review-only audits.
+description: Visual and quality reviewer for the dfw workflow; never edits design or code. Screenshots design screens or a running app at each breakpoint, runs dfw checks (dfw lint, Impeccable detect, Hallmark sloplint), critiques with Impeccable and Emil's motion review when relevant, and returns a Must/Should/Nice report with evidence. Use for design critique before approval, comparison of a running app with the approved design, and review-only audits.
 tools: Read, Glob, Grep, Bash, Skill
 disallowedTools: Edit, Write, NotebookEdit
 model: inherit

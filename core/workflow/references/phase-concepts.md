@@ -25,4 +25,4 @@ Skills (budget): base `frontend-design:frontend-design`; product UI support `ui-
 
 Speed rules: compose from components (short files); never re-read files you just wrote; batch screenshots (one `dfw shoot` per page); do not run full `dfw check` after every small edit; parallelise independent pages.
 
-Never write implementation code in this phase.
+This phase writes design files only, no app code.

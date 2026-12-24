@@ -1,7 +1,7 @@
 {
   "name": "dfw",
   "version": "0.6.12",
-  "description": "Design-first frontend workflow: discovery, direction, framework-neutral HTML/CSS concepts in a local studio with click-to-comment review, design and technology approval gates, implementation and verification. Orchestrates vendored design skills from dfw-marketplace.",
+  "description": "Design-first frontend workflow: discovery, direction, framework-neutral HTML/CSS concepts in a local studio with click-to-comment review, approval gates, a frozen design with a handoff, and a check of the app against it. Orchestrates vendored design skills from dfw-marketplace.",
   "author": {
     "name": "tantm97",
     "url": "https://github.com/tantm97"
