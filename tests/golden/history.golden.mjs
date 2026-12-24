@@ -469,4 +469,73 @@ describe('history: approve', { skip: skipReason() }, () => {
     assert.equal(handoff.code, 0, handoff.stderr);
     assert.ok(!(LOG in handoff.files));
   });
+
+  test('a project of 0.6 goes on: approved, with a draft, with an older state, approved again by 0.6', () => {
+    /** Approved as v1, then changed and approved as v2, both by 0.6. */
+    const two = (root) => {
+      dfw(root, 'build');
+      copyDesign(root, 'v1');
+      edit(root);
+      copyDesign(root, 'v2');
+    };
+    const works = (setup, version) => {
+      for (const [args, says] of [
+        [['status'], /design approved/],
+        [['verify-snapshot'], new RegExp(`Design ${version} matches its lock`)],
+        [['handoff'], new RegExp(`Wrote design/handoff/${version}\\.md`)],
+        [REOPEN, /phase=concepts/],
+      ]) {
+        const r = same(args, { state: draft, setup });
+        assert.equal(r.code, 0, `${args[0]}: ${r.stderr}`);
+        assert.match(r.stdout, says);
+        assert.ok(!Object.keys(r.files).some((f) => f.startsWith('design/approved/')), 'the copies stay as they are');
+      }
+      const check = same(['check', '--json'], { state: draft, setup });
+      const compared = JSON.parse(check.stdout).results.find((r) => r.tool === 'dfw-approved-design');
+      assert.deepEqual(compared.findings, []);
+    };
+    works(two, 'v2');
+    approves([two, reopen], 'v3', (r) => {
+      assert.deepEqual(lockOf(r).changes, { since: 'v2', added: [], changed: [], removed: [] });
+      assert.deepEqual(headings(r.files[LOG]), ['## v2 reopened', '## v3 approved']);
+    });
+    // A draft of v2 whose v1 is a copy: v2 is not the first approval.
+    const draftOfTwo = (root) => {
+      dfw(root, 'build');
+      copyDesign(root, 'v1');
+      const s = JSON.parse(read(root, '.dfw/state.json'));
+      s.design = { ...s.design, version: 2, status: 'draft', locked: false };
+      write(root, '.dfw/state.json', JSON.stringify(s));
+      edit(root);
+    };
+    approves([draftOfTwo], 'v2', (r) => {
+      assert.deepEqual(lockOf(r).changes, { since: 'v1', added: [], changed: ['screens/items/a.html'], removed: [] });
+      assert.match(r.files[LOG], /changed since v1/);
+    });
+    // The state came back older than the copies.
+    const older = (root) => {
+      draftOfTwo(root);
+      const before = read(root, '.dfw/state.json');
+      copyDesign(root, 'v2');
+      edit(root);
+      copyDesign(root, 'v3');
+      write(root, '.dfw/state.json', before);
+    };
+    approves([older, edit], 'v4');
+    approves([older], 'v3', (r) => assert.match(r.stdout, /was made before and not recorded/));
+    // Somebody approved with 0.6 after the first lock was written.
+    const mixed = (root) => {
+      commitAll(root);
+      approve(root);
+      commitAll(root);
+      const lock = read(root, LOCK);
+      reopen(root);
+      edit(root);
+      copyDesign(root, 'v2');
+      write(root, LOCK, lock);
+      commitAll(root);
+    };
+    works(mixed, 'v2');
+    approves([mixed, reopen, edit], 'v3', (r) => assert.equal(lockOf(r).changes.since, 'v2'));
+  });
 });
