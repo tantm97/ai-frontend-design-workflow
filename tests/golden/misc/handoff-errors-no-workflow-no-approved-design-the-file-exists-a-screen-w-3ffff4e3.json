@@ -22,7 +22,13 @@
     {
       "code": 1,
       "stdout": "",
-      "stderr": "design/approved/v1/design.json: screen \"x\" has no \"variants\" list. The snapshot is frozen: run \"dfw verify-snapshot v1\", and if it was edited restore it from version control.\n",
+      "stderr": "design/design.json: screen \"x\" has no \"variants\" list. The design was approved like that: run \"dfw reopen --reason <why>\" and repair the file.\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "Design v1 is not as it was approved, so no handoff can be made of it:\nmodified: system/components/button.html\nRestore the approved files from git, or, if the user wants the change, run \"dfw reopen --reason <why>\".\n",
       "files": {}
     }
   ]

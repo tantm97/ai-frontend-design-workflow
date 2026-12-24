@@ -12,13 +12,14 @@ use crate::core::config::key::breakpoint;
 use crate::core::config::load_config;
 use crate::core::error::DfwError;
 use crate::core::js;
-use crate::core::paths::{file, in_design, project_paths, rel};
+use crate::core::paths::{in_design, project_paths, rel};
 use crate::core::util::{get_path, list_files, read_json, write_atomic_inside};
 use crate::design::manifest::key;
 use crate::review::comments::all_comments;
 use crate::review::status::{self, field as comment, Status};
 use crate::workflow::gates::relative;
 use crate::workflow::lock::snapshot_dir;
+use crate::workflow::lock::{approved_differences, short_hash};
 use crate::workflow::stack::{field as stack_key, framework_name, guide, name_of};
 use crate::workflow::state::{current_approval, field, require_state};
 
@@ -97,7 +98,7 @@ fn or_text(lines: Vec<String>, fallback: &str) -> String {
 }
 
 /// The table rows of the screens: each with its approved, else recommended, else first variant.
-fn screen_rows(m: &Value, version: &str) -> Result<Vec<String>, DfwError> {
+fn screen_rows(m: &Value) -> Result<Vec<String>, DfwError> {
     let mut screens = Vec::new();
     for s in items(m.get(key::SCREENS), "m.screens")? {
         let variants = s
@@ -105,8 +106,8 @@ fn screen_rows(m: &Value, version: &str) -> Result<Vec<String>, DfwError> {
             .and_then(Value::as_array)
             .ok_or_else(|| {
                 DfwError::new(format!(
-                    "{}: screen \"{}\" has no \"variants\" list. The snapshot is frozen: run \"dfw verify-snapshot {version}\", and if it was edited restore it from version control.",
-                    rel::join(&rel::approved(version), file::MANIFEST),
+                    "{}: screen \"{}\" has no \"variants\" list. The design was approved like that: run \"dfw reopen --reason <why>\" and repair the file.",
+                    rel::MANIFEST,
                     js::to_string(s.get(key::ID))
                 ))
             })?;
@@ -125,7 +126,7 @@ fn screen_rows(m: &Value, version: &str) -> Result<Vec<String>, DfwError> {
             js::to_string(s.get(key::ID)),
             text_or(s.get(key::TITLE), ""),
             js::to_string(chosen.and_then(|c| c.get(key::ID))),
-            rel::approved(version),
+            rel::DESIGN,
             js::to_string(chosen.and_then(|c| c.get(key::FILE))),
             text_or(s.get(key::ROUTE), "TBD"),
         ));
@@ -213,6 +214,19 @@ fn renew_stack(root: &Path, file: &Path, stack: &Value) -> Result<String, DfwErr
     ))
 }
 
+/// Refuse a design that is not the approved one any more.
+fn refuse_changed(root: &Path, state: &Value, version: &str) -> Result<(), DfwError> {
+    let found = approved_differences(root, state)?.unwrap_or_default();
+    if found.is_empty() {
+        return Ok(());
+    }
+    let lines: Vec<String> = found.iter().map(ToString::to_string).collect();
+    Err(DfwError::new(format!(
+        "Design {version} is not as it was approved, so no handoff can be made of it:\n{}\nRestore the approved files from git, or, if the user wants the change, run \"dfw reopen --reason <why>\".",
+        lines.join("\n")
+    )))
+}
+
 /// `cmdHandoff(root)`: write the `design/handoff/<version>.md` skeleton of the approved design
 /// and return the line to print. One that is there gets its stack line renewed.
 pub fn write_handoff(root: &Path) -> Result<String, DfwError> {
@@ -226,16 +240,18 @@ pub fn write_handoff(root: &Path) -> Result<String, DfwError> {
     let version = js::to_string(appr.get(field::VERSION));
     // The state is the user's file: its version names folders and files only in the form
     // freeze writes (`v<number>`), never `../x`.
-    let dir = snapshot_dir(&p, &version).map_err(|_| {
+    snapshot_dir(&p, &version).map_err(|_| {
         DfwError::new(format!(
             "{}: the last design.approved entry has version \"{version}\", not a snapshot name (v1, v2, ...). Restore the file from version control, or set that version to the folder under {}/, and run the command again.",
             rel::STATE,
             rel::APPROVED
         ))
     })?;
-    let m = read_json(&dir.join(file::MANIFEST), Some(json!({})))?;
+    // The document names this version and lists the files of `design/`: they must be the same.
+    refuse_changed(root, &state, &version)?;
+    let m = read_json(&p.manifest, Some(json!({})))?;
     let stack = read_json(&p.stack, Some(Value::Null))?;
-    let tokens_css = dir.join(file::TOKENS).join(file::TOKENS_CSS);
+    let tokens_css = p.design.join(in_design::TOKENS_CSS);
     let tokens = if tokens_css.exists() {
         // `--[\w-]+(?=:)`: the colon cannot start another match, so counting it in is the same.
         let property =
@@ -246,7 +262,7 @@ pub fn write_handoff(root: &Path) -> Result<String, DfwError> {
     } else {
         0
     };
-    let comps: Vec<String> = list_files(&dir.join(file::COMPONENTS), &[])?
+    let comps: Vec<String> = list_files(&root.join(rel::COMPONENTS), &[])?
         .into_iter()
         .filter(|f| f.ends_with(".html"))
         .collect();
@@ -264,7 +280,7 @@ pub fn write_handoff(root: &Path) -> Result<String, DfwError> {
     }
     let tpl = crate::assets::template_text("handoff.md")?;
 
-    let screens = screen_rows(&m, &version)?;
+    let screens = screen_rows(&m)?;
     let stack_text = stack_line(&stack);
     let config;
     let breakpoints = match js::truthy_value(m.get(key::BREAKPOINTS)) {
@@ -286,12 +302,12 @@ pub fn write_handoff(root: &Path) -> Result<String, DfwError> {
         .collect();
     let components = comps
         .iter()
-        .map(|c| format!("- `{}/{}/{c}`", rel::approved(&version), file::COMPONENTS))
+        .map(|c| format!("- `{}/{c}`", rel::COMPONENTS))
         .collect();
     let tokens_text = if tokens > 0 {
         format!(
             "{tokens} CSS custom properties in `{}/{}` (source: `{}`, W3C DTCG).",
-            rel::approved(&version),
+            rel::DESIGN,
             in_design::TOKENS_CSS,
             in_design::TOKENS_JSON
         )
@@ -318,7 +334,10 @@ pub fn write_handoff(root: &Path) -> Result<String, DfwError> {
     let mut body = tpl;
     for (mark, value) in [
         ("{{version}}", version.clone()),
-        ("{{hash}}", js::to_string(appr.get(field::HASH))),
+        (
+            "{{hash}}",
+            short_hash(&js::to_string(appr.get(field::HASH))).to_string(),
+        ),
         ("{{product}}", text_or(product, "")),
         ("{{approvedAt}}", js::to_string(appr.get(field::AT))),
         ("{{stack}}", stack_text),

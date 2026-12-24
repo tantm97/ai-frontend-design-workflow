@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { run, assertSame, skipReason, nativeBinary, MINIMAL_STATE, REPO, suite, expected } from './harness.mjs';
 
 const test = suite('misc');
@@ -146,17 +147,32 @@ describe('handoff', { skip: skipReason() }, () => {
       gates: { ...MINIMAL_STATE.gates, G2: { at: '2026-01-01T00:00:00.000Z' } },
       ...over,
     });
-  const snapshot = (design) => (root) => {
-    write(root, 'design/approved/v1/design.json', design);
-    write(
-      root,
-      'design/approved/v1/tokens/tokens.css',
-      ':root {\n  --color-bg: #fff;\n  --space-1: 4px; --x:1;\n  color: var(--color-bg);\n}\n',
-    );
-    write(root, 'design/approved/v1/components/button.html', '<button></button>');
-    write(root, 'design/approved/v1/components/forms/input.html', '<input>');
-    write(root, 'design/approved/v1/components/notes.md', 'x');
-  };
+  /** A design of our own in place of the fixture's, and the lock that approves it as v1. */
+  const locked =
+    (manifest, after = () => {}) =>
+    (root) => {
+      fs.rmSync(path.join(root, 'design'), { recursive: true, force: true });
+      if (manifest) {
+        write(root, 'design/design.json', manifest);
+        write(root, 'design/tokens/tokens.css', ':root {\n  --color-bg: #fff;\n  --space-1: 4px; --x:1;\n  color: var(--color-bg);\n}\n');
+        write(root, 'design/system/components/button.html', '<button></button>');
+        write(root, 'design/system/components/forms/input.html', '<input>');
+        write(root, 'design/system/components/notes.md', 'x');
+      }
+      const sha256 = (data) => createHash('sha256').update(data).digest('hex');
+      const at = path.join(root, 'design');
+      const files = (fs.existsSync(at) ? fs.readdirSync(at, { recursive: true, withFileTypes: true }) : [])
+        .filter((f) => f.isFile())
+        .map((f) => path.join(f.parentPath, f.name))
+        .map((abs) => ({ path: path.relative(at, abs).split(path.sep).join('/'), sha256: sha256(fs.readFileSync(abs)) }))
+        .sort((a, b) => (a.path < b.path ? -1 : 1));
+      const hash = sha256(files.map((f) => `${f.sha256}  ${f.path}`).join('\n'));
+      write(root, 'design/approval.lock.json', { version: 'v1', hash, files });
+      const state = JSON.parse(fs.readFileSync(path.join(root, '.dfw/state.json'), 'utf8'));
+      state.design.approved[0].hash = hash;
+      write(root, '.dfw/state.json', state);
+      after(root);
+    };
   const design = {
     product: 'Shop $& Co',
     breakpoints: [
@@ -186,11 +202,11 @@ describe('handoff', { skip: skipReason() }, () => {
     ],
   };
 
-  test('writes design/handoff/<version>.md from the approved snapshot, the stack and resolved comments', () => {
+  test('writes design/handoff/<version>.md from the approved design, the stack and resolved comments', () => {
     const r = same(['handoff'], {
       state: approved({ gates: { ...MINIMAL_STATE.gates, G2: { at: 'x' } } }),
       setup: (root) => {
-        snapshot(design)(root);
+        locked(design)(root);
         write(root, '.dfw/stack.json', {
           framework: { name: 'Next.js (React)' },
           styling: [{ name: 'Tailwind CSS' }, 'plain css'],
@@ -217,9 +233,11 @@ describe('handoff', { skip: skipReason() }, () => {
       body,
       /Stack: Next\.js \(React\); styling: Tailwind CSS, plain css; UI libraries: none; guide: `stacks\/react\.md` in the dfw skill\n/,
     );
-    assert.match(body, /\| `cart` \| {2}\| `r` \(`design\/approved\/v1\/screens\/cart\/r\.html`\) \| TBD \|/);
+    assert.match(body, /\| `cart` \| {2}\| `r` \(`design\/screens\/cart\/r\.html`\) \| TBD \|/);
     assert.match(body, /\| `empty` \| {2}\| `undefined` /);
-    assert.match(body, /3 CSS custom properties/);
+    assert.match(body, /3 CSS custom properties in `design\/tokens\/tokens\.css`/);
+    assert.match(body, /\n- `design\/system\/components\/button\.html`\n- `design\/system\/components\/forms\/input\.html`\n/);
+    assert.match(body, /design: v1 in `design\/` \(sha256 starts with `[0-9a-f]{12}`, /);
     assert.match(body, /- fb_002: no note -> \n/);
     assert.equal(
       r.stdout,
@@ -228,7 +246,7 @@ describe('handoff', { skip: skipReason() }, () => {
   });
 
   test('without a stack, tokens, components, screens or comments: the fallbacks; breakpoints from the config', () => {
-    const r = same(['handoff'], { state: approved({ product: 'From state' }) });
+    const r = same(['handoff'], { state: approved({ product: 'From state' }), setup: locked() });
     const body = r.files['design/handoff/v1.md'];
     assert.match(body, /Stack: not recorded \("dfw stack set" records it\)/);
     assert.match(body, /No tokens found\./);
@@ -236,7 +254,7 @@ describe('handoff', { skip: skipReason() }, () => {
     assert.match(body, /^# Handoff: From state design v1\n/);
     // A stack of the wrong shape, as 0.6 took it: what can be read is shown.
     const old = { framework: 'Vue', styling: 'css', uiLibraries: [{}, 1, { name: 'Vuetify' }] };
-    const odd = same(['handoff'], { state: approved(), setup: (root) => write(root, '.dfw/stack.json', old) });
+    const odd = same(['handoff'], { state: approved(), setup: locked(undefined, (root) => write(root, '.dfw/stack.json', old)) });
     assert.match(odd.files['design/handoff/v1.md'], /Stack: Vue; styling: css; UI libraries: Vuetify; guide/);
   });
 
@@ -246,10 +264,10 @@ describe('handoff', { skip: skipReason() }, () => {
     const text = (stack, end = '\n') => ['# Handoff', `- Stack: ${stack}`, '- mine: - Stack: x', ''].join(end);
     const at = (stack, recorded, end) => ({
       state: approved({ phase: 'concepts' }),
-      setup: (root) => {
+      setup: locked(undefined, (root) => {
         write(root, FILE, text(stack, end));
         if (recorded) write(root, STACK, recorded);
-      },
+      }),
     });
     const vue = { framework: { name: 'Vue' } };
     const line = 'Vue; styling: TBD; UI libraries: none; guide: `stacks/vue.md` in the dfw skill';
@@ -284,10 +302,23 @@ describe('handoff', { skip: skipReason() }, () => {
   test('errors: no workflow, no approved design, the file exists, a screen without variants', () => {
     assert.equal(same(['handoff'], { state: null }).code, 1);
     assert.equal(same(['handoff']).code, 1);
-    const exists = same(['handoff'], { state: approved(), setup: (root) => write(root, 'design/handoff/v1.md', 'mine') });
+    const exists = same(['handoff'], {
+      state: approved(),
+      setup: locked(undefined, (root) => write(root, 'design/handoff/v1.md', 'mine')),
+    });
     assert.equal(exists.code, 1);
     assert.match(exists.stderr, /^design\/handoff\/v1\.md already exists; dfw writes only its stack line again/);
-    assert.equal(same(['handoff'], { state: approved(), setup: snapshot({ screens: [{ id: 'x' }] }) }, { stderr: false }).code, 1);
+    const bare = same(['handoff'], { state: approved(), setup: locked({ screens: [{ id: 'x' }] }) });
+    assert.equal(bare.code, 1);
+    assert.match(bare.stderr, /design\/design\.json: screen "x" has no "variants" list\..*"dfw reopen/);
+    // The design is not the approved one any more.
+    const changed = same(['handoff'], {
+      state: approved(),
+      setup: locked(design, (root) => write(root, 'design/system/components/button.html', '<b></b>')),
+    });
+    assert.equal(changed.code, 1);
+    assert.match(changed.stderr, /\nmodified: system\/components\/button\.html\n.*dfw reopen/);
+    assert.deepEqual(changed.files, {});
   });
 });
 

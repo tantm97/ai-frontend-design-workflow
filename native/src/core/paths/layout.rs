@@ -263,6 +263,7 @@ pub mod rel {
         join(SCREENS, rest)
     }
 
+    #[cfg(test)]
     /// A file or folder of `design/approved/` (`v1`, `v1/design.json`).
     pub fn approved(rest: &str) -> String {
         join(APPROVED, rest)

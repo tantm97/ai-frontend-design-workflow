@@ -1,6 +1,6 @@
 # Handoff: {{product}} design {{version}}
 
-- Approved design: `design/approved/{{version}}/` (sha256 `{{hash}}`, approved {{approvedAt}})
+- Approved design: {{version}} in `design/` (sha256 starts with `{{hash}}`, approved {{approvedAt}}). It is locked: `dfw verify-snapshot` compares the files with the approval, and git history holds every approved version.
 - Stack: {{stack}}
 - Breakpoints: {{breakpoints}}
 - Rule: the app must match the approved design. Any material visual deviation needs user approval (dfw reopen) before it ships.
@@ -32,7 +32,7 @@ TODO: what changes between breakpoints (navigation, tables, density).
 TODO: logos, icons (library + license), images, fonts (license, hosting).
 
 ## 7. Acceptance criteria
-- Visual: each screen at each breakpoint matches `design/approved/{{version}}` (`dfw phase verify` compares screenshots with `dfw shoot` and `dfw diff`).
+- Visual: each screen at each breakpoint matches design {{version}} in `design/` (`dfw phase verify` compares screenshots with `dfw shoot` and `dfw diff`).
 - Accessibility: WCAG 2.2 AA; no MUST findings from dfw check.
 - Tokens: no hard-coded colors/sizes outside the token outputs.
 - Interactions listed in section 4 implemented and tested.
