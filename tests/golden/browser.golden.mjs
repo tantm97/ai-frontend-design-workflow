@@ -176,20 +176,6 @@ function same(r, o = {}) {
 const firstLine = (s) => s.split('\n')[0];
 const firstTwoLines = (s) => s.split('\n').slice(0, 2).join('\n');
 
-const G3 = {
-  ...MINIMAL_STATE,
-  mode: 'existing-project',
-  phase: 'implement',
-  gates: { ...MINIMAL_STATE.gates, G3: { at: NOW, note: 'ok' } },
-};
-const approvedStack = (root) => {
-  fs.mkdirSync(path.join(root, '.dfw'), { recursive: true });
-  fs.writeFileSync(
-    path.join(root, '.dfw', 'stack.json'),
-    JSON.stringify({ kind: 'javascript', dependencies: [{ name: 'code-inspector-plugin', version: '2.0.9', dev: true }] }, null, 2) + '\n',
-  );
-};
-
 describe('tools: inspector', { skip: skipReason() }, () => {
   const SHAPES = fs.readdirSync(FIX).sort();
 
@@ -265,13 +251,13 @@ describe('tools: inspector', { skip: skipReason() }, () => {
     }
   });
 
-  test('inspector setup --write: refused without G3 and the approved dependency', () => {
+  test('inspector setup --write: no gate and no stack file is asked for', () => {
     const vite = path.join(FIX, 'vite');
-    for (const opts of [{ state: null }, { state: MINIMAL_STATE }, { state: G3 }, { state: MINIMAL_STATE, setup: approvedStack }]) {
-      const r = same(run2(['inspector', 'setup', '--write'], { project: vite, ...opts }), { stderr: true });
-      assert.equal(r.code, 1);
-      assert.match(r.stderr, /^dfw inspector setup --write refused: /);
-      assert.deepEqual(r.files, {});
+    for (const state of [null, MINIMAL_STATE]) {
+      const r = same(run2(['inspector', 'setup', '--write'], { project: vite, state }), { stderr: true });
+      assert.equal(r.code, 0);
+      assert.match(r.stdout, /^Wrote vite\.config\.ts, package\.json \(code-inspector-plugin@2\.0\.9, dev-only\)\. Now run: npm install/);
+      assert.deepEqual(Object.keys(r.files), ['project/package.json', 'project/vite.config.ts', 'project/vite.config.ts.dfw-backup']);
     }
     const usage = same(run2(['inspector', 'remove'], { project: vite, state: null }), { stderr: true });
     assert.equal(usage.stderr, 'Usage: dfw inspector setup [--write] [--json]\n');
@@ -281,10 +267,7 @@ describe('tools: inspector', { skip: skipReason() }, () => {
     const written = {};
     for (const shape of SHAPES) {
       for (const json of [[], ['--json']]) {
-        const r = same(
-          run2(['inspector', 'setup', '--write', ...json], { project: path.join(FIX, shape), state: G3, setup: approvedStack }),
-          { stderr: true },
-        );
+        const r = same(run2(['inspector', 'setup', '--write', ...json], { project: path.join(FIX, shape), state: null }), { stderr: true });
         written[shape] = Object.keys(r.files);
         assert.equal(r.code, shape === 'nuxt' ? 1 : 0, shape);
       }
@@ -296,25 +279,25 @@ describe('tools: inspector', { skip: skipReason() }, () => {
 
   test('inspector setup --write: second run, tab indentation, an existing backup', () => {
     const again = (root) => {
-      approvedStack(root);
       fs.writeFileSync(
         path.join(root, 'package.json'),
         '{\n\t"name": "x",\n\t"version": "1.0.0",\n\t"devDependencies": {\n\t\t"vite": "7.1.0",\n\t\t"code-inspector-plugin": "1.0.0"\n\t},\n\t"count": 1e21\n}',
       );
       fs.writeFileSync(path.join(root, 'vite.config.ts.dfw-backup'), 'the first original\n');
     };
-    const r = same(run2(['inspector', 'setup', '--write'], { project: path.join(FIX, 'vite'), state: G3, setup: again }), { stderr: true });
+    const r = same(run2(['inspector', 'setup', '--write'], { project: path.join(FIX, 'vite'), state: null, setup: again }), {
+      stderr: true,
+    });
     assert.deepEqual(Object.keys(r.files), ['project/package.json', 'project/vite.config.ts']);
     assert.match(r.files['project/package.json'], /^\{\n\t"name": "x",/);
     const done = (root) => {
-      approvedStack(root);
       fs.writeFileSync(path.join(root, 'package.json'), '{"devDependencies":{"vite":"7.1.0","code-inspector-plugin":"2.0.9"}}');
       fs.writeFileSync(
         path.join(root, 'vite.config.ts'),
         "import { codeInspectorPlugin } from 'code-inspector-plugin';\nexport default { plugins: [codeInspectorPlugin({ bundler: 'vite' })] };\n",
       );
     };
-    const second = same(run2(['inspector', 'setup', '--write'], { project: path.join(FIX, 'vite'), state: G3, setup: done }), {
+    const second = same(run2(['inspector', 'setup', '--write'], { project: path.join(FIX, 'vite'), state: null, setup: done }), {
       stderr: true,
     });
     assert.equal(second.stdout, 'code-inspector-plugin@2.0.9 is already set up.\n');

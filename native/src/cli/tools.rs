@@ -160,14 +160,11 @@ fn doctor_line(name: &str, good: bool, detail: &str) -> String {
 
 /* ---------------------------------------------------------------- mcp, stack, handoff */
 
-use crate::core::util::{now_iso, write_json_inside};
+use crate::core::util::write_json_inside;
 use crate::tools::handoff::write_handoff;
 use crate::tools::mcp::serve_mcp;
 use crate::tools::mcp_install::{mcp_install, which_tool};
 use crate::workflow::stack::{detect_stack, field as stack_key};
-use crate::workflow::state::{
-    field, gate, load_state, push_history, save_state, state_field_error,
-};
 
 /// `dfw mcp`: the server on stdio; `dfw mcp install|uninstall <tool|all> [--print]`.
 fn mcp(ctx: &Ctx) -> Result<i32, DfwError> {
@@ -202,7 +199,6 @@ fn stack(ctx: &Ctx) -> Result<i32, DfwError> {
             let detected = detect_stack(&root)?;
             if a.truthy("write") {
                 let mut data = js::spread(Some(&detected));
-                data.insert(stack_key::STATUS.into(), json!("proposed"));
                 data.insert(stack_key::SOURCE.into(), json!("detected"));
                 write_json_inside(&root, &file, &Value::Object(data))?;
             }
@@ -221,24 +217,16 @@ fn stack(ctx: &Ctx) -> Result<i32, DfwError> {
                 _ => json!({}),
             };
             let mut data = js::spread(Some(&given));
-            data.insert(stack_key::STATUS.into(), json!("proposed"));
-            data.insert(stack_key::PROPOSED_AT.into(), json!(now_iso()));
-            write_json_inside(&root, &file, &Value::Object(data))?;
-            if let Some(mut state) = load_state(&root)? {
-                let gates = state
-                    .get_mut(field::GATES)
-                    .filter(|g| !g.is_null())
-                    .ok_or_else(|| state_field_error(field::GATES, "an object"))?;
-                if js::truthy_value(gates.get(gate::G3)).is_some() {
-                    gates[gate::G3] = Value::Null;
-                    push_history(
-                        &mut state,
-                        json!({ (field::AT): now_iso(), (field::EVENT): "stack-changed", (field::NOTE): "G3 invalidated by a new stack proposal" }),
-                    )?;
-                    save_state(&root, &mut state)?;
-                }
+            // The approval words of 0.6: the stack is information, nothing approves it.
+            for word in [
+                stack_key::STATUS,
+                stack_key::PROPOSED_AT,
+                stack_key::APPROVED_AT,
+            ] {
+                data.shift_remove(word);
             }
-            out(&format!("Stack proposal written to {}. Approve with \"dfw approve G3 --note ...\" after the user confirms.", rel::STACK));
+            write_json_inside(&root, &file, &Value::Object(data))?;
+            out(&format!("Stack written to {}.", rel::STACK));
         }
         _ => {
             return Err(DfwError::new(

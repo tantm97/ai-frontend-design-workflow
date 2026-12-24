@@ -248,8 +248,8 @@ const IGNORED: &[(&str, &str)] = &[
          comments.0.thread.0.at comments.0.thread.0.by comments.0.thread.0.message \
          comments.0.thread.0.status",
     ),
-    // The stack is G3's input (`approve G3` refuses a stack.json that is not an object).
-    (rel::STACK, " framework language styling status proposedAt"),
+    // The stack is information for the handoff: no gate reads it.
+    (rel::STACK, " framework language styling"),
     // Times, the history and the waivers: shown or appended to, never decided on by G2.
     (rel::STATE, "schema createdAt updatedAt active waived history.0 history.0.at history.0.event history.0.mode"),
     // Shown only (names, titles, the format number).

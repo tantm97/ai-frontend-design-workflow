@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { run, assertSame, skipReason, nativeBinary, NOW, MINIMAL_STATE, REPO, suite, expected } from './harness.mjs';
+import { run, assertSame, skipReason, nativeBinary, MINIMAL_STATE, REPO, suite, expected } from './harness.mjs';
 
 const test = suite('misc');
 
@@ -87,26 +87,21 @@ describe('stack', { skip: skipReason() }, () => {
   test('detect --write records the proposal in .dfw/stack.json', () => {
     const r = detect((root) => write(root, 'package.json', { dependencies: { vue: '3.5.0' } }), ['--write']);
     const saved = JSON.parse(r.files['.dfw/stack.json']);
-    assert.equal(saved.status, 'proposed');
     assert.equal(saved.source, 'detected');
-    assert.deepEqual(Object.keys(saved).slice(-2), ['status', 'source']);
+    assert.equal('status' in saved, false, 'nothing approves a stack');
   });
 
-  test('set --json writes the proposal; a status given in the JSON keeps its place', () => {
-    const r = same(['stack', 'set', '--json', '{"status":"mine","framework":{"name":"Vue"},"n":1.50}']);
-    assert.equal(
-      r.files['.dfw/stack.json'],
-      `{\n  "status": "proposed",\n  "framework": {\n    "name": "Vue"\n  },\n  "n": 1.5,\n  "proposedAt": "${NOW}"\n}\n`,
-    );
-    assert.equal(r.files['.dfw/state.json'], undefined, 'G3 was not approved: the state is untouched');
+  test('set --json writes the stack without the approval words of 0.6', () => {
+    const r = same(['stack', 'set', '--json', '{"status":"approved","framework":{"name":"Vue"},"approvedAt":"x","n":1.50}']);
+    assert.equal(r.files['.dfw/stack.json'], `{\n  "framework": {\n    "name": "Vue"\n  },\n  "n": 1.5\n}\n`);
+    assert.equal(r.files['.dfw/state.json'], undefined, 'the state is untouched');
   });
 
-  test('set invalidates an approved G3', () => {
-    const state = st({ gates: { ...MINIMAL_STATE.gates, G3: { at: '2026-01-01T00:00:00.000Z', note: 'ok' } } });
+  test('set changes no gate, whatever is approved', () => {
+    const record = { approvedAt: '2026-01-01T00:00:00.000Z', note: 'ok' };
+    const state = st({ gates: { ...MINIMAL_STATE.gates, G1: record, G3: record } });
     const r = same(['stack', 'set', '--json', '{"framework":{"name":"Vue"}}'], { state });
-    const saved = JSON.parse(r.files['.dfw/state.json']);
-    assert.equal(saved.gates.G3, null);
-    assert.deepEqual(saved.history.at(-1), { at: NOW, event: 'stack-changed', note: 'G3 invalidated by a new stack proposal' });
+    assert.deepEqual(Object.keys(r.files), ['.dfw/stack.json']);
   });
 
   test('set --file, set without input, set in a folder without a workflow, --json alone', () => {
@@ -208,7 +203,10 @@ describe('handoff', { skip: skipReason() }, () => {
       /^# Handoff: Shop \{\{product\}\} Co design v1\n/,
       'a "$&" in the product name is a replacement pattern, as in Node',
     );
-    assert.match(body, /Stack: Next\.js \(React\); styling: Tailwind CSS, plain css; UI libraries: none \(approved\)/);
+    assert.match(
+      body,
+      /Stack: Next\.js \(React\); styling: Tailwind CSS, plain css; UI libraries: none; guide: `stacks\/react\.md` in the dfw skill\n/,
+    );
     assert.match(body, /\| `cart` \| {2}\| `r` \(`design\/approved\/v1\/screens\/cart\/r\.html`\) \| TBD \|/);
     assert.match(body, /\| `empty` \| {2}\| `undefined` /);
     assert.match(body, /3 CSS custom properties/);
@@ -222,7 +220,7 @@ describe('handoff', { skip: skipReason() }, () => {
   test('without a stack, tokens, components, screens or comments: the fallbacks; breakpoints from the config', () => {
     const r = same(['handoff'], { state: approved({ product: 'From state' }) });
     const body = r.files['design/handoff/v1.md'];
-    assert.match(body, /Stack: NOT SET - gate G3 required/);
+    assert.match(body, /Stack: not recorded \("dfw stack set" records it\)/);
     assert.match(body, /No tokens found\./);
     assert.match(body, /- \(none extracted\)/);
     assert.match(body, /^# Handoff: From state design v1\n/);

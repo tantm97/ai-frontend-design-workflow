@@ -1,8 +1,7 @@
 //! Ports `core/lib/inspector.mjs`: source mapping for the running app. code-inspector-plugin
 //! (MIT, github.com/zh-lx/code-inspector) adds data-insp-path="<file>:<line>:<column>:<tag>" to
-//! every element in development builds only. dfw never adds it silently: it is a devDependency
-//! the user approves at G3 like any other. "dfw inspector setup" prints the change; "--write"
-//! applies it only after that approval.
+//! every element in development builds only. dfw never adds it silently: "dfw inspector
+//! setup" prints the change to show the user, and "--write" applies it.
 //!
 //! Over 800 lines with its tests: the cases of inspector.test.mjs and inspector-shapes.test.mjs
 //! are the second half of the file.
@@ -15,10 +14,9 @@ use serde_json::{json, Map, Value};
 
 use crate::core::error::DfwError;
 use crate::core::js;
-use crate::core::paths::{project_paths, rel, resolve};
+use crate::core::paths::resolve;
 use crate::core::util::{ensure_inside, read_json, to_json_pretty, write_atomic_inside};
 use crate::workflow::stack::{detect_stack, field as stack_key, package_json};
-use crate::workflow::state::{gate, gate_passed, load_state};
 
 /// The npm package.
 pub const PACKAGE: &str = "code-inspector-plugin";
@@ -198,7 +196,7 @@ pub mod next_mode {
 /// The keys of the plan ([`inspector_plan`]) that its callers read.
 pub mod plan_key {
     pub const SUPPORTED: &str = "supported";
-    /// The dependency to approve at G3, as `.dfw/stack.json` lists it.
+    /// The dependency to ask the user about, as `.dfw/stack.json` lists it.
     pub const DEPENDENCY: &str = "dependency";
     /// The same, as `name@version`.
     pub const DEV_DEPENDENCY: &str = "devDependency";
@@ -716,28 +714,9 @@ pub fn format_plan(plan: &Value) -> String {
         format!("1. devDependency: \"{PACKAGE}\": \"{VERSION}\"  then {install}"),
         step,
         String::new(),
-        format!("Needs the user's approval at G3: list it in {} dependencies, e.g.", rel::STACK),
-        format!("  {{\"name\":\"{PACKAGE}\",\"version\":\"{VERSION}\",\"dev\":true,\"license\":\"{LICENSE}\",\"purpose\":\"live review source mapping\"}}"),
-        "then \"dfw approve G3 ...\" and \"dfw inspector setup --write\".".to_string(),
+        "Ask the user about the new development dependency; after a yes: \"dfw inspector setup --write\".".to_string(),
     ]
     .join("\n")
-}
-
-/// `stackApproves(stackJson)`: true when .dfw/stack.json lists code-inspector-plugin
-/// (dependencies or devDependencies).
-pub fn stack_approves(stack: &Value) -> bool {
-    [stack_key::DEPENDENCIES, stack_key::DEV_DEPENDENCIES]
-        .iter()
-        .any(|key| match stack.get(key) {
-            Some(Value::Array(list)) => list.iter().any(|d| match d {
-                Value::String(s) => {
-                    s.split('@').next().filter(|n| !n.is_empty()).unwrap_or(s) == PACKAGE
-                }
-                other => other.get(stack_key::NAME).and_then(Value::as_str) == Some(PACKAGE),
-            }),
-            Some(Value::Object(map)) => map.contains_key(PACKAGE),
-            _ => false,
-        })
 }
 
 /// `JSON.stringify(value, null, indent)`: the two-space layout re-indented, which is safe
@@ -754,29 +733,12 @@ fn to_json_indented(value: &Value, indent: &str) -> String {
         .join("\n")
 }
 
-/// `inspectorSetup(root, { write })`: the plan, and with `write` the files changed. Writing is
-/// refused unless G3 is approved and the dependency is in the approved stack.
+/// `inspectorSetup(root, { write })`: the plan, and with `write` the files changed. It
+/// asks for no gate: whether the app gets the dependency is the user's word, not the workflow's.
 pub fn inspector_setup(root: &Path, write: bool) -> Result<(Value, Vec<String>), DfwError> {
     let plan = inspector_plan(root)?;
     if !write {
         return Ok((plan, Vec::new()));
-    }
-    let stack = read_json(&project_paths(root).stack, Some(Value::Null))?;
-    let mut missing = Vec::new();
-    if !load_state(root)?.is_some_and(|state| gate_passed(&state, gate::G3)) {
-        missing.push("G3 (technology stack) is not approved".to_string());
-    }
-    if !stack_approves(&stack) {
-        missing.push(format!(
-            "{} does not list \"{PACKAGE}\" in its dependencies",
-            rel::STACK
-        ));
-    }
-    if !missing.is_empty() {
-        return Err(DfwError::new(format!(
-            "dfw inspector setup --write refused: {}. New dependencies need the user's approval: propose {PACKAGE}@{VERSION} (dev-only, {LICENSE}) with \"dfw stack set\" (dependencies: [{{\"name\":\"{PACKAGE}\",\"version\":\"{VERSION}\",\"dev\":true}}]), get the user's OK, \"dfw approve G3 --note ...\", then run this again.",
-            missing.join("; ")
-        )));
     }
     if plan.get(plan_key::SUPPORTED) != Some(&json!(true)) {
         return Err(DfwError::new(format!(
@@ -840,8 +802,6 @@ mod tests {
     const WEBPACK_CONFIG: &str = "webpack.config.js";
     const NEXT_JS_CONFIG: &str = "next.config.js";
     const NEXT_TS_CONFIG: &str = "next.config.ts";
-    /// The kind of stack the approved stacks name.
-    const JS_STACK: &str = "javascript";
 
     fn fixture(name: &str) -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -879,16 +839,6 @@ mod tests {
 
     fn matches(pattern: &str, text: &str) -> bool {
         Regex::new(pattern).unwrap().is_match(text)
-    }
-
-    /// G3 approved and the given stack, as `saveState` + `approveGate` + `writeJson` leave them.
-    fn approve_g3(root: &Path, stack: Value) {
-        write_json(
-            &root.join(rel::STATE),
-            &json!({ "schema": 1, "mode": "existing-project", "phase": "implement", "gates": { "G1": null, "DS": null, "G2": null, "G3": { "at": "2026-01-02T03:04:05.678Z", "note": "ok" }, "G4": null }, "waived": {} }),
-        )
-        .unwrap();
-        write_json(&root.join(rel::STACK), &stack).unwrap();
     }
 
     /// parseInspPath: file:line:col:tag, Windows paths, absolute paths, missing attribute
@@ -1192,42 +1142,18 @@ mod tests {
         assert!(format_plan(&next).contains("bundler: next (turbopack), config: next.config.ts\n"));
     }
 
-    /// inspector setup --write: refused without G3 or without the dependency in the stack, applied after approval
+    /// inspector setup --write needs no workflow, gate or stack file; without --write nothing changes
     #[test]
-    fn setup_write_needs_g3_and_the_dependency() {
+    fn setup_write_asks_for_no_gate() {
         let root = copy_fixture(bundler::VITE);
         let before = read(&root, VITE_CONFIG);
-        let err = inspector_setup(&root, true).unwrap_err();
-        assert!(
-            matches(r"refused: G3 .*not approved", err.message()),
-            "no workflow state: {err}"
-        );
-        approve_g3(
-            &root,
-            json!({ "kind": JS_STACK, "framework": { "name": "React" }, "dependencies": [] }),
-        );
-        let err = inspector_setup(&root, true).unwrap_err();
-        assert!(
-            err.message()
-                .contains(&format!("does not list \"{PACKAGE}\""))
-                && !err.message().contains("G3 (technology"),
-            "G3 approved but the dependency was not: {err}"
-        );
-        assert_eq!(
-            read(&root, VITE_CONFIG),
-            before,
-            "nothing written when refused"
-        );
         assert_eq!(
             inspector_setup(&root, false).unwrap().1.len(),
             0,
             "dry run never writes"
         );
+        assert_eq!(read(&root, VITE_CONFIG), before);
 
-        approve_g3(
-            &root,
-            json!({ "kind": JS_STACK, "dependencies": [{ "name": PACKAGE, "version": VERSION, "dev": true }] }),
-        );
         let (_, mut written) = inspector_setup(&root, true).unwrap();
         written.sort();
         assert_eq!(written, [PACKAGE_JSON, VITE_CONFIG]);
@@ -1253,17 +1179,6 @@ mod tests {
             Vec::<String>::new(),
             "second run: nothing to do"
         );
-
-        assert!(stack_approves(
-            &json!({ "devDependencies": { "code-inspector-plugin": "2.0.9" } })
-        ));
-        assert!(stack_approves(
-            &json!({ "dependencies": ["code-inspector-plugin@2.0.9"] })
-        ));
-        assert!(!stack_approves(
-            &json!({ "dependencies": [{ "name": "react" }] })
-        ));
-        assert!(!stack_approves(&Value::Null));
     }
 
     #[test]
@@ -1274,10 +1189,6 @@ mod tests {
             "{\n\t\"name\": \"x\",\n\t\"devDependencies\": {\n\t\t\"vite\": \"7.1.0\"\n\t}\n}",
         )
         .unwrap();
-        approve_g3(
-            &root,
-            json!({ "devDependencies": { "code-inspector-plugin": "2.0.9" } }),
-        );
         inspector_setup(&root, true).unwrap();
         assert_eq!(
             read(&root, PACKAGE_JSON),
@@ -1352,10 +1263,6 @@ mod tests {
         let root = copy_fixture(bundler::VITE);
         let original = read(&root, VITE_CONFIG);
         let backup = format!("{VITE_CONFIG}{BACKUP_SUFFIX}");
-        approve_g3(
-            &root,
-            json!({ "kind": JS_STACK, "dependencies": [{ "name": PACKAGE, "version": VERSION, "dev": true }] }),
-        );
         inspector_setup(&root, true).unwrap();
         assert_eq!(read(&root, &backup), original);
         // The user reverts by hand and runs setup again: the first backup is not replaced.

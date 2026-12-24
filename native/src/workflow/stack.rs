@@ -33,17 +33,13 @@ pub mod field {
     pub const PACKAGE: &str = "package";
     /// The version range the project asks for.
     pub const VERSION: &str = "version";
-    /// `proposed`, then `approved` (G3).
+    /// `proposed` or `approved` in a file of 0.6, with [`PROPOSED_AT`] and [`APPROVED_AT`]: nothing
+    /// reads them, and `dfw stack set` drops them.
     pub const STATUS: &str = "status";
     /// `detected` for a proposal from `dfw stack detect --write`.
     pub const SOURCE: &str = "source";
     pub const PROPOSED_AT: &str = "proposedAt";
     pub const APPROVED_AT: &str = "approvedAt";
-    /// The new packages the approved stack allows: a list of names (`name@version`) or of
-    /// `{ name, version, dev?, license?, purpose? }`, or an object keyed by name.
-    pub const DEPENDENCIES: &str = "dependencies";
-    /// As [`DEPENDENCIES`], for development only.
-    pub const DEV_DEPENDENCIES: &str = "devDependencies";
     /// Of a dependency: needed in development only.
     pub const DEV: &str = "dev";
     pub const LICENSE: &str = "license";
@@ -62,6 +58,28 @@ pub mod package_json {
     pub const SCRIPTS: &str = "scripts";
     /// The script that starts the development server.
     pub const DEV_SCRIPT: &str = "dev";
+}
+
+/// The stack guides of the workflow skill, by a word of the framework's name.
+const GUIDES: [(&str, &str); 9] = [
+    ("react", "stacks/react.md"),
+    ("next", "stacks/react.md"),
+    ("remix", "stacks/react.md"),
+    ("vue", "stacks/vue.md"),
+    ("nuxt", "stacks/vue.md"),
+    ("angular", "stacks/angular.md"),
+    ("svelte", "stacks/svelte.md"),
+    ("sveltekit", "stacks/svelte.md"),
+    ("html", "stacks/html.md"),
+];
+
+/// The skill's guide for a framework, by the display name in `.dfw/stack.json` (`Next.js (React)`);
+/// `None` for a framework without one.
+pub fn guide(framework: &str) -> Option<&'static str> {
+    let name = framework.to_lowercase();
+    name.split(|c: char| !c.is_alphanumeric())
+        .find_map(|word| GUIDES.iter().find(|(w, _)| *w == word))
+        .map(|(_, file)| *file)
 }
 
 /// The package whose presence makes a project TypeScript (with `tsconfig.json`).
@@ -250,6 +268,18 @@ mod tests {
     const FRAMEWORK: &str = "framework";
     const EVIDENCE: &str = "evidence";
     const IS_NEW_PROJECT: &str = "isNewProject";
+
+    /// A name finds its guide by a whole word.
+    #[test]
+    fn a_framework_name_finds_its_guide() {
+        for (word, file) in GUIDES {
+            assert_eq!(guide(word), Some(file));
+        }
+        assert_eq!(guide("Next.js (React)"), Some("stacks/react.md"));
+        for none in ["Preact", "Qwik", ""] {
+            assert_eq!(guide(none), None, "{none}");
+        }
+    }
 
     #[test]
     fn an_empty_folder_is_a_new_project() {

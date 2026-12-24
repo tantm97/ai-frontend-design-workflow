@@ -343,7 +343,7 @@ fn tools() -> Value {
         },
         {
             (key::NAME): tool::CAN_WRITE,
-            (key::DESCRIPTION): "Check the approval gates before writing files (design files are open in design phases; implementation code needs G2 + G3 + the implement phase).",
+            (key::DESCRIPTION): "Check the write gate before writing files: an approved, locked design, its frozen snapshots, dfw's own files and, in review-only mode, every file are refused; app code is not gated.",
             (key::INPUT_SCHEMA): {
                 (key::TYPE): "object",
                 (key::PROPERTIES): { (arg::FILES): { (key::TYPE): "array", (key::ITEMS): { (key::TYPE): "string" } }, (arg::CWD): { (key::TYPE): "string", (key::DESCRIPTION): "Project root (absolute path)." } },

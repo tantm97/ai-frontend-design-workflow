@@ -18,8 +18,8 @@ use crate::review::comments::all_comments;
 use crate::review::status::{self, field as comment, Status};
 use crate::workflow::freeze::snapshot_dir;
 use crate::workflow::gates::relative;
-use crate::workflow::stack::field as stack_key;
-use crate::workflow::state::{current_approval, field, gate, require_state};
+use crate::workflow::stack::{field as stack_key, guide};
+use crate::workflow::state::{current_approval, field, require_state};
 
 /// `text.replaceAll(needle, replacement)` with a string pattern: `$$`, `$&`, `` $` `` and `$'`
 /// in the replacement mean what JavaScript says, so a product name or a comment with a dollar
@@ -131,10 +131,10 @@ fn screen_rows(m: &Value, version: &str) -> Result<Vec<String>, DfwError> {
     Ok(screens)
 }
 
-/// The stack in one line, and whether G3 approved it.
-fn stack_line(stack: &Value, state: &Value) -> Result<String, DfwError> {
+/// The recorded stack in one line, with the skill's guide for it when there is one.
+fn stack_line(stack: &Value) -> Result<String, DfwError> {
     if js::truthy_value(Some(stack)).is_none() {
-        return Ok("NOT SET - gate G3 required".to_string());
+        return Ok("not recorded (\"dfw stack set\" records it)".to_string());
     }
     let or = |text: String, fallback: &str| {
         if text.is_empty() {
@@ -143,16 +143,17 @@ fn stack_line(stack: &Value, state: &Value) -> Result<String, DfwError> {
             text
         }
     };
-    let approved =
-        js::truthy_value(state.get(field::GATES).and_then(|g| g.get(gate::G3))).is_some();
+    let framework = text_or(
+        stack
+            .get(stack_key::FRAMEWORK)
+            .and_then(|f| f.get(stack_key::NAME)),
+        "TBD",
+    );
+    let guide = guide(&framework).map_or(String::new(), |g| {
+        format!("; guide: `{g}` in the dfw skill")
+    });
     Ok(format!(
-        "{}; styling: {}; UI libraries: {} ({})",
-        text_or(
-            stack
-                .get(stack_key::FRAMEWORK)
-                .and_then(|f| f.get(stack_key::NAME)),
-            "TBD"
-        ),
+        "{framework}; styling: {}; UI libraries: {}{guide}",
         or(
             names(stack.get(stack_key::STYLING), "stack.styling")?,
             "TBD"
@@ -161,11 +162,6 @@ fn stack_line(stack: &Value, state: &Value) -> Result<String, DfwError> {
             names(stack.get(stack_key::UI_LIBRARIES), "stack.uiLibraries")?,
             "none"
         ),
-        if approved {
-            "approved"
-        } else {
-            "NOT YET APPROVED"
-        }
     ))
 }
 
@@ -221,7 +217,7 @@ pub fn write_handoff(root: &Path) -> Result<String, DfwError> {
     let tpl = crate::assets::template_text("handoff.md")?;
 
     let screens = screen_rows(&m, &version)?;
-    let stack_text = stack_line(&stack, &state)?;
+    let stack_text = stack_line(&stack)?;
     let config;
     let breakpoints = match js::truthy_value(m.get(key::BREAKPOINTS)) {
         Some(own) => Some(own),
@@ -304,6 +300,20 @@ mod tests {
         assert_eq!(js_replace_all(TEXT, MARK, "[$`|$']"), "a [a | b] b");
         let price = "cost: 5$";
         assert_eq!(js_replace_all(MARK, MARK, price), price);
+    }
+
+    /// The guide a handoff names is a file of the workflow skill.
+    #[test]
+    fn a_named_guide_is_in_the_skill() {
+        for framework in ["React", "Vue", "Angular", "Svelte", "Plain HTML"] {
+            let line = stack_line(&json!({ "framework": { "name": framework } })).unwrap();
+            let file = guide(framework).unwrap();
+            assert!(
+                line.ends_with(&format!("; guide: `{file}` in the dfw skill")),
+                "{line}"
+            );
+            assert!(crate::assets::exists(crate::assets::Folder::Workflow, file));
+        }
     }
 
     /// A version in the state that is not `v<number>` never names a folder or the handoff file
