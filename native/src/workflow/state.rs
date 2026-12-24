@@ -794,6 +794,26 @@ mod tests {
         }
     }
 
+    /// The published schema names the phases, modes and gates of this file. That whole states fit
+    /// it is tests/unit/state-schema.test.mjs.
+    #[test]
+    fn the_schema_lists_the_phases_modes_and_gates() {
+        /// The JSON Schema words read here.
+        const PROPERTIES: &str = "properties";
+        const ENUM: &str = "enum";
+        let schema: Value =
+            serde_json::from_str(include_str!("../../../core/schemas/state.schema.json")).unwrap();
+        let known = &schema[PROPERTIES];
+        assert_eq!(known[field::PHASE][ENUM], json!(PHASES));
+        assert_eq!(known[field::MODE][ENUM], json!(MODES.map(|m| m.name)));
+        let gates: Vec<&String> = known[field::GATES][PROPERTIES]
+            .as_object()
+            .unwrap()
+            .keys()
+            .collect();
+        assert_eq!(gates, GATES.map(|(g, _)| g));
+    }
+
     #[test]
     fn state_machine_system_needs_g1_concepts_needs_g1_ds_implement_needs_g2_g3() {
         let mut s = fresh(NEW_PRODUCT);
