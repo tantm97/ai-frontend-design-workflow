@@ -66,6 +66,8 @@ pub struct Lock {
     pub files: Vec<LockedFile>,
     pub approved_at: Option<String>,
     pub note: Option<Value>,
+    /// What is different from the version approved before.
+    pub changes: Option<Value>,
 }
 
 impl Lock {
@@ -94,6 +96,7 @@ impl Lock {
             files: files?,
             approved_at: text(lock, field::APPROVED_AT),
             note: lock.get(field::NOTE).cloned(),
+            changes: lock.get(field::CHANGES).cloned(),
         })
     }
 }
@@ -468,6 +471,7 @@ mod tests {
             files: files.to_vec(),
             approved_at: None,
             note: None,
+            changes: None,
         }
     }
 

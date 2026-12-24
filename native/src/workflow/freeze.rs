@@ -8,9 +8,12 @@ use serde_json::{json, Map, Value};
 use crate::core::error::DfwError;
 use crate::core::git::Git;
 use crate::core::js;
-use crate::core::paths::{file, project_paths, rel, ProjectPaths};
+use crate::core::paths::{file, project_paths, rel};
 use crate::core::util::{design_files, now_iso, write_json_inside};
 
+use super::changelog::{
+    add_approval, add_reopening, approved_in, catch_up, refuse_foreign, REOPEN_EVENT,
+};
 use super::committed::{listed, standing, Loss, Standing};
 use super::decisions::{
     field as decision, record_change, record_override, topic, Accepted, Change, Override, Place,
@@ -31,6 +34,7 @@ use super::state::{
 /// without git or a repository, with a file git does not take, with a name its line-based input
 /// cannot carry, or with two files for one place in the lock.
 pub fn require_git_takes_design(root: &Path) -> Result<(), DfwError> {
+    refuse_foreign(root)?;
     taken_by_git(&Git::open(root)?, root).map(|_| ())
 }
 
@@ -124,7 +128,7 @@ enum Before {
     First,
     /// Its version; its lock is gone or cannot be read.
     Unknown(String),
-    Lock(Lock),
+    Lock(Box<Lock>),
 }
 
 /// The lock's `changes`: the version approved before and what was added, changed and removed since.
@@ -171,10 +175,12 @@ fn number_of(version: &str) -> Option<u64> {
     version[1..].parse().ok()
 }
 
-/// The highest version number an approval has: in the lock, in the state, or in the name of a
+/// The highest version number an approval has: in the lock, in the change log, in the state, or in the name of a
 /// copy of 0.6 (a state that came back older does not know it); 0 when there is none.
-fn highest_taken(p: &ProjectPaths, state: &Value) -> Result<u64, DfwError> {
-    let mut versions: Vec<String> = own_lock(p)?.into_iter().map(|l| l.version).collect();
+fn highest_taken(root: &Path, state: &Value) -> Result<u64, DfwError> {
+    let p = project_paths(root);
+    let mut versions = approved_in(root)?;
+    versions.extend(own_lock(&p)?.map(|lock| lock.version));
     let approved = approved_versions(state).and_then(Value::as_array);
     versions.extend(
         approved
@@ -241,16 +247,20 @@ pub fn freeze_design(
             "Version {version} is already approved. Use \"dfw reopen\" to start a new version."
         )));
     }
-    let taken = highest_taken(&p, state)?;
+    catch_up(root, state)?;
+    let taken = highest_taken(root, state)?;
     let latest = format!("v{taken}");
     let before = match taken {
         0 => Before::First,
-        _ => lock_named(&p, &latest)?.map_or(Before::Unknown(latest.clone()), Before::Lock),
+        _ => lock_named(&p, &latest)?.map_or(Before::Unknown(latest.clone()), |lock| {
+            Before::Lock(Box::new(lock))
+        }),
     };
     if let Before::Lock(lock) = &before {
         if drafted <= taken && differences(root, lock)?.is_empty() {
             let at = lock.approved_at.clone().unwrap_or_else(now_iso);
             record_approval(root, state, taken, &lock.hash, at, lock.note.clone())?;
+            add_approval(root)?;
             return Ok(Frozen {
                 version: latest.clone(),
                 hash: lock.hash.clone(),
@@ -291,6 +301,7 @@ pub fn freeze_design(
         )?;
     }
     record_approval(root, state, number, &hash, at, note)?;
+    add_approval(root)?;
     Ok(Frozen {
         said: renumbered.then(|| {
             format!("The state said v{drafted}, but {latest} is taken by another design, so this one is {version}.")
@@ -361,6 +372,7 @@ pub fn reopen_approved(
     accept_lost: bool,
 ) -> Result<(), DfwError> {
     let reason = reopen_reason(state, reason)?;
+    refuse_foreign(root)?;
     let loss = match current_approval(state)? {
         None => None,
         Some(approval) => match standing(root, state, &approval)? {
@@ -371,10 +383,16 @@ pub fn reopen_approved(
             }
         },
     };
+    catch_up(root, state)?;
     reopen_design(root, state, Some(reason.clone()), loss.as_ref())?;
-    let Some(loss) = loss else {
-        return Ok(());
-    };
+    if let Some(loss) = loss {
+        record_loss(root, &loss, &reason)?;
+    }
+    add_reopening(root, state)
+}
+
+/// The decision to give up a version git does not hold.
+fn record_loss(root: &Path, loss: &Loss, reason: &Value) -> Result<(), DfwError> {
     let files = loss.files.iter().take(MAX_FINDINGS);
     record_override(
         root,
@@ -383,7 +401,7 @@ pub fn reopen_approved(
             place: Place::Reopen(&loss.version),
             count: loss.files.len(),
             items: files.map(|f| f.as_str().into()).collect(),
-            note: Some(&reason),
+            note: Some(reason),
             details: vec![
                 (decision::VERSION, loss.version.as_str().into()),
                 (decision::HASH, loss.hash.as_str().into()),
@@ -434,7 +452,7 @@ fn reopen_design(
         state,
         js::object(vec![
             (state_key::AT, Some(now_iso().into())),
-            (state_key::EVENT, Some("reopen".into())),
+            (state_key::EVENT, Some(REOPEN_EVENT.into())),
             (
                 state_key::FROM,
                 Some(format!("v{}", js::to_string(from.as_ref())).into()),
@@ -610,20 +628,21 @@ mod tests {
     #[test]
     fn the_highest_number_is_the_one_no_other_design_may_have() {
         let (root, mut state) = draft("freeze-taken");
+        let highest_taken = |state: &Value| highest_taken(&root, state).unwrap();
         let p = project_paths(&root);
-        assert_eq!(highest_taken(&p, &state).unwrap(), 0);
+        assert_eq!(highest_taken(&state), 0);
         fs::create_dir_all(p.approved.join("v2")).unwrap();
         fs::create_dir_all(p.approved.join("v9-notes")).unwrap();
-        assert_eq!(highest_taken(&p, &state).unwrap(), 2);
+        assert_eq!(highest_taken(&state), 2);
         state[state_key::DESIGN][state_key::APPROVED] =
             json!([{ (state_key::VERSION): "v3" }, { (state_key::VERSION): 7 }]);
-        assert_eq!(highest_taken(&p, &state).unwrap(), 3);
+        assert_eq!(highest_taken(&state), 3);
         fs::write(
             root.join(rel::APPROVAL_LOCK),
             json!({ (field::VERSION): "v4", (field::HASH): "h", (field::FILES): [] }).to_string(),
         )
         .unwrap();
-        assert_eq!(highest_taken(&p, &state).unwrap(), 4);
+        assert_eq!(highest_taken(&state), 4);
         // None of the locks is this design: it gets the next number.
         let frozen = freeze_design(&root, &mut state, None).unwrap();
         assert_eq!(frozen.version, "v5");

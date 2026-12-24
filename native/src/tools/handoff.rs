@@ -17,6 +17,7 @@ use crate::core::util::{get_path, list_files, read_json, write_atomic_inside};
 use crate::design::manifest::key;
 use crate::review::comments::all_comments;
 use crate::review::status::{self, field as comment, Status};
+use crate::workflow::changelog::catch_up;
 use crate::workflow::gates::relative;
 use crate::workflow::lock::snapshot_dir;
 use crate::workflow::lock::{approved_differences, short_hash};
@@ -249,6 +250,7 @@ pub fn write_handoff(root: &Path) -> Result<String, DfwError> {
     })?;
     // The document names this version and lists the files of `design/`: they must be the same.
     refuse_changed(root, &state, &version)?;
+    catch_up(root, &state)?;
     let m = read_json(&p.manifest, Some(json!({})))?;
     let stack = read_json(&p.stack, Some(Value::Null))?;
     let tokens_css = p.design.join(in_design::TOKENS_CSS);

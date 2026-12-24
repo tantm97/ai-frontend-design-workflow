@@ -17,13 +17,17 @@
       "code": 1,
       "stdout": "",
       "stderr": "design/handoff/v1.md already exists; dfw writes only its stack line again, and that needs no change. Edit the file for anything else.\n",
-      "files": {}
+      "files": {
+        "design/CHANGELOG.md": "<!-- Written by dfw: one entry per approval and per reopening, added at the end. -->\n# Design change log\n\n## v1 approved, 2026-01-02T03:04:05.678Z\n\nsha256 `e3b0c44298fc`, the first approval, 0 files.\n"
+      }
     },
     {
       "code": 1,
       "stdout": "",
       "stderr": "design/design.json: screen \"x\" has no \"variants\" list. The design was approved like that: run \"dfw reopen --reason <why>\" and repair the file.\n",
-      "files": {}
+      "files": {
+        "design/CHANGELOG.md": "<!-- Written by dfw: one entry per approval and per reopening, added at the end. -->\n# Design change log\n\n## v1 approved, 2026-01-02T03:04:05.678Z\n\nsha256 `5b3bc4bb2162`, the first approval, 5 files.\n"
+      }
     },
     {
       "code": 1,

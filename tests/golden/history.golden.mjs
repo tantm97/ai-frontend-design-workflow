@@ -14,6 +14,7 @@ import {
   suite,
   git,
   commitAll,
+  copyDesign,
   lockDesign,
   dfw,
   MINIMAL_STATE,
@@ -404,5 +405,68 @@ describe('history: approve', { skip: skipReason() }, () => {
     };
     const r = runWith(nativeBinary(), [], REOPEN, { state: draft, setup });
     assert.equal(r.code, 0, r.stderr);
+  });
+
+  const LOG = 'design/CHANGELOG.md';
+  const headings = (text) =>
+    text
+      .split('\n')
+      .filter((line) => line.startsWith('## '))
+      .map((line) => line.split(',')[0]);
+
+  test('the change log: an entry per approval and reopening, and what changed', () => {
+    const add = (root) => write(root, 'design/screens/filter/a.html', '<p>filter</p>\n');
+    const r = approves([approve, commitAll, (root) => dfw(root, 'reopen', '--reason', 'add filter'), edit, add], 'v2');
+    const log = r.files[LOG];
+    assert.deepEqual(headings(log), ['## v1 approved', '## v1 reopened', '## v2 approved']);
+    assert.match(log, /## v1 reopened, .*\n\n> add filter\n/);
+    assert.match(log, /changed since v1:\n\n- added: `screens\/filter\/a\.html`\n- changed: `screens\/items\/a\.html`\n$/);
+    // The same design again.
+    approves([approve, commitAll, reopen], 'v2', (same) => assert.match(same.files[LOG], /no file changed since v1/));
+    const lost = same(LOST, { state: draft, setup: (root) => [commitAll, approve, edit].forEach((step) => step(root)) });
+    assert.match(lost.files[LOG], /## v1 reopened.*\n\n> x\n\nThe approved version was given up: git did not hold it \(in-no-commit/);
+  });
+
+  test('an entry an interruption left out is added once, by approve, reopen and handoff', () => {
+    /** `step`, with the log afterwards as it was before. */
+    const unlogged = (step) => (root) => {
+      const file = path.join(root, LOG);
+      const before = fs.existsSync(file) ? fs.readFileSync(file) : null;
+      step(root);
+      if (before) fs.writeFileSync(file, before);
+      else fs.rmSync(file);
+    };
+    const all = ['## v1 approved', '## v1 reopened', '## v2 approved'];
+    approves([approve, commitAll, unlogged(reopen)], 'v2', (r) => assert.deepEqual(headings(r.files[LOG]), all));
+    const after = (args, ...steps) => same(args, { state: draft, setup: (root) => [commitAll, ...steps].forEach((step) => step(root)) });
+    assert.deepEqual(headings(after(REOPEN, unlogged(approve), commitAll).files[LOG]), all.slice(0, 2));
+    assert.deepEqual(headings(after(['handoff'], unlogged(approve)).files[LOG]), all.slice(0, 1));
+    assert.ok(!(LOG in after(['handoff'], approve).files), 'nothing to add');
+  });
+
+  test('the change log is the one source of a number the lock and the state lost', () => {
+    const markers = (root) => write(root, LOCK, `<<<<<<< HEAD\n${read(root, LOCK)}=======\n>>>>>>> feature\n`);
+    // A draft of v2 whose log came with the v2 of the other side.
+    const other = (root) => fs.appendFileSync(path.join(root, LOG), '\n## v2 approved, 2026-01-01T00:00:00.000Z\n\nsha256 `x`\n');
+    approves([approve, commitAll, reopen, markers, other], 'v3', (r) => {
+      assert.deepEqual(headings(r.files[LOG]), ['## v1 approved', '## v1 reopened', '## v2 approved', '## v3 approved']);
+      assert.deepEqual(lockOf(r).changes, { since: 'v2' });
+    });
+  });
+
+  test("the user's own CHANGELOG.md is not touched", () => {
+    const own = (root) => write(root, LOG, '# Our own log\n');
+    const refused = (args, setup) => {
+      const r = same(args, { state: draft, setup });
+      assert.equal(r.code, 1);
+      assert.match(r.stderr, /design\/CHANGELOG\.md is not the change log dfw writes\. Rename your file/);
+      assert.deepEqual(r.files, {});
+    };
+    refused(APPROVE, (root) => (own(root), commitAll(root)));
+    const old = (root) => (copyDesign(root, 'v2'), own(root), commitAll(root));
+    refused(REOPEN, old);
+    const handoff = same(['handoff'], { state: draft, setup: old });
+    assert.equal(handoff.code, 0, handoff.stderr);
+    assert.ok(!(LOG in handoff.files));
   });
 });

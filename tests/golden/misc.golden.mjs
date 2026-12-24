@@ -267,7 +267,8 @@ describe('handoff', { skip: skipReason() }, () => {
     for (const end of ['\n', '\r\n']) {
       const r = same(['handoff'], at(old, vue, end));
       assert.equal(r.code, 0);
-      assert.deepEqual(Object.keys(r.files), [FILE]);
+      // The setup has no change log, so the entry of the approval is added.
+      assert.deepEqual(Object.keys(r.files), ['design/CHANGELOG.md', FILE]);
       assert.equal(r.files[FILE], text(line, end));
     }
     assert.match(same(['handoff'], at(old)).files[FILE], /^- Stack: not recorded/m);
