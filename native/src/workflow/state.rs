@@ -204,6 +204,47 @@ pub fn load_state(root: &Path) -> Result<Option<Value>, DfwError> {
         .transpose()
 }
 
+/// The state as the write gate reads it.
+pub struct GateState {
+    pub state: Value,
+    /// Why a command would refuse this state: a later dfw wrote it. The files it protects stay
+    /// protected by what this version knows of it.
+    pub later: Option<DfwError>,
+}
+
+/// [`load_state`] for the write gate: a state of a later dfw is given as it is, with its refusal.
+pub fn load_gate_state(root: &Path) -> Result<Option<GateState>, DfwError> {
+    let raw = read_json(&project_paths(root).state, Some(Value::Null))?;
+    if !js::truthy(&raw) {
+        return Ok(None);
+    }
+    Ok(Some(match later_schema(&raw) {
+        Some(later) => GateState {
+            state: raw,
+            later: Some(later),
+        },
+        None => GateState {
+            state: upgrade(raw)?,
+            later: None,
+        },
+    }))
+}
+
+/// The refusal of a state with a schema later than [`SCHEMA`].
+fn later_schema(state: &Value) -> Option<DfwError> {
+    let schema = state.get(field::SCHEMA);
+    let later = schema
+        .and_then(Value::as_f64)
+        .is_some_and(|n| n > SCHEMA as f64);
+    later.then(|| {
+        DfwError::new(format!(
+            "{} was written by a later dfw (schema {}; this dfw reads up to {SCHEMA}). Update the dfw plugin in your AI tool, then run \"dfw setup --binary\".",
+            rel::STATE,
+            js::to_string(schema)
+        ))
+    })
+}
+
 /// The mode of this version for a mode of 0.6.
 fn upgraded_mode(mode: &str) -> Option<&'static str> {
     [old::NEW_PRODUCT, old::DESIGN_ONLY, old::IMPLEMENT_APPROVED]
@@ -238,20 +279,13 @@ fn upgraded_phase(state: &Value) -> Option<&'static str> {
 /// the wrong type stays as it is, so [`check_state`] still names it. A schema later than [`SCHEMA`]
 /// is refused.
 fn upgrade(mut state: Value) -> Result<Value, DfwError> {
+    if let Some(later) = later_schema(&state) {
+        return Err(later);
+    }
     let Value::Object(map) = &state else {
         return Ok(state);
     };
     let schema = map.get(field::SCHEMA);
-    if schema
-        .and_then(Value::as_f64)
-        .is_some_and(|n| n > SCHEMA as f64)
-    {
-        return Err(DfwError::new(format!(
-            "{} was written by a later dfw (schema {}; this dfw reads up to {SCHEMA}). Update the dfw plugin in your AI tool, then run \"dfw setup --binary\".",
-            rel::STATE,
-            js::to_string(schema)
-        )));
-    }
     let mode = map
         .get(field::MODE)
         .and_then(Value::as_str)

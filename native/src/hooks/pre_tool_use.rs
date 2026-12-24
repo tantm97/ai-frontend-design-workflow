@@ -23,7 +23,7 @@ use crate::workflow::gates::{
     GlobalFiles, ShellPaths, WriteGate,
 };
 use crate::workflow::shell::{read as read_shell, Reading, MAX_TARGETS};
-use crate::workflow::state::{field, load_state};
+use crate::workflow::state::{field, load_gate_state, GateState};
 
 use crate::core::host::input as payload;
 
@@ -132,7 +132,7 @@ pub fn pre_tool_use(input: &HookInput, host: &Host) -> Result<Option<HookResult>
         return Ok(Some(HookResult::Deny(refused.reason.unwrap_or_default())));
     }
     let root = root_from(input)?;
-    let Some(state) = load_state(&root)? else {
+    let Some(GateState { state, later }) = load_gate_state(&root)? else {
         return Ok(None);
     };
     let config = load_config(Some(&root))?;
@@ -142,6 +142,10 @@ pub fn pre_tool_use(input: &HookInput, host: &Host) -> Result<Option<HookResult>
         if !decision.allow {
             return Ok(Some(HookResult::Deny(decision.reason.unwrap_or_default())));
         }
+    }
+    // Nothing protected is written: a state of a later dfw lets the call pass, with its reason.
+    if let Some(later) = later {
+        return Err(later);
     }
     if state.get(field::ACTIVE) != Some(&Value::Bool(false)) {
         // Presence is a nicety: it never blocks an edit.
@@ -223,21 +227,19 @@ fn write_refusal(
         return Ok(Some(reason));
     }
     let root = root_from(input)?;
-    let Some(state) = load_state(&root)? else {
+    let Some(GateState { state, later }) = load_gate_state(&root)? else {
         return Ok(None);
     };
-    if state.get(field::ACTIVE) == Some(&Value::Bool(false)) {
-        return Ok(None);
+    let refusal = if state.get(field::ACTIVE) == Some(&Value::Bool(false)) {
+        None
+    } else {
+        let config = load_config(Some(&root))?;
+        shell_refusal(&root, &state, &config, reading, &paths, file_tools(host))
+    };
+    match (refusal, later) {
+        (None, Some(later)) => Err(later),
+        (refusal, _) => Ok(refusal),
     }
-    let config = load_config(Some(&root))?;
-    Ok(shell_refusal(
-        &root,
-        &state,
-        &config,
-        reading,
-        &paths,
-        file_tools(host),
-    ))
 }
 
 /// `notePresence(root, input, absFile)`: tell the Studio what the agent is about to edit
@@ -472,7 +474,7 @@ mod tests {
             panic!("expected a deny");
         };
         assert!(reason.contains(r#".dfw/state.json"#), "{reason}");
-        let mut state = load_state(&root).unwrap().unwrap();
+        let mut state = load_gate_state(&root).unwrap().unwrap().state;
         state[field::ACTIVE] = json!(false);
         crate::workflow::state::save_state(&root, &mut state).unwrap();
         assert!(matches!(

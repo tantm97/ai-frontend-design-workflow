@@ -504,7 +504,7 @@ describe('hot: workflow commands', { skip: skipReason() }, () => {
     }
   });
 
-  test('a state of a later version is refused by a command and lets a hook pass', () => {
+  test('a state of a later version is refused by a command', () => {
     const state = { ...FROZEN, schema: 3 };
     const r = same(['status'], { state });
     assert.equal(r.code, 1);
@@ -1081,6 +1081,32 @@ describe('hot: hooks', { skip: skipReason() }, () => {
 
   /** Run one pre-tool-use payload for a host; returns the native result. */
   const pre = (host, payload, opts = {}) => same(['hook', 'pre-tool-use', ...host], hookOpts(payload, opts));
+
+  test('a state of a later version: what it protects stays refused, any other write passes with the reason', () => {
+    const later = { ...FROZEN, schema: 3 };
+    const locked = 'design/screens/home/a.html';
+    for (const [state, file, says] of [
+      [later, 'design/approved/v1/a.html', /is immutable/],
+      [later, '.dfw/state.json', /only dfw commands change it/],
+      [later, locked, /design v1 is approved and locked/i],
+      [later, 'src/app.ts', null],
+      [{ ...later, design: { ...later.design, status: 'draft', locked: false } }, locked, null],
+      [{ ...later, active: false }, locked, null],
+    ]) {
+      const tool = pre([], edit(file)[0], { state });
+      const command = { tool_name: 'Bash', tool_input: { command: `echo x > ${file}` } };
+      const shell = pre(
+        [],
+        json((root) => ({ cwd: root, ...command })),
+        { state },
+      );
+      for (const r of [tool, shell]) {
+        assert.equal(r.code, 0);
+        if (says) assert.match(r.stdout, says, file);
+        else assert.deepEqual([r.stdout, /was written by a later dfw/.test(r.stderr)], ['', true], file);
+      }
+    }
+  });
 
   test('pre-tool-use: allowed and denied paths, in every workflow state, for both hosts', () => {
     const seen = { allow: 0, deny: 0 };

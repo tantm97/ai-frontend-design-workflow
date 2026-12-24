@@ -1,0 +1,17 @@
+{
+  "test": "hot: workflow commands > a state of a later version is refused by a command",
+  "results": [
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": ".dfw/state.json was written by a later dfw (schema 3; this dfw reads up to 2). Update the dfw plugin in your AI tool, then run \"dfw setup --binary\".\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": ".dfw/state.json was written by a later dfw (schema 3; this dfw reads up to 2). Update the dfw plugin in your AI tool, then run \"dfw setup --binary\".\n",
+      "files": {}
+    }
+  ]
+}

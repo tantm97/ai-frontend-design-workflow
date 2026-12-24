@@ -24,7 +24,7 @@ use crate::core::js;
 use crate::core::paths::{find_project_root, resolve, MANIFEST_VERSION};
 use crate::core::util::{parse_args, plugin_manifest, to_json_compact};
 use crate::workflow::gates::WriteGate;
-use crate::workflow::state::load_state;
+use crate::workflow::state::{load_gate_state, GateState};
 
 pub(crate) mod names;
 use names::{arg, key, tool, SERVER};
@@ -293,7 +293,7 @@ fn can_write(files: Option<&Value>, cwd: Option<&Value>) -> Result<ToolResult, T
     let base = resolve(base_dir(cwd, "paths[0]")?);
     let root = find_project_root(Some(&base));
     let failed = |err: DfwError| err.message().to_string();
-    let Some(state) = load_state(&root).map_err(failed)? else {
+    let Some(GateState { state, later }) = load_gate_state(&root).map_err(failed)? else {
         return Ok(ToolResult {
             text: "No dfw workflow in this project: writes are not gated.".into(),
             is_error: false,
@@ -318,6 +318,12 @@ fn can_write(files: Option<&Value>, cwd: Option<&Value>) -> Result<ToolResult, T
                 decision.reason.unwrap_or_default()
             ));
         }
+    }
+    if let Some(later) = &later {
+        lines.push(format!(
+            "Decided by what this dfw knows: {}",
+            later.message()
+        ));
     }
     Ok(ToolResult {
         text: lines.join("\n"),
