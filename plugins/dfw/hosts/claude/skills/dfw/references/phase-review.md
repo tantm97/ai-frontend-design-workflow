@@ -28,14 +28,14 @@ The user reviews in the Studio (`dfw studio start`), or in Penpot when `dfw stat
 1. Preconditions (`dfw approve G2` checks them itself: every check, axe with states): no active or "to verify" comments (or the user explicitly accepts them: `--accept-open-comments`, recorded with the comment ids), `dfw check` has no MUST findings (or the user explicitly accepts them: `--accept-findings`, recorded), and every configured check ran. A check that could not run blocks G2: install what is missing (`dfw doctor`) or turn the check off. Add `--accept-unverified` only when the user, told which checks did not run, accepts freezing without them (it is recorded in the decisions).
 2. Ask the user to approve the design, naming exactly what is approved: screens, chosen variant per screen (set `approvedVariant` in the manifest), tokens, components.
 3. `dfw approve G2 --note "<summary>"` freezes `design/` + PRODUCT.md + DESIGN.md into `design/approved/vN/` with a sha256 lock. The hook then locks the design workspace.
-4. `dfw handoff` writes `design/handoff/vN.md`; fill its TODO sections (behavior not shown, responsive rules, assets, component mapping) with the user's answers.
-5. Next: `dfw phase stack` (unless design-only: `dfw phase done`).
+4. `dfw handoff` writes `design/handoff/vN.md`; fill its TODO sections on behavior not shown, responsive rules and assets with the user's answers. The component and token mapping waits for the implement phase, where the codebase is.
+5. Next: `dfw phase stack`. When `dfw status` shows `G3=approved` and the change adds no dependency: `dfw phase implement`, without a stack question (the `next:` line still names the stack phase). Design-only: `dfw phase done`.
 
 ### Changing an approved design
 Only with the user's approval: `dfw reopen --reason "<why>"` -> new draft version, review again, approve again (G2 for vN+1). Implementation of the previous version pauses until then. Before asking for the new approval, show what changed: `dfw shoot` the new version and `dfw diff .dfw/shots/vN .dfw/shots/vN+1` (percentage changed per screen, red = changed); every changed screen should map to a reason the user agreed to.
 
 ## Audit (review-only mode)
-Nothing is modified outside `.dfw/` (the hook enforces this).
+`dfw init` creates `.dfw/`, `PRODUCT.md`, `DESIGN.md` and `design/`. After that dfw writes only under `.dfw/` (the hook refuses file writes elsewhere), and the only other files are the records Impeccable `critique`/`audit` save under `.impeccable/`.
 1. Determine the target: design files, a local URL, or screenshots provided by the user.
 2. Spawn `dfw:visual-reviewer` (URL or files). For a running app: `dfw check --url <url>` and `dfw shoot --url <url>`.
-3. Deliver a report: summary, Must/Should/Nice findings with evidence (file:line, screenshot path, WCAG criterion), and recommended next mode (ui-refinement or quick-change) if the user wants fixes.
+3. Deliver a report: summary, Must/Should/Nice findings with evidence (file:line, screenshot path, WCAG criterion), and recommended next mode if the user wants fixes (ui-refinement; quick-change only when the project has an approved design system).
