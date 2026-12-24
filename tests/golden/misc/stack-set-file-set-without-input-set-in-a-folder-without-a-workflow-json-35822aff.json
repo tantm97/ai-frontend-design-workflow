@@ -10,28 +10,34 @@
       }
     },
     {
-      "code": 0,
-      "stdout": "Stack written to .dfw/stack.json.\n",
-      "stderr": "",
-      "files": {
-        ".dfw/stack.json": "{}\n"
-      }
+      "code": 1,
+      "stdout": "",
+      "stderr": "The stack was not written: \"framework\" must be an object with a \"name\". Example: {\"framework\":{\"name\":\"Vue\"},\"styling\":[{\"name\":\"Tailwind CSS\"}],\"uiLibraries\":[]}\n",
+      "files": {}
     },
     {
-      "code": 0,
-      "stdout": "Stack written to .dfw/stack.json.\n",
-      "stderr": "",
-      "files": {
-        ".dfw/stack.json": "{\n  \"0\": 1,\n  \"1\": \"a\"\n}\n"
-      }
+      "code": 1,
+      "stdout": "",
+      "stderr": "The stack was not written: it must be a JSON object. Example: {\"framework\":{\"name\":\"Vue\"},\"styling\":[{\"name\":\"Tailwind CSS\"}],\"uiLibraries\":[]}\n",
+      "files": {}
     },
     {
-      "code": 0,
-      "stdout": "Stack written to .dfw/stack.json.\n",
-      "stderr": "",
-      "files": {
-        ".dfw/stack.json": "{}\n"
-      }
+      "code": 1,
+      "stdout": "",
+      "stderr": "The stack was not written: it must be a JSON object. Example: {\"framework\":{\"name\":\"Vue\"},\"styling\":[{\"name\":\"Tailwind CSS\"}],\"uiLibraries\":[]}\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "The stack was not written: \"framework\" must be an object with a \"name\". Example: {\"framework\":{\"name\":\"Vue\"},\"styling\":[{\"name\":\"Tailwind CSS\"}],\"uiLibraries\":[]}\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "The stack was not written: \"styling\" must be a list of names, or of objects with a \"name\". Example: {\"framework\":{\"name\":\"Vue\"},\"styling\":[{\"name\":\"Tailwind CSS\"}],\"uiLibraries\":[]}\n",
+      "files": {}
     }
   ]
 }

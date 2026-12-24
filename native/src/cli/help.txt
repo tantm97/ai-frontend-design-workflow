@@ -81,6 +81,7 @@ Penpot (optional bridge; dfw's HTML + tokens stay the source of truth; local onl
 Stack and settings
   dfw stack detect [--write]                    Inspect the existing stack (.dfw/stack.json draft)
   dfw stack set --json '<stack>' | --file <stack.json>   Record the stack for the handoff (changes no gate)
+                                                <stack>: {"framework":{"name":"Vue"},"styling":[{"name":"Tailwind CSS"}],"uiLibraries":[]}
   dfw lang status|set <code> [--session <id>]   Communication language for this session
   dfw config get <key> | set <key> <value> [--global|--project|--local]
   dfw doctor                                    Environment and installation checks

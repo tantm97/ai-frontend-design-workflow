@@ -108,9 +108,19 @@ describe('stack', { skip: skipReason() }, () => {
     same(['stack', 'set', '--file', 'proposal.json'], {
       setup: (root) => write(root, 'proposal.json', { framework: { name: 'Astro' }, styling: ['css'] }),
     });
-    same(['stack', 'set']);
-    same(['stack', 'set', '--json', '[1,"a"]'], { state: null });
-    same(['stack', 'set', '--json']);
+    // Refused by the field that is wrong, and nothing is written.
+    for (const [json, named] of [
+      [[], 'framework'],
+      [['--json'], 'JSON object'],
+      [['--json', '[1,"a"]'], 'JSON object'],
+      [['--json', '{"framework":"React"}'], '"framework"'],
+      [['--json', '{"framework":{"name":"React"},"styling":"css"}'], '"styling"'],
+    ]) {
+      const r = same(['stack', 'set', ...json], { state: null });
+      assert.equal(r.code, 1);
+      assert.ok(r.stderr.includes(named), r.stderr);
+      assert.deepEqual(r.files, {});
+    }
   });
 
   test('errors: usage, broken JSON, a missing file', () => {
@@ -224,7 +234,10 @@ describe('handoff', { skip: skipReason() }, () => {
     assert.match(body, /No tokens found\./);
     assert.match(body, /- \(none extracted\)/);
     assert.match(body, /^# Handoff: From state design v1\n/);
-    same(['handoff'], { state: approved(), setup: (root) => write(root, '.dfw/stack.json', { framework: 'Vue' }) });
+    // A stack of the wrong shape, as 0.6 took it: what can be read is shown.
+    const old = { framework: 'Vue', styling: 'css', uiLibraries: [{}, 1, { name: 'Vuetify' }] };
+    const odd = same(['handoff'], { state: approved(), setup: (root) => write(root, '.dfw/stack.json', old) });
+    assert.match(odd.files['design/handoff/v1.md'], /Stack: Vue; styling: css; UI libraries: Vuetify; guide/);
   });
 
   test('errors: no workflow, no approved design, the file exists, a screen without variants', () => {

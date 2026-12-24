@@ -164,7 +164,7 @@ use crate::core::util::write_json_inside;
 use crate::tools::handoff::write_handoff;
 use crate::tools::mcp::serve_mcp;
 use crate::tools::mcp_install::{mcp_install, which_tool};
-use crate::workflow::stack::{detect_stack, field as stack_key};
+use crate::workflow::stack::{check_stack, detect_stack, field as stack_key};
 
 /// `dfw mcp`: the server on stdio; `dfw mcp install|uninstall <tool|all> [--print]`.
 fn mcp(ctx: &Ctx) -> Result<i32, DfwError> {
@@ -216,6 +216,7 @@ fn stack(ctx: &Ctx) -> Result<i32, DfwError> {
                 (None, Some(ArgValue::Text(t))) if !t.is_empty() => serde_json::from_str(t)?,
                 _ => json!({}),
             };
+            check_stack(&given)?;
             let mut data = js::spread(Some(&given));
             // The approval words of 0.6: the stack is information, nothing approves it.
             for word in [

@@ -18,7 +18,7 @@ use crate::review::comments::all_comments;
 use crate::review::status::{self, field as comment, Status};
 use crate::workflow::freeze::snapshot_dir;
 use crate::workflow::gates::relative;
-use crate::workflow::stack::{field as stack_key, guide};
+use crate::workflow::stack::{field as stack_key, framework_name, guide, name_of};
 use crate::workflow::state::{current_approval, field, require_state};
 
 /// `text.replaceAll(needle, replacement)` with a string pattern: `$$`, `$&`, `` $` `` and `$'`
@@ -66,18 +66,19 @@ fn items<'a>(value: Option<&'a Value>, what: &str) -> Result<&'a [Value], DfwErr
     }
 }
 
-/// `(list || []).map((s) => s.name || s).join(', ')` of the stack text.
-fn names(value: Option<&Value>, what: &str) -> Result<String, DfwError> {
-    let parts: Vec<String> = items(value, what)?
-        .iter()
-        .map(
-            |item| match js::truthy_value(item.get(stack_key::NAME)).unwrap_or(item) {
-                Value::Null => String::new(),
-                other => js::to_string(Some(other)),
-            },
-        )
-        .collect();
-    Ok(parts.join(", "))
+/// The names of a list of the stack. A file an earlier version took may hold plain text for it;
+/// what has no name is left out.
+fn names(value: Option<&Value>, fallback: &str) -> String {
+    let names: Vec<&str> = match value {
+        Some(Value::Array(list)) => list.iter().filter_map(name_of).collect(),
+        Some(one) => name_of(one).into_iter().collect(),
+        None => Vec::new(),
+    };
+    if names.is_empty() {
+        fallback.to_string()
+    } else {
+        names.join(", ")
+    }
 }
 
 /// `value || fallback` in a template literal.
@@ -132,37 +133,19 @@ fn screen_rows(m: &Value, version: &str) -> Result<Vec<String>, DfwError> {
 }
 
 /// The recorded stack in one line, with the skill's guide for it when there is one.
-fn stack_line(stack: &Value) -> Result<String, DfwError> {
+fn stack_line(stack: &Value) -> String {
     if js::truthy_value(Some(stack)).is_none() {
-        return Ok("not recorded (\"dfw stack set\" records it)".to_string());
+        return "not recorded (\"dfw stack set\" records it)".to_string();
     }
-    let or = |text: String, fallback: &str| {
-        if text.is_empty() {
-            fallback.to_string()
-        } else {
-            text
-        }
-    };
-    let framework = text_or(
-        stack
-            .get(stack_key::FRAMEWORK)
-            .and_then(|f| f.get(stack_key::NAME)),
-        "TBD",
-    );
-    let guide = guide(&framework).map_or(String::new(), |g| {
+    let framework = framework_name(stack).unwrap_or("TBD");
+    let guide = guide(framework).map_or(String::new(), |g| {
         format!("; guide: `{g}` in the dfw skill")
     });
-    Ok(format!(
+    format!(
         "{framework}; styling: {}; UI libraries: {}{guide}",
-        or(
-            names(stack.get(stack_key::STYLING), "stack.styling")?,
-            "TBD"
-        ),
-        or(
-            names(stack.get(stack_key::UI_LIBRARIES), "stack.uiLibraries")?,
-            "none"
-        ),
-    ))
+        names(stack.get(stack_key::STYLING), "TBD"),
+        names(stack.get(stack_key::UI_LIBRARIES), "none"),
+    )
 }
 
 /// `cmdHandoff(root)`: write the `design/handoff/<version>.md` skeleton of the approved design
@@ -217,7 +200,7 @@ pub fn write_handoff(root: &Path) -> Result<String, DfwError> {
     let tpl = crate::assets::template_text("handoff.md")?;
 
     let screens = screen_rows(&m, &version)?;
-    let stack_text = stack_line(&stack)?;
+    let stack_text = stack_line(&stack);
     let config;
     let breakpoints = match js::truthy_value(m.get(key::BREAKPOINTS)) {
         Some(own) => Some(own),
@@ -306,7 +289,7 @@ mod tests {
     #[test]
     fn a_named_guide_is_in_the_skill() {
         for framework in ["React", "Vue", "Angular", "Svelte", "Plain HTML"] {
-            let line = stack_line(&json!({ "framework": { "name": framework } })).unwrap();
+            let line = stack_line(&json!({ "framework": { "name": framework } }));
             let file = guide(framework).unwrap();
             assert!(
                 line.ends_with(&format!("; guide: `{file}` in the dfw skill")),

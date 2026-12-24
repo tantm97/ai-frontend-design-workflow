@@ -43,8 +43,7 @@ use crate::workflow::freeze::{freeze_design, reopen_design, verify_snapshot};
 use crate::workflow::lang::{language_status, set_language};
 use crate::workflow::names::word_kind;
 use crate::workflow::server::field as record;
-use crate::workflow::stack::detect_stack;
-use crate::workflow::stack::field as stack_key;
+use crate::workflow::stack::{detect_stack, framework_name};
 use crate::workflow::state::{
     approve_gate, approved_versions, arg_raw, arg_truthy, current_approval, field, gate,
     gate_title, load_state, mode_name, new_state, push_history, refuse_removed,
@@ -271,12 +270,7 @@ fn status(ctx: &Ctx) -> Result<i32, DfwError> {
         lines.push(format!("{CANVAS_LINE}{}", canvas.name()));
         lines.push(format!(
             "stack: {}",
-            js::truthy_value(
-                stack
-                    .get(stack_key::FRAMEWORK)
-                    .and_then(|f| f.get(stack_key::NAME)),
-            )
-            .map_or("not set".to_string(), |name| js::to_string(Some(name)))
+            framework_name(&stack).unwrap_or("not set")
         ));
         let next = next_step(
             state,

@@ -39,11 +39,64 @@ pub mod field {
     pub const SOURCE: &str = "source";
     pub const PROPOSED_AT: &str = "proposedAt";
     pub const APPROVED_AT: &str = "approvedAt";
+    /// A list of `{ name, version?, dev?, license?, purpose? }`: what the user agreed to add.
+    pub const DEPENDENCIES: &str = "dependencies";
     /// Of a dependency: needed in development only.
     pub const DEV: &str = "dev";
     pub const LICENSE: &str = "license";
     /// Of a dependency: why the project needs it.
     pub const PURPOSE: &str = "purpose";
+}
+
+/// The shortest stack `dfw stack set` takes, for its refusals; the guide has the whole shape.
+const EXAMPLE: &str =
+    r#"{"framework":{"name":"Vue"},"styling":[{"name":"Tailwind CSS"}],"uiLibraries":[]}"#;
+
+/// The name of a framework, a library or a dependency: text, or an object with a `name`. `None`
+/// for anything else.
+pub fn name_of(item: &Value) -> Option<&str> {
+    item.as_str()
+        .or_else(|| item.get(field::NAME).and_then(Value::as_str))
+        .filter(|name| !name.trim().is_empty())
+}
+
+/// The name of the recorded framework, also from a file an earlier version took as text.
+pub fn framework_name(stack: &Value) -> Option<&str> {
+    stack.get(field::FRAMEWORK).and_then(name_of)
+}
+
+/// Refuse a stack its readers (the status, the handoff) could not read, naming the field.
+pub fn check_stack(stack: &Value) -> Result<(), DfwError> {
+    let refuse = |what: String| {
+        Err(DfwError::new(format!(
+            "The stack was not written: {what}. Example: {EXAMPLE}"
+        )))
+    };
+    let Value::Object(map) = stack else {
+        return refuse("it must be a JSON object".into());
+    };
+    let framework = map.get(field::FRAMEWORK);
+    if !framework.is_some_and(|f| f.is_object() && name_of(f).is_some()) {
+        return refuse(format!(
+            "\"{}\" must be an object with a \"{}\"",
+            field::FRAMEWORK,
+            field::NAME
+        ));
+    }
+    for key in [field::STYLING, field::UI_LIBRARIES, field::DEPENDENCIES] {
+        let fits = match map.get(key) {
+            None | Some(Value::Null) => true,
+            Some(Value::Array(items)) => items.iter().all(|item| name_of(item).is_some()),
+            Some(_) => false,
+        };
+        if !fits {
+            return refuse(format!(
+                "\"{key}\" must be a list of names, or of objects with a \"{}\"",
+                field::NAME
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// The keys of an app's `package.json` that dfw reads or writes (the stack detection and
@@ -261,6 +314,42 @@ mod tests {
     use super::*;
     use crate::core::fixture::INDEX_FILE;
     use crate::core::util::{test_dir, to_json_compact};
+
+    /// Each wrong shape is refused by the field it is in; the example and the guide's are taken.
+    #[test]
+    fn a_stack_of_the_wrong_shape_is_refused_by_its_field() {
+        let check = |text: &str| check_stack(&serde_json::from_str(text).unwrap());
+        check(EXAMPLE).unwrap();
+        check(r#"{"framework":{"name":"A"},"styling":["css"],"uiLibraries":null}"#).unwrap();
+        let quoted = |key: &str| format!("\"{key}\"");
+        let framework = quoted(field::FRAMEWORK);
+        let styling = quoted(field::STYLING);
+        let object = "a JSON object".to_string();
+        for (text, named) in [
+            ("[1]", &object),
+            ("null", &object),
+            ("{}", &framework),
+            (r#"{"framework":"React"}"#, &framework),
+            (r#"{"framework":{"name":" "}}"#, &framework),
+            (r#"{"framework":{"name":"A"},"styling":"css"}"#, &styling),
+            (r#"{"framework":{"name":"A"},"styling":[{}]}"#, &styling),
+            (
+                r#"{"framework":{"name":"A"},"uiLibraries":{}}"#,
+                &quoted(field::UI_LIBRARIES),
+            ),
+            (
+                r#"{"framework":{"name":"A"},"dependencies":[1]}"#,
+                &quoted(field::DEPENDENCIES),
+            ),
+        ] {
+            let err = check(text).unwrap_err();
+            assert!(
+                err.message().contains(named.as_str()),
+                "{text}: {}",
+                err.message()
+            );
+        }
+    }
 
     // The fields of the detected stack.
     const KIND: &str = "kind";
