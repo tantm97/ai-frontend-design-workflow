@@ -133,14 +133,6 @@ pub fn command_help(cmd: &str) -> Option<String> {
     })
 }
 
-/// Whether the arguments ask for a command's help instead of running it: `--help`, `-h`
-/// anywhere (also where `parse_args` would read it as a flag's value: `setup --browser -h`), or
-/// `help` as the only word after the command.
-pub fn wants_help(argv: &[String], args: &Args) -> bool {
-    let words = args.positionals.get(1..).unwrap_or_default();
-    args.truthy("help") || argv.iter().any(|w| w == "-h") || words == [command::HELP]
-}
-
 /// The flags and the number of words after the command name that a command with effects outside
 /// the project takes; `None` for every other command.
 fn strict_form(args: &Args) -> Option<(&'static [&'static str], usize)> {

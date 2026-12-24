@@ -560,11 +560,11 @@ fn cli_init_gates_approve_g2_blocked_by_must_findings() {
     assert_eq!(ok(&[command::VERIFY_SNAPSHOT]), "Snapshot v1 intact.\n");
 }
 
-/// Every override of a gate check is the user's decision in the log (AGENTS.md rule 1): at DS
+/// Every override of a gate check is a decision in the log (AGENTS.md rule 1): at DS
 /// the MUST findings and the preset option themes, at G2 the checks not run and the open
 /// comments, each with its flag, count, items and the note, after the gate entry.
 #[test]
-fn every_gate_override_is_recorded_as_the_users_decision() {
+fn every_gate_override_is_recorded_as_a_decision() {
     // The keys of an override entry, and the system subcommand that makes option themes.
     const FLAG: &str = "flag";
     const COUNT: &str = "count";
@@ -637,7 +637,7 @@ fn every_gate_override_is_recorded_as_the_users_decision() {
     assert!(findings_at > ds);
     assert_eq!(findings[FLAG], flag::ACCEPT_FINDINGS);
     assert_eq!(findings[NOTE], DS_NOTE);
-    assert_eq!(findings["by"], "user");
+    assert_eq!(findings["by"], "cli");
     assert!(findings[COUNT].as_u64().unwrap() > 0);
     assert!(!findings["findings"].as_array().unwrap().is_empty());
     let (options_at, options) = entry("gate:DS:accepted-options");
@@ -657,7 +657,7 @@ fn every_gate_override_is_recorded_as_the_users_decision() {
     let text = ok(&[command::DECISIONS]);
     assert!(
         text.contains(&format!(
-            "[gate:G2:accepted-open-comments] User accepted 1 open review comment(s) at G2: {id}."
+            "[gate:G2:accepted-open-comments] Accepted 1 open review comment(s) at G2: {id}. (by cli)"
         )),
         "{text}"
     );

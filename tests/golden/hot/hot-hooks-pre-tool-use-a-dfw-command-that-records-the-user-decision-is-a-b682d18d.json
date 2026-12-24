@@ -1,0 +1,143 @@
+{
+  "test": "hot: hooks > pre-tool-use: a dfw command that records the user decision is asked or refused",
+  "results": [
+    {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"ask\",\"permissionDecisionReason\":\"dfw: \\\"dfw approve G1 --note 'A & B'\\\\''s pick'\\\" in <root> records your approval of gate G1. Allow it only if you approve this.\"}}",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw: this command records the user's decision, and dfw cannot ask them here. Ask the user to run it themselves in a terminal, from <root>: dfw approve G1 --note 'A & B'\\\\''s pick'\"}",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw: this command records the user's decision, and dfw cannot ask them here. Ask the user to run it themselves in a terminal, from <root>: dfw approve G1 --note 'A & B'\\\\''s pick'\"}}",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw: this command records the user's decision, and dfw cannot ask them here. Ask the user to run it themselves in a terminal, from <root>: dfw approve G1 --note 'A & B'\\\\''s pick'\"}}",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"ask\",\"permissionDecisionReason\":\"dfw: \\\"dfw pause\\\" in <root> switches the gates and hooks off for this project. Allow it only if you asked for this.\"}}",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"ask\",\"permissionDecisionReason\":\"dfw: \\\"dfw reopen --reason x\\\" in <root> opens your approved, frozen design again as a new version. Allow it only if you asked for this.\"}}",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"ask\",\"permissionDecisionReason\":\"dfw: \\\"dfw mode quick-change --reason x\\\" in <root> changes the workflow mode to quick-change, which changes the gates that apply. Allow it only if you asked for this.\"}}",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"ask\",\"permissionDecisionReason\":\"dfw: \\\"dfw phase implement --force --reason x\\\" in <root> moves the project to phase implement past the checks that block it. Allow it only if you asked for this.\"}}",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"ask\",\"permissionDecisionReason\":\"dfw: \\\"dfw decide --level 1 x\\\" in <root> records a decision as yours. Allow it only if you made this decision.\"}}",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw: this call holds more than one command that records the user's decision. Run one per call, so the user answers for each.\"}}",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw: this command may record the user's decision in <root>, and dfw can only ask them about a command it can read. Run it again with every argument written out (no variables, substitutions, globs or brace lists).\"}}",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw: this command may record the user's decision in <root>, and dfw can only ask them about a command it can read. Run it again with every argument written out (no variables, substitutions, globs or brace lists).\"}}",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw: this command records the user's decision, and dfw cannot tell which project it is for. Run it from the project's folder, in a call of its own, with no cd or --root.\"}}",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw: run \\\"dfw init\\\" first, in a call of its own; then run the command that records the user's decision.\"}}",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw: this is an internal dfw command, for the host's hooks and dfw's own tests; the agent does not run it. \\\"dfw help\\\" lists the commands to use.\"}}",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw: this command needs --reason (project <root>). Run: dfw mode <mode> --reason \\\"<why the mode changes>\\\"\"}}",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"ask\",\"permissionDecisionReason\":\"dfw: \\\"dfw pause\\\" in <root>/web switches the gates and hooks off for this project. Allow it only if you asked for this.\"}}",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"ask\",\"permissionDecisionReason\":\"dfw: \\\"dfw pause\\\" in <root>/web switches the gates and hooks off for this project. Allow it only if you asked for this.\"}}",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"ask\",\"permissionDecisionReason\":\"dfw: \\\"dfw --root web pause\\\" in <root>/web switches the gates and hooks off for this project. Allow it only if you asked for this.\"}}",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "",
+      "stderr": "",
+      "files": {}
+    }
+  ]
+}

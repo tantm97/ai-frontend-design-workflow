@@ -3,10 +3,10 @@
   "results": [
     {
       "code": 0,
-      "stdout": "{\n  \"at\": \"2026-01-02T03:04:05.678Z\",\n  \"level\": 1,\n  \"topic\": \"general\",\n  \"decision\": \"Blue accent\",\n  \"by\": \"user\"\n}\n",
+      "stdout": "{\n  \"at\": \"2026-01-02T03:04:05.678Z\",\n  \"level\": 1,\n  \"topic\": \"general\",\n  \"decision\": \"Blue accent\",\n  \"by\": \"cli\"\n}\n",
       "stderr": "",
       "files": {
-        ".dfw/decisions.jsonl": "{\"at\":\"2026-01-02T03:04:05.678Z\",\"level\":1,\"topic\":\"general\",\"decision\":\"Blue accent\",\"by\":\"user\"}\n"
+        ".dfw/decisions.jsonl": "{\"at\":\"2026-01-02T03:04:05.678Z\",\"level\":1,\"topic\":\"general\",\"decision\":\"Blue accent\",\"by\":\"cli\"}\n"
       }
     },
     {
@@ -145,7 +145,7 @@
     },
     {
       "code": 0,
-      "stdout": "2026-01-02T03:04 L1 [gate:G1] Design direction approved - A\n2026-02-03T04:05 L2.5 [type] Inter\n",
+      "stdout": "2026-01-02T03:04 L1 [gate:G1] Design direction approved - A (by user)\n2026-02-03T04:05 L2.5 [type] Inter (by orchestrator)\n",
       "stderr": "",
       "files": {}
     },
