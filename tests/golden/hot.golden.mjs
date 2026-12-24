@@ -1108,6 +1108,31 @@ describe('hot: hooks', { skip: skipReason() }, () => {
     }
   });
 
+  test('what the gate stands on is refused in every phase: the host settings and the git store', () => {
+    for (const phase of ['discovery', 'concepts', 'verify', 'done']) {
+      const state = st({ phase });
+      const shell = (command) =>
+        pre(
+          [],
+          json((root) => ({ cwd: root, tool_name: 'Bash', tool_input: { command } })),
+          { state },
+        );
+      for (const file of ['.claude/settings.json', '.claude/settings.local.json']) {
+        assert.match(pre([], edit(file)[0], { state }).stdout, /can switch off the hooks/, `${phase} ${file}`);
+      }
+      for (const command of ['rm -rf .git', 'mv .git /tmp/x', 'rm -rf .git/objects', 'echo x > .git/refs/heads/main']) {
+        assert.match(shell(command).stdout, /is git's own store/, `${phase} ${command}`);
+      }
+      assert.match(shell('echo {} > .claude/settings.json').stdout, /can switch off the hooks/, phase);
+      for (const file of ['.gitignore', '.claude/skills/x/SKILL.md', '.git/info/exclude']) {
+        assert.equal(pre([], edit(file)[0], { state }).stdout, '', `${phase} ${file}`);
+      }
+      for (const command of ['rm -f .git/index.lock', 'git commit -m x', 'echo dist >> .gitignore']) {
+        assert.equal(shell(command).stdout, '', `${phase} ${command}`);
+      }
+    }
+  });
+
   test('pre-tool-use: allowed and denied paths, in every workflow state, for both hosts', () => {
     const seen = { allow: 0, deny: 0 };
     for (const [name, state] of Object.entries(STATES)) {

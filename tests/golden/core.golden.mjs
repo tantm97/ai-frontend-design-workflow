@@ -117,6 +117,11 @@ describe('core: config', { skip: skipReason() }, () => {
       '.dfw/decisions.jsonl',
       '.dfw/stack.json',
       '.dfw/reviews/**',
+      '.claude/settings.json',
+      '.claude/settings.local.json',
+      '.git/objects/**',
+      '.git/refs/**',
+      '.git/packed-refs',
     ];
     assert.deepEqual(c.gate.immutable, ['design/approved/**', ...owned, 'vendor/**', 'dist/**']);
     assert.deepEqual(c.gate.designPaths, ['ui/**']);

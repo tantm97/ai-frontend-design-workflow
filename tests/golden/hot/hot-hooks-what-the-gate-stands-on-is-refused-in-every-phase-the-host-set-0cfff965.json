@@ -1,0 +1,317 @@
+{
+  "test": "hot: hooks > what the gate stands on is refused in every phase: the host settings and the git store",
+  "results": [
+    {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: \\\".claude/settings.json\\\" can switch off the hooks that protect the approved design; the agent may not change it. If the user wants a setting changed, they edit the file themselves.\"}}",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: \\\".claude/settings.local.json\\\" can switch off the hooks that protect the approved design; the agent may not change it. If the user wants a setting changed, they edit the file themselves.\"}}",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\".git\\\" (rm -r). \\\".git/objects\\\" is git's own store; the history in it holds the approved design versions. Use git commands to change it. Do not write files through the shell.\"}}",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\".git\\\" (mv source). \\\".git/objects\\\" is git's own store; the history in it holds the approved design versions. Use git commands to change it. Do not write files through the shell.\"}}",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\".git/objects\\\" (rm -r). \\\".git/objects\\\" is git's own store; the history in it holds the approved design versions. Use git commands to change it. Do not write files through the shell.\"}}",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\".git/refs/heads/main\\\" (redirection). \\\".git/refs/heads/main\\\" is git's own store; the history in it holds the approved design versions. Use git commands to change it. Do not write files through the shell.\"}}",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\".claude/settings.json\\\" (redirection). \\\".claude/settings.json\\\" can switch off the hooks that protect the approved design; the agent may not change it. If the user wants a setting changed, they edit the file themselves. Do not write files through the shell.\"}}",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: \\\".claude/settings.json\\\" can switch off the hooks that protect the approved design; the agent may not change it. If the user wants a setting changed, they edit the file themselves.\"}}",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: \\\".claude/settings.local.json\\\" can switch off the hooks that protect the approved design; the agent may not change it. If the user wants a setting changed, they edit the file themselves.\"}}",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\".git\\\" (rm -r). \\\".git/objects\\\" is git's own store; the history in it holds the approved design versions. Use git commands to change it. Do not write files through the shell.\"}}",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\".git\\\" (mv source). \\\".git/objects\\\" is git's own store; the history in it holds the approved design versions. Use git commands to change it. Do not write files through the shell.\"}}",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\".git/objects\\\" (rm -r). \\\".git/objects\\\" is git's own store; the history in it holds the approved design versions. Use git commands to change it. Do not write files through the shell.\"}}",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\".git/refs/heads/main\\\" (redirection). \\\".git/refs/heads/main\\\" is git's own store; the history in it holds the approved design versions. Use git commands to change it. Do not write files through the shell.\"}}",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\".claude/settings.json\\\" (redirection). \\\".claude/settings.json\\\" can switch off the hooks that protect the approved design; the agent may not change it. If the user wants a setting changed, they edit the file themselves. Do not write files through the shell.\"}}",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: \\\".claude/settings.json\\\" can switch off the hooks that protect the approved design; the agent may not change it. If the user wants a setting changed, they edit the file themselves.\"}}",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: \\\".claude/settings.local.json\\\" can switch off the hooks that protect the approved design; the agent may not change it. If the user wants a setting changed, they edit the file themselves.\"}}",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\".git\\\" (rm -r). \\\".git/objects\\\" is git's own store; the history in it holds the approved design versions. Use git commands to change it. Do not write files through the shell.\"}}",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\".git\\\" (mv source). \\\".git/objects\\\" is git's own store; the history in it holds the approved design versions. Use git commands to change it. Do not write files through the shell.\"}}",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\".git/objects\\\" (rm -r). \\\".git/objects\\\" is git's own store; the history in it holds the approved design versions. Use git commands to change it. Do not write files through the shell.\"}}",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\".git/refs/heads/main\\\" (redirection). \\\".git/refs/heads/main\\\" is git's own store; the history in it holds the approved design versions. Use git commands to change it. Do not write files through the shell.\"}}",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\".claude/settings.json\\\" (redirection). \\\".claude/settings.json\\\" can switch off the hooks that protect the approved design; the agent may not change it. If the user wants a setting changed, they edit the file themselves. Do not write files through the shell.\"}}",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: \\\".claude/settings.json\\\" can switch off the hooks that protect the approved design; the agent may not change it. If the user wants a setting changed, they edit the file themselves.\"}}",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: \\\".claude/settings.local.json\\\" can switch off the hooks that protect the approved design; the agent may not change it. If the user wants a setting changed, they edit the file themselves.\"}}",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\".git\\\" (rm -r). \\\".git/objects\\\" is git's own store; the history in it holds the approved design versions. Use git commands to change it. Do not write files through the shell.\"}}",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\".git\\\" (mv source). \\\".git/objects\\\" is git's own store; the history in it holds the approved design versions. Use git commands to change it. Do not write files through the shell.\"}}",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\".git/objects\\\" (rm -r). \\\".git/objects\\\" is git's own store; the history in it holds the approved design versions. Use git commands to change it. Do not write files through the shell.\"}}",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\".git/refs/heads/main\\\" (redirection). \\\".git/refs/heads/main\\\" is git's own store; the history in it holds the approved design versions. Use git commands to change it. Do not write files through the shell.\"}}",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\".claude/settings.json\\\" (redirection). \\\".claude/settings.json\\\" can switch off the hooks that protect the approved design; the agent may not change it. If the user wants a setting changed, they edit the file themselves. Do not write files through the shell.\"}}",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "",
+      "stderr": "",
+      "files": {}
+    }
+  ]
+}

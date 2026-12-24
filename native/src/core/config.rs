@@ -113,7 +113,8 @@ pub mod key {
     }
 }
 
-/// The default `gate.immutable`: the frozen snapshots and every [`rel::GATE_STATE`] file.
+/// The default `gate.immutable`: the frozen snapshots, every [`rel::GATE_STATE`] file, and what the
+/// gate itself stands on, the host's settings and git's store.
 fn default_immutable() -> Vec<String> {
     let gate_state = rel::GATE_STATE.iter().map(|r| {
         if rel::GATE_STATE_DIRS.contains(r) {
@@ -124,6 +125,8 @@ fn default_immutable() -> Vec<String> {
     });
     std::iter::once(all_under(rel::APPROVED))
         .chain(gate_state)
+        .chain(rel::HOST_SETTINGS.map(String::from))
+        .chain(rel::GIT_STORE.map(String::from))
         .collect()
 }
 
@@ -972,8 +975,10 @@ mod tests {
             json!([all_under(rel::DFW), all_under(rel::HANDOFF), "docs/**"])
         );
         assert_eq!(
-            to_json_compact(&gate["immutable"]),
-            r#"["design/approved/**",".dfw/state.json",".dfw/config.json",".dfw/config.local.json",".dfw/decisions.jsonl",".dfw/stack.json",".dfw/reviews/**",1,{"a":1},null,{"a":1}]"#
+            to_json_compact(&json!(
+                gate["immutable"].as_array().unwrap()[default_immutable().len()..]
+            )),
+            r#"[1,{"a":1},null,{"a":1}]"#
         );
         assert_eq!(
             to_json_compact(&c["skills"]),

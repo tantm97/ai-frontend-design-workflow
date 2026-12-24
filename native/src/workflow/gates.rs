@@ -34,6 +34,16 @@ pub mod message {
         format!("dfw gate: \"{file}\" is part of a frozen, approved design snapshot and is immutable. To change the approved design, ask the user, then run \"dfw reopen --reason <why>\" and edit the working copy in {}/.", rel::DESIGN)
     }
 
+    /// A write to the project's settings of the host CLI.
+    pub fn host_settings(file: &str) -> String {
+        format!("dfw gate: \"{file}\" can switch off the hooks that protect the approved design; the agent may not change it. If the user wants a setting changed, they edit the file themselves.")
+    }
+
+    /// A write to git's store.
+    pub fn git_store(file: &str) -> String {
+        format!("dfw gate: \"{file}\" is git's own store; the history in it holds the approved design versions. Use git commands to change it.")
+    }
+
     /// Any write outside `.dfw/` in a review-only project.
     pub fn review_only() -> String {
         format!("dfw gate: this project is in review-only mode; no files may be modified except under {}/. Report findings instead.", rel::DFW)
@@ -113,6 +123,10 @@ pub enum Why {
     GateState,
     /// A frozen snapshot or another `gate.immutable` path.
     Frozen,
+    /// The project's settings of the host CLI.
+    HostSettings,
+    /// Git's objects and names.
+    GitStore,
     ReviewOnly,
     Locked,
     /// A file in dfw's global folder that decides its behaviour.
@@ -194,20 +208,28 @@ impl GateGlobs {
     /// The message names the protected folder as it is configured.
     fn folder_refusal(&self, state: &Value, rel: &str) -> Option<Decision> {
         if let Some(head) = self.immutable_heads.matching(rel) {
-            let lower = head.to_lowercase();
-            return Some(
-                if paths::rel::under(paths::rel::DFW, &lower) || lower == paths::rel::DFW {
-                    Decision::deny(Why::GateState, message::gate_state(head))
-                } else {
-                    Decision::deny(Why::Frozen, message::frozen(head))
-                },
-            );
+            return Some(immutable_refusal(head));
         }
         let version = design_lock(state)?;
         self.design_heads
             .matching(rel)
             .is_some()
             .then(|| Decision::deny(Why::Locked, message::locked(&version)))
+    }
+}
+
+/// The refusal for a path `gate.immutable` matched, by what the path is.
+fn immutable_refusal(path: &str) -> Decision {
+    let lower = path.to_lowercase();
+    let within = |dir: &str| lower == dir || paths::rel::under(dir, &lower);
+    if within(paths::rel::DFW) {
+        Decision::deny(Why::GateState, message::gate_state(path))
+    } else if within(paths::rel::GIT) {
+        Decision::deny(Why::GitStore, message::git_store(path))
+    } else if paths::rel::HOST_SETTINGS.contains(&lower.as_str()) {
+        Decision::deny(Why::HostSettings, message::host_settings(path))
+    } else {
+        Decision::deny(Why::Frozen, message::frozen(path))
     }
 }
 
@@ -487,10 +509,7 @@ fn decide_rel(state: &Value, globs: &GateGlobs, spot: &Spot) -> Decision {
         .collect();
     // The reason comes from the path that matched.
     if let Some(hit) = globs.immutable.first_match(&names) {
-        if paths::rel::under(paths::rel::DFW, &hit.to_lowercase()) {
-            return Decision::deny(Why::GateState, message::gate_state(hit));
-        }
-        return Decision::deny(Why::Frozen, message::frozen(hit));
+        return immutable_refusal(hit);
     }
     if spot.in_approved {
         return Decision::deny(Why::Frozen, message::frozen(shown));

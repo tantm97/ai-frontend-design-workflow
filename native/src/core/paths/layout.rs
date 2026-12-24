@@ -181,6 +181,14 @@ pub mod rel {
     pub const GATE_STATE: [&str; 6] = [STATE, CONFIG, CONFIG_LOCAL, DECISIONS, STACK, REVIEWS];
     /// The folders of [`GATE_STATE`].
     pub const GATE_STATE_DIRS: [&str; 1] = [REVIEWS];
+    /// Claude Code's settings of a project: `hooks` and `disableAllHooks` in them decide whether
+    /// the write gate runs at all.
+    pub const HOST_SETTINGS: [&str; 2] = [".claude/settings.json", ".claude/settings.local.json"];
+    /// Git's folder of a project.
+    pub const GIT: &str = ".git";
+    /// Where git keeps the history, which holds the approved versions: its objects and names. The
+    /// rest of [`GIT`] (hooks, `info/exclude`, a stale `index.lock`) is not dfw's business.
+    pub const GIT_STORE: [&str; 3] = [".git/objects/**", ".git/refs/**", ".git/packed-refs"];
     /// The product brief at the project root.
     pub const PRODUCT_DOC: &str = "PRODUCT.md";
     /// The design notes at the project root.
