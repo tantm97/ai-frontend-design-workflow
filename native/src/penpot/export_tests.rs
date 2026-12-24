@@ -25,13 +25,14 @@ pub(in crate::penpot) fn read(name: &str) -> Value {
 pub(in crate::penpot) fn project(label: &str, design: Value) -> crate::core::test_dir::TestDir {
     let root = test_dir(label);
     copy_dir(&fix().join("project"), &root, &[]).unwrap();
+    // Before the state: a locked design takes no new tokens.css.
+    build_tokens(&root).unwrap();
     fs::create_dir_all(root.join(rel::DFW)).unwrap();
     fs::write(
         root.join(rel::STATE),
         to_json_compact(&json!({ "design": design })),
     )
     .unwrap();
-    build_tokens(&root).unwrap();
     root
 }
 

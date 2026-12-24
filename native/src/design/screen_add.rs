@@ -23,7 +23,7 @@ use crate::core::error::DfwError;
 use crate::core::js;
 use crate::core::js::regex::fixed_regex;
 use crate::core::paths::{file, project_paths, rel, resolve_inside, ProjectPaths, SafeName};
-use crate::core::state::{design_lock, field};
+use crate::core::state::locked_for_command;
 use crate::core::util::{create_first_free, read_json, write_json_inside};
 use crate::design::compose::{attr, load_components, Library};
 use crate::design::edit::edit_lock;
@@ -231,11 +231,8 @@ pub fn add_screen(root: &Path, new: &NewScreen) -> Result<Added, DfwError> {
 /// The manifest, read under the edit lock: refused while the design is approved and locked
 /// (a paused workflow does not lock), missing, or of the wrong shape.
 fn open_manifest(p: &ProjectPaths) -> Result<Value, DfwError> {
-    let state = read_json(&p.state, Some(Value::Null))?;
-    if state.get(field::ACTIVE) != Some(&Value::Bool(false)) {
-        if let Some(version) = design_lock(&state) {
-            return Err(frozen(&version));
-        }
+    if let Some(version) = locked_for_command(&p.root)? {
+        return Err(frozen(&version));
     }
     if !p.manifest.is_file() {
         return Err(DfwError::new(format!(

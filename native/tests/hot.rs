@@ -373,6 +373,50 @@ fn reading_an_old_state_writes_nothing() {
     assert_eq!(upgrades.filter(|e| e["event"] == "upgrade").count(), 1);
 }
 
+/// Every file under `dir` with its bytes, in order.
+fn tree(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+    let mut out = Vec::new();
+    for entry in fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            out.extend(tree(&path));
+        } else {
+            out.push((path.clone(), fs::read(&path).unwrap()));
+        }
+    }
+    out.sort();
+    out
+}
+
+/// What dfw generates on the way of a check, a hook or a Studio edit stays as it was approved
+/// while the design is locked, also while the workflow is paused; an open design gets it again.
+#[test]
+fn generated_css_of_a_locked_design_is_left_alone() {
+    let root = fixture_project("frozen-css");
+    fs::create_dir_all(root.join(rel::DFW)).unwrap();
+    let state = |locked: bool, active: bool| {
+        let state = json!({ "active": active, "design": { "version": 3, "locked": locked } });
+        fs::write(root.join(rel::STATE), state.to_string()).unwrap();
+    };
+    let css = root.join(rel::COMPONENTS_CSS);
+    // What another version of dfw generated.
+    fs::write(&css, "/* another dfw */\n").unwrap();
+    let design = root.join(rel::DESIGN);
+    let master = fs::read_dir(root.join(rel::COMPONENTS)).unwrap().next();
+    let master = master.unwrap().unwrap().path();
+    let edited = json!({ "cwd": root.as_path(), "session_id": "css", "tool_name": tool::WRITE, "tool_input": { "file_path": master } });
+    let approved = tree(&design);
+    for active in [true, false] {
+        state(true, active);
+        cli(&root, &[command::CHECK]);
+        hook(&root, hook_name::POST_TOOL_USE, &edited);
+        assert!(tree(&design) == approved, "active: {active}");
+    }
+    state(false, true);
+    hook(&root, hook_name::POST_TOOL_USE, &edited);
+    assert!(fs::read_to_string(&css).unwrap().contains(rel::COMPONENTS));
+}
+
 /// comments from concurrent processes are all stored with unique ids (tests/unit/studio-guard.test.mjs)
 #[test]
 fn comments_from_concurrent_processes_are_all_stored_with_unique_ids() {

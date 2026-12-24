@@ -16,6 +16,7 @@ use crate::assets::{self, Folder};
 use crate::core::error::DfwError;
 use crate::core::js;
 use crate::core::paths::{project_paths, rel, resolve};
+use crate::core::state::refuse_locked_design;
 use crate::core::util::{write_atomic_inside, write_json_inside};
 use crate::design::color::{hex_to_oklch, is_hex6, visually_same};
 use crate::design::tokens::{extension, key as dtcg_key, option};
@@ -864,6 +865,7 @@ pub fn apply_style(
     fonts: &str,
     force: bool,
 ) -> Result<AppliedStyle, DfwError> {
+    refuse_locked_design(root)?;
     get_style(id)?;
     let mut written = Written::open(root)?;
     for file in guide_files() {

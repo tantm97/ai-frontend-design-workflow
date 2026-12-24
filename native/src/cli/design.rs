@@ -18,6 +18,7 @@ use crate::core::js;
 use crate::core::level::{self, Level};
 use crate::core::level::{finding, result as result_key};
 use crate::core::paths::{file, project_paths, rel, resolve};
+use crate::core::state::refuse_locked_design;
 use crate::core::util::{
     out, to_json_compact, to_json_pretty, write_atomic_inside, write_json_inside, ArgValue, Args,
 };
@@ -197,13 +198,15 @@ fn tokens_extract(ctx: &Ctx) -> Result<i32, DfwError> {
             ))
         }
     };
+    let file = a.text("out").filter(|f| !f.is_empty());
+    // Before the browser: a page is not rendered for a file that is refused.
+    crate::browser::extract::refuse_locked_target(&ctx.root(), file)?;
     if !crate::browser::launch::browser_status().installed() {
         return Err(DfwError::new(crate::browser::launch::needs_a_browser(
             "dfw tokens extract",
             crate::core::platform::system_libc(),
         )));
     }
-    let file = a.text("out").filter(|f| !f.is_empty());
     out(&crate::browser::extract::extract_tokens_to_file(
         &ctx.root(),
         url,
@@ -765,6 +768,7 @@ fn type_scale(ctx: &Ctx) -> Result<i32, DfwError> {
     );
     let write = a.truthy("write");
     if write {
+        refuse_locked_design(&root)?;
         let file = project_paths(&root).tokens_json;
         let mut t = js::read_json(&file, None)?;
         let old_font = t

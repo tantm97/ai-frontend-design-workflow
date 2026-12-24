@@ -21,6 +21,7 @@ use crate::assets::{self, Folder};
 use crate::core::error::DfwError;
 use crate::core::js;
 use crate::core::paths::{project_paths, rel};
+use crate::core::state::refuse_locked_design;
 use crate::core::util::{write_atomic_inside, write_json_inside};
 
 /// The presets of the starter kit (`KIT_DIR/presets`), a folder of the embedded kits.
@@ -148,6 +149,7 @@ pub struct SystemInit {
 /// empty component inventory. Components are not copied from the kit. Existing tokens are kept
 /// unless `force` is set; a named style or preset refuses to replace them without `force`.
 pub fn system_init(root: &Path, opts: &InitOptions) -> Result<SystemInit, DfwError> {
+    refuse_locked_design(root)?;
     let p = project_paths(root);
     let tok_file = &p.tokens_json;
     let keep_tokens = !opts.force && !is_placeholder_tokens(tok_file)?;
@@ -249,6 +251,7 @@ fn set_manifest_themes(root: &Path, manifest: &Path, add: &[String]) -> Result<(
 /// `systemOptions`: write 2-3 style guides or presets as token themes `opt-<name>` so the same
 /// screens can be compared in the Studio. Returns the option themes.
 pub fn system_options(root: &Path, names: &[String], fonts: &str) -> Result<Vec<String>, DfwError> {
+    refuse_locked_design(root)?;
     if names.len() < 2 || names.len() > 3 {
         return Err(DfwError::new(message::OPTIONS_COUNT));
     }
@@ -350,6 +353,7 @@ pub fn system_choose(
     fonts: &str,
     force: bool,
 ) -> Result<String, DfwError> {
+    refuse_locked_design(root)?;
     let p = project_paths(root);
     let opt = p.themes.join(option::file(&style_name(name)?));
     let tok_file = &p.tokens_json;

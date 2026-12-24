@@ -2,9 +2,14 @@
 //! two gate facts every writer of design files asks (AGENTS.md rule 1). The state machine itself
 //! is `workflow::state`, which re-exports these.
 
+use std::path::Path;
+
 use serde_json::Value;
 
+use crate::core::error::DfwError;
 use crate::core::js;
+use crate::core::paths::project_paths;
+use crate::core::util::read_json;
 
 /// The keys of `.dfw/state.json`, of its gate records (`gates.G1`, ...), of the entries of
 /// `design.approved` and of the history entries. The other workflow files name their own keys:
@@ -69,10 +74,39 @@ pub mod field {
 /// The design version, as a refusal prints it (`String(design.version)`: `undefined` when
 /// missing), when the design is locked (approved and frozen, G2): `design.locked` read by
 /// JavaScript truthiness (`"0"` and `[]` lock, `0` and `""` do not). The one test every writer
-/// of design files uses: the write gate, Studio edits, Penpot token import (AGENTS.md rule 1).
+/// of design files uses: the write gate, Studio edits, Penpot token import, and dfw's own commands
+/// through [`refuse_locked_design`] (AGENTS.md rule 1).
 pub fn design_lock(state: &Value) -> Option<String> {
     let design = state.get(field::DESIGN)?;
     js::truthy(design.get(field::LOCKED)).then(|| js::to_string(design.get(field::VERSION)))
+}
+
+/// The locked version of the project at `root` for a command the user runs, `None` when the design
+/// is open. A paused workflow does not lock a command: gates are off, and the user typed it.
+pub fn locked_for_command(root: &Path) -> Result<Option<String>, DfwError> {
+    let state = read_json(&project_paths(root).state, Some(Value::Null))?;
+    if state.get(field::ACTIVE) == Some(&Value::Bool(false)) {
+        return Ok(None);
+    }
+    Ok(design_lock(&state))
+}
+
+/// The refusal of dfw's own writers of design files (tokens, styles, icons, ...) while the design
+/// is approved and locked: every one asks before its first write.
+pub fn refuse_locked_design(root: &Path) -> Result<(), DfwError> {
+    match locked_for_command(root)? {
+        None => Ok(()),
+        Some(version) => Err(DfwError::new(format!(
+            "Design v{version} is approved and locked (G2); this command would change the approved design. It needs the user's approval and \"dfw reopen --reason <why>\" first."
+        ))),
+    }
+}
+
+/// Whether what dfw generates on the way of another command stays as it was approved: the design
+/// is locked, paused or not, because nobody asked for that write.
+pub fn generated_files_are_frozen(root: &Path) -> Result<bool, DfwError> {
+    let state = read_json(&project_paths(root).state, Some(Value::Null))?;
+    Ok(design_lock(&state).is_some())
 }
 
 /// `design.approved` as found: callers check its type with their own error.
