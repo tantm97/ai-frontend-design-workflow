@@ -336,6 +336,43 @@ fn presence_written_only_for_an_edit_the_gate_allows() {
     assert_eq!(written["dfwId"], "demo.title");
 }
 
+/// Reading a state of 0.6 converts it in memory only: `dfw status` and every hook leave the file's
+/// bytes. The first command that saves writes schema 2 and one `upgrade` event.
+#[test]
+fn reading_an_old_state_writes_nothing() {
+    let root = fixture_project("old-state");
+    let old = r#"{"schema":1,"product":"Shop","mode":"implement-approved","phase":"implement","active":true,"design":{"version":2,"status":"approved","locked":true,"approved":[{"version":"v2"}]},"gates":{"G1":null,"DS":null,"G2":{"note":"ok"},"G3":{"note":"Vue"},"G4":null},"waived":{},"history":[],"mine":1}"#;
+    let state = root.join(rel::STATE);
+    fs::create_dir_all(root.join(rel::DFW)).unwrap();
+    fs::write(&state, old).unwrap();
+    let unchanged = |by: &str| assert_eq!(fs::read_to_string(&state).unwrap(), old, "{by}");
+
+    let status = cli(&root, &[command::STATUS]).ok();
+    assert!(status.contains("mode=design phase=verify"), "{status}");
+    unchanged(command::STATUS);
+    let screen = root.join(rel::screen(DEMO_PAGE));
+    for name in [
+        hook_name::SESSION_START,
+        hook_name::USER_PROMPT_SUBMIT,
+        hook_name::PRE_TOOL_USE,
+        hook_name::POST_TOOL_USE,
+        hook_name::STOP,
+    ] {
+        let input = json!({ "cwd": root.as_path(), "session_id": "old", "tool_name": tool::WRITE, "tool_input": { "file_path": screen } });
+        let answer = hook(&root, name, &input);
+        if name == hook_name::PRE_TOOL_USE {
+            assert!(answer.contains(reply::DENY), "still locked: {answer}");
+        }
+        unchanged(name);
+    }
+
+    cli(&root, &[command::PAUSE]).ok();
+    let saved: Value = serde_json::from_str(&fs::read_to_string(&state).unwrap()).unwrap();
+    assert_eq!((&saved["schema"], &saved["mine"]), (&json!(2), &json!(1)));
+    let upgrades = saved["history"].as_array().unwrap().iter();
+    assert_eq!(upgrades.filter(|e| e["event"] == "upgrade").count(), 1);
+}
+
 /// comments from concurrent processes are all stored with unique ids (tests/unit/studio-guard.test.mjs)
 #[test]
 fn comments_from_concurrent_processes_are_all_stored_with_unique_ids() {
