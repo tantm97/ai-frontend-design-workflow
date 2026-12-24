@@ -1424,6 +1424,17 @@ describe('hot: hooks', { skip: skipReason() }, () => {
       ['npx dfw approve G1 --note a', 'nothing', ''],
     ])
       says(answer(bash(command)), decision, part);
+    // The flag that can lose the approved version has a sentence of its own, for both hosts.
+    const LOSS = 'may be lost for good';
+    for (const command of ['dfw reopen --reason x --accept-lost', 'dfw --root . reopen --accept-lost=true --reason x'])
+      says(answer(bash(command)), 'ask', LOSS);
+    assert.ok(!answer(bash('dfw reopen --reason x'))[1].includes(LOSS));
+    const lost = json((root) => ({
+      cwd: root,
+      toolName: 'bash',
+      toolArgs: JSON.stringify({ command: 'dfw reopen --reason x --accept-lost' }),
+    }));
+    says(answer(lost, ['--host', 'copilot']), 'deny', LOSS);
     // From a folder without a workflow, aimed at a project below it.
     const below = (root) => write(root, 'web/.dfw/state.json', MINIMAL_STATE);
     for (const command of ['cd web && dfw pause', 'cd web\ndfw pause', 'dfw --root web pause'])

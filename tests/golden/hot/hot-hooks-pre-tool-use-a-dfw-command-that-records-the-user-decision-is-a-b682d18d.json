@@ -129,6 +129,30 @@
     },
     {
       "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"ask\",\"permissionDecisionReason\":\"dfw: \\\"dfw reopen --reason x --accept-lost\\\" in <root> opens your approved, frozen design again as a new version. The approved version may be lost for good: with --accept-lost the design is opened also when git cannot give that version back. Allow it only if you asked for this.\"}}",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"ask\",\"permissionDecisionReason\":\"dfw: \\\"dfw --root . reopen --accept-lost=true --reason x\\\" in <root> opens your approved, frozen design again as a new version. The approved version may be lost for good: with --accept-lost the design is opened also when git cannot give that version back. Allow it only if you asked for this.\"}}",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"ask\",\"permissionDecisionReason\":\"dfw: \\\"dfw reopen --reason x\\\" in <root> opens your approved, frozen design again as a new version. Allow it only if you asked for this.\"}}",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw: this command records the user's decision, and dfw cannot ask them here. The approved version may be lost for good: with --accept-lost the design is opened also when git cannot give that version back. Ask the user to run it themselves in a terminal, from <root>: dfw reopen --reason x --accept-lost\"}",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
       "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"ask\",\"permissionDecisionReason\":\"dfw: \\\"dfw pause\\\" in <root>/web switches the gates and hooks off for this project. Allow it only if you asked for this.\"}}",
       "stderr": "",
       "files": {}

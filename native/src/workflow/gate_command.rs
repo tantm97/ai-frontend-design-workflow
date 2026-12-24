@@ -24,6 +24,13 @@ mod key {
     pub const LEVEL: &str = "level";
     pub const VERSION: &str = "version";
     pub const TEXT: &str = "text";
+    pub const ACCEPT_LOST: &str = "accept-lost";
+}
+
+/// Whether a `dfw reopen` with these arguments gives the approved version up when git does not
+/// hold it (`--accept-lost`).
+pub fn accepts_loss(args: &Args) -> bool {
+    args.truthy(key::ACCEPT_LOST)
 }
 
 /// `--root`, as the command line writes it.
@@ -46,7 +53,10 @@ const MAX_CALLS: usize = 3;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GateCommand {
     Approve(String),
-    Reopen,
+    Reopen {
+        /// With `--accept-lost`: also when git does not hold the approved version.
+        accept_lost: bool,
+    },
     /// `phase <phase> --force`.
     Phase(String),
     Pause,
@@ -185,7 +195,9 @@ fn classify(words: &[String], args: &Args) -> Option<GateCommand> {
     let named = || args.pos(1).unwrap_or_default().to_string();
     Some(match runs(words, args)? {
         command::APPROVE => GateCommand::Approve(named().to_uppercase()),
-        command::REOPEN => GateCommand::Reopen,
+        command::REOPEN => GateCommand::Reopen {
+            accept_lost: accepts_loss(args),
+        },
         command::PHASE if args.truthy(key::FORCE) => GateCommand::Phase(named()),
         command::PAUSE => GateCommand::Pause,
         command::MODE => GateCommand::Mode(named()),
@@ -228,7 +240,7 @@ fn incomplete(gate: &GateCommand, args: &Args) -> Option<String> {
             "a text for the decision",
             args.pos(1).is_some() || args.text(key::TEXT).is_some_and(|t| !t.is_empty()),
         ),
-        GateCommand::Reopen | GateCommand::Pause => return None,
+        GateCommand::Reopen { .. } | GateCommand::Pause => return None,
     };
     let command = args.pos(0).unwrap_or_default();
     (!known).then(|| format!("\"dfw {command}\" needs {what} dfw knows."))
@@ -238,7 +250,7 @@ fn incomplete(gate: &GateCommand, args: &Args) -> Option<String> {
 fn missing_flag(gate: &GateCommand, args: &Args) -> Option<&'static str> {
     let flag = match gate {
         GateCommand::Approve(_) => key::NOTE,
-        GateCommand::Reopen | GateCommand::Mode(_) => key::REASON,
+        GateCommand::Reopen { .. } | GateCommand::Mode(_) => key::REASON,
         _ => return None,
     };
     args.text(flag).is_none_or(str::is_empty).then_some(flag)
@@ -351,7 +363,7 @@ fn answer_one(call: &DfwCall, target: Target, prompts: bool) -> Result<Answer, D
         Answer::Ask(message::ask(&shown(&words), &folder, &gate))
     } else {
         let pasted = shown(&with_root(&words, &project.start));
-        Answer::Deny(message::in_a_terminal(&pasted, &folder))
+        Answer::Deny(message::in_a_terminal(&pasted, &folder, &gate))
     })
 }
 
@@ -509,7 +521,7 @@ mod message {
                 format!("records your approval of gate {name}"),
                 "you approve this",
             ),
-            GateCommand::Reopen => (
+            GateCommand::Reopen { .. } => (
                 "opens your approved, frozen design again as a new version".into(),
                 "you asked for this",
             ),
@@ -530,12 +542,26 @@ mod message {
                 "you made this decision",
             ),
         };
-        format!("dfw: \"{shown}\" in {folder} {does}. Allow it only if {only_if}.")
+        format!(
+            "dfw: \"{shown}\" in {folder} {does}. {}Allow it only if {only_if}.",
+            loss(gate)
+        )
+    }
+
+    /// The sentence for a command that can lose the approved version, else nothing.
+    fn loss(gate: &GateCommand) -> &'static str {
+        match gate {
+            GateCommand::Reopen { accept_lost: true } => {
+                "The approved version may be lost for good: with --accept-lost the design is opened also when git cannot give that version back. "
+            }
+            _ => "",
+        }
     }
 
     /// The host or the session shows no prompt.
-    pub fn in_a_terminal(shown: &str, folder: &str) -> String {
-        format!("dfw: this command records the user's decision, and dfw cannot ask them here. Ask the user to run it themselves in a terminal, from {folder}: {shown}")
+    pub fn in_a_terminal(shown: &str, folder: &str, gate: &GateCommand) -> String {
+        let loss = loss(gate);
+        format!("dfw: this command records the user's decision, and dfw cannot ask them here. {loss}Ask the user to run it themselves in a terminal, from {folder}: {shown}")
     }
 
     pub fn missing(gate: &GateCommand, flag: &str, folder: &str) -> String {

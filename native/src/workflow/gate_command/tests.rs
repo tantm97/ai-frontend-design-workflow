@@ -85,7 +85,14 @@ fn every_row_of_the_list_and_every_form_outside_it() {
         (r#"approve ds --note a"#, approve("DS")),
         (r#"--root web approve G1"#, approve("G1")),
         (r#"approve G1 help --note a"#, approve("G1")),
-        (r#"reopen --reason x"#, Some(GateCommand::Reopen)),
+        (
+            r#"reopen --reason x"#,
+            Some(GateCommand::Reopen { accept_lost: false }),
+        ),
+        (
+            r#"--root x reopen --accept-lost=true --reason x"#,
+            Some(GateCommand::Reopen { accept_lost: true }),
+        ),
         (
             r#"phase verify --force --reason x"#,
             Some(GateCommand::Phase("verify".into())),

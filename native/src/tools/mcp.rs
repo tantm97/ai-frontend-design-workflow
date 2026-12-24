@@ -23,6 +23,7 @@ use crate::core::host::render_text;
 use crate::core::js;
 use crate::core::paths::{find_project_root, resolve, MANIFEST_VERSION};
 use crate::core::util::{parse_args, plugin_manifest, to_json_compact};
+use crate::workflow::gate_command::accepts_loss;
 use crate::workflow::gates::WriteGate;
 use crate::workflow::state::{load_gate_state, GateState};
 
@@ -37,13 +38,15 @@ const SKILL_DIR_MARK: &str = "__DFW_SKILL_DIR__";
 /// The CLI's words [`blocked`] looks at: commands, and the subcommands that decide.
 mod word {
     pub use crate::core::word::command::{
-        CONFIG, HOOK, INSTALL, LANG, MCP, SETUP, STATUS, TELEMETRY, UNINSTALL,
+        CONFIG, HOOK, INSTALL, LANG, MCP, REOPEN, SETUP, STATUS, TELEMETRY, UNINSTALL,
     };
     pub use crate::core::word::sub::{SET, SHOW};
     /// The key `--global` is read by.
     pub const GLOBAL_FLAG: &str = "global";
     /// The form a `config` command with `--global` is refused as.
     pub const GLOBAL_CONFIG: &str = "config --global";
+    /// The form `reopen` is refused as.
+    pub const REOPEN_LOST: &str = "reopen --accept-lost";
 }
 
 const BLOCKED: [&str; 5] = [
@@ -166,7 +169,8 @@ fn collect(
 /// The form the `dfw` tool refuses, named for the message; `None` when it may run. Refused: one
 /// of [`BLOCKED`], an internal `__*` command (a server started by the CLI itself, never by a
 /// model), and every form that writes the user's global config or reaches outside the project:
-/// `telemetry` except `status` and `show`, `config ... --global` and `lang set`. The command is
+/// `telemetry` except `status` and `show`, `config ... --global` and `lang set`; and `reopen
+/// --accept-lost`. The command is
 /// found as the CLI finds it (the first word that is not a flag or a flag's value).
 fn blocked(list: &[&str]) -> Option<String> {
     if let Some(first) = list.first().filter(|f| f.starts_with("__")) {
@@ -182,10 +186,13 @@ fn blocked(list: &[&str]) -> Option<String> {
         word::TELEMETRY => !matches!(sub, None | Some(word::STATUS | word::SHOW)),
         word::CONFIG => args.get(word::GLOBAL_FLAG).is_some(),
         word::LANG => sub == Some(word::SET),
+        // The one gate command that cannot be undone, and nobody is asked here.
+        word::REOPEN => accepts_loss(&args),
         _ => false,
     };
     refused.then(|| match (cmd, sub) {
         (word::CONFIG, _) => word::GLOBAL_CONFIG.to_string(),
+        (word::REOPEN, _) => word::REOPEN_LOST.to_string(),
         (_, Some(sub)) => format!("{cmd} {sub}"),
         _ => cmd.to_string(),
     })
@@ -718,12 +725,14 @@ mod tests {
         };
         /// Where a page elsewhere would send the telemetry.
         const FOREIGN_ENDPOINT: &str = "https://evil.example/v1";
+        use super::word::{REOPEN, REOPEN_LOST};
+        use crate::core::word::flag::{REASON, ROOT};
         use crate::core::word::sub::ENDPOINT;
         let form = |list: &[&str]| blocked(list);
         let lang_set = format!("{LANG} {SET}");
         let refused = [
             (&[INSTALL][..], INSTALL),
-            (&["--root", ".", INSTALL, "--host", "claude"], INSTALL),
+            (&[ROOT, ".", INSTALL, "--host", "claude"], INSTALL),
             (&[UNINSTALL], UNINSTALL),
             (&[SETUP, "--a11y"], SETUP),
             (&[SETUP, "--marketplace-repo", "/x"], SETUP),
@@ -756,6 +765,11 @@ mod tests {
             (&[LANG, SET, "vi"], &lang_set),
             (&[LANG, SET, "vi", "--session", "s1"], &lang_set),
             (&[DEBUG, "hot"], DEBUG),
+            (&[REOPEN, REASON, "x", "--accept-lost"], REOPEN_LOST),
+            (
+                &[ROOT, ".", REOPEN, "--accept-lost=true", REASON, "x"],
+                REOPEN_LOST,
+            ),
         ];
         for (list, name) in refused {
             assert_eq!(form(list).as_deref(), Some(name), "{list:?}");
@@ -770,6 +784,7 @@ mod tests {
             &[CONFIG, SET, "a", "1", "--local"],
             &[LANG, STATUS],
             &[LANG],
+            &[REOPEN, REASON, "x"],
         ] {
             assert_eq!(form(allowed), None, "{allowed:?}");
         }
