@@ -113,8 +113,8 @@ pub mod key {
     }
 }
 
-/// The default `gate.immutable`: the frozen snapshots, every [`rel::GATE_STATE`] file, and what the
-/// gate itself stands on, the host's settings and git's store.
+/// The default `gate.immutable`: the frozen snapshots, the records of the approvals, every
+/// [`rel::GATE_STATE`] file, and what the gate itself stands on, the host's settings and git's store.
 fn default_immutable() -> Vec<String> {
     let gate_state = rel::GATE_STATE.iter().map(|r| {
         if rel::GATE_STATE_DIRS.contains(r) {
@@ -124,6 +124,7 @@ fn default_immutable() -> Vec<String> {
         }
     });
     std::iter::once(all_under(rel::APPROVED))
+        .chain(rel::DESIGN_RECORDS.map(String::from))
         .chain(gate_state)
         .chain(rel::HOST_SETTINGS.map(String::from))
         .chain(rel::GIT_STORE.map(String::from))

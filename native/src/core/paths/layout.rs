@@ -220,6 +220,12 @@ pub mod rel {
     /// Where git keeps the history, which holds the approved versions: its objects and names. The
     /// rest of [`GIT`] (hooks, `info/exclude`, a stale `index.lock`) is not dfw's business.
     pub const GIT_STORE: [&str; 3] = [".git/objects/**", ".git/refs/**", ".git/packed-refs"];
+    /// The lock of the approved version: which files it has, with their hashes.
+    pub const APPROVAL_LOCK: &str = "design/approval.lock.json";
+    /// The history of the approvals.
+    pub const CHANGELOG: &str = "design/CHANGELOG.md";
+    /// The records of the approvals: dfw writes them, nobody else.
+    pub const DESIGN_RECORDS: [&str; 2] = [APPROVAL_LOCK, CHANGELOG];
     /// The product brief at the project root.
     pub const PRODUCT_DOC: &str = "PRODUCT.md";
     /// The design notes at the project root.

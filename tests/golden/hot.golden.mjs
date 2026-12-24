@@ -1133,6 +1133,30 @@ describe('hot: hooks', { skip: skipReason() }, () => {
     }
   });
 
+  test('the lock and the log of the approvals are refused in every phase, a draft included', () => {
+    for (const state of [st({ phase: 'concepts' }), FROZEN, { ...FROZEN, mode: 'review-only', phase: 'audit' }]) {
+      const shell = (command) =>
+        pre(
+          [],
+          json((root) => ({ cwd: root, tool_name: 'Bash', tool_input: { command } })),
+          { state },
+        );
+      for (const file of ['design/approval.lock.json', 'design/CHANGELOG.md', 'design/Changelog.md']) {
+        for (const r of [pre([], edit(file)[0], { state }), shell(`echo x >> ${file}`)]) {
+          assert.match(r.stdout, /only dfw writes it/, file);
+          assert.match(r.stdout, /dfw approve G2/, file);
+        }
+      }
+    }
+    // A project's own list adds to the default one.
+    const own = {
+      state: st({ phase: 'concepts' }),
+      setup: (root) => write(root, '.dfw/config.json', { gate: { immutable: ['legacy/**'] } }),
+    };
+    assert.match(pre([], edit('design/approval.lock.json')[0], own).stdout, /only dfw writes it/);
+    assert.equal(pre([], edit('design/design.json')[0], own).stdout, '');
+  });
+
   test('pre-tool-use: allowed and denied paths, in every workflow state, for both hosts', () => {
     const seen = { allow: 0, deny: 0 };
     for (const [name, state] of Object.entries(STATES)) {

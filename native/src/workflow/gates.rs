@@ -34,6 +34,11 @@ pub mod message {
         format!("dfw gate: \"{file}\" is part of a frozen, approved design snapshot and is immutable. To change the approved design, ask the user, then run \"dfw reopen --reason <why>\" and edit the working copy in {}/.", rel::DESIGN)
     }
 
+    /// A write to the lock or the log of the approvals.
+    pub fn design_record(file: &str) -> String {
+        format!("dfw gate: \"{file}\" records the approvals of the design; only dfw writes it: \"dfw approve G2\" when the user approves the design, \"dfw reopen --reason <why>\" when they want it changed.")
+    }
+
     /// A write to the project's settings of the host CLI.
     pub fn host_settings(file: &str) -> String {
         format!("dfw gate: \"{file}\" can switch off the hooks that protect the approved design; the agent may not change it. If the user wants a setting changed, they edit the file themselves.")
@@ -123,6 +128,8 @@ pub enum Why {
     GateState,
     /// A frozen snapshot or another `gate.immutable` path.
     Frozen,
+    /// The lock or the log of the approvals.
+    DesignRecord,
     /// The project's settings of the host CLI.
     HostSettings,
     /// Git's objects and names.
@@ -224,6 +231,11 @@ fn immutable_refusal(path: &str) -> Decision {
     let within = |dir: &str| lower == dir || paths::rel::under(dir, &lower);
     if within(paths::rel::DFW) {
         Decision::deny(Why::GateState, message::gate_state(path))
+    } else if paths::rel::DESIGN_RECORDS
+        .iter()
+        .any(|r| r.to_lowercase() == lower)
+    {
+        Decision::deny(Why::DesignRecord, message::design_record(path))
     } else if within(paths::rel::GIT) {
         Decision::deny(Why::GitStore, message::git_store(path))
     } else if paths::rel::HOST_SETTINGS.contains(&lower.as_str()) {
@@ -899,7 +911,7 @@ pub fn shell_refusal(
             let assumed_dir = p.assumed.as_ref().map(|dir| assumed_name(root, dir));
             let dfw_files = matches!(
                 decision.why,
-                Why::GateState | Why::Frozen | Why::Global | Why::HoldsProject
+                Why::GateState | Why::Frozen | Why::DesignRecord | Why::Global | Why::HoldsProject
             );
             return Some(message::shell(
                 &word,

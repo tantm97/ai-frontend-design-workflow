@@ -111,6 +111,8 @@ describe('core: config', { skip: skipReason() }, () => {
     assert.deepEqual(c.gate.allow, ['.dfw/**', 'design/handoff/**', 'global/**', 'docs/**', 'notes/**']);
     // 0.6.1: the files of the gates and approvals are immutable by default (RV-2).
     const owned = [
+      'design/approval.lock.json',
+      'design/CHANGELOG.md',
       '.dfw/state.json',
       '.dfw/config.json',
       '.dfw/config.local.json',
