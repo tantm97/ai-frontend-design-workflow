@@ -389,14 +389,14 @@ pub fn transition_blockers(state: &Value, to: Option<&str>) -> Result<Vec<String
     };
     let mut reasons = Vec::new();
     let mode = state_mode(state)?;
-    let phase = state.get(field::PHASE).and_then(Value::as_str);
-    if [STACK, IMPLEMENT, VERIFY].contains(&to) && !mode.writes_code && mode.name != REVIEW_ONLY {
+    if [STACK, IMPLEMENT].contains(&to) && !mode.writes_code && mode.name != REVIEW_ONLY {
         reasons.push(format!(
             "Mode \"{}\" does not include implementation; switch mode first (dfw mode <mode> --reason \"<why>\").",
             mode.name
         ));
     }
     const NO_G1: &str = "G1 (design direction) is not approved yet.";
+    const NO_G2: &str = "G2: there is no approved, frozen design for the current version.";
     match to {
         SYSTEM => {
             if !gate_passed(state, gate::G1) {
@@ -413,30 +413,17 @@ pub fn transition_blockers(state: &Value, to: Option<&str>) -> Result<Vec<String
         }
         IMPLEMENT => {
             if current_approval(state)?.is_none() {
-                reasons.push(
-                    "G2: there is no approved, frozen design for the current version.".into(),
-                );
+                reasons.push(NO_G2.into());
             }
             if !gate_passed(state, gate::G3) {
                 reasons.push("G3: the technology stack is not approved yet.".into());
             }
         }
-        VERIFY => {
-            let after_implement = matches!(phase, Some(IMPLEMENT | VERIFY));
-            if !after_implement && mode.name != IMPLEMENT_APPROVED {
-                reasons.push(format!(
-                    "Verification follows implementation (current phase is {}).",
-                    js::to_string(state.get(field::PHASE))
-                ));
-            }
-        }
-        DONE => {
-            if mode.writes_code && !gate_passed(state, gate::G4) {
-                reasons.push("G4 (verification accepted) is not approved yet.".into());
-            }
-            if !mode.writes_code && mode.name == DESIGN_ONLY && current_approval(state)?.is_none() {
-                reasons.push("Design-only work finishes with an approved design (G2).".into());
-            }
+        // An app is compared with an approved design, whoever wrote it and whenever.
+        VERIFY if current_approval(state)?.is_none() => reasons.push(NO_G2.into()),
+        // The work of dfw ends with the approved design; a review ends without one.
+        DONE if mode.name != REVIEW_ONLY && current_approval(state)?.is_none() => {
+            reasons.push(NO_G2.into());
         }
         _ => {}
     }
@@ -871,6 +858,37 @@ mod tests {
             .unwrap()
             .iter()
             .any(|r| r.contains("does not include implementation")));
+    }
+
+    /// Every mode and target phase, with a draft and with an approved design whose G4 is open:
+    /// `verify` and `done` need the approved design, and nothing else needs it but `implement`.
+    #[test]
+    fn verify_and_done_need_an_approved_design_only() {
+        for mode in MODES {
+            for to in PHASES {
+                for from in [CONCEPTS, VERIFY, DONE] {
+                    let case = format!("{} {from} -> {to}", mode.name);
+                    let mut s = fresh(mode.name);
+                    s[field::PHASE] = from.into();
+                    let g2 = |s: &Value| {
+                        let blockers = transition_blockers(s, Some(to)).unwrap();
+                        blockers.iter().any(|b| b.starts_with("G2"))
+                    };
+                    let needs = match to {
+                        VERIFY | IMPLEMENT => true,
+                        DONE => mode.name != REVIEW_ONLY,
+                        _ => false,
+                    };
+                    assert_eq!(g2(&s), needs, "{case}");
+                    s[field::DESIGN] = json!({ (field::VERSION): 1, (field::STATUS): "approved", (field::LOCKED): true, (field::APPROVED): [{ (field::VERSION): "v1" }] });
+                    assert!(!g2(&s), "{case}, approved");
+                    if [VERIFY, DONE].contains(&to) {
+                        let left = transition_blockers(&s, Some(to)).unwrap();
+                        assert!(left.is_empty(), "{case}: {left:?}");
+                    }
+                }
+            }
+        }
     }
 
     #[test]

@@ -175,7 +175,7 @@
     {
       "code": 1,
       "stdout": "",
-      "stderr": "Cannot move to \"verify\":\n- Verification follows implementation (current phase is discovery).\n",
+      "stderr": "Cannot move to \"verify\":\n- G2: there is no approved, frozen design for the current version.\n",
       "files": {}
     },
     {
@@ -183,8 +183,8 @@
       "stdout": "dfw: product=\"Fixture\" mode=new-product phase=verify\ndesign: v1 draft\ngates: G1=open DS=open G2=open G3=open G4=open\n",
       "stderr": "",
       "files": {
-        ".dfw/decisions.jsonl": "{\"at\":\"2026-01-02T03:04:05.678Z\",\"level\":1,\"topic\":\"phase:verify:forced\",\"decision\":\"Accepted 1 phase blocker(s) at phase verify.\",\"flag\":\"--force\",\"count\":1,\"blockers\":[\"Verification follows implementation (current phase is discovery).\"],\"note\":\"the user said so\",\"by\":\"cli\"}\n",
-        ".dfw/state.json": "{\n  \"schema\": 1,\n  \"product\": \"Fixture\",\n  \"mode\": \"new-product\",\n  \"phase\": \"verify\",\n  \"active\": true,\n  \"createdAt\": \"2026-01-02T03:04:05.678Z\",\n  \"updatedAt\": \"2026-01-02T03:04:05.678Z\",\n  \"design\": {\n    \"version\": 1,\n    \"status\": \"draft\",\n    \"locked\": false,\n    \"approved\": []\n  },\n  \"gates\": {\n    \"G1\": null,\n    \"DS\": null,\n    \"G2\": null,\n    \"G3\": null,\n    \"G4\": null\n  },\n  \"waived\": {},\n  \"history\": [\n    {\n      \"at\": \"2026-01-02T03:04:05.678Z\",\n      \"event\": \"init\",\n      \"mode\": \"new-product\"\n    },\n    {\n      \"at\": \"2026-01-02T03:04:05.678Z\",\n      \"event\": \"phase\",\n      \"from\": \"discovery\",\n      \"to\": \"verify\",\n      \"forced\": [\n        \"Verification follows implementation (current phase is discovery).\"\n      ],\n      \"reason\": \"the user said so\"\n    }\n  ]\n}\n"
+        ".dfw/decisions.jsonl": "{\"at\":\"2026-01-02T03:04:05.678Z\",\"level\":1,\"topic\":\"phase:verify:forced\",\"decision\":\"Accepted 1 phase blocker(s) at phase verify.\",\"flag\":\"--force\",\"count\":1,\"blockers\":[\"G2: there is no approved, frozen design for the current version.\"],\"note\":\"the user said so\",\"by\":\"cli\"}\n",
+        ".dfw/state.json": "{\n  \"schema\": 1,\n  \"product\": \"Fixture\",\n  \"mode\": \"new-product\",\n  \"phase\": \"verify\",\n  \"active\": true,\n  \"createdAt\": \"2026-01-02T03:04:05.678Z\",\n  \"updatedAt\": \"2026-01-02T03:04:05.678Z\",\n  \"design\": {\n    \"version\": 1,\n    \"status\": \"draft\",\n    \"locked\": false,\n    \"approved\": []\n  },\n  \"gates\": {\n    \"G1\": null,\n    \"DS\": null,\n    \"G2\": null,\n    \"G3\": null,\n    \"G4\": null\n  },\n  \"waived\": {},\n  \"history\": [\n    {\n      \"at\": \"2026-01-02T03:04:05.678Z\",\n      \"event\": \"init\",\n      \"mode\": \"new-product\"\n    },\n    {\n      \"at\": \"2026-01-02T03:04:05.678Z\",\n      \"event\": \"phase\",\n      \"from\": \"discovery\",\n      \"to\": \"verify\",\n      \"forced\": [\n        \"G2: there is no approved, frozen design for the current version.\"\n      ],\n      \"reason\": \"the user said so\"\n    }\n  ]\n}\n"
       }
     },
     {
@@ -222,7 +222,7 @@
     {
       "code": 1,
       "stdout": "",
-      "stderr": "Cannot move to \"done\":\n- G4 (verification accepted) is not approved yet.\n",
+      "stderr": "Cannot move to \"done\":\n- G2: there is no approved, frozen design for the current version.\n",
       "files": {}
     },
     {
@@ -230,8 +230,8 @@
       "stdout": "dfw: product=\"Fixture\" mode=new-product phase=done\ndesign: v1 draft\ngates: G1=open DS=open G2=open G3=open G4=open\n",
       "stderr": "",
       "files": {
-        ".dfw/decisions.jsonl": "{\"at\":\"2026-01-02T03:04:05.678Z\",\"level\":1,\"topic\":\"phase:done:forced\",\"decision\":\"Accepted 1 phase blocker(s) at phase done.\",\"flag\":\"--force\",\"count\":1,\"blockers\":[\"G4 (verification accepted) is not approved yet.\"],\"note\":\"the user said so\",\"by\":\"cli\"}\n",
-        ".dfw/state.json": "{\n  \"schema\": 1,\n  \"product\": \"Fixture\",\n  \"mode\": \"new-product\",\n  \"phase\": \"done\",\n  \"active\": true,\n  \"createdAt\": \"2026-01-02T03:04:05.678Z\",\n  \"updatedAt\": \"2026-01-02T03:04:05.678Z\",\n  \"design\": {\n    \"version\": 1,\n    \"status\": \"draft\",\n    \"locked\": false,\n    \"approved\": []\n  },\n  \"gates\": {\n    \"G1\": null,\n    \"DS\": null,\n    \"G2\": null,\n    \"G3\": null,\n    \"G4\": null\n  },\n  \"waived\": {},\n  \"history\": [\n    {\n      \"at\": \"2026-01-02T03:04:05.678Z\",\n      \"event\": \"init\",\n      \"mode\": \"new-product\"\n    },\n    {\n      \"at\": \"2026-01-02T03:04:05.678Z\",\n      \"event\": \"phase\",\n      \"from\": \"discovery\",\n      \"to\": \"done\",\n      \"forced\": [\n        \"G4 (verification accepted) is not approved yet.\"\n      ],\n      \"reason\": \"the user said so\"\n    }\n  ]\n}\n"
+        ".dfw/decisions.jsonl": "{\"at\":\"2026-01-02T03:04:05.678Z\",\"level\":1,\"topic\":\"phase:done:forced\",\"decision\":\"Accepted 1 phase blocker(s) at phase done.\",\"flag\":\"--force\",\"count\":1,\"blockers\":[\"G2: there is no approved, frozen design for the current version.\"],\"note\":\"the user said so\",\"by\":\"cli\"}\n",
+        ".dfw/state.json": "{\n  \"schema\": 1,\n  \"product\": \"Fixture\",\n  \"mode\": \"new-product\",\n  \"phase\": \"done\",\n  \"active\": true,\n  \"createdAt\": \"2026-01-02T03:04:05.678Z\",\n  \"updatedAt\": \"2026-01-02T03:04:05.678Z\",\n  \"design\": {\n    \"version\": 1,\n    \"status\": \"draft\",\n    \"locked\": false,\n    \"approved\": []\n  },\n  \"gates\": {\n    \"G1\": null,\n    \"DS\": null,\n    \"G2\": null,\n    \"G3\": null,\n    \"G4\": null\n  },\n  \"waived\": {},\n  \"history\": [\n    {\n      \"at\": \"2026-01-02T03:04:05.678Z\",\n      \"event\": \"init\",\n      \"mode\": \"new-product\"\n    },\n    {\n      \"at\": \"2026-01-02T03:04:05.678Z\",\n      \"event\": \"phase\",\n      \"from\": \"discovery\",\n      \"to\": \"done\",\n      \"forced\": [\n        \"G2: there is no approved, frozen design for the current version.\"\n      ],\n      \"reason\": \"the user said so\"\n    }\n  ]\n}\n"
       }
     },
     {
@@ -253,7 +253,7 @@
     {
       "code": 1,
       "stdout": "",
-      "stderr": "Cannot move to \"done\":\n- Design-only work finishes with an approved design (G2).\n",
+      "stderr": "Cannot move to \"done\":\n- G2: there is no approved, frozen design for the current version.\n",
       "files": {}
     },
     {
@@ -261,8 +261,8 @@
       "stdout": "dfw: product=\"Fixture\" mode=design-only phase=done\ndesign: v1 draft\ngates: G1=open DS=open G2=open G3=open G4=open\n",
       "stderr": "",
       "files": {
-        ".dfw/decisions.jsonl": "{\"at\":\"2026-01-02T03:04:05.678Z\",\"level\":1,\"topic\":\"phase:done:forced\",\"decision\":\"Accepted 1 phase blocker(s) at phase done.\",\"flag\":\"--force\",\"count\":1,\"blockers\":[\"Design-only work finishes with an approved design (G2).\"],\"note\":\"the user said so\",\"by\":\"cli\"}\n",
-        ".dfw/state.json": "{\n  \"schema\": 1,\n  \"product\": \"Fixture\",\n  \"mode\": \"design-only\",\n  \"phase\": \"done\",\n  \"active\": true,\n  \"createdAt\": \"2026-01-02T03:04:05.678Z\",\n  \"updatedAt\": \"2026-01-02T03:04:05.678Z\",\n  \"design\": {\n    \"version\": 1,\n    \"status\": \"draft\",\n    \"locked\": false,\n    \"approved\": []\n  },\n  \"gates\": {\n    \"G1\": null,\n    \"DS\": null,\n    \"G2\": null,\n    \"G3\": null,\n    \"G4\": null\n  },\n  \"waived\": {},\n  \"history\": [\n    {\n      \"at\": \"2026-01-02T03:04:05.678Z\",\n      \"event\": \"init\",\n      \"mode\": \"new-product\"\n    },\n    {\n      \"at\": \"2026-01-02T03:04:05.678Z\",\n      \"event\": \"phase\",\n      \"from\": \"discovery\",\n      \"to\": \"done\",\n      \"forced\": [\n        \"Design-only work finishes with an approved design (G2).\"\n      ],\n      \"reason\": \"the user said so\"\n    }\n  ]\n}\n"
+        ".dfw/decisions.jsonl": "{\"at\":\"2026-01-02T03:04:05.678Z\",\"level\":1,\"topic\":\"phase:done:forced\",\"decision\":\"Accepted 1 phase blocker(s) at phase done.\",\"flag\":\"--force\",\"count\":1,\"blockers\":[\"G2: there is no approved, frozen design for the current version.\"],\"note\":\"the user said so\",\"by\":\"cli\"}\n",
+        ".dfw/state.json": "{\n  \"schema\": 1,\n  \"product\": \"Fixture\",\n  \"mode\": \"design-only\",\n  \"phase\": \"done\",\n  \"active\": true,\n  \"createdAt\": \"2026-01-02T03:04:05.678Z\",\n  \"updatedAt\": \"2026-01-02T03:04:05.678Z\",\n  \"design\": {\n    \"version\": 1,\n    \"status\": \"draft\",\n    \"locked\": false,\n    \"approved\": []\n  },\n  \"gates\": {\n    \"G1\": null,\n    \"DS\": null,\n    \"G2\": null,\n    \"G3\": null,\n    \"G4\": null\n  },\n  \"waived\": {},\n  \"history\": [\n    {\n      \"at\": \"2026-01-02T03:04:05.678Z\",\n      \"event\": \"init\",\n      \"mode\": \"new-product\"\n    },\n    {\n      \"at\": \"2026-01-02T03:04:05.678Z\",\n      \"event\": \"phase\",\n      \"from\": \"discovery\",\n      \"to\": \"done\",\n      \"forced\": [\n        \"G2: there is no approved, frozen design for the current version.\"\n      ],\n      \"reason\": \"the user said so\"\n    }\n  ]\n}\n"
       }
     },
     {
@@ -299,7 +299,7 @@
     {
       "code": 1,
       "stdout": "",
-      "stderr": "Cannot move to \"verify\":\n- Verification follows implementation (current phase is audit).\n",
+      "stderr": "Cannot move to \"verify\":\n- G2: there is no approved, frozen design for the current version.\n",
       "files": {}
     },
     {
@@ -307,8 +307,8 @@
       "stdout": "dfw: product=\"Fixture\" mode=review-only phase=verify\ndesign: v1 draft\ngates: G1=open DS=open G2=open G3=open G4=open\n",
       "stderr": "",
       "files": {
-        ".dfw/decisions.jsonl": "{\"at\":\"2026-01-02T03:04:05.678Z\",\"level\":1,\"topic\":\"phase:verify:forced\",\"decision\":\"Accepted 1 phase blocker(s) at phase verify.\",\"flag\":\"--force\",\"count\":1,\"blockers\":[\"Verification follows implementation (current phase is audit).\"],\"note\":\"the user said so\",\"by\":\"cli\"}\n",
-        ".dfw/state.json": "{\n  \"schema\": 1,\n  \"product\": \"Fixture\",\n  \"mode\": \"review-only\",\n  \"phase\": \"verify\",\n  \"active\": true,\n  \"createdAt\": \"2026-01-02T03:04:05.678Z\",\n  \"updatedAt\": \"2026-01-02T03:04:05.678Z\",\n  \"design\": {\n    \"version\": 1,\n    \"status\": \"draft\",\n    \"locked\": false,\n    \"approved\": []\n  },\n  \"gates\": {\n    \"G1\": null,\n    \"DS\": null,\n    \"G2\": null,\n    \"G3\": null,\n    \"G4\": null\n  },\n  \"waived\": {},\n  \"history\": [\n    {\n      \"at\": \"2026-01-02T03:04:05.678Z\",\n      \"event\": \"init\",\n      \"mode\": \"new-product\"\n    },\n    {\n      \"at\": \"2026-01-02T03:04:05.678Z\",\n      \"event\": \"phase\",\n      \"from\": \"audit\",\n      \"to\": \"verify\",\n      \"forced\": [\n        \"Verification follows implementation (current phase is audit).\"\n      ],\n      \"reason\": \"the user said so\"\n    }\n  ]\n}\n"
+        ".dfw/decisions.jsonl": "{\"at\":\"2026-01-02T03:04:05.678Z\",\"level\":1,\"topic\":\"phase:verify:forced\",\"decision\":\"Accepted 1 phase blocker(s) at phase verify.\",\"flag\":\"--force\",\"count\":1,\"blockers\":[\"G2: there is no approved, frozen design for the current version.\"],\"note\":\"the user said so\",\"by\":\"cli\"}\n",
+        ".dfw/state.json": "{\n  \"schema\": 1,\n  \"product\": \"Fixture\",\n  \"mode\": \"review-only\",\n  \"phase\": \"verify\",\n  \"active\": true,\n  \"createdAt\": \"2026-01-02T03:04:05.678Z\",\n  \"updatedAt\": \"2026-01-02T03:04:05.678Z\",\n  \"design\": {\n    \"version\": 1,\n    \"status\": \"draft\",\n    \"locked\": false,\n    \"approved\": []\n  },\n  \"gates\": {\n    \"G1\": null,\n    \"DS\": null,\n    \"G2\": null,\n    \"G3\": null,\n    \"G4\": null\n  },\n  \"waived\": {},\n  \"history\": [\n    {\n      \"at\": \"2026-01-02T03:04:05.678Z\",\n      \"event\": \"init\",\n      \"mode\": \"new-product\"\n    },\n    {\n      \"at\": \"2026-01-02T03:04:05.678Z\",\n      \"event\": \"phase\",\n      \"from\": \"audit\",\n      \"to\": \"verify\",\n      \"forced\": [\n        \"G2: there is no approved, frozen design for the current version.\"\n      ],\n      \"reason\": \"the user said so\"\n    }\n  ]\n}\n"
       }
     },
     {

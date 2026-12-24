@@ -342,7 +342,7 @@ fn next_step(
         "concepts" if active > 0 => return Some(format!("apply {active} open review comment(s)")),
         "concepts" if fixed > 0 && penpot => "ask the user to verify fixed comments in Penpot (resolving the thread accepts the fix)",
         "concepts" if fixed > 0 => "ask the user to verify fixed comments in the studio",
-        "concepts" if approved => "design approved; \"dfw phase stack\"",
+        "concepts" if approved => "design approved; \"dfw handoff\" writes the handoff, then \"dfw phase done\"; \"dfw phase verify\" checks an app against the design, now or later",
         "concepts" if penpot => return Some(format!("review in Penpot: keep the studio running (\"dfw studio start\"), give the user the plugin manifest URL (\"dfw penpot plugin\" prints it) and ask them to keep the dfw bridge panel open (it updates the boards), and start \"{WAIT_COMMAND}\" in the background; when the user approves: \"dfw approve G2 --note ...\"")),
         "concepts" => return Some(format!("review in the studio: write its link in your reply (\"dfw studio start\" prints it) and start \"{WAIT_COMMAND}\" in the background; when the user approves: \"dfw approve G2 --note ...\"")),
         "stack" if g3 => "\"dfw phase implement\"",
@@ -354,7 +354,7 @@ fn next_step(
             ))
         }
         "verify" => {
-            "compare against the approved design; when accepted: \"dfw approve G4 --note ...\""
+            "compare the app with the approved design; when accepted: \"dfw approve G4 --note ...\", then \"dfw phase done\""
         }
         "audit" => "review-only: report findings, change nothing",
         _ => return None,

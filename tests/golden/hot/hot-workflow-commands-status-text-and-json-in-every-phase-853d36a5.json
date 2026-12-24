@@ -75,7 +75,7 @@
     },
     {
       "code": 0,
-      "stdout": "dfw: product=\"Fixture\" mode=new-product phase=concepts\ndesign: v1 approved (locked), approved v1\ngates: G1=approved DS=approved G2=approved G3=open G4=open\ncomments: 0 active, 0 awaiting user verification, 0 resolved\nstudio: not running\ncanvas: studio\nstack: not set\nnext: design approved; \"dfw phase stack\"\n",
+      "stdout": "dfw: product=\"Fixture\" mode=new-product phase=concepts\ndesign: v1 approved (locked), approved v1\ngates: G1=approved DS=approved G2=approved G3=open G4=open\ncomments: 0 active, 0 awaiting user verification, 0 resolved\nstudio: not running\ncanvas: studio\nstack: not set\nnext: design approved; \"dfw handoff\" writes the handoff, then \"dfw phase done\"; \"dfw phase verify\" checks an app against the design, now or later\n",
       "stderr": "",
       "files": {}
     },
@@ -123,7 +123,7 @@
     },
     {
       "code": 0,
-      "stdout": "dfw: product=\"Fixture\" mode=new-product phase=verify\ndesign: v1 approved (locked), approved v1\ngates: G1=approved DS=approved G2=approved G3=open G4=open\ncomments: 0 active, 0 awaiting user verification, 0 resolved\nstudio: not running\ncanvas: studio\nstack: not set\nnext: compare against the approved design; when accepted: \"dfw approve G4 --note ...\"\n",
+      "stdout": "dfw: product=\"Fixture\" mode=new-product phase=verify\ndesign: v1 approved (locked), approved v1\ngates: G1=approved DS=approved G2=approved G3=open G4=open\ncomments: 0 active, 0 awaiting user verification, 0 resolved\nstudio: not running\ncanvas: studio\nstack: not set\nnext: compare the app with the approved design; when accepted: \"dfw approve G4 --note ...\", then \"dfw phase done\"\n",
       "stderr": "",
       "files": {}
     },
