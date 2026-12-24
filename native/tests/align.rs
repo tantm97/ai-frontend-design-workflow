@@ -125,7 +125,8 @@ fn phase_force_never_writes_a_missing_or_unknown_phase() {
     assert_eq!(state(&root)["phase"], "discovery");
 }
 
-/// e: a comment file or snapshot version from input never leaves design/ (the CLI part)
+/// e: a comment file or snapshot version from input never leaves design/ (the CLI part): a version
+/// is looked for in the approvals of the state, never joined to a path
 #[test]
 fn a_snapshot_version_from_the_command_line_never_leaves_design() {
     let root = project("e");
@@ -133,7 +134,7 @@ fn a_snapshot_version_from_the_command_line_never_leaves_design() {
     fs::write(root.join("snap/approval.lock.json"), r#"{"files":[]}"#).unwrap();
     user_error(
         &dfw(&root, &[command::VERIFY_SNAPSHOT, "../../snap"], ""),
-        "Unknown snapshot \"../../snap\". A snapshot is named v<number>, for example v1.",
+        "No approved design.",
     );
 }
 

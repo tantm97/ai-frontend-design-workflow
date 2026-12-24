@@ -1,0 +1,23 @@
+{
+  "test": "history: an earlier version > names: one that differs in letter case only, two of them, an unknown version, a path that leaves",
+  "results": [
+    {
+      "code": 0,
+      "stdout": "Design v1 is intact: commit 5b42a72a526e holds it.\n",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "There is no approved design \"v7\". Approved: v1, v2.\n",
+      "files": {}
+    },
+    {
+      "code": 3,
+      "stdout": "",
+      "stderr": "Design v1 is in no commit: it was never committed, or its commit was dropped (a squash merge, an amended commit).\n",
+      "files": {}
+    }
+  ]
+}

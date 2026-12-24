@@ -829,12 +829,14 @@ describe('hot: workflow commands', { skip: skipReason() }, () => {
       assert.match(r.stdout, says);
       assert.match(r.stdout, /dfw reopen/);
     }
-    // After a reopen there is nothing to compare; a copy of 0.6 is still looked at by its name.
-    const draft = frozen((root) =>
-      write(root, '.dfw/state.json', { ...FROZEN, design: { ...APPROVED_DESIGN, version: 2, status: 'draft', locked: false } }),
-    );
-    assert.equal(same(['verify-snapshot'], { setup: draft }).code, 0);
-    assert.equal(same(['verify-snapshot', 'v1'], { setup: draft }).stdout, 'Snapshot v1 intact.\n');
+    // After a reopen the approved version is read back, here from the copy of 0.6.
+    const draft = frozen((root) => {
+      const s = JSON.parse(fs.readFileSync(path.join(root, '.dfw/state.json'), 'utf8'));
+      write(root, '.dfw/state.json', { ...s, design: { ...s.design, version: 2, status: 'draft', locked: false } });
+      write(root, 'design/new/a.css', 'x');
+    });
+    for (const args of [['verify-snapshot'], ['verify-snapshot', 'v1'], ['verify-snapshot', '1']])
+      assert.match(same(args, { setup: draft }).stdout, /^Design v1 is intact: /);
     for (const [args, opts] of [
       [['verify-snapshot'], {}],
       [['verify-snapshot', 'v9'], { setup: frozen() }],

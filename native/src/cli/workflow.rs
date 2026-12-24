@@ -36,7 +36,7 @@ use crate::review::inbox::{is_listening, WAIT_COMMAND};
 use crate::review::status::{self, field as comment, Status};
 use crate::tools::check::{format_report, run_checks, CheckOptions};
 use crate::tools::handoff::{handoff_state, Handoff};
-use crate::workflow::committed::commit_reminder;
+use crate::workflow::committed::{commit_reminder, History};
 use crate::workflow::decisions::{
     decide, format_decisions, read_decisions, record_change, record_override, topic, Accepted,
     Change, Override, Place, MAX_FINDINGS,
@@ -44,15 +44,14 @@ use crate::workflow::decisions::{
 use crate::workflow::freeze::{freeze_design, reopen_approved, require_git_takes_design, Frozen};
 use crate::workflow::gate_command::accepts_loss;
 use crate::workflow::lang::{language_status, set_language};
-use crate::workflow::lock::{approved_differences, short_hash, verify_snapshot};
+use crate::workflow::lock::{approved_differences, short_hash};
 use crate::workflow::names::word_kind;
 use crate::workflow::server::field as record;
 use crate::workflow::stack::{detect_stack, framework_name};
 use crate::workflow::state::{
-    approve_gate, approved_versions, arg_raw, arg_truthy, current_approval, field, gate,
-    gate_title, load_state, mode_name, new_state, push_history, refuse_removed,
-    require_checked_state, require_state, save_state, set_field, set_mode, set_phase,
-    state_field_error, summarize,
+    approve_gate, arg_raw, arg_truthy, current_approval, field, gate, gate_title, load_state,
+    mode_name, new_state, push_history, refuse_removed, require_checked_state, require_state,
+    save_state, set_field, set_mode, set_phase, state_field_error, summarize,
 };
 
 /// The commands of this group.
@@ -719,44 +718,15 @@ fn lang(ctx: &Ctx) -> Result<i32, DfwError> {
 fn verify_snapshot_cmd(ctx: &Ctx) -> Result<i32, DfwError> {
     let root = ctx.root();
     let state = require_state(&root)?;
-    let current = current_approval(&state)?;
-    let version_of = |approval: &Value| js::to_string(approval.get(field::VERSION));
-    let named = ctx.args.pos(1).filter(|v| !v.is_empty());
-    match (named, &current) {
-        (Some(v), Some(appr)) if v == version_of(appr) => {}
-        // Another version: only the copies that dfw made before 0.7.0 can be looked at.
-        (Some(v), _) => {
-            let problems = verify_snapshot(&root, v)?;
-            return Ok(if problems.is_empty() {
-                out(&format!("Snapshot {v} intact."));
-                0
-            } else {
-                out(&format!(
-                    "Snapshot {v} was modified:\n{}",
-                    problems.join("\n")
-                ));
-                exit::PROBLEMS
-            });
-        }
-        (None, _) => {}
-    }
-    let Some((version, found)) = current
-        .as_ref()
-        .map(version_of)
-        .zip(approved_differences(&root, &state)?)
-    else {
-        let approved = approved_versions(&state)
-            .and_then(Value::as_array)
-            .ok_or_else(|| state_field_error("design.approved", "a list"))?;
-        let Some(last) = approved.last() else {
-            return Err(DfwError::new("No approved design."));
-        };
-        out(&format!(
-            "The current design version is a draft: there is no lock to compare it with. The last approved version is {}.",
-            version_of(last)
-        ));
+    let history = History::open(&root, &state);
+    let appr = history.approval(ctx.args.pos(1).filter(|v| !v.is_empty()))?;
+    let version = js::to_string(appr.get(field::VERSION));
+    if current_approval(&state)?.as_ref() != Some(&appr) {
+        let (source, _) = history.read_back(&appr)?;
+        out(&format!("Design {version} is intact: {source}."));
         return Ok(0);
-    };
+    }
+    let found = approved_differences(&root, &state)?.unwrap_or_default();
     if found.is_empty() {
         out(&format!("Design {version} matches its lock."));
         return Ok(0);

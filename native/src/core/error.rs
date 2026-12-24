@@ -14,7 +14,8 @@ pub mod exit {
     /// The command ran and found problems (lint, check or layout errors, a failed shot, a
     /// modified snapshot, missing fonts, Penpot export errors).
     pub const PROBLEMS: i32 = 2;
-    /// `dfw check --strict`: a configured tool could not run, and no error was found.
+    /// Not known: `dfw check --strict` when a configured tool could not run and no error was found;
+    /// an approved version no commit holds.
     pub const UNVERIFIED: i32 = 3;
 }
 
@@ -36,9 +37,7 @@ impl DfwError {
         }
     }
 
-    /// User-facing error with a specific exit code. No command needs one yet; the tests pin
-    /// how such an error exits.
-    #[cfg(test)]
+    /// User-facing error with a specific exit code.
     pub fn with_code(message: impl Into<String>, code: i32) -> Self {
         DfwError::User {
             message: message.into(),

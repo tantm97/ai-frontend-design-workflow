@@ -1,0 +1,35 @@
+{
+  "test": "history: an earlier version > found elsewhere: another branch, a copy of 0.6 on disk and removed",
+  "results": [
+    {
+      "code": 0,
+      "stdout": "Design v1 is intact: commit a1505a0a8ed0 holds it.\n",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "Design v1 is intact: its copy in design/approved/ is as it was approved.\n",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "Design v1 is intact: commit 97eb0d6bc726 holds it.\n",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "Design v1 is intact: commit 764e1c6e3026 holds it.\n",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "Design v1 is intact: commit e566c1c5c909 holds it.\n",
+      "stderr": "",
+      "files": {}
+    }
+  ]
+}

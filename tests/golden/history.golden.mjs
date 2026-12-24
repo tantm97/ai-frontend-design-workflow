@@ -539,3 +539,153 @@ describe('history: approve', { skip: skipReason() }, () => {
     approves([mixed, reopen, edit], 'v3', (r) => assert.equal(lockOf(r).changes.since, 'v2'));
   });
 });
+
+describe('history: an earlier version', { skip: skipReason() }, () => {
+  const draftOf = (version) => (root) => {
+    const s = JSON.parse(fs.readFileSync(path.join(root, '.dfw/state.json'), 'utf8'));
+    s.design = { ...s.design, version, status: 'draft', locked: false };
+    write(root, '.dfw/state.json', JSON.stringify(s));
+  };
+  const lock = (version) => (root) => lockDesign(root, version);
+  /** v1 and v2 approved with a commit each, then a changed draft of v3. */
+  const three = [lock('v1'), commitAll, edit, lock('v2'), commitAll, draftOf(3), edit, commitAll];
+  const steps =
+    (...list) =>
+    (root) => {
+      for (const step of list) step(root);
+    };
+  const ask = (setup, version, code, says) => {
+    const r = same(['verify-snapshot', version], { state, setup });
+    assert.equal(r.code, code, r.stdout + r.stderr);
+    for (const part of [says].flat()) assert.match(r.stdout + r.stderr, part);
+    return r;
+  };
+  const COMMIT = /is intact: commit [0-9a-f]{12} holds it/;
+
+  test('found in the branch: rewritten, committed in two steps, a merge of two with one number', () => {
+    ask(steps(...three), 'v1', 0, COMMIT);
+    ask(steps(...three), 'v2', 0, COMMIT);
+    ask(
+      steps(...three, (root) => git(root, 'rebase', '-q', '--root', '--force-rebase')),
+      'v1',
+      0,
+      COMMIT,
+    );
+    const apart = (root) => {
+      git(root, 'init', '-q', '-b', 'main');
+      git(root, 'add', LOCK);
+      git(root, 'commit', '-q', '-m', 'the lock');
+      commitAll(root);
+    };
+    ask(steps(lock('v1'), apart, draftOf(2), edit, commitAll), 'v1', 0, COMMIT);
+    const merged = (root) => {
+      commitAll(root);
+      git(root, 'checkout', '-q', '-b', 'feature');
+      steps(edit, edit, lock('v1'), commitAll)(root);
+      git(root, 'checkout', '-q', 'main');
+      steps(lock('v1'), commitAll)(root);
+      git(root, 'merge', '-q', '-s', 'ours', '--no-edit', 'feature');
+      steps(draftOf(2), edit, commitAll)(root);
+    };
+    ask(merged, 'v1', 0, COMMIT);
+    // The state of the other side: its v1 is in the second parent.
+    ask(
+      steps(merged, (root) => git(root, 'checkout', '-q', 'feature', '--', '.dfw'), draftOf(2)),
+      'v1',
+      0,
+      COMMIT,
+    );
+  });
+
+  test('found elsewhere: another branch, a copy of 0.6 on disk and removed', () => {
+    const branch = (root) => {
+      commitAll(root);
+      git(root, 'checkout', '-q', '-b', 'feature');
+      steps(...three)(root);
+      const s = fs.readFileSync(path.join(root, '.dfw/state.json'), 'utf8');
+      git(root, 'checkout', '-q', 'main');
+      write(root, '.dfw/state.json', s);
+    };
+    ask(branch, 'v1', 0, COMMIT);
+    const copy = (root) => copyDesign(root, 'v1');
+    ask(steps(copy, draftOf(2), edit), 'v1', 0, /its copy in design\/approved\/ is as it was approved/);
+    const removed = (root) => git(root, 'rm', '-rq', 'design/approved');
+    ask(steps(copy, commitAll, removed, draftOf(2), edit, commitAll), 'v1', 0, COMMIT);
+    // The copy was committed when design/ was a new draft already.
+    ask(steps(copy, draftOf(2), edit, commitAll, removed, commitAll), 'v1', 0, COMMIT);
+    // 0.6 on Windows: hashes of CRLF files and a Thumbs.db git ignores; git stores LF.
+    const windows = (root) => {
+      const page = path.join(root, PAGE);
+      fs.writeFileSync(page, fs.readFileSync(page, 'utf8').replaceAll('\n', '\r\n'));
+      write(root, 'design/Thumbs.db', 'x');
+      write(root, '.gitignore', 'Thumbs.db\n');
+      write(root, '.gitattributes', '* text=auto\n');
+      copyDesign(root, 'v1');
+      steps(commitAll, removed, draftOf(2), edit, commitAll)(root);
+    };
+    ask(windows, 'v1', 0, COMMIT);
+  });
+
+  test('in no commit: why, and the next step', () => {
+    const never = [commitAll, lock('v1'), edit, lock('v2'), commitAll];
+    ask(steps(...never), 'v1', 3, /never committed, or its commit was dropped \(a squash merge/);
+    const amended = (root) => git(root, 'commit', '-q', '--amend', '-a', '-m', 'amended');
+    ask(steps(lock('v1'), commitAll, draftOf(2), edit, amended), 'v1', 3, /an amended commit/);
+    // A squash merge keeps the last version.
+    const squashed = (root) => {
+      commitAll(root);
+      git(root, 'checkout', '-q', '-b', 'feature');
+      steps(...three.slice(0, 5))(root);
+      git(root, 'checkout', '-q', 'main');
+      git(root, 'merge', '-q', '--squash', 'feature');
+      git(root, 'commit', '-q', '-m', 'squashed');
+      git(root, 'branch', '-q', '-D', 'feature');
+    };
+    ask(squashed, 'v2', 0, /matches its lock/);
+    ask(squashed, 'v1', 3, /never committed, or its commit was dropped/);
+    const shallow = (root) => {
+      const origin = `${root}-origin`;
+      steps(...three.slice(0, 5))(root);
+      fs.renameSync(root, origin);
+      git(path.dirname(root), 'clone', '-q', '--depth', '1', `file://${origin}`, root);
+    };
+    ask(shallow, 'v2', 0, /matches its lock/);
+    ask(shallow, 'v1', 3, /git fetch --unshallow/);
+    ask(steps(lock('v1'), draftOf(2), edit), 'v1', 3, /needs git, and this project is in no git repository/);
+    // A filter that came between the approval and the commit.
+    const filtered = (root) => {
+      lockDesign(root, 'v1');
+      git(root, 'init', '-q', '-b', 'main');
+      write(root, '.gitattributes', '*.html filter=upper\n');
+      git(root, 'config', 'filter.upper.clean', "tr 'a-z' 'A-Z'");
+      steps(commitAll, draftOf(2), edit, commitAll)(root);
+    };
+    ask(filtered, 'v1', 3, [/Commit [0-9a-f]{12} has its lock/, /design\/screens\/items\/a\.html/, /an attribute or a filter/]);
+    const lost = same(['verify-snapshot', 'v1'], {
+      state: { ...MINIMAL_STATE, phase: 'concepts' },
+      setup: steps(commitAll, lock('v1'), edit, (root) => dfw(root, ...LOST)),
+    });
+    assert.equal(lost.code, 3);
+    assert.match(lost.stderr, /was given up at 2026-01-02T/);
+  });
+
+  test('names: one that differs in letter case only, two of them, an unknown version, a path that leaves', () => {
+    /** The folder in the commit is `Screens`, the lock says `screens`. */
+    const renamed = (root) => {
+      steps(lock('v1'), commitAll)(root);
+      git(root, 'mv', 'design/screens', 'design/x');
+      git(root, 'mv', 'design/x', 'design/Screens');
+      git(root, 'commit', '-q', '--amend', '-m', 'renamed');
+      draftOf(2)(root);
+      fs.rmSync(path.join(root, 'design/Screens'), { recursive: true });
+      commitAll(root);
+    };
+    ask(renamed, 'v1', 0, COMMIT);
+    ask(steps(...three), 'v7', 1, /There is no approved design "v7"\. Approved: v1, v2\./);
+    const leaves = (root) => {
+      lockDesign(root, 'v1', (files) => [...files, { path: '../../x', sha256: files[0].sha256 }]);
+      steps(commitAll, draftOf(2), edit, commitAll)(root);
+    };
+    ask(leaves, 'v1', 3, /is in no commit/);
+  });
+});

@@ -65,13 +65,19 @@
     },
     {
       "code": 0,
-      "stdout": "The current design version is a draft: there is no lock to compare it with. The last approved version is v1.\n",
+      "stdout": "Design v1 is intact: its copy in design/approved/ is as it was approved.\n",
       "stderr": "",
       "files": {}
     },
     {
       "code": 0,
-      "stdout": "Snapshot v1 intact.\n",
+      "stdout": "Design v1 is intact: its copy in design/approved/ is as it was approved.\n",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "Design v1 is intact: its copy in design/approved/ is as it was approved.\n",
       "stderr": "",
       "files": {}
     },
@@ -84,7 +90,7 @@
     {
       "code": 1,
       "stdout": "",
-      "stderr": "No approval.lock.json in <root>/design/approved/v9\n",
+      "stderr": "There is no approved design \"v9\". Approved: v1.\n",
       "files": {}
     },
     {

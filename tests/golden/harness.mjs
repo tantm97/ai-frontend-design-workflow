@@ -209,12 +209,14 @@ export function designFiles(root) {
     .sort((a, b) => (a.path < b.path ? -1 : 1));
   for (const doc of ['PRODUCT.md', 'DESIGN.md'])
     if (fs.existsSync(path.join(root, doc))) files.push({ path: `docs/${doc}`, sha256: sha256(fs.readFileSync(path.join(root, doc))) });
-  return { files, hash: sha256(files.map((f) => `${f.sha256}  ${f.path}`).join('\n')) };
+  return locked(files);
 }
 
+const locked = (files) => ({ files, hash: sha256(files.map((f) => `${f.sha256}  ${f.path}`).join('\n')) });
+
 /** Approve the design as it is, without its checks: the lock beside it, and the state. */
-export function lockDesign(root, version) {
-  const { files, hash } = designFiles(root);
+export function lockDesign(root, version, change = (files) => files) {
+  const { files, hash } = locked(change(designFiles(root).files));
   fs.writeFileSync(
     path.join(root, 'design', 'approval.lock.json'),
     `${JSON.stringify({ version, approvedAt: NOW, hash, files }, null, 2)}\n`,

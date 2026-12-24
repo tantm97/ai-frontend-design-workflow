@@ -146,7 +146,7 @@ describe('align: node 0.5.2 behaviour', { skip: skipReason() }, () => {
     for (const v of ['../../snap', 'v', '1', 'v1/../x']) {
       const r = same(['verify-snapshot', v], { setup: snap });
       assert.equal(r.code, 1);
-      assert.match(r.stderr, /^Unknown snapshot ".*"\. A snapshot is named v<number>, for example v1\.\n$/);
+      assert.equal(r.stderr, 'No approved design.\n');
     }
   });
 

@@ -1,0 +1,41 @@
+{
+  "test": "history: an earlier version > found in the branch: rewritten, committed in two steps, a merge of two with one number",
+  "results": [
+    {
+      "code": 0,
+      "stdout": "Design v1 is intact: commit 833f4b9a8b17 holds it.\n",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "Design v2 is intact: commit 369a5e07a2c5 holds it.\n",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "Design v1 is intact: commit 833f4b9a8b17 holds it.\n",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "Design v1 is intact: commit fedca7bc3f07 holds it.\n",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "Design v1 is intact: commit 0ad0468532f2 holds it.\n",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "Design v1 is intact: commit 36951fe9babc holds it.\n",
+      "stderr": "",
+      "files": {}
+    }
+  ]
+}
