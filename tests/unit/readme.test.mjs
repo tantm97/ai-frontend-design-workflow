@@ -5,14 +5,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { COMMAND_NAMES, commandNames } from '../support/commands.mjs';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const README = 'README.md';
-/** The Rust file that names every command once (`pub mod command`). */
-const COMMAND_NAMES = 'native/src/core/word.rs';
-const COMMAND_MODULE = 'pub mod command {';
-/** Internal commands start with this and are never documented. */
-const INTERNAL_PREFIX = '__';
 /** A path in README is a repository path when it starts with one of these folders. */
 const REPO_ROOTS = ['core', 'native', 'adapters', 'overlays', 'registry', 'scripts', 'tests', 'media', 'plugins', '.github'];
 /** README names workflow references by their path inside the skill. */
@@ -21,14 +17,6 @@ const SKILL_REFERENCES = { prefix: 'references/', dir: 'core/workflow/references
 const PLACEHOLDER = /[<>*]/;
 
 const read = (/** @type {string} */ rel) => fs.readFileSync(path.join(REPO, rel), 'utf8');
-
-/** The public command names of the `command` module of word.rs. */
-export function commandNames(/** @type {string} */ rust) {
-  const start = rust.indexOf(COMMAND_MODULE);
-  assert.ok(start >= 0, `${COMMAND_NAMES} has no "${COMMAND_MODULE}"`);
-  const body = rust.slice(start, rust.indexOf('\n}', start));
-  return [...body.matchAll(/pub const \w+: &str = "([^"]+)";/g)].map((m) => m[1]).filter((n) => !n.startsWith(INTERNAL_PREFIX));
-}
 
 /** Commands of `names` that `readme` never writes as `dfw <name>`. */
 export function missingCommands(/** @type {string} */ readme, /** @type {string[]} */ names) {

@@ -30,6 +30,7 @@ use crate::core::util::read_json;
 use crate::design::compose::{
     build_composed, build_system, compose_html, load_components, ComposeOptions,
 };
+use crate::design::layout_cache::{Covered, Snapshot, SystemPage};
 use crate::design::manifest::{self, key};
 use crate::design::system_page::render_system_page;
 use crate::design::tokens::relative_path;
@@ -389,6 +390,63 @@ fn screen_jobs(manifest: &Value, bps: &[Breakpoint], opts: &LayoutOptions) -> Ve
     jobs
 }
 
+/// The render of the Design System page: at the first desktop breakpoint, else the first one.
+fn system_job(bps: &[Breakpoint]) -> Option<RenderJob> {
+    let bp = bps.iter().find(|b| b.width >= 1280).or(bps.first())?;
+    Some(RenderJob {
+        screen: "_system".into(),
+        variant: "page".into(),
+        rel: rel::SYSTEM_PAGE.to_string(),
+        bp: bp.clone(),
+        state: None,
+        stress: false,
+        reflow: false,
+        system: true,
+    })
+}
+
+/// What a run covered: the screens whose every render of a full check (all of `bps`, the states,
+/// long lists, enlarged text) is among `results` and worked, and the Design System page. A
+/// variant without a file has nothing to render. Nothing is covered when a master changed while
+/// components.css was rebuilt (not `masters_kept`): the pages may mix the two.
+fn coverage(
+    manifest: &Value,
+    bps: &[Breakpoint],
+    has_page: bool,
+    masters_kept: bool,
+    results: &[(RenderJob, Result<Measure, String>)],
+    has_file: impl Fn(&str) -> bool,
+) -> (Vec<String>, SystemPage) {
+    if !masters_kept {
+        return (Vec::new(), SystemPage::Missed);
+    }
+    let full = LayoutOptions {
+        states: true,
+        ..LayoutOptions::default()
+    };
+    let worked = |job: &RenderJob| results.iter().any(|(r, m)| m.is_ok() && r == job);
+    let mut screens: Ordered<bool> = Vec::new();
+    for job in screen_jobs(manifest, bps, &full) {
+        if !has_file(&job.rel) {
+            continue;
+        }
+        let ok = worked(&job);
+        match screens.iter_mut().find(|(id, _)| *id == job.screen) {
+            Some((_, covered)) => *covered &= ok,
+            None => screens.push((job.screen, ok)),
+        }
+    }
+    let page = if !has_page {
+        SystemPage::None
+    } else if system_job(bps).is_some_and(|job| worked(&job)) {
+        SystemPage::Rendered
+    } else {
+        SystemPage::Missed
+    };
+    let covered = screens.into_iter().filter(|(_, covered)| *covered);
+    (covered.map(|(id, _)| id).collect(), page)
+}
+
 /// Write the composed Design System page to `.dfw/build/design/system/index.html` with its
 /// local CSS inlined, like `build_composed` does for screens.
 fn build_system_page(root: &Path) -> Result<PathBuf, DfwError> {
@@ -477,6 +535,8 @@ pub enum LayoutResult {
     Ran {
         findings: Vec<Finding>,
         renders: usize,
+        /// What the run covered, for `layout_cache::record_checked`.
+        covered: Covered,
     },
 }
 
@@ -496,13 +556,16 @@ pub fn layout_check_with(
             detail: detail.to_string(),
         });
     }
-    let p = project_paths(root);
-    let manifest = read_json(&p.manifest, Some(json!({})))?;
-    let mut bps = manifest_breakpoints(&manifest, &load_config(Some(root))?);
+    // The hashes are read before the pages are composed, so an edit made while they render
+    // is not recorded as checked; after components.css is rebuilt, which is an input too.
+    let (snapshot, masters_kept) = Snapshot::after(root, || build_system(root).map(drop))?;
+    let has_page = !load_components(root)?.is_empty();
+    let manifest = read_json(&project_paths(root).manifest, Some(json!({})))?;
+    let all_bps = manifest_breakpoints(&manifest, &load_config(Some(root))?);
+    let mut bps = all_bps.clone();
     if let Some(only) = &opts.bp {
         bps.retain(|b| only.contains(&b.id));
     }
-    build_system(root)?;
     let mut jobs = screen_jobs(&manifest, &bps, opts);
     let mut rels: Vec<String> = Vec::new();
     for job in &jobs {
@@ -514,24 +577,12 @@ pub fn layout_check_with(
         .into_iter()
         .map(|built| (built.rel, built.out))
         .collect();
-    if opts.system && !load_components(root)?.is_empty() {
-        let rel = rel::SYSTEM_PAGE.to_string();
-        files.push((rel.clone(), build_system_page(root)?));
-        let bp = bps.iter().find(|b| b.width >= 1280).or(bps.first());
+    if opts.system && has_page {
+        files.push((rel::SYSTEM_PAGE.to_string(), build_system_page(root)?));
         // Node renders nothing without a breakpoint and then fails on `r.bp.id`.
-        let bp = bp.ok_or_else(|| {
+        jobs.push(system_job(&bps).ok_or_else(|| {
             DfwError::internal("Cannot read properties of undefined (reading 'id')")
-        })?;
-        jobs.push(RenderJob {
-            screen: "_system".into(),
-            variant: "page".into(),
-            rel,
-            bp: bp.clone(),
-            state: None,
-            stress: false,
-            reflow: false,
-            system: true,
-        });
+        })?);
     }
     let renderer = open_renderer_with(launch)?;
     let slots: Mutex<Vec<Option<Result<Measure, String>>>> = Mutex::new(vec![None; jobs.len()]);
@@ -562,9 +613,23 @@ pub fn layout_check_with(
             (job, measured)
         })
         .collect();
+    let has_file = |rel: &str| snapshot.has_screen_file(rel);
+    let (screens, page) = coverage(
+        &manifest,
+        &all_bps,
+        has_page,
+        masters_kept,
+        &results,
+        has_file,
+    );
     Ok(LayoutResult::Ran {
         findings: findings_of(&results),
         renders: results.len(),
+        covered: Covered {
+            snapshot,
+            screens,
+            page,
+        },
     })
 }
 
@@ -913,6 +978,54 @@ mod tests {
         let none = LayoutOptions { screens: Some(vec![]), ..LayoutOptions::default() };
         assert_eq!(names(&none), Vec::<String>::new());
         assert_eq!(screen_jobs(&manifest, &bps, &plain)[0].rel, rel::screen(&variant_page("a", "v1")));
+    }
+
+    /// A screen is covered by a run that rendered all a full check renders of it, and only then.
+    #[test]
+    fn a_screen_is_covered_by_every_render_of_a_full_check() {
+        /// `plain` has no state of its own and the design declares none.
+        const PLAIN: &str = "plain";
+        const STATEFUL: &str = "stateful";
+        let manifest = json!({ "screens": [
+            { "id": PLAIN, "variants": [{ "id": "a", "file": "screens/plain/a.html" }, { "id": "b", "file": "screens/plain/b.html" }] },
+            { "id": STATEFUL, "states": ["empty"], "variants": [{ "id": "a", "file": "screens/stateful/a.html" }] },
+        ] });
+        let bps = [job("", "", MOBILE, 390).bp, job("", "", DESKTOP, 1280).bp];
+        let missing = rel::screen(&variant_page(PLAIN, "b"));
+        // The jobs of a run; those `fails` picks did not render.
+        let run = |opts: &LayoutOptions, fails: &dyn Fn(&RenderJob) -> bool| {
+            let mut bps = bps.to_vec();
+            if let Some(only) = &opts.bp {
+                bps.retain(|b| only.contains(&b.id));
+            }
+            let mut jobs = screen_jobs(&manifest, &bps, opts);
+            jobs.extend(system_job(&bps).filter(|_| opts.system));
+            jobs.into_iter().map(|j| {
+                let failed = j.rel == missing || fails(&j);
+                (j, if failed { Err("no".into()) } else { Ok(Measure::default()) })
+            }).collect::<Vec<_>>()
+        };
+        let covered = |opts: &LayoutOptions, fails: &dyn Fn(&RenderJob) -> bool| {
+            coverage(&manifest, &bps, true, true, &run(opts, fails), |rel| rel != missing)
+        };
+        let all_work = |_: &RenderJob| false;
+        let ids = |ids: &[&str]| ids.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let full = LayoutOptions { states: true, ..LayoutOptions::default() };
+        let bp = |ids: &[&str]| Some(ids.iter().map(|s| s.to_string()).collect());
+        assert_eq!(covered(&full, &all_work), (ids(&[PLAIN, STATEFUL]), SystemPage::Rendered), "a missing file holds nothing back");
+        assert_eq!(covered(&LayoutOptions::default(), &all_work).0, ids(&[PLAIN]), "no --states");
+        assert_eq!(covered(&LayoutOptions { bp: bp(&[MOBILE]), ..full.clone() }, &all_work), (ids(&[]), SystemPage::Missed), "--bp mobile");
+        assert_eq!(covered(&LayoutOptions { bp: bp(&[DESKTOP]), ..full.clone() }, &all_work), (ids(&[]), SystemPage::Rendered), "--bp desktop: the page's own breakpoint");
+        assert_eq!(covered(&LayoutOptions { bp: bp(&[MOBILE, DESKTOP]), ..full.clone() }, &all_work).0, ids(&[PLAIN, STATEFUL]), "--bp with every breakpoint");
+        assert_eq!(covered(&LayoutOptions { stress: false, ..full.clone() }, &all_work).0, ids(&[]), "--no-stress");
+        assert_eq!(covered(&LayoutOptions { system: false, ..full.clone() }, &all_work).1, SystemPage::Missed, "--no-system");
+        assert_eq!(covered(&LayoutOptions { screens: Some(ids(&[STATEFUL])), ..full.clone() }, &all_work).0, ids(&[STATEFUL]), "--screen");
+        assert_eq!(covered(&LayoutOptions { screens: Some(ids(&["nope"])), ..full.clone() }, &all_work).0, ids(&[]), "--screen nope");
+        let one_state = |j: &RenderJob| j.state().is_some() && j.bp.id == MOBILE;
+        assert_eq!(covered(&full, &one_state).0, ids(&[PLAIN]), "one render failed");
+        assert_eq!(covered(&full, &|j| j.system).1, SystemPage::Missed, "the page failed");
+        assert_eq!(coverage(&manifest, &bps, false, true, &run(&full, &all_work), |_| true).1, SystemPage::None, "no component");
+        assert_eq!(coverage(&manifest, &bps, true, false, &run(&full, &all_work), |_| true), (ids(&[]), SystemPage::Missed), "a master changed meanwhile");
     }
 
     #[test]

@@ -11,7 +11,7 @@ Where the user reviews and comments on the screens: the dfw Studio (default) or 
 
 Then:
 
-- **Record it.** `dfw init ... --canvas studio|penpot`, and `dfw decide --level 1 --topic canvas "<choice>"`. Switch later with `dfw config set review.canvas studio|penpot` (record that too).
+- **Record it.** `dfw init ... --canvas studio|penpot`; then, in a shell call of its own, `dfw decide --level 1 --topic canvas "<choice>"` (the user confirms it). Switch later with `dfw config set review.canvas studio|penpot` (record that too).
 - **Penpot mode means:** HTML and tokens stay the source of truth. The **dfw bridge** panel keeps the boards up to date by itself while it is open (**Keep boards up to date automatically**, on by default): after each build, once the design has been quiet for 10 s, it first sends the designer's pending edits to dfw, then redraws the boards in place. Penpot comments and edits come back as dfw comments and wake your `dfw comments wait` like Studio comments.
 - **Setup for the user:** `dfw studio start` (keep it running), give them the manifest URL from `dfw penpot plugin`, and the steps of "Setup" below; the first **Build boards** is pressed once in the file they choose. The panel must stay open: dfw never calls Penpot.
 - **Limits:** the Design System page, screen states and themes are reviewed in the Studio; give its link for those steps.

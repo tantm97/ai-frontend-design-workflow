@@ -16,7 +16,7 @@ use crate::core::config::{checks_layout_on_stop, load_config};
 use crate::core::error::DfwError;
 use crate::core::host::{HookInput, HookResult, Host};
 use crate::core::level::Level;
-use crate::design::layout_cache::{changed_screens, mark_checked};
+use crate::design::layout_cache::{changed_screens, record_checked};
 use crate::review::inbox::{in_background, is_listening, WAIT_COMMAND};
 use crate::workflow::server::running_studio;
 use crate::workflow::state::{field, load_state};
@@ -82,9 +82,24 @@ fn layout_findings(root: &Path) -> Result<Option<String>, DfwError> {
         bp: None,
         states: true,
         stress: true,
-        system: !ch.changed_comps.is_empty() || ch.tokens_changed,
+        system: ch.system_page(),
     };
-    let LayoutResult::Ran { findings, .. } = layout_check(root, &opts)? else {
+    let LayoutResult::Ran {
+        findings, covered, ..
+    } = layout_check(root, &opts).or_else(|err| {
+        if !opts.system || ch.screens.is_empty() {
+            return Err(err);
+        }
+        // A Design System page that cannot be built must not hide the screens; it stays to be
+        // checked.
+        eprintln!("dfw hook stop error: {}", err.message());
+        let screens_only = LayoutOptions {
+            system: false,
+            ..opts.clone()
+        };
+        layout_check(root, &screens_only)
+    })?
+    else {
         return Ok(None);
     };
     let must = findings.iter().filter(|f| f.level == Level::Error.as_str());
@@ -92,7 +107,7 @@ fn layout_findings(root: &Path) -> Result<Option<String>, DfwError> {
         .iter()
         .filter(|f| f.level == Level::Warn.as_str() && layout_rule::STOP.contains(&&*f.rule));
     let report: Vec<&Finding> = must.chain(should).collect();
-    mark_checked(root)?; // report each state of the design once
+    record_checked(root, &covered)?; // report each state of the design once
     if report.is_empty() {
         return Ok(None);
     }

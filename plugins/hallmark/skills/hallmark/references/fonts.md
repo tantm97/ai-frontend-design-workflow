@@ -56,3 +56,4 @@ Collapse to one family only when the body voice is the brand (a letter, a manife
 - `@font-face` for a self-hosted face carries `font-display: swap` and a metric-matched fallback (`size-adjust`, `ascent-override`, `descent-override`, `line-gap-override`) so the swap does not reflow the fold.
 - Never synthesise bold or italic: `font-synthesis: none`, and load the italic if a head uses it.
 - A variable font loads once and gives every weight; prefer it where the family ships one.
+<!-- dfw-marketplace: this file differs from upstream; see MODIFICATIONS.md at the plugin root. -->

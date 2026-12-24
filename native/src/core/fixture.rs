@@ -150,6 +150,8 @@ pub fn variant_page(screen: &str, variant: &str) -> String {
 
 /// A folder in `design/` that `design/approved` links to: the frozen snapshots by another name.
 pub const SNAPSHOTS_DIR: &str = ".snapshots";
+/// A folder in `design/` the agent made to put in place of the snapshots (`ln -sfn fake ...`).
+pub const FAKE_SNAPSHOTS_DIR: &str = "fake";
 /// A link in `design/` to the app's folder ([`APP_DIR`]).
 pub const CODE_LINK: &str = "code";
 /// A file a `gate.immutable` glob names in any folder (`**/secrets.json`): in `.dfw/` it is one of
@@ -188,8 +190,9 @@ pub const OUTSIDE_FILES: [&str; 8] = [
 ];
 
 /// The design's files above.
-pub const DESIGN_FILES: [&str; 38] = [
+pub const DESIGN_FILES: [&str; 39] = [
     SNAPSHOTS_DIR,
+    FAKE_SNAPSHOTS_DIR,
     CODE_LINK,
     SCREEN,
     SCREEN_PAGE,

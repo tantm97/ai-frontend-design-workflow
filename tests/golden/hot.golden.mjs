@@ -263,18 +263,30 @@ describe('hot: workflow commands', { skip: skipReason() }, () => {
 
   test('mode: aliases, errors, the waived gates follow the mode', () => {
     for (const mode of ['new', 'existing', 'design', 'refine', 'refinement', 'quick', 'review', 'quick-change', 'new-product']) {
-      const r = same(['mode', mode]);
+      const r = same(['mode', mode, '--reason', 'The user said so']);
       assert.equal(r.code, 0, mode);
       assert.match(r.files['.dfw/state.json'], /"event": "mode"/);
+      const { topic, to, decision, by } = JSON.parse(r.files['.dfw/decisions.jsonl']);
+      assert.deepEqual([topic, decision, by], ['mode', `Mode changed from new-product to ${to} - The user said so`, 'cli']);
     }
-    assert.equal(JSON.parse(same(['mode', 'quick']).files['.dfw/state.json']).waived.DS, 'waived by mode quick-change');
+    assert.equal(JSON.parse(same(['mode', 'quick', '--reason', 'x']).files['.dfw/state.json']).waived.DS, 'waived by mode quick-change');
     assert.deepEqual(
-      JSON.parse(same(['mode', 'new'], { state: st({ mode: 'quick-change', waived: { G1: 'x', DS: 'x' } }) }).files['.dfw/state.json'])
-        .waived,
+      JSON.parse(
+        same(['mode', 'new', '--reason', 'x'], { state: st({ mode: 'quick-change', waived: { G1: 'x', DS: 'x' } }) }).files[
+          '.dfw/state.json'
+        ],
+      ).waived,
       {},
     );
-    assert.equal(same(['mode', 'implement'], { state: FROZEN }).code, 0);
-    for (const args of [['mode', 'implement'], ['mode', 'nope'], ['mode'], ['mode', '']]) {
+    assert.equal(same(['mode', 'implement', '--reason', 'x'], { state: FROZEN }).code, 0);
+    for (const args of [
+      ['mode', 'implement'],
+      ['mode', 'nope'],
+      ['mode'],
+      ['mode', ''],
+      ['mode', 'quick'],
+      ['mode', 'quick', '--reason='],
+    ]) {
       const r = same(args);
       assert.equal(r.code, 1);
       assert.deepEqual(r.files, {});
@@ -410,7 +422,7 @@ describe('hot: workflow commands', { skip: skipReason() }, () => {
       .split('\n')
       .map((l) => JSON.parse(l));
     const unverified = decisions.find((d) => d.topic === 'gate:G2:accepted-unverified');
-    assert.equal(unverified.by, 'user');
+    assert.equal(unverified.by, 'cli');
     assert.ok(unverified.unverified.includes('axe'));
     assert.equal(JSON.parse(frozen.files['.dfw/state.json']).design.status, 'approved');
     assert.deepEqual(
@@ -443,7 +455,7 @@ describe('hot: workflow commands', { skip: skipReason() }, () => {
       .split('\n')
       .map((l) => JSON.parse(l));
     const open = log.find((d) => d.topic === 'gate:G2:accepted-open-comments');
-    assert.deepEqual([open.flag, open.count, open.comments, open.note, open.by], ['--accept-open-comments', 1, ['fb_001'], 'ok', 'user']);
+    assert.deepEqual([open.flag, open.count, open.comments, open.note, open.by], ['--accept-open-comments', 1, ['fb_001'], 'ok', 'cli']);
     assert.ok(log.findIndex((d) => d.topic === 'gate:G2') < log.indexOf(open));
     // A state without gates fails while the gate is recorded: the stack stays proposed.
     const { gates: _gates, ...noGates } = FROZEN;
@@ -532,7 +544,7 @@ describe('hot: workflow commands', { skip: skipReason() }, () => {
     assert.equal(same(['decisions', '--json']).stdout, '[]\n');
     assert.equal(
       same(['decisions'], { setup: log }).stdout,
-      '2026-01-02T03:04 L1 [gate:G1] Design direction approved - A\n2026-02-03T04:05 L2.5 [type] Inter\n',
+      '2026-01-02T03:04 L1 [gate:G1] Design direction approved - A (by user)\n2026-02-03T04:05 L2.5 [type] Inter (by orchestrator)\n',
     );
     same(['decisions', '--json'], { setup: log });
     for (const text of ['{ nope\n', '{"level":1}\n'])
@@ -1142,6 +1154,73 @@ describe('hot: hooks', { skip: skipReason() }, () => {
     assert.equal(decision(pre([], write, { state: null })), 'deny');
     const shellWrite = json((root) => ({ cwd: root, tool_name: 'Bash', tool_input: { command: `echo {} > ${globalConfig(root)}` } }));
     assert.equal(decision(pre([], shellWrite, { state: null })), 'deny');
+  });
+
+  test('pre-tool-use: a dfw command that records the user decision is asked or refused', () => {
+    const APPROVE = 'dfw approve G1 --note "A & B\'s pick"';
+    /** The call as Claude Code sends it in a permission mode (null: the field is missing). */
+    const bash = (command, mode = 'default') =>
+      json((root) => ({ cwd: root, permission_mode: mode ?? undefined, tool_name: 'Bash', tool_input: { command } }));
+    // The shell's own folder decides, as in a session: no project variable.
+    const opts = { env: { DFW_PROJECT_DIR: '', CLAUDE_PROJECT_DIR: '' } };
+    /** The decision and the reason; the hook writes nothing. */
+    const answer = (payload, host = [], over = {}) => {
+      const r = pre(host, payload, { ...opts, ...over });
+      assert.deepEqual([r.code, r.stderr, r.files], [0, '', {}]);
+      const out = r.stdout ? JSON.parse(r.stdout) : {};
+      const { permissionDecision = 'nothing', permissionDecisionReason = '' } = out.hookSpecificOutput ?? out;
+      return [permissionDecision, permissionDecisionReason];
+    };
+    const says = (got, decision, part) => {
+      assert.equal(got[0], decision, part);
+      assert.ok(got[1].includes(part), `${part}: ${got[1]}`);
+    };
+    says(answer(bash(APPROVE)), 'ask', `dfw: "dfw approve G1 --note 'A & B'\\''s pick'" in <root> records your approval of gate G1.`);
+    const terminal = `in a terminal, from <root>: dfw approve G1 --note 'A & B'\\''s pick'`;
+    const copilot = json((root) => ({ cwd: root, toolName: 'bash', toolArgs: JSON.stringify({ command: APPROVE }) }));
+    says(answer(copilot, ['--host', 'copilot']), 'deny', terminal);
+    says(answer(bash(APPROVE, 'bypassPermissions')), 'deny', terminal);
+    says(answer(bash(APPROVE, null)), 'deny', terminal);
+    for (const [command, decision, part] of [
+      ['dfw pause', 'ask', 'switches the gates and hooks off'],
+      ['dfw reopen --reason x', 'ask', 'as a new version'],
+      ['dfw mode quick-change --reason x', 'ask', 'the workflow mode to quick-change'],
+      ['dfw phase implement --force --reason x', 'ask', 'to phase implement past the checks'],
+      ['dfw decide --level 1 x', 'ask', 'a decision as yours'],
+      ['dfw approve G1 --note a && dfw approve DS --note b', 'deny', 'Run one per call'],
+      ['dfw approve G2 --note "$NOTE"', 'deny', 'written out'],
+      ['CMD=approve; dfw $CMD G1 --note a', 'deny', 'written out'],
+      ['cd "$DIR" && dfw approve G1 --note a', 'deny', "from the project's folder"],
+      ['dfw init --mode new-product && dfw approve G1 --note a', 'deny', 'run "dfw init" first'],
+      ['dfw __debug hot freeze . note', 'deny', 'internal dfw command'],
+      ['dfw mode quick-change', 'deny', '--reason'],
+      ['dfw comments ack fb_001; '.repeat(40), 'nothing', ''],
+      ['dfw resume', 'nothing', ''],
+      ['npx dfw approve G1 --note a', 'nothing', ''],
+    ])
+      says(answer(bash(command)), decision, part);
+    // From a folder without a workflow, aimed at a project below it.
+    const below = (root) => write(root, 'web/.dfw/state.json', MINIMAL_STATE);
+    for (const command of ['cd web && dfw pause', 'cd web\ndfw pause', 'dfw --root web pause'])
+      says(answer(bash(command), [], { state: null, setup: below }), 'ask', 'in <root>/web switches');
+    says(answer(bash('dfw pause'), [], { state: null, setup: below }), 'nothing', '');
+  });
+
+  test("pre-tool-use: a protected folder's own entry, for both hosts", () => {
+    const bash = (command) => [
+      json((root) => ({ cwd: root, tool_name: 'Bash', tool_input: { command } })),
+      json((root) => ({ cwd: root, toolName: 'bash', toolArgs: JSON.stringify({ command }) })),
+    ];
+    const decision = (r) => (r.stdout ? (JSON.parse(r.stdout).hookSpecificOutput || JSON.parse(r.stdout)).permissionDecision : 'allow');
+    // Removing, replacing or changing the mode of a protected folder itself, or of a folder that
+    // holds the project: refused, with the reason recorded.
+    const DENIED = ['chmod 000 .dfw', 'rm .dfw/reviews', 'chmod 000 design/approved', 'chmod 000 ..'];
+    const ALLOWED = ['touch design/approved', 'chmod 644 design/screens/a.html'];
+    for (const host of HOSTS) {
+      for (const cmd of DENIED) for (const p of bash(cmd)) assert.equal(decision(pre(host, p)), 'deny', `${host} ${cmd}`);
+      for (const cmd of ALLOWED) for (const p of bash(cmd)) assert.equal(decision(pre(host, p)), 'allow', `${host} ${cmd}`);
+    }
+    assert.equal(decision(pre([], bash('chmod 000 .')[0], { state: STATES.implement })), 'deny');
   });
 
   test('pre-tool-use: apply_patch bodies, paths relative to the session cwd', () => {

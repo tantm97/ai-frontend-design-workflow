@@ -208,6 +208,8 @@ pub enum HookOutcome {
     Context,
     /// A tool call was refused.
     Deny,
+    /// The user was asked whether a tool call may run.
+    Ask,
     /// The agent was told not to stop yet.
     Block,
     /// An internal error; the hook failed open.
@@ -221,6 +223,7 @@ impl HookOutcome {
             None => Self::None,
             Some(HookResult::Context(_)) => Self::Context,
             Some(HookResult::Deny(_)) => Self::Deny,
+            Some(HookResult::Ask(_)) => Self::Ask,
             Some(HookResult::Block(_)) => Self::Block,
         }
     }
@@ -230,6 +233,7 @@ impl HookOutcome {
             Self::None => "none",
             Self::Context => "context",
             Self::Deny => "deny",
+            Self::Ask => "ask",
             Self::Block => "block",
             Self::Error => "error",
         }
@@ -283,6 +287,16 @@ mod tests {
     use crate::core::fixture::SCREEN_PAGE;
     use crate::core::host;
     use crate::core::paths::rel;
+
+    /// The question itself never leaves the machine: only that one was asked.
+    #[test]
+    fn an_ask_is_its_own_outcome_and_carries_no_content() {
+        let ask = HookResult::Ask(r#"dfw: approve G1 in /work/shop"#.into());
+        let outcome = HookOutcome::of(Some(&ask));
+        assert_eq!(outcome, HookOutcome::Ask);
+        assert_eq!(outcome.as_str(), "ask");
+        assert_eq!(serde_json::to_string(&outcome).unwrap(), r#""ask""#);
+    }
 
     /// No string field accepts a path or free text (telemetry task 2.1).
     #[test]
