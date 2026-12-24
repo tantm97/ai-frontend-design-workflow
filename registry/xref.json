@@ -8,5 +8,10 @@
     "frontend-design": ["skills/frontend-design/SKILL.md"],
     "ux-research": ["skills/user-research/SKILL.md", "skills/research-synthesis/SKILL.md", "skills/ux-copy/SKILL.md"],
     "emil-design-eng": ["skills/animate/SKILL.md", "skills/review-animations/SKILL.md", "skills/pick-ui-library/SKILL.md"]
+  },
+  "maxBytes": {
+    "hallmark": {
+      "skills/hallmark/SKILL.md": { "bytes": 19000, "source": "Hallmark's scripts/refcheck.mjs: the text a host re-attaches after compaction must still hold its last step" }
+    }
   }
 }

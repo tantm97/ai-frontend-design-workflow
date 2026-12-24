@@ -129,3 +129,4 @@ A Next.js, Astro, SvelteKit or Vite project renders through its dev server, not 
 ## Output contract
 
 Tokens in one place (`:root` or `tokens.css`), named by role (`--color-ink`, never `--color-black`). Tailwind projects extend the theme rather than inlining arbitrary values. Framework projects follow the framework's file conventions. The stamp block sits at the top of the stylesheet; beyond it no comments are needed. Hallmark is a taste skill: it does not invent copy, pick a brand identity, enforce a style the user did not commit to, or build logic; asked to wire an auth flow, it does the work and applies Hallmark to the rendered surface.
+<!-- dfw-marketplace: this file differs from upstream; see MODIFICATIONS.md at the plugin root. -->

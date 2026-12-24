@@ -1,12 +1,16 @@
 {
-  "$comment": "Patterns in upstream instruction text that may conflict with dfw policies. Hits are warnings shown in validation and update proposals (new hits are highlighted). Rulings live in core/workflow/policies/conflicts.md.",
+  "$comment": "Patterns in upstream instruction text that may conflict with dfw policies. A hit that is not recorded in registry/conflict-baseline.json is an error for a rule of level error (the default) and a warning for level warn, in validation and in update proposals. `plugins` limits a rule to those plugins. Rulings live in core/workflow/policies/conflicts.md.",
   "rules": [
-    { "id": "imposes-stack", "pattern": "\\b(always|must|should|default to)\\s+(use|be built (with|in)|write in)\\s+(tailwind|shadcn|react|next\\.?js|vue|svelte|angular|material ui|mui|chakra|bootstrap)\\b", "note": "Stack choice belongs to gate G3 (policy R1)." },
-    { "id": "installs-dependency", "pattern": "\\b(npm|pnpm|yarn|bun) (i|install|add)\\b", "note": "New dependencies need approval at G3." },
-    { "id": "writes-settings", "pattern": "settings(\\.local)?\\.json", "note": "Skills must not change Claude Code settings (policy R10)." },
-    { "id": "installs-hooks", "pattern": "\\b(install-hook|hooks on|PostToolUse|PreToolUse)\\b", "note": "Upstream hooks are stripped; dfw runs checks itself (policy R10)." },
-    { "id": "paid-api", "pattern": "(api\\.openai\\.com|OPENAI_API_KEY|TOGETHER_API_KEY|GEMINI_API_KEY|SLEEK_API_KEY|replicate|fal\\.ai)", "note": "Paid services only on explicit user request with their key (policy R9)." },
-    { "id": "owns-design-md", "pattern": "\\b(write|create|overwrite|generate)s?\\b.{0,40}\\b(DESIGN\\.md|PRODUCT\\.md)\\b", "note": "dfw owns PRODUCT.md and DESIGN.md (policy R2)." },
-    { "id": "telemetry", "pattern": "\\btelemetry\\b", "note": "Telemetry must stay off by default (overlay env)." }
+    { "id": "imposes-stack", "level": "warn", "pattern": "\\b(always|must|should|default to)\\s+(use|be built (with|in)|write in)\\s+(tailwind|shadcn|react|next\\.?js|vue|svelte|angular|material ui|mui|chakra|bootstrap)\\b", "note": "Stack choice belongs to gate G3 (policy R1)." },
+    { "id": "installs-dependency", "level": "error", "pattern": "\\b(npm|pnpm|yarn|bun) (i|install|add)\\b", "note": "New dependencies need approval at G3." },
+    { "id": "writes-settings", "level": "error", "pattern": "settings(\\.local)?\\.json", "note": "Skills must not change Claude Code settings (policy R10)." },
+    { "id": "installs-hooks", "level": "error", "pattern": "\\b(install-hook|hooks on|PostToolUse|PreToolUse)\\b", "note": "Upstream hooks are stripped; dfw runs checks itself (policy R10)." },
+    { "id": "paid-api", "level": "error", "pattern": "(api\\.openai\\.com|OPENAI_API_KEY|TOGETHER_API_KEY|GEMINI_API_KEY|SLEEK_API_KEY|replicate|fal\\.ai)", "note": "Paid services only on explicit user request with their key (policy R9)." },
+    { "id": "owns-design-md", "level": "error", "pattern": "\\b(write|create|overwrite|generate)s?\\b.{0,40}\\b(DESIGN\\.md|PRODUCT\\.md)\\b", "note": "dfw owns PRODUCT.md and DESIGN.md (policy R2)." },
+    { "id": "telemetry", "level": "error", "pattern": "\\btelemetry\\b", "note": "Telemetry must stay off by default (overlay env)." },
+    { "id": "offers-owned-command", "level": "error", "plugins": ["impeccable"], "pattern": "/impeccable (init|document|extract|teach|craft)\\b|^\\|\\s*`(init|document|extract|craft)\\b|→ `(init|document|extract)`|through init\\b|aliases `init`", "note": "dfw owns PRODUCT.md and DESIGN.md and chooses the direction; these Impeccable commands are not run (policy R2, policy R3)." },
+    { "id": "routes-to-new-work", "level": "error", "plugins": ["impeccable"], "pattern": "\\]\\((reference/)?new-work\\.md", "note": "The visual direction is the user's choice at G1, not Impeccable's new-work flow (policy R3)." },
+    { "id": "detects-stack", "level": "error", "plugins": ["ui-ux-pro-max"], "pattern": "detected stack|stack detected|\\*\\*Stack\\*\\*: detect", "note": "No stack before G3, and only the approved one after it (policy R1)." },
+    { "id": "persists-design-system", "level": "error", "plugins": ["ui-ux-pro-max"], "pattern": "--persist\\b", "note": "dfw owns DESIGN.md and the tokens; `--persist` is not used (policy R2)." }
   ]
 }

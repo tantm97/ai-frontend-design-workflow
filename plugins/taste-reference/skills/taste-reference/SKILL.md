@@ -18,3 +18,4 @@ This plugin vendors selected reference files from [Taste](https://github.com/Leo
 
 ## Precedence inside dfw (important)
 These references are level-5 recommendations. They never override the user's decisions, PRODUCT.md, the approved DESIGN.md/tokens, or dfw's conflict rulings. In particular, ignore Taste rules that mandate motion (hero entrances, card hover lifts, "moments"), recolor brand palettes (violet remapping), copy its kit (`system.css`, `starter.html`), or deal random directions (dfw policy R3, R5). References may mention scripts or files that are not shipped here; skip those parts.
+<!-- dfw-marketplace: this file differs from upstream; see MODIFICATIONS.md at the plugin root. -->
