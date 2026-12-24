@@ -32,7 +32,7 @@ Switching mode later, when the user asked for it: `dfw mode <mode> --reason "<wh
 
 ## Design system step when DS is waived
 
-The project has an approved system when `dfw status` shows `DS=approved` or `design/approved/` holds a version. Nothing else counts: not the template tokens of `dfw init`, the motif of `dfw system init`, or the masters of a direction nobody picked.
+The project has an approved system when `dfw status` shows `DS=approved` or `design/approval.lock.json` exists, or `design/approved/` holds a version (dfw 0.6 and earlier). Nothing else counts: not the template tokens of `dfw init`, the motif of `dfw system init`, or the masters of a direction nobody picked.
 
 - **Approved system:** reuse it; a missing piece is a new master or variant first. Show every changed token or master in the G2 question (before/after) and name it in the G2 note.
 - **None, `ui-refinement`:** build a reduced system before any screen. Take the values from the live UI (`dfw tokens extract --url <u>` writes a seed to `design/system/extracted.tokens.json`; the user reviews it in the G2 question, not before), or from the codebase's styles when the app cannot be run, and write them into `design/tokens/tokens.json`. Then design the `app-shell` and only the masters the affected screens use, listed in `design/system/inventory.json` (`references/phase-system.md` steps 4 and 5). In the G2 question say where the tokens came from and give the Design System page link (`<studio>?page=system`); name the tokens and components in the G2 note.

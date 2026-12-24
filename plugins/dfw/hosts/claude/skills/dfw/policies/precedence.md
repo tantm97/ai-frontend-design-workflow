@@ -6,7 +6,7 @@ When instructions disagree, the higher level wins. Lower levels still apply wher
 |---|---|---|---|
 | 1 | Explicit user decisions | "Use our brand purple", "keep the sidebar", gate approvals | `dfw decide --level 1` / `dfw approve` |
 | 2 | Business requirements, technical constraints, accessibility floor | PRODUCT.md rules, existing stack, WCAG 2.2 AA, legal/locale constraints | PRODUCT.md, `.dfw/stack.json` |
-| 3 | Approved project design system | DESIGN.md, `design/tokens/tokens.json`, frozen `design/approved/vN` | DESIGN.md "Decisions" |
+| 3 | Approved project design system | DESIGN.md, `design/tokens/tokens.json`, the lock `design/approval.lock.json` | DESIGN.md "Decisions" |
 | 4 | Orchestrator rulings | `policies/conflicts.md`, phase references | `dfw decide --level 4` when applied to a real case |
 | 5 | External skill recommendations | frontend-design taste rules, Impeccable bans, Hallmark Floor, UI UX Pro Max catalog picks, Taste references, Emil motion rules | — |
 

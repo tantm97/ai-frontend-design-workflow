@@ -21,7 +21,9 @@ design/
   styles/*.css                optional shared layout helpers (no visual styling)
   screens/<screen>/<variant>.html
   assets/                     user-supplied brand assets (unaltered) and placeholders
-  approved/vN/                frozen snapshots (immutable) + approval.lock.json
+  approval.lock.json          the approved version: every file with its sha256 (dfw writes it)
+  CHANGELOG.md                an entry per approval and reopening (dfw writes it)
+  approved/vN/                copies made by dfw 0.6 and earlier (immutable); newer versions are in git
   handoff/vN.md               design-to-implementation contract
 ```
 The hook regenerates `tokens.css` and `components.css` after every edit; `dfw build` does it by hand.

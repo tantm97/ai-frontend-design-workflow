@@ -5,7 +5,7 @@ Workflow
   dfw status [--json]                           Phase, gates, design version, comments
   dfw mode <mode> --reason <text>               Change workflow mode (design, existing-project, ui-refinement, quick-change, review-only)
   dfw phase <phase> [--force --reason <r>]      Move to a phase (discovery, direction, system, concepts, verify, audit, done; --force past gate blockers is recorded)
-  dfw approve <G1|DS|G2|G4> --note <text>       Record the user's approval (DS = design system, G2 freezes the design)
+  dfw approve <G1|DS|G2|G4> --note <text>       Record the user's approval (DS = design system, G2 locks the design; needs git)
         [--accept-findings]                     DS and G2: approve despite MUST findings (recorded)
         [--accept-unverified]                   G2 only: freeze although a configured check did not run (recorded)
         [--accept-open-comments]                G2 only: freeze with review comments still open (only when the user says so; recorded)
@@ -56,7 +56,7 @@ Design workspace
         [--selector <css>] [--viewport]
                                                 Screenshots in one browser run (your Chrome/Edge, headless); --url <u> --out <file> for any URL; --selector: one element; --viewport: the visible part only, not the whole page
   dfw diff <a.png|dirA> <b.png|dirB> [--out] [--threshold 0.1] [--json]   Pixel diff (pixelmatch): % changed + a diff image (red = changed)
-  dfw verify-snapshot [<version>]               Check an approved snapshot was not modified
+  dfw verify-snapshot [<version>]               Check the approved design was not modified
   dfw handoff                                   Generate design/handoff/v<N>.md skeleton
 
 Feedback (contract: schemas/feedback.schema.json)
