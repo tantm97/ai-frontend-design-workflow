@@ -1,0 +1,4 @@
+{
+  "test": "hot: workflow commands > approve G2: a repository without a commit, a project in a subfolder, the variables of a git hook",
+  "results": []
+}

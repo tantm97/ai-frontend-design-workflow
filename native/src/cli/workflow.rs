@@ -40,7 +40,9 @@ use crate::workflow::decisions::{
     decide, format_decisions, read_decisions, record_change, record_override, topic, Accepted,
     Change, Override, Place, MAX_FINDINGS,
 };
-use crate::workflow::freeze::{freeze_design, reopen_design, verify_snapshot};
+use crate::workflow::freeze::{
+    freeze_design, reopen_design, require_git_takes_design, verify_snapshot,
+};
 use crate::workflow::lang::{language_status, set_language};
 use crate::workflow::names::word_kind;
 use crate::workflow::server::field as record;
@@ -468,10 +470,11 @@ fn approve_ds(root: &Path, a: &Args) -> Result<Vec<Overridden>, DfwError> {
     ])
 }
 
-/// Gate G2: every check, the rendered accessibility check with states included, must pass (or
+/// Gate G2: git can hold the design; every check, the rendered accessibility check with states included, must pass (or
 /// the user accepts the findings, which is recorded); no review comment may be left open; then
 /// the design is frozen.
 fn approve_g2(root: &Path, a: &Args, state: &mut Value, note: Value) -> Result<i32, DfwError> {
+    require_git_takes_design(root)?;
     let config = load_config(Some(root))?;
     let opts = CheckOptions {
         timeout_ms: Some(60000),

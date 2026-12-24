@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use serde_json::{json, Map, Value};
 
 use crate::core::error::DfwError;
+use crate::core::git::Git;
 use crate::core::js;
 use crate::core::paths::{file, project_paths, rel, resolve, ProjectPaths};
 use crate::core::util::{
@@ -80,6 +81,64 @@ pub fn hash_design(root: &Path) -> Result<DesignHash, DfwError> {
         hash: sha256(lines.join("\n")),
         files,
     })
+}
+
+/// Most files a refusal names.
+const SHOWN_FILES: usize = 10;
+
+/// The first files of a list, one per line, and how many more there are.
+fn shown_files(files: &[String]) -> String {
+    let mut lines: Vec<String> = files
+        .iter()
+        .take(SHOWN_FILES)
+        .map(|f| format!("  {f}"))
+        .collect();
+    if files.len() > SHOWN_FILES {
+        lines.push(format!("  and {} more", files.len() - SHOWN_FILES));
+    }
+    lines.join("\n")
+}
+
+/// Refuse to approve a design that no commit could hold, before anything is checked or written:
+/// without git or a repository, with a file git does not take, with a name its line-based input
+/// cannot carry, or with two files for one place in the lock.
+pub fn require_git_takes_design(root: &Path) -> Result<(), DfwError> {
+    let git = Git::open(root)?;
+    let p = project_paths(root);
+    let mut files: Vec<String> = design_files(&p.design)?
+        .iter()
+        .map(|f| rel::design(f))
+        .collect();
+    for doc in ROOT_DOCS.into_iter().filter(|doc| root.join(doc).exists()) {
+        let twin = rel::design(&format!("docs/{doc}"));
+        if files.contains(&twin) {
+            return Err(DfwError::new(format!(
+                "{doc} and {twin} would have the same place in the approved version. Rename {twin} and run the command again."
+            )));
+        }
+        files.push(doc.to_string());
+    }
+    if let Some(odd) = files.iter().find(|f| f.contains(char::is_control)) {
+        return Err(DfwError::new(format!(
+            "The name of {odd:?} holds a control character. Rename the file and run the command again."
+        )));
+    }
+    let names = git.names(&files)?;
+    let mut left_out: Vec<String> = files
+        .into_iter()
+        .zip(names)
+        .filter_map(|(file, name)| name.is_none().then_some(file))
+        .collect();
+    // They need not exist yet, and they are no design content.
+    left_out.extend(git.ignored(&rel::DESIGN_RECORDS)?);
+    if left_out.is_empty() {
+        return Ok(());
+    }
+    Err(DfwError::new(format!(
+        "git does not take these files, so no commit could hold the approved version:\n{}\n\"git check-ignore -v <file>\" prints the rule that ignores a file: change it, or move the file out of {}/. A file it says nothing about is in another repository or behind a link: put the file itself there.",
+        shown_files(&left_out),
+        rel::DESIGN
+    )))
 }
 
 fn design_of(state: &mut Value) -> Result<&mut Map<String, Value>, DfwError> {

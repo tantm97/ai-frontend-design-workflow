@@ -13,6 +13,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import {
   run as runBinary,
   runWith,
+  git,
   assertSame,
   skipReason,
   nativeBinary,
@@ -410,13 +411,67 @@ describe('hot: workflow commands', { skip: skipReason() }, () => {
     assert.ok(!('.dfw/state.json' in r.files));
   });
 
+  test('approve G2: refused before its checks when no commit could hold the design', () => {
+    const state = st({ phase: 'concepts', gates: { ...MINIMAL_STATE.gates, G1: GATE, DS: GATE } });
+    const LOGO = 'design/assets/logo.png';
+    const g2 = (setup, over = {}) => same(['approve', 'G2', '--note', 'v1'], { state, setup, git: true, ...over });
+    /** What is ignored after the commit is no longer in the index of a new repository. */
+    const ignoring = (rule) => (root) => {
+      write(root, LOGO, 'x');
+      write(root, '.gitignore', `${rule}\n`);
+    };
+    for (const [r, says] of [
+      [g2(undefined, { git: false }), /git init/],
+      [g2(undefined, { git: false, env: { PATH: '' } }), /git was not found on PATH/],
+      [g2(ignoring('*.png')), /^ {2}design\/assets\/logo\.png\n"git check-ignore -v <file>"/m],
+      [g2(ignoring('*.lock.json')), /^ {2}design\/approval\.lock\.json\n"git check-ignore -v <file>"/m],
+      [g2((root) => ['PRODUCT.md', 'design/docs/PRODUCT.md'].forEach((f) => write(root, f, '# P\n'))), /Rename design\/docs\/PRODUCT\.md/],
+    ]) {
+      assert.equal(r.code, 1);
+      assert.match(r.stderr, says);
+      assert.deepEqual(r.files, {});
+    }
+    if (process.platform !== 'win32') {
+      const odd = runWith(nativeBinary(), [], ['approve', 'G2', '--note', 'v1'], {
+        state,
+        git: true,
+        setup: (root) => write(root, 'design/a\nb.html', 'x'),
+      });
+      assert.match(odd.stderr, /"design\/a\\nb\.html" holds a control character/);
+    }
+    // In git's own words, which differ per version: asserted, not recorded.
+    const foreign = runWith(nativeBinary(), [], ['approve', 'G2', '--note', 'v1'], {
+      state,
+      git: true,
+      env: { GIT_TEST_ASSUME_DIFFERENT_OWNER: '1' },
+    });
+    assert.equal(foreign.code, 1);
+    assert.match(foreign.stderr, /safe\.directory/);
+    assert.doesNotMatch(foreign.stderr, /git init/);
+    assert.deepEqual(foreign.files, {});
+  });
+
+  test('approve G2: a repository without a commit, a project in a subfolder, the variables of a git hook', () => {
+    const state = st({ phase: 'concepts', gates: { ...MINIMAL_STATE.gates, G1: GATE, DS: GATE } });
+    const args = ['approve', 'G2', '--note', 'ok', '--accept-findings', '--accept-unverified'];
+    for (const opts of [
+      { setup: (root) => git(root, 'init', '-q') },
+      { setup: (root) => git(path.dirname(root), 'init', '-q') },
+      { git: true, env: { GIT_DIR: '/nowhere', GIT_INDEX_FILE: '/nowhere/index' } },
+    ]) {
+      const r = runWith(nativeBinary(), [], args, { state, ...opts });
+      assert.equal(r.code, 0, r.stderr);
+      assert.match(r.stdout, /^Design frozen as v1/);
+    }
+  });
+
   // RV-3 (0.6.1): a configured check that did not run (axe is never downloaded in the temporary
   // home) blocks the freeze unless the user accepts it; the freeze then says so
   // and records the acceptance. Asserted, not recorded: which tools run differs per machine.
   test('approve G2: a check that did not run blocks the freeze unless the user accepts it', () => {
     const concepts = st({ phase: 'concepts', gates: { ...MINIMAL_STATE.gates, G1: GATE, DS: GATE } });
     const g2 = (...flags) =>
-      runWith(nativeBinary(), [], ['approve', 'G2', '--note', 'ok', '--accept-findings', ...flags], { state: concepts });
+      runWith(nativeBinary(), [], ['approve', 'G2', '--note', 'ok', '--accept-findings', ...flags], { state: concepts, git: true });
     const blocked = g2();
     assert.equal(blocked.code, 1);
     assert.match(blocked.stderr, /^G2 blocked: \d+ configured check\(s\) did not run \([^)]*axe[^)]*\), so the design is not verified\.\n/);
@@ -450,6 +505,7 @@ describe('hot: workflow commands', { skip: skipReason() }, () => {
     const g2 = runWith(nativeBinary(), [], ['approve', 'G2', '--note', 'ok', '--accept-findings', '--accept-unverified'], {
       state: concepts,
       setup: openComment,
+      git: true,
     });
     assert.equal(g2.code, 1);
     assert.match(g2.stderr, /^G2 blocked: 1 review comment\(s\) are not resolved/);
@@ -459,7 +515,7 @@ describe('hot: workflow commands', { skip: skipReason() }, () => {
       nativeBinary(),
       [],
       ['approve', 'G2', '--note', 'ok', '--accept-findings', '--accept-unverified', '--accept-open-comments'],
-      { state: concepts, setup: openComment },
+      { state: concepts, setup: openComment, git: true },
     );
     assert.equal(accepted.code, 0, accepted.stderr);
     const log = accepted.files['.dfw/decisions.jsonl']

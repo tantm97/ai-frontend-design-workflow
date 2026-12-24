@@ -29,6 +29,8 @@ use word::{command, flag, sub};
 
 #[path = "support/home.rs"]
 mod home;
+#[path = "support/repo.rs"]
+mod repo;
 
 const DFW: &str = env!("CARGO_BIN_EXE_dfw");
 
@@ -92,6 +94,7 @@ fn fixture() -> TestDir {
     let case = tmp_dir("fixture");
     let root = project(&case);
     fs::create_dir_all(&root).unwrap();
+    repo::init(&root);
     must(&case, &[command::INIT]);
     must(&case, &[command::SYSTEM, sub::INIT]);
     fs::write(

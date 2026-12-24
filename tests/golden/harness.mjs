@@ -168,12 +168,40 @@ function printable(buf) {
 /** The version this checkout builds (core/manifest.json), masked in every output. */
 const VERSION = JSON.parse(fs.readFileSync(path.join(REPO, 'core', 'manifest.json'), 'utf8')).version;
 
+/** Settings of the user or the machine that would change what git does in a run. */
+const GIT_SETTINGS = { GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' };
+
+/** `git <args>` in a folder, as a user with a fixed name at a fixed time. */
+export function git(dir, ...args) {
+  const env = { ...process.env, ...GIT_SETTINGS };
+  // This suite may run in a git hook.
+  for (const k of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_PREFIX']) delete env[k];
+  for (const who of ['AUTHOR', 'COMMITTER'])
+    for (const [what, value] of [
+      ['NAME', 'User'],
+      ['EMAIL', 'user@example.com'],
+      ['DATE', NOW],
+    ])
+      env[`GIT_${who}_${what}`] = value;
+  const r = spawnSync('git', ['-C', dir, ...args], { env, encoding: 'utf8' });
+  if (r.status !== 0) throw r.error || new Error(`git ${args.join(' ')}: ${r.stderr}`);
+  return r.stdout;
+}
+
+/** A repository in the folder with one commit of everything in it. */
+export function commitAll(dir, message = 'all') {
+  if (!fs.existsSync(path.join(dir, '.git'))) git(dir, 'init', '-q', '-b', 'main');
+  git(dir, 'add', '-A');
+  git(dir, 'commit', '-q', '--allow-empty', '-m', message);
+}
+
 /**
  * Run `dfw <args>` with the given program on a copy of a fixture project; what a user observes,
  * with the temporary paths, the runtime name and the version masked.
  * opts: stdin (text), project (fixture folder to copy; default tests/fixtures/penpot/project),
  * state (object for .dfw/state.json; default MINIMAL_STATE; null = no workflow), setup(root)
- * (prepare the copy before the run), env (extra variables), normalize(text) (mask ids or other
+ * (prepare the copy before the run), git (true: the prepared copy is a repository with everything
+ * committed), env (extra variables), normalize(text) (mask ids or other
  * values that legitimately differ per run; applied to file names as well), timeout (ms).
  */
 export function runWith(cmd, cmdArgs, args, opts = {}) {
@@ -186,6 +214,7 @@ export function runWith(cmd, cmdArgs, args, opts = {}) {
       fs.writeFileSync(path.join(root, '.dfw', 'state.json'), JSON.stringify(opts.state || MINIMAL_STATE, null, 2) + '\n');
     }
     opts.setup?.(root);
+    if (opts.git) commitAll(root);
     const before = snapshot(root);
     const env = { ...process.env };
     for (const k of ['DFW_NO_BINARY', 'DFW_VERSION']) delete env[k];
@@ -202,6 +231,7 @@ export function runWith(cmd, cmdArgs, args, opts = {}) {
       CODEX_HOME: path.join(userHome, '.codex'),
       DFW_HOME: path.join(tmp, 'home'),
       DFW_NOW: NOW,
+      ...GIT_SETTINGS,
       DFW_PROJECT_DIR: root,
       CLAUDE_PROJECT_DIR: root,
       DFW_PLUGIN_ROOT: path.join(REPO, 'core'),

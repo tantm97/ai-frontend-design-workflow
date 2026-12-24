@@ -31,6 +31,8 @@ use fixture::{
 
 #[path = "support/home.rs"]
 mod home;
+#[path = "support/repo.rs"]
+mod repo;
 
 const DFW: &str = env!("CARGO_BIN_EXE_dfw");
 /// The component the CLI test copies and lists (its master is [`BUTTON_MASTER`]).
@@ -596,6 +598,7 @@ fn cli_init_gates_approve_g2_blocked_by_must_findings() {
     m["screens"] =
         json!([{ "id": "home", "variants": [{ "id": "a", "file": "screens/home/a.html" }] }]);
     fs::write(&manifest, m.to_string()).unwrap();
+    repo::init(&root);
     fails(&[command::APPROVE, "G2", flag::NOTE, "v1"], "MUST finding");
     fs::write(
         root.join(rel::screen(SCREEN_PAGE)),
@@ -722,6 +725,7 @@ fn every_gate_override_is_recorded_as_a_decision() {
         flag::ACCEPT_FINDINGS,
         flag::ACCEPT_UNVERIFIED,
     ];
+    repo::init(&root);
     let refused = cli(&root, &g2);
     assert!(
         refused.stderr.contains(flag::ACCEPT_OPEN_COMMENTS),

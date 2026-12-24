@@ -10,7 +10,7 @@
     reason = "core::process is the one home of Command::new (clippy.toml disallowed-methods)"
 )]
 
-use std::io::Read;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
@@ -91,6 +91,36 @@ pub fn run_timed(
     run_with(plan, cwd, env, timeout, Privacy::Switches)
 }
 
+/// What a program started by [`run_bytes`] is given besides its arguments.
+#[derive(Default)]
+pub struct Input<'a> {
+    pub set: &'a [(&'a str, &'a str)],
+    /// Variables of dfw's own environment it does not see.
+    pub unset: &'a [&'a str],
+    /// Written to its standard input, which is then closed; nothing to read without it.
+    pub stdin: Option<Vec<u8>>,
+}
+
+/// What [`run_bytes`] gives back: [`Ran`] with the output as the program wrote it.
+#[derive(Debug, Default)]
+pub struct RanBytes {
+    pub status: Option<i32>,
+    pub stdout: Vec<u8>,
+    pub stderr: Vec<u8>,
+    pub timed_out: bool,
+    pub error: Option<String>,
+}
+
+/// [`run_timed`] for a program that reads its standard input or answers in bytes.
+pub fn run_bytes(plan: &Spawn, input: Input, timeout: Duration) -> RanBytes {
+    let mut child = command(plan);
+    for name in input.unset {
+        child.env_remove(name);
+    }
+    child.envs(input.set.iter().copied());
+    run_child(child, &plan.cmd, input.stdin, timeout)
+}
+
 /// Whether [`run_with`] adds the privacy switches the caller did not set.
 #[derive(Clone, Copy, PartialEq)]
 enum Privacy {
@@ -113,11 +143,6 @@ fn run_with(
     if let Some(cwd) = cwd {
         child.current_dir(cwd);
     }
-    #[cfg(unix)]
-    {
-        use std::os::unix::process::CommandExt;
-        child.process_group(0);
-    }
     child.envs(env.iter().map(|(k, v)| (k, v)));
     // Every external tool runs with telemetry and update checks off (S14); a value the caller
     // passes (the user's global config) is kept.
@@ -126,8 +151,34 @@ fn run_with(
             child.env(name, PRIVACY_ON);
         }
     }
+    let ran = run_child(child, &plan.cmd, None, timeout);
+    let text = |bytes: Vec<u8>| String::from_utf8_lossy(&bytes).into_owned();
+    Ran {
+        status: ran.status,
+        stdout: text(ran.stdout),
+        stderr: text(ran.stderr),
+        timed_out: ran.timed_out,
+        error: ran.error,
+    }
+}
+
+/// Start `child` (called `name` in an error), feed it, and wait for its end or the deadline.
+fn run_child(
+    mut child: Command,
+    name: &str,
+    stdin: Option<Vec<u8>>,
+    timeout: Duration,
+) -> RanBytes {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        child.process_group(0);
+    }
     child
-        .stdin(Stdio::null())
+        .stdin(match stdin {
+            Some(_) => Stdio::piped(),
+            None => Stdio::null(),
+        })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     let mut child = match child.spawn() {
@@ -138,9 +189,9 @@ fn run_with(
             } else {
                 err.to_string()
             };
-            return Ran {
-                error: Some(format!("spawnSync {} {why}", plan.cmd)),
-                ..Ran::default()
+            return RanBytes {
+                error: Some(format!("spawnSync {name} {why}")),
+                ..RanBytes::default()
             };
         }
     };
@@ -152,16 +203,28 @@ fn run_with(
         .stderr
         .take()
         .map(|p| Box::new(p) as Box<dyn Read + Send>);
-    let readers = drain(stdout).and_then(|out| Ok((out, drain(stderr)?)));
+    // Fed on a thread of its own: a program may answer before it has read everything. One that
+    // stops reading closes the pipe, which ends the thread.
+    let feeding = match (child.stdin.take(), stdin) {
+        (Some(mut pipe), Some(bytes)) => thread::Builder::new()
+            .spawn(move || {
+                let _ = pipe.write_all(&bytes);
+            })
+            .map(|_| ()),
+        _ => Ok(()),
+    };
+    let readers = feeding
+        .and_then(|()| drain(stdout))
+        .and_then(|out| Ok((out, drain(stderr)?)));
     let ((out, out_reader), (err, err_reader)) = match readers {
         Ok(readers) => readers,
         // No thread to read a pipe with (the system is out of them): the child is ended, never
         // left to block on a full pipe, and the run is an error.
         Err(why) => {
             kill_tree(&mut child);
-            return Ran {
-                error: Some(format!("spawnSync {} {why}", plan.cmd)),
-                ..Ran::default()
+            return RanBytes {
+                error: Some(format!("spawnSync {name} {why}")),
+                ..RanBytes::default()
             };
         }
     };
@@ -187,15 +250,15 @@ fn run_with(
     while !(out_reader.is_finished() && err_reader.is_finished()) && Instant::now() < settle {
         thread::sleep(Duration::from_millis(2));
     }
-    let text = |buf: &Mutex<Vec<u8>>| {
+    let bytes = |buf: &Mutex<Vec<u8>>| {
         buf.lock()
-            .map(|b| String::from_utf8_lossy(&b).into_owned())
+            .map(|mut b| std::mem::take(&mut *b))
             .unwrap_or_default()
     };
-    Ran {
+    RanBytes {
         status,
-        stdout: text(&out),
-        stderr: text(&err),
+        stdout: bytes(&out),
+        stderr: bytes(&err),
         timed_out,
         error: None,
     }
