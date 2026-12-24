@@ -2,6 +2,7 @@
 //! a module of its own so `cli/tools.rs` stays a list of command handlers.
 
 use std::fs;
+use std::ops::Range;
 use std::path::Path;
 
 use regex::Regex;
@@ -148,8 +149,72 @@ fn stack_line(stack: &Value) -> String {
     )
 }
 
+/// How the stack line of the template starts.
+const STACK_LINE: &str = "- Stack: ";
+
+/// What a handoff of dfw 0.6 says for a project without a stack.
+const NO_STACK_0_6: &str = "NOT SET";
+
+/// The stack line of the handoff `text`: where its value stands, and the value it should have when
+/// that is another one. A line someone wrote by hand stays while no stack is recorded.
+fn stack_change(text: &str, stack: &Value) -> Option<(Range<usize>, String)> {
+    let start = text
+        .match_indices(STACK_LINE)
+        .map(|(at, _)| at)
+        .find(|at| *at == 0 || text[..*at].ends_with('\n'))?
+        + STACK_LINE.len();
+    let end = text[start..]
+        .find(['\r', '\n'])
+        .map_or(text.len(), |n| start + n);
+    let (old, new) = (&text[start..end], stack_line(stack));
+    let recorded = js::truthy_value(Some(stack)).is_some();
+    ((recorded || old.starts_with(NO_STACK_0_6)) && old != new).then_some((start..end, new))
+}
+
+/// Where the handoff of an approved design stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Handoff {
+    Missing,
+    /// Written; its stack line is not the recorded stack.
+    StackChanged,
+    Current,
+}
+
+/// Where the handoff of the approval `appr` stands with the recorded `stack`.
+pub fn handoff_state(root: &Path, appr: &Value, stack: &Value) -> Result<Handoff, DfwError> {
+    let p = project_paths(root);
+    let version = js::to_string(appr.get(field::VERSION));
+    let file = p.handoff.join(format!("{version}.md"));
+    if snapshot_dir(&p, &version).is_err() || !file.exists() {
+        return Ok(Handoff::Missing);
+    }
+    let text = fs::read_to_string(&file)?;
+    Ok(match stack_change(&text, stack) {
+        Some(_) => Handoff::StackChanged,
+        None => Handoff::Current,
+    })
+}
+
+/// A handoff that is there: people fill in its sections, so only its stack line is ever written
+/// again.
+fn renew_stack(root: &Path, file: &Path, stack: &Value) -> Result<String, DfwError> {
+    let rel = relative(root, file);
+    let mut text = fs::read_to_string(file)?;
+    let Some((place, new)) = stack_change(&text, stack) else {
+        return Err(DfwError::new(format!(
+            "{rel} already exists; dfw writes only its stack line again, and that needs no change. Edit the file for anything else."
+        )));
+    };
+    let old = text[place.clone()].to_string();
+    text.replace_range(place, &new);
+    write_atomic_inside(root, file, text)?;
+    Ok(format!(
+        "Updated the stack line of {rel}; the rest is as it was.\nbefore: {old}\nnow:    {new}"
+    ))
+}
+
 /// `cmdHandoff(root)`: write the `design/handoff/<version>.md` skeleton of the approved design
-/// and return the line to print.
+/// and return the line to print. One that is there gets its stack line renewed.
 pub fn write_handoff(root: &Path) -> Result<String, DfwError> {
     let p = project_paths(root);
     let state = require_state(root)?;
@@ -195,7 +260,7 @@ pub fn write_handoff(root: &Path) -> Result<String, DfwError> {
     let file = p.handoff.join(format!("{version}.md"));
     let rel = relative(root, &file);
     if file.exists() {
-        return Err(DfwError::new(format!("{rel} already exists.")));
+        return renew_stack(root, &file, &stack);
     }
     let tpl = crate::assets::template_text("handoff.md")?;
 

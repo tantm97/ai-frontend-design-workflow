@@ -35,6 +35,7 @@ use crate::review::comments::{add_comment, all_comments};
 use crate::review::inbox::{is_listening, WAIT_COMMAND};
 use crate::review::status::{self, field as comment, Status};
 use crate::tools::check::{format_report, run_checks, CheckOptions};
+use crate::tools::handoff::{handoff_state, Handoff};
 use crate::workflow::decisions::{
     decide, format_decisions, read_decisions, record_change, record_override, topic, Accepted,
     Change, Override, Place, MAX_FINDINGS,
@@ -272,6 +273,10 @@ fn status(ctx: &Ctx) -> Result<i32, DfwError> {
             "stack: {}",
             framework_name(&stack).unwrap_or("not set")
         ));
+        let handoff = match &approved {
+            Some(appr) => Some(handoff_state(&root, appr, &stack)?),
+            None => None,
+        };
         let next = next_step(
             state,
             Gates {
@@ -280,7 +285,7 @@ fn status(ctx: &Ctx) -> Result<i32, DfwError> {
             },
             load_components(&root)?.len(),
             (active, fixed),
-            approved.is_some(),
+            handoff,
             canvas,
         );
         if let Some(next) = next {
@@ -299,13 +304,14 @@ struct Gates {
 
 /// `nextStep(state, data)`: what the agent does next in this phase. `components` is the number
 /// of component masters; `comments` the active and the fixed ones; `canvas` where the user
-/// reviews the screens (the design system is reviewed in the Studio either way).
+/// reviews the screens; `handoff` where the handoff of the approved design stands, `None` for a
+/// draft (the design system is reviewed in the Studio either way).
 fn next_step(
     state: &Value,
     gates: Gates,
     components: usize,
     comments: (usize, usize),
-    approved: bool,
+    handoff: Option<Handoff>,
     canvas: Canvas,
 ) -> Option<String> {
     let Gates { g1, ds } = gates;
@@ -321,7 +327,14 @@ fn next_step(
         "concepts" if active > 0 => return Some(format!("apply {active} open review comment(s)")),
         "concepts" if fixed > 0 && penpot => "ask the user to verify fixed comments in Penpot (resolving the thread accepts the fix)",
         "concepts" if fixed > 0 => "ask the user to verify fixed comments in the studio",
-        "concepts" if approved => "design approved; \"dfw handoff\" writes the handoff, then \"dfw phase done\"; \"dfw phase verify\" checks an app against the design, now or later",
+        "concepts" if handoff.is_some() => {
+            let step = match handoff {
+                Some(Handoff::StackChanged) => "\"dfw handoff\" updates its stack line, then ",
+                Some(Handoff::Current) => "the handoff is written; ",
+                _ => "\"dfw handoff\" writes the handoff, then ",
+            };
+            return Some(format!("design approved; {step}\"dfw phase done\"; \"dfw phase verify\" checks an app against the design, now or later"));
+        }
         "concepts" if penpot => return Some(format!("review in Penpot: keep the studio running (\"dfw studio start\"), give the user the plugin manifest URL (\"dfw penpot plugin\" prints it) and ask them to keep the dfw bridge panel open (it updates the boards), and start \"{WAIT_COMMAND}\" in the background; when the user approves: \"dfw approve G2 --note ...\"")),
         "concepts" => return Some(format!("review in the studio: write its link in your reply (\"dfw studio start\" prints it) and start \"{WAIT_COMMAND}\" in the background; when the user approves: \"dfw approve G2 --note ...\"")),
         "verify" => {
@@ -783,7 +796,7 @@ mod tests {
     #[test]
     fn review_steps_name_the_link_and_the_wait() {
         let system = in_phase("system");
-        let ds = next_step(&system, NO_GATES, 3, (0, 0), false, Canvas::Studio).unwrap();
+        let ds = next_step(&system, NO_GATES, 3, (0, 0), None, Canvas::Studio).unwrap();
         assert!(
             ds.contains(WAIT_COMMAND) && ds.contains("dfw studio start"),
             "{ds}"
@@ -794,7 +807,7 @@ mod tests {
             NO_GATES,
             3,
             (0, 0),
-            false,
+            None,
             Canvas::Studio,
         )
         .unwrap();
@@ -802,7 +815,7 @@ mod tests {
             g2.contains(WAIT_COMMAND) && g2.contains("your reply"),
             "{g2}"
         );
-        let build = next_step(&system, NO_GATES, 0, (0, 0), false, Canvas::Studio).unwrap();
+        let build = next_step(&system, NO_GATES, 0, (0, 0), None, Canvas::Studio).unwrap();
         assert!(
             !build.contains(WAIT_COMMAND),
             "nothing to review yet: {build}"
@@ -816,7 +829,7 @@ mod tests {
         /// The word the Penpot hints name.
         const PENPOT: &str = "Penpot";
         let concepts = in_phase("concepts");
-        let g2 = next_step(&concepts, NO_GATES, 3, (0, 0), false, Canvas::Penpot).unwrap();
+        let g2 = next_step(&concepts, NO_GATES, 3, (0, 0), None, Canvas::Penpot).unwrap();
         for part in [
             PENPOT,
             "dfw penpot plugin",
@@ -826,12 +839,12 @@ mod tests {
             assert!(g2.contains(part), "{part}: {g2}");
         }
         assert!(g2.ends_with("\"dfw approve G2 --note ...\""), "{g2}");
-        let fixed = next_step(&concepts, NO_GATES, 3, (0, 1), false, Canvas::Penpot).unwrap();
+        let fixed = next_step(&concepts, NO_GATES, 3, (0, 1), None, Canvas::Penpot).unwrap();
         assert!(fixed.contains(PENPOT), "{fixed}");
-        let studio = next_step(&concepts, NO_GATES, 3, (0, 0), false, Canvas::Studio).unwrap();
+        let studio = next_step(&concepts, NO_GATES, 3, (0, 0), None, Canvas::Studio).unwrap();
         assert!(!studio.contains(PENPOT), "{studio}");
         let system = in_phase("system");
-        let ds = |canvas| next_step(&system, NO_GATES, 3, (0, 0), false, canvas);
+        let ds = |canvas| next_step(&system, NO_GATES, 3, (0, 0), None, canvas);
         assert_eq!(ds(Canvas::Penpot), ds(Canvas::Studio));
     }
 }

@@ -1,0 +1,73 @@
+{
+  "test": "handoff > a handoff that is there: only its stack line is written again, and next: says when",
+  "results": [
+    {
+      "code": 0,
+      "stdout": "Updated the stack line of design/handoff/v1.md; the rest is as it was.\nbefore: NOT SET - gate G3 required\nnow:    Vue; styling: TBD; UI libraries: none; guide: `stacks/vue.md` in the dfw skill\n",
+      "stderr": "",
+      "files": {
+        "design/handoff/v1.md": "# Handoff\n- Stack: Vue; styling: TBD; UI libraries: none; guide: `stacks/vue.md` in the dfw skill\n- mine: - Stack: x\n"
+      }
+    },
+    {
+      "code": 0,
+      "stdout": "Updated the stack line of design/handoff/v1.md; the rest is as it was.\nbefore: NOT SET - gate G3 required\nnow:    Vue; styling: TBD; UI libraries: none; guide: `stacks/vue.md` in the dfw skill\n",
+      "stderr": "",
+      "files": {
+        "design/handoff/v1.md": "# Handoff\r\n- Stack: Vue; styling: TBD; UI libraries: none; guide: `stacks/vue.md` in the dfw skill\r\n- mine: - Stack: x\r\n"
+      }
+    },
+    {
+      "code": 0,
+      "stdout": "Updated the stack line of design/handoff/v1.md; the rest is as it was.\nbefore: NOT SET - gate G3 required\nnow:    not recorded (\"dfw stack set\" records it)\n",
+      "stderr": "",
+      "files": {
+        "design/handoff/v1.md": "# Handoff\n- Stack: not recorded (\"dfw stack set\" records it)\n- mine: - Stack: x\n"
+      }
+    },
+    {
+      "code": 0,
+      "stdout": "dfw: product=\"Fixture\" mode=design phase=concepts\ndesign: v1 approved (locked), approved v1\ngates: G1=open DS=open G2=approved G4=open\ncomments: 0 active, 0 awaiting user verification, 0 resolved\nstudio: not running\ncanvas: studio\nstack: not set\nnext: design approved; \"dfw handoff\" updates its stack line, then \"dfw phase done\"; \"dfw phase verify\" checks an app against the design, now or later\n",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "design/handoff/v1.md already exists; dfw writes only its stack line again, and that needs no change. Edit the file for anything else.\n",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "dfw: product=\"Fixture\" mode=design phase=concepts\ndesign: v1 approved (locked), approved v1\ngates: G1=open DS=open G2=approved G4=open\ncomments: 0 active, 0 awaiting user verification, 0 resolved\nstudio: not running\ncanvas: studio\nstack: Vue\nnext: design approved; the handoff is written; \"dfw phase done\"; \"dfw phase verify\" checks an app against the design, now or later\n",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "design/handoff/v1.md already exists; dfw writes only its stack line again, and that needs no change. Edit the file for anything else.\n",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "dfw: product=\"Fixture\" mode=design phase=concepts\ndesign: v1 approved (locked), approved v1\ngates: G1=open DS=open G2=approved G4=open\ncomments: 0 active, 0 awaiting user verification, 0 resolved\nstudio: not running\ncanvas: studio\nstack: not set\nnext: design approved; the handoff is written; \"dfw phase done\"; \"dfw phase verify\" checks an app against the design, now or later\n",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "dfw: product=\"Fixture\" mode=design phase=concepts\ndesign: v1 approved (locked), approved v1\ngates: G1=open DS=open G2=approved G4=open\ncomments: 0 active, 0 awaiting user verification, 0 resolved\nstudio: not running\ncanvas: studio\nstack: not set\nnext: design approved; \"dfw handoff\" writes the handoff, then \"dfw phase done\"; \"dfw phase verify\" checks an app against the design, now or later\n",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "Stack written to .dfw/stack.json.\nThe handoff names another stack: \"dfw handoff\" updates that line.\n",
+      "stderr": "",
+      "files": {
+        ".dfw/stack.json": "{\n  \"framework\": {\n    \"name\": \"Vue\"\n  }\n}\n"
+      }
+    }
+  ]
+}

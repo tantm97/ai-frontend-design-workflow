@@ -16,7 +16,7 @@
     {
       "code": 1,
       "stdout": "",
-      "stderr": "design/handoff/v1.md already exists.\n",
+      "stderr": "design/handoff/v1.md already exists; dfw writes only its stack line again, and that needs no change. Edit the file for anything else.\n",
       "files": {}
     },
     {

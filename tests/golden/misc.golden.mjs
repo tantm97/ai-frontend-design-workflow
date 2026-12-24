@@ -240,12 +240,53 @@ describe('handoff', { skip: skipReason() }, () => {
     assert.match(odd.files['design/handoff/v1.md'], /Stack: Vue; styling: css; UI libraries: Vuetify; guide/);
   });
 
+  test('a handoff that is there: only its stack line is written again, and next: says when', () => {
+    const FILE = 'design/handoff/v1.md';
+    const STACK = '.dfw/stack.json';
+    const text = (stack, end = '\n') => ['# Handoff', `- Stack: ${stack}`, '- mine: - Stack: x', ''].join(end);
+    const at = (stack, recorded, end) => ({
+      state: approved({ phase: 'concepts' }),
+      setup: (root) => {
+        write(root, FILE, text(stack, end));
+        if (recorded) write(root, STACK, recorded);
+      },
+    });
+    const vue = { framework: { name: 'Vue' } };
+    const line = 'Vue; styling: TBD; UI libraries: none; guide: `stacks/vue.md` in the dfw skill';
+    const next = (opts) => same(['status'], opts).stdout.split('\nnext: ')[1];
+
+    // As dfw 0.6 wrote it without a stack, with and without one recorded since.
+    const old = 'NOT SET - gate G3 required';
+    for (const end of ['\n', '\r\n']) {
+      const r = same(['handoff'], at(old, vue, end));
+      assert.equal(r.code, 0);
+      assert.deepEqual(Object.keys(r.files), [FILE]);
+      assert.equal(r.files[FILE], text(line, end));
+    }
+    assert.match(same(['handoff'], at(old)).files[FILE], /^- Stack: not recorded/m);
+    assert.match(next(at(old)), /"dfw handoff" updates its stack line/);
+
+    // Current, or written by hand while no stack is recorded: next: no longer names the command.
+    for (const [stack, recorded] of [
+      [line, vue],
+      ['our own words', undefined],
+    ]) {
+      assert.equal(same(['handoff'], at(stack, recorded)).code, 1);
+      assert.match(next(at(stack, recorded)), /^design approved; the handoff is written; "dfw phase done"/);
+    }
+    assert.match(next({ state: approved({ phase: 'concepts' }) }), /"dfw handoff" writes the handoff/);
+
+    // A stack recorded after the handoff says so at once.
+    const set = same(['stack', 'set', '--json', JSON.stringify(vue)], at('React'));
+    assert.match(set.stdout, /"dfw handoff" updates that line/);
+  });
+
   test('errors: no workflow, no approved design, the file exists, a screen without variants', () => {
     assert.equal(same(['handoff'], { state: null }).code, 1);
     assert.equal(same(['handoff']).code, 1);
     const exists = same(['handoff'], { state: approved(), setup: (root) => write(root, 'design/handoff/v1.md', 'mine') });
     assert.equal(exists.code, 1);
-    assert.equal(exists.stderr, 'design/handoff/v1.md already exists.\n');
+    assert.match(exists.stderr, /^design\/handoff\/v1\.md already exists; dfw writes only its stack line again/);
     assert.equal(same(['handoff'], { state: approved(), setup: snapshot({ screens: [{ id: 'x' }] }) }, { stderr: false }).code, 1);
   });
 });
