@@ -18,7 +18,7 @@ use crate::core::level::result as result_key;
 use crate::core::level::Level;
 use crate::core::paths::resolve;
 use crate::core::util::{out, sha256, to_json_pretty, Args};
-use crate::design::layout_cache::{changed_screens, mark_checked};
+use crate::design::layout_cache::{changed_screens, record_checked};
 use crate::design::tokens::relative_path as relative;
 
 /// The keys of what `dfw layout --json` prints, besides the check result's.
@@ -123,7 +123,7 @@ fn layout(ctx: &Ctx) -> Result<i32, DfwError> {
             out("Layout: nothing changed since the last check.");
             return Ok(0);
         }
-        system = system && !ch.changed_comps.is_empty();
+        system = system && ch.system_page();
         screens = Some(ch.screens);
     }
     let opts = LayoutOptions {
@@ -133,19 +133,23 @@ fn layout(ctx: &Ctx) -> Result<i32, DfwError> {
         stress: !a.truthy("no-stress"),
         system,
     };
-    let (findings, renders) = match layout_check(&root, &opts)? {
+    let (findings, renders, covered) = match layout_check(&root, &opts)? {
         LayoutResult::Unavailable { detail } => {
             out(&format!("Layout check unavailable: {detail}"));
             return Ok(0);
         }
-        LayoutResult::Ran { findings, renders } => (findings, renders),
+        LayoutResult::Ran {
+            findings,
+            renders,
+            covered,
+        } => (findings, renders, covered),
     };
     let errors = findings
         .iter()
         .filter(|f| f.level == Level::Error.as_str())
         .count();
     if errors == 0 {
-        mark_checked(&root)?;
+        record_checked(&root, &covered)?;
     }
     let code = if errors > 0 { exit::PROBLEMS } else { exit::OK };
     if a.truthy("json") {

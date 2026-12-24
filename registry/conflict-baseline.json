@@ -1,0 +1,705 @@
+{
+  "$comment": "Known conflict-lint hits in the built vendored plugins. A hit that is not here is an error for a rule of level error (registry/stack-lint.json). Each entry says why its line is accepted, or carries \"pending\" with the change that will adapt a line that contradicts a dfw ruling. A reason is written by a person from the line: node scripts/skills.mjs baseline adds entries without one.",
+  "hits": [
+    {
+      "rule": "paid-api",
+      "plugin": "hallmark",
+      "file": "skills/hallmark/references/comp.md",
+      "text": "A picture for the page itself, outside the comp step: only when `TOGETHER_API_KEY` is set and the user asked for generated images, or for a subject the library cannot reach (`imagery.md` § 1).",
+      "match": "TOGETHER_API_KEY",
+      "sha256": "c13656fae3a54ee2463abf5aa1b9a20f687c264246424a6e12aeec1632743dee",
+      "why": "Contradicts R9: allows a generated picture \"for a subject the library cannot reach\", so a paid image can start without the user's request. Today only dfw's policy text forbids it.",
+      "pending": "vendored-rulings-in-overlays"
+    },
+    {
+      "rule": "paid-api",
+      "plugin": "hallmark",
+      "file": "skills/hallmark/references/comp.md",
+      "text": "Loaded **only** when the pre-flight found `TOGETHER_API_KEY` (signal 9): at the comp step after the Picks block, and for a generated still (§ Generated stills, at the end). With n…",
+      "match": "TOGETHER_API_KEY",
+      "sha256": "88ffdee6421672b0c606321a64f48487d3b92ebc490febea4e9011171fa1e83e",
+      "why": "Contradicts R9: the comp page is loaded because the key is set, with no user request. Today only dfw's policy text asks for the request.",
+      "pending": "vendored-rulings-in-overlays"
+    },
+    {
+      "rule": "owns-design-md",
+      "plugin": "hallmark",
+      "file": "skills/hallmark/references/design-md.md",
+      "text": "- **Never overwrite.** If `design.md` or `DESIGN.md` exists at the root, refresh its `## Exports` and say so in one line: *design.md found; Exports refreshed, system unchanged.*",
+      "match": "overwrite.** If `design.md` or `DESIGN.md",
+      "sha256": "ae3bfbc12905cf0ff15300c90488b62ba3f460f52c670671d316f0da2425fb80",
+      "why": "Contradicts R2: tells Hallmark to refresh the Exports section of an existing root DESIGN.md, which is dfw's file.",
+      "pending": "vendored-rulings-in-overlays"
+    },
+    {
+      "rule": "owns-design-md",
+      "plugin": "hallmark",
+      "file": "skills/hallmark/references/design-md.md",
+      "text": "…d`), after the scaffold has run: the file is written from `tokens.css`, never from the theme file. A single build never writes `design.md` on its own; `tokens.css` already makes every build portable, and the Picks block offers the lock in one line.",
+      "match": "writes `design.md",
+      "sha256": "fd101e147b7e960a00ad2722431b31b295dc7c104d55f0a7caafc68f806fb293",
+      "why": "Contradicts R2: describes Hallmark writing a root design.md from tokens.css and offering that lock after a build; dfw owns that file.",
+      "pending": "vendored-rulings-in-overlays"
+    },
+    {
+      "rule": "installs-dependency",
+      "plugin": "hallmark",
+      "file": "skills/hallmark/references/flow.md",
+      "text": "… static gates and prints that the render tier did not run: say so in the handoff, never claim a render pass, and offer `npm i -g puppeteer-core`.",
+      "match": "npm i",
+      "sha256": "168a87f93bddf30b3dd39cc152d5fc2c550fb88a032ef55b037e0e25b66c4200",
+      "why": "Accepted: the agent is told to offer the user a global install of puppeteer-core for Hallmark's own render tier and to say that the render pass did not run. It is not a project dependency and nothing is installed without the user."
+    },
+    {
+      "rule": "paid-api",
+      "plugin": "hallmark",
+      "file": "skills/hallmark/references/flow.md",
+      "text": "Fires only when `TOGETHER_API_KEY` is set. After the Picks block, load `comp.md`: two comps of the first viewport at 1280 x 800, built from the idea or t…",
+      "match": "TOGETHER_API_KEY",
+      "sha256": "8c3cf09541d608a3aee65c42503c3fe5c46f96d77b22464510d3c6138917176b",
+      "why": "Contradicts R9: the generated-comp step fires when the key is set, with no user request.",
+      "pending": "vendored-rulings-in-overlays"
+    },
+    {
+      "rule": "paid-api",
+      "plugin": "hallmark",
+      "file": "skills/hallmark/references/imagery.md",
+      "text": "5. **Generated stills**, only when `TOGETHER_API_KEY` is set and the user asked for them (§ 6).",
+      "match": "TOGETHER_API_KEY",
+      "sha256": "e0b7fc029e79bf42fb36f4e180467a74cf4e4cb7f55d4734e6171ff2f2eef217",
+      "why": "Accepted: upstream's own words already wait for the user (\"and the user asked for them\"), which is what R9 asks."
+    },
+    {
+      "rule": "paid-api",
+      "plugin": "hallmark",
+      "file": "skills/hallmark/references/imagery.md",
+      "text": "Only when `TOGETHER_API_KEY` is set and the user asked for generated images, or for a subject the library cannot reach: `comp.md` § Generated stills. Never auto-fire it.",
+      "match": "TOGETHER_API_KEY",
+      "sha256": "00a8bc3f6ca8fd01c090c9ca6b8e786245cffd173576a0327c666a9dd536f5af",
+      "why": "Contradicts R9: besides the user's request it allows a generated still \"for a subject the library cannot reach\".",
+      "pending": "vendored-rulings-in-overlays"
+    },
+    {
+      "rule": "installs-dependency",
+      "plugin": "hallmark",
+      "file": "skills/hallmark/references/macrostructures/21-component-playground.md",
+      "text": "> *\"From `npm install` to your first chart in eight lines.\"* Names the step count, makes a concrete promise.",
+      "match": "npm install",
+      "sha256": "5010914db81ba3a99d96e3b08e31636e63cc3036928eb33d75e886ce138ad1dc",
+      "why": "False positive: `npm install` is inside a sample marketing headline quoted as a copy example, not an instruction to install anything."
+    },
+    {
+      "rule": "telemetry",
+      "plugin": "hallmark",
+      "file": "skills/hallmark/references/themes/console.md",
+      "text": "keywords: lab, laboratory, protocol, experiment, notebook, science, research, observability, monitoring, version control, audit, compliance, instruments, data, devtools, engineering, telemetry, record, operations, dark, developer",
+      "match": "telemetry",
+      "sha256": "f15fc19348ad45f5e8f3cbf582071c6c3b1c5d1649cd76e89b945d97d0d86aef",
+      "why": "False positive: \"telemetry\" is one word in a theme's keyword list (a subject the theme suits), not a telemetry feature."
+    },
+    {
+      "rule": "telemetry",
+      "plugin": "hallmark",
+      "file": "skills/hallmark/references/themes/rim.md",
+      "text": "keywords: space, satellite, earth observation, orbit, imagery, ground station, telemetry, hardware, schedule, utc, infrastructure, mission, sensor, monitoring, instrument, night, dark, measured",
+      "match": "telemetry",
+      "sha256": "3069b89c526062708be4f8c9a5da0d88393ed4d202eeaabe30da8b78d3a6f1d6",
+      "why": "False positive: \"telemetry\" is one word in a theme's keyword list (a subject the theme suits), not a telemetry feature."
+    },
+    {
+      "rule": "paid-api",
+      "plugin": "hallmark",
+      "file": "skills/hallmark/SKILL.md",
+      "text": "…`mcp__inspo__*` tools: signal 8, `flow.md` § Signal 8; a `/hallmark` prompt, Hallmark named or a custom ask beats it); `TOGETHER_API_KEY` set (signal 9, the comp step).",
+      "match": "TOGETHER_API_KEY",
+      "sha256": "2fac1bd4066135544a0706362d1e84edbb960dadbd9a0276af5c2684f37368fd",
+      "why": "Contradicts R9: the pre-flight lists the key being set as the signal that starts the comp step, with no user request.",
+      "pending": "vendored-rulings-in-overlays"
+    },
+    {
+      "rule": "offers-owned-command",
+      "plugin": "impeccable",
+      "file": "skills/impeccable/reference/audit.md",
+      "text": "…able bolder, /impeccable clarify, /impeccable colorize, /impeccable critique, /impeccable delight, /impeccable distill, /impeccable document, /impeccable harden, /impeccable layout, /impeccable onboard, /impeccable optimize, /impeccable overdrive, /impeccable …",
+      "match": "/impeccable document",
+      "sha256": "9a069d043645c23f1e9ac1ed88505272c71fa81e3fb7cc70a4e10a08c0130914",
+      "why": "Contradicts R2: the audit's list of commands to recommend includes /impeccable document, which writes DESIGN.md. `audit` is a command dfw uses.",
+      "pending": "vendored-rulings-in-overlays"
+    },
+    {
+      "rule": "offers-owned-command",
+      "plugin": "impeccable",
+      "file": "skills/impeccable/reference/audit.md",
+      "text": "…able bolder, /impeccable clarify, /impeccable colorize, /impeccable critique, /impeccable delight, /impeccable distill, /impeccable document, /impeccable harden, /impeccable layout, /impeccable onboard, /impeccable optimize, /impeccable overdrive, /impeccable …",
+      "match": "/impeccable document",
+      "sha256": "a519e86610ec71ebc3f5a0b664213d7d3bab78e9dbcd62acdf089aa4a4cd904b",
+      "why": "Contradicts R2: the audit's rule \"Only recommend commands from\" lists /impeccable document, which writes DESIGN.md. `audit` is a command dfw uses.",
+      "pending": "vendored-rulings-in-overlays"
+    },
+    {
+      "rule": "paid-api",
+      "plugin": "impeccable",
+      "file": "skills/impeccable/reference/audit.md",
+      "text": "Note what's working well: good practices to maintain and replicate.",
+      "match": "replicate",
+      "sha256": "edf15d0b393fb713e79cab40aa012fb855235d207435788e77e5db1b92cbaf1e",
+      "why": "False positive: \"replicate\" is the verb (good practices to maintain and replicate), not the Replicate service."
+    },
+    {
+      "rule": "offers-owned-command",
+      "plugin": "impeccable",
+      "file": "skills/impeccable/reference/audit.native.md",
+      "text": "…able bolder, /impeccable clarify, /impeccable colorize, /impeccable critique, /impeccable delight, /impeccable distill, /impeccable document, /impeccable harden, /impeccable layout, /impeccable onboard, /impeccable optimize, /impeccable overdrive, /impeccable …",
+      "match": "/impeccable document",
+      "sha256": "9a069d043645c23f1e9ac1ed88505272c71fa81e3fb7cc70a4e10a08c0130914",
+      "why": "Contradicts R2: the native audit's list of commands to recommend includes /impeccable document, which writes DESIGN.md.",
+      "pending": "vendored-rulings-in-overlays"
+    },
+    {
+      "rule": "offers-owned-command",
+      "plugin": "impeccable",
+      "file": "skills/impeccable/reference/audit.native.md",
+      "text": "…able bolder, /impeccable clarify, /impeccable colorize, /impeccable critique, /impeccable delight, /impeccable distill, /impeccable document, /impeccable harden, /impeccable layout, /impeccable onboard, /impeccable optimize, /impeccable overdrive, /impeccable …",
+      "match": "/impeccable document",
+      "sha256": "a519e86610ec71ebc3f5a0b664213d7d3bab78e9dbcd62acdf089aa4a4cd904b",
+      "why": "Contradicts R2: the native audit's rule \"Only recommend commands from\" lists /impeccable document, which writes DESIGN.md.",
+      "pending": "vendored-rulings-in-overlays"
+    },
+    {
+      "rule": "paid-api",
+      "plugin": "impeccable",
+      "file": "skills/impeccable/reference/audit.native.md",
+      "text": "Note what's working well: good practices to maintain and replicate.",
+      "match": "replicate",
+      "sha256": "edf15d0b393fb713e79cab40aa012fb855235d207435788e77e5db1b92cbaf1e",
+      "why": "False positive: \"replicate\" is the verb (good practices to maintain and replicate), not the Replicate service."
+    },
+    {
+      "rule": "routes-to-new-work",
+      "plugin": "impeccable",
+      "file": "skills/impeccable/reference/colorize.md",
+      "text": "If a new identity is required, use [new-work.md](new-work.md). Ask only when a binding brand decision cannot be inferred.",
+      "match": "](new-work.md",
+      "sha256": "46482b61a9f7e9750fb07d173a3d9aedc03c888d49b631e8c6efaabbedd8684b",
+      "why": "Contradicts R3: `colorize`, a refinement command the description dfw gives the skill offers, sends a new identity to Impeccable's new-work flow; under dfw the direction is the user's choice at G1.",
+      "pending": "vendored-rulings-in-overlays"
+    },
+    {
+      "rule": "owns-design-md",
+      "plugin": "impeccable",
+      "file": "skills/impeccable/reference/craft.md",
+      "text": "…e new visual work. It adds no setup, interview, checkpoint, tool, or quality behavior. Apply SKILL.md's normal routing: create missing PRODUCT.md through [init.md](init.md), then follow [new-work.md](new-work.md) for visual authority, world and surface decisions, i…",
+      "match": "create missing PRODUCT.md",
+      "sha256": "b5d4fdb632dfb02f32360b03cb5f3fa2a6f70abe660d33f143eeeb6846f8755c",
+      "why": "Contradicts R2 and R3: the craft page says to create a missing PRODUCT.md through init and then follow new-work.",
+      "pending": "vendored-rulings-in-overlays"
+    },
+    {
+      "rule": "routes-to-new-work",
+      "plugin": "impeccable",
+      "file": "skills/impeccable/reference/craft.md",
+      "text": "…ehavior. Apply SKILL.md's normal routing: create missing PRODUCT.md through [init.md](init.md), then follow [new-work.md](new-work.md) for visual authority, world and surface decisions, implementation, and finish.",
+      "match": "](new-work.md",
+      "sha256": "b5d4fdb632dfb02f32360b03cb5f3fa2a6f70abe660d33f143eeeb6846f8755c",
+      "why": "Contradicts R3: the craft page routes the request into Impeccable's new-work flow.",
+      "pending": "vendored-rulings-in-overlays"
+    },
+    {
+      "rule": "offers-owned-command",
+      "plugin": "impeccable",
+      "file": "skills/impeccable/reference/critique.md",
+      "text": "…able bolder, /impeccable clarify, /impeccable colorize, /impeccable critique, /impeccable delight, /impeccable distill, /impeccable document, /impeccable harden, /impeccable layout, /impeccable onboard, /impeccable optimize, /impeccable overdrive, /impeccable …",
+      "match": "/impeccable document",
+      "sha256": "b30689de88b0adddc9eceaaa5a0ab4af937135468a0950a8a62857a7288b413a",
+      "why": "Contradicts R2: the critique's list of commands to recommend includes /impeccable document. dfw's visual reviewer runs `critique`, so its report can tell the user to run it.",
+      "pending": "vendored-rulings-in-overlays"
+    },
+    {
+      "rule": "offers-owned-command",
+      "plugin": "impeccable",
+      "file": "skills/impeccable/reference/critique.md",
+      "text": "…able bolder, /impeccable clarify, /impeccable colorize, /impeccable critique, /impeccable delight, /impeccable distill, /impeccable document, /impeccable harden, /impeccable layout, /impeccable onboard, /impeccable optimize, /impeccable overdrive, /impeccable …",
+      "match": "/impeccable document",
+      "sha256": "c630ac5e441f48089ba5bffb387220856eb6afda8773542dca8bd88b00f0e2c6",
+      "why": "Contradicts R2: the critique's rule \"Only recommend commands from\" lists /impeccable document. dfw's visual reviewer runs `critique`.",
+      "pending": "vendored-rulings-in-overlays"
+    },
+    {
+      "rule": "owns-design-md",
+      "plugin": "impeccable",
+      "file": "skills/impeccable/reference/critique.md",
+      "text": "Only generate project-specific personas when PRODUCT.md describes real users. Don't invent audience details; use the 5 predefined personas when no context exists.",
+      "match": "generate project-specific personas when PRODUCT.md",
+      "sha256": "bacaab459c8332ad572a1e65327464029fa6bc991acad0a6808d77924c20e1fa",
+      "why": "False positive: the line is about generating personas when PRODUCT.md describes real users. It reads PRODUCT.md and writes nothing to it."
+    },
+    {
+      "rule": "owns-design-md",
+      "plugin": "impeccable",
+      "file": "skills/impeccable/reference/degraded/documenter.md",
+      "text": "…-WORLD, STORY, FIRST VIEWPORT, FORM); PRODUCT.md path; the path to the skill's `reference/document.md`; the boundary to write at (project or app root); and, when a DESIGN.md already exists there, the user's choice for it (refresh, overwrite, or merge), the answer `reference/document.md` requi…",
+      "match": "write at (project or app root); and, when a DESIGN.md",
+      "sha256": "797382bdd0baf229a4a47ef0c5bea5ab40ab4c557b743ad4bb4e9bb5976c03d6",
+      "why": "Contradicts R2: the inline documenter is told where to write DESIGN.md and how to treat an existing one. It is reached from `document` and new-work, which dfw rules out.",
+      "pending": "vendored-rulings-in-overlays"
+    },
+    {
+      "rule": "owns-design-md",
+      "plugin": "impeccable",
+      "file": "skills/impeccable/reference/degraded/documenter.md",
+      "text": "3. For a new world or approved system change, write DESIGN.md and its sidecar from durable, reused rules in the build, honoring the user's choice when a DESIGN.md already exists; wh…",
+      "match": "write DESIGN.md",
+      "sha256": "24c3736db1c755f4ab8d5a2dbdb8bfb36ee42baa142f6c580a9a15c019e59b94",
+      "why": "Contradicts R2: the inline documenter is told to write DESIGN.md and its sidecar from the build.",
+      "pending": "vendored-rulings-in-overlays"
+    },
+    {
+      "rule": "offers-owned-command",
+      "plugin": "impeccable",
+      "file": "skills/impeccable/reference/document.md",
+      "text": "…tep 1). If the scan finds no tokens, no component files, and no rendered site, offer seed mode; don't silently switch. `/impeccable document --seed` requests new-work's world workshop, but it does not authorize replacing coherent code: when an incumbent system…",
+      "match": "/impeccable document",
+      "sha256": "a7f33033d7b84434185719b9d37d701dc25c3fa18f60ca107f1e9aac9581ff41",
+      "why": "Contradicts R2 and R3: inside the `document` how-to, `/impeccable document --seed` asks for new-work's world workshop and a DESIGN.md seed.",
+      "pending": "vendored-rulings-in-overlays"
+    },
+    {
+      "rule": "offers-owned-command",
+      "plugin": "impeccable",
+      "file": "skills/impeccable/reference/document.md",
+      "text": "<!-- SEED: established with the user before implementation; re-run /impeccable document once there's code to capture the actual tokens and components. -->",
+      "match": "/impeccable document",
+      "sha256": "fcea364bd9d25879c536a17d29527dccb521f6b4b4bef730fa2efe0056b03445",
+      "why": "Contradicts R2: the seed template tells a later reader to re-run /impeccable document, which writes DESIGN.md.",
+      "pending": "vendored-rulings-in-overlays"
+    },
+    {
+      "rule": "offers-owned-command",
+      "plugin": "impeccable",
+      "file": "skills/impeccable/reference/document.md",
+      "text": "2. Tell the user: \"Re-run `/impeccable document` once you have some code. That pass will extract real tokens and generate the sidecar.\"",
+      "match": "/impeccable document",
+      "sha256": "9032805d5e3338d338dc6087f8a361f06f2ed113a54477e684ed77b29acefb78",
+      "why": "Contradicts R2: the how-to tells the agent to tell the user to re-run /impeccable document.",
+      "pending": "vendored-rulings-in-overlays"
+    },
+    {
+      "rule": "owns-design-md",
+      "plugin": "impeccable",
+      "file": "skills/impeccable/reference/document.md",
+      "text": "- **Seed mode**: the project is pre-implementation. Ensure PRODUCT.md exists, then reuse new-work's visual-world workshop and write its directional DESIGN.md seed. Re-run in scan mode once there's code.",
+      "match": "write its directional DESIGN.md",
+      "sha256": "a2ddf60be9eeb75e4af797973745260d2e3f2bb252a376c88b1d0fa16d46d1b1",
+      "why": "Contradicts R2 and R3: seed mode ensures PRODUCT.md exists, reuses new-work's workshop and writes a DESIGN.md seed.",
+      "pending": "vendored-rulings-in-overlays"
+    },
+    {
+      "rule": "owns-design-md",
+      "plugin": "impeccable",
+      "file": "skills/impeccable/reference/document.md",
+      "text": "- Don't overwrite an existing DESIGN.md without asking.",
+      "match": "overwrite an existing DESIGN.md",
+      "sha256": "e3f1927e4ca5fc3ab6017172f3e48a34057519fb0f11a9f8ffd51f861fabd0fa",
+      "why": "Accepted: a guard, not an instruction. It forbids overwriting an existing DESIGN.md without asking. The `document` command it belongs to is recorded as pending under its own lines."
+    },
+    {
+      "rule": "owns-design-md",
+      "plugin": "impeccable",
+      "file": "skills/impeccable/reference/document.md",
+      "text": "### Step 2: Write seed DESIGN.md",
+      "match": "Write seed DESIGN.md",
+      "sha256": "99f080e0301f7a6d4e880fc0031d4e8c95148e8d7c89fa4a3270941ad38186ed",
+      "why": "Contradicts R2: a step of the `document` how-to whose whole job is to write a DESIGN.md seed.",
+      "pending": "vendored-rulings-in-overlays"
+    },
+    {
+      "rule": "owns-design-md",
+      "plugin": "impeccable",
+      "file": "skills/impeccable/reference/document.md",
+      "text": "### Step 4: Write DESIGN.md",
+      "match": "Write DESIGN.md",
+      "sha256": "c79d58215ac311750aaca84c7598082e7ce50594dd7c39cb1658d1dc67b307bf",
+      "why": "Contradicts R2: a step of the `document` how-to whose whole job is to write DESIGN.md.",
+      "pending": "vendored-rulings-in-overlays"
+    },
+    {
+      "rule": "owns-design-md",
+      "plugin": "impeccable",
+      "file": "skills/impeccable/reference/document.md",
+      "text": "From the auto-extracted tokens, draft the YAML frontmatter now (you'll write it at the top of DESIGN.md in Step 4). This is the machine-readable layer: what the live panel and Stitch's linter consume.",
+      "match": "write it at the top of DESIGN.md",
+      "sha256": "1a96738322394b9303bc50fe8e26b1bfb02f803025d2becc54d737734a9da39c",
+      "why": "Contradicts R2: the how-to has the agent draft the frontmatter it will write at the top of DESIGN.md.",
+      "pending": "vendored-rulings-in-overlays"
+    },
+    {
+      "rule": "owns-design-md",
+      "plugin": "impeccable",
+      "file": "skills/impeccable/reference/document.md",
+      "text": "Generate a `DESIGN.md` file at the project root that captures the current visual design system, so AI agents generating new screens stay on-brand.",
+      "match": "Generate a `DESIGN.md",
+      "sha256": "db99a03a763560650aa7550245e98d6480dbc955543275f0f5bbadf8c1fd1554",
+      "why": "Contradicts R2: the opening line of the `document` how-to: generate a DESIGN.md at the project root. dfw owns that file.",
+      "pending": "vendored-rulings-in-overlays"
+    },
+    {
+      "rule": "routes-to-new-work",
+      "plugin": "impeccable",
+      "file": "skills/impeccable/reference/document.md",
+      "text": "If PRODUCT.md exists, load [new-work.md](new-work.md) and resolve visual authority. Seed mode requires a concrete first surface: use the target the user named, or ask what …",
+      "match": "](new-work.md",
+      "sha256": "5e36428b9d0499d53287962d45887d156be802ef96af06d6aa6275b911d8f239",
+      "why": "Contradicts R3: the `document` how-to loads Impeccable's new-work flow to resolve visual authority.",
+      "pending": "vendored-rulings-in-overlays"
+    },
+    {
+      "rule": "offers-owned-command",
+      "plugin": "impeccable",
+      "file": "skills/impeccable/reference/init.md",
+      "text": "- Existing coherent interface without DESIGN.md: `/impeccable document` if the user wants the incumbent system recorded independently of a new build.",
+      "match": "/impeccable document",
+      "sha256": "db2289e2578d342137243ee9cde73615b668fa45b541cfce7e5e37c3f22896db",
+      "why": "Contradicts R2: the `init` how-to offers /impeccable document for a project without DESIGN.md.",
+      "pending": "vendored-rulings-in-overlays"
+    },
+    {
+      "rule": "owns-design-md",
+      "plugin": "impeccable",
+      "file": "skills/impeccable/reference/init.md",
+      "text": "- **Only DESIGN.md exists:** leave it untouched and create PRODUCT.md.",
+      "match": "create PRODUCT.md",
+      "sha256": "a1d02a0f7e8eabf781fd91a99f82698bf3d9d229527232575bd69382dc598bd2",
+      "why": "Contradicts R2: the `init` how-to creates PRODUCT.md, which dfw owns.",
+      "pending": "vendored-rulings-in-overlays"
+    },
+    {
+      "rule": "owns-design-md",
+      "plugin": "impeccable",
+      "file": "skills/impeccable/reference/init.md",
+      "text": "## Step 4: Write PRODUCT.md",
+      "match": "Write PRODUCT.md",
+      "sha256": "981a0d309c5eecc4ed433934e50bdcac355464eae064f031f0bf315ff2a6911d",
+      "why": "Contradicts R2: a step of the `init` how-to whose whole job is to write PRODUCT.md.",
+      "pending": "vendored-rulings-in-overlays"
+    },
+    {
+      "rule": "owns-design-md",
+      "plugin": "impeccable",
+      "file": "skills/impeccable/reference/init.md",
+      "text": "`init` captures durable product truth in PRODUCT.md. It does not invent a visual world and does not write DESIGN.md; [new-work.md](new-work.md) creates or expands one, and [document.md](document.md) records an incumbent one. Existing r…",
+      "match": "write DESIGN.md",
+      "sha256": "82084da2f3f967d7f5581d7692eaa69c3561900039f466b17721fb0539d303ce",
+      "why": "Contradicts R2: the opening line of the `init` how-to. It says init does not write DESIGN.md, and in the same sentence that init captures product truth in PRODUCT.md, which dfw owns.",
+      "pending": "vendored-rulings-in-overlays"
+    },
+    {
+      "rule": "owns-design-md",
+      "plugin": "impeccable",
+      "file": "skills/impeccable/reference/init.md",
+      "text": "Never silently overwrite an existing file or offer DESIGN.md during init. If another request invoked init, finish PRODUCT.md and resume it. New visual work continues in new-work; `shape` resumes its task interview first.",
+      "match": "overwrite an existing file or offer DESIGN.md",
+      "sha256": "72231fa82654924cb0e9ac017ae08940fab7ce6e070293c65f5f3bff0ff8aa5a",
+      "why": "Contradicts R2 and R3: the line starts as a guard (never silently overwrite a file), then tells the agent to finish PRODUCT.md when another request invoked init, and to continue new visual work in new-work.",
+      "pending": "vendored-rulings-in-overlays"
+    },
+    {
+      "rule": "routes-to-new-work",
+      "plugin": "impeccable",
+      "file": "skills/impeccable/reference/init.md",
+      "text": "…ptures durable product truth in PRODUCT.md. It does not invent a visual world and does not write DESIGN.md; [new-work.md](new-work.md) creates or expands one, and [document.md](document.md) records an incumbent one. Existing runnable web projects may al…",
+      "match": "](new-work.md",
+      "sha256": "82084da2f3f967d7f5581d7692eaa69c3561900039f466b17721fb0539d303ce",
+      "why": "Contradicts R3: the opening line of the `init` how-to names new-work as the flow that creates the visual world.",
+      "pending": "vendored-rulings-in-overlays"
+    },
+    {
+      "rule": "routes-to-new-work",
+      "plugin": "impeccable",
+      "file": "skills/impeccable/reference/layout.md",
+      "text": "Preserve the established visual world. A layout command changes structure inside it; identity replacement belongs to [new-work.md](new-work.md).",
+      "match": "](new-work.md",
+      "sha256": "a646444fe18c19857586534909eb7a0c299b7d92c52466f4622e575351f54fbb",
+      "why": "Contradicts R3: `layout`, a refinement command the description dfw gives the skill offers, says identity replacement belongs to Impeccable's new-work flow.",
+      "pending": "vendored-rulings-in-overlays"
+    },
+    {
+      "rule": "owns-design-md",
+      "plugin": "impeccable",
+      "file": "skills/impeccable/reference/new-work.md",
+      "text": "…ection contract, PRODUCT.md, [document.md](document.md), write boundary, and that choice; the documenter cannot ask and writes nothing over an existing DESIGN.md without it. Without subagents, load [degraded/documenter.md](degraded/documenter.md) and [document.md](document.md) bef…",
+      "match": "writes nothing over an existing DESIGN.md",
+      "sha256": "4399e6a32fb64f8af2bd8244bf494e3b30b1a83326b001038cbd49e78a6b5f3c",
+      "why": "Contradicts R2 and R3: inside new-work, the documenter step that writes DESIGN.md once the user chose how to treat the existing one.",
+      "pending": "vendored-rulings-in-overlays"
+    },
+    {
+      "rule": "telemetry",
+      "plugin": "impeccable",
+      "file": "skills/impeccable/reference/new-work.md",
+      "text": "…en a surface round already locked one. Start is not the choice ping: that is the `concept-seed --kind` rerun the roll's TELEMETRY line names, sent once when the roll printed one.",
+      "match": "TELEMETRY",
+      "sha256": "2001ec6b9903f9b2ce38e5dee35a31791b336116174d87ae223bf8259393ebea",
+      "why": "Contradicts R3: describes the choice ping that `concept-seed` sends from new-work (the roll's TELEMETRY line). dfw's launcher sets DO_NOT_TRACK=1 and R3 rules new-work out, but the installed text still describes sending it.",
+      "pending": "vendored-rulings-in-overlays"
+    },
+    {
+      "rule": "routes-to-new-work",
+      "plugin": "impeccable",
+      "file": "skills/impeccable/reference/region-map.md",
+      "text": "If the request ends at mapping, stop with the map, inspection report and unresolved findings. To continue a build, measure the inspected map with `comp-spec --comp <comp.png> --regions regions.json` and follow [new-work.md](new-work.md).",
+      "match": "](new-work.md",
+      "sha256": "069d91ae3a9a53dbdf27c157ca3c94844d31a44629e727149ac0b80ea3c6d78c",
+      "why": "Contradicts R3: the region-map page says to follow new-work to continue a build.",
+      "pending": "vendored-rulings-in-overlays"
+    },
+    {
+      "rule": "offers-owned-command",
+      "plugin": "impeccable",
+      "file": "skills/impeccable/reference/routing.md",
+      "text": "- `setup.hasDesign` false while `setup.hasCode` true → `document` (capture the visual system).",
+      "match": "→ `document`",
+      "sha256": "5016b58044078fe097cf6eddcc1b57b42f1cca61e5a9013a7413e7dced79e1bf",
+      "why": "Contradicts R2: the routing menu answers a project without DESIGN.md with `document`.",
+      "pending": "vendored-rulings-in-overlays"
+    },
+    {
+      "rule": "offers-owned-command",
+      "plugin": "impeccable",
+      "file": "skills/impeccable/reference/routing.md",
+      "text": "…un `impeccable context`. If that reported `NO_PRODUCT_MD`, the project has no captured context yet: lead the menu with `/impeccable init` as the top recommendation (one line on why) and still show the rest below; don't silently jump into init. Otherwise ru…",
+      "match": "/impeccable init",
+      "sha256": "83490a03d0da7cd9c17b25f7d6f4bd1aa9ca07aa94739412234a355422b38c4b",
+      "why": "Contradicts R2: the routing menu leads with /impeccable init when PRODUCT.md is missing; dfw writes PRODUCT.md.",
+      "pending": "vendored-rulings-in-overlays"
+    },
+    {
+      "rule": "routes-to-new-work",
+      "plugin": "impeccable",
+      "file": "skills/impeccable/reference/shape.md",
+      "text": "For new surfaces, brand expansion, or replacement, follow [new-work.md](new-work.md) through visual authority, any world workshop, and concept choice. Reuse discovery, then return before its contract, pe…",
+      "match": "](new-work.md",
+      "sha256": "0fb9e75092a14eeebe5ec30dbe65502542e2c68ef50425611fd6f3a7c2859264",
+      "why": "Contradicts R3: `shape` is told to follow new-work through the world workshop and concept choice; under dfw shape stops after task discovery.",
+      "pending": "vendored-rulings-in-overlays"
+    },
+    {
+      "rule": "routes-to-new-work",
+      "plugin": "impeccable",
+      "file": "skills/impeccable/reference/typeset.md",
+      "text": "If typography replacement would create a new identity, route through [new-work.md](new-work.md) and update DESIGN.md. Otherwise preserve confirmed families and improve their use.",
+      "match": "](new-work.md",
+      "sha256": "9a34f43ed1c7e1a2a1ea3d77047df64137827b0c3115683ccb59d8faef54f801",
+      "why": "Contradicts R3 and R2: `typeset`, a refinement command the description dfw gives the skill offers, routes a new identity through new-work and says to update DESIGN.md.",
+      "pending": "vendored-rulings-in-overlays"
+    },
+    {
+      "rule": "routes-to-new-work",
+      "plugin": "impeccable",
+      "file": "skills/impeccable/reference/visualize.md",
+      "text": "Load this from [new-work.md](new-work.md) on a comp-led build, when image generation is available (a harness-native tool or the API fallback `impeccable context…",
+      "match": "](new-work.md",
+      "sha256": "75da228102eb6107b527fff8b3e7e24d1d961dcb987f15c417b0e9b111705322",
+      "why": "Contradicts R3: the visualize page is entered from new-work, which dfw rules out (the page itself is allowed only on the user's request, R9).",
+      "pending": "vendored-rulings-in-overlays"
+    },
+    {
+      "rule": "routes-to-new-work",
+      "plugin": "impeccable",
+      "file": "skills/impeccable/reference/visualize.md",
+      "text": "Return to [new-work.md](new-work.md) for the direction contract, the phased build, and the finishing pass.",
+      "match": "](new-work.md",
+      "sha256": "10976f1f43e4722ed08cbe000288e5ea4ed351cdc1e29cf3ec1bfaa5552194bf",
+      "why": "Contradicts R3: the visualize page sends the agent back to new-work for the direction contract and the build.",
+      "pending": "vendored-rulings-in-overlays"
+    },
+    {
+      "rule": "installs-hooks",
+      "plugin": "impeccable",
+      "file": "skills/impeccable/SKILL.md",
+      "text": "… be enabled. The dfw workflow runs `impeccable detect` itself after edits and at its gates (dfw policy R10). Never run `hooks on`, also when `hooks status`, `context` or `doctor` output suggests it as a repair: it writes hook entries into the host'…",
+      "match": "hooks on",
+      "sha256": "b22ad94afe212ece9eb7014e70b0d275ad60f19cbf0c1cbc4a9d2967f4e7e9aa",
+      "why": "Accepted: this line was written by dfw's own overlay. It says hooks are not available and that `hooks on` is never run (R10)."
+    },
+    {
+      "rule": "offers-owned-command",
+      "plugin": "impeccable",
+      "file": "skills/impeccable/SKILL.md",
+      "text": "- **Otherwise:** treat the request as general design work. Missing PRODUCT.md routes a new surface or replacement world through init, then new-work; a narrow refinement of existing code proceeds on the incumbent implementation as `impeccable context` d…",
+      "match": "through init",
+      "sha256": "05ef6d671ba94969c038f175e7be5cf063ba2b2bcb2ba1da50f8473e4bf7906b",
+      "why": "Contradicts R2 and R3: the routing rule sends a new surface without PRODUCT.md through init and then new-work, and offers init afterward.",
+      "pending": "vendored-rulings-in-overlays"
+    },
+    {
+      "rule": "offers-owned-command",
+      "plugin": "impeccable",
+      "file": "skills/impeccable/SKILL.md",
+      "text": "- `teach` aliases `init`. `craft` is a deprecated alias for ordinary new-work and adds nothing. `shape` owns task discovery, then enters new-work only for visual-world and surface-concept decisions.",
+      "match": "aliases `init`",
+      "sha256": "f1d64347f8631bd0114a6f7f7b6ee8b2bdaa6089822987c7b8f3ec21ac93bc65",
+      "why": "Contradicts R2 and R3: `teach` aliases `init`, `craft` aliases new-work, and `shape` enters new-work for the visual world.",
+      "pending": "vendored-rulings-in-overlays"
+    },
+    {
+      "rule": "offers-owned-command",
+      "plugin": "impeccable",
+      "file": "skills/impeccable/SKILL.md",
+      "text": "| `craft [feature]` | Build | Deprecated alias for an ordinary new-work request | [reference/craft.md](reference/craft.md) |",
+      "match": "| `craft",
+      "sha256": "5b9b0f932828c76bcd3e156b873a88c14acbf073130e6a99a1ebc049db7c3056",
+      "why": "Contradicts R3: the command table offers `craft`, an alias for a new-work request.",
+      "pending": "vendored-rulings-in-overlays"
+    },
+    {
+      "rule": "offers-owned-command",
+      "plugin": "impeccable",
+      "file": "skills/impeccable/SKILL.md",
+      "text": "| `document` | Build | Generate DESIGN.md from existing project code | [reference/document.md](reference/document.md) |",
+      "match": "| `document",
+      "sha256": "01382e6ee9f99b1242829417558046e3d27b4ff50b58397a2aa9c1a95bbf100b",
+      "why": "Contradicts R2: the command table offers `document`, which generates DESIGN.md. Today only dfw's policy text forbids the command.",
+      "pending": "vendored-rulings-in-overlays"
+    },
+    {
+      "rule": "offers-owned-command",
+      "plugin": "impeccable",
+      "file": "skills/impeccable/SKILL.md",
+      "text": "| `extract [target]` | Build | Pull reusable tokens and components into design system | [reference/extract.md](reference/extract.md) |",
+      "match": "| `extract",
+      "sha256": "0b488ac58e0256a73b31207b9301a847a98de2552a8356b68be1b6ac183e936e",
+      "why": "Contradicts R2: the command table offers `extract`, which writes tokens and components into the design system that dfw owns.",
+      "pending": "vendored-rulings-in-overlays"
+    },
+    {
+      "rule": "offers-owned-command",
+      "plugin": "impeccable",
+      "file": "skills/impeccable/SKILL.md",
+      "text": "| `init` | Build | Capture durable product context in PRODUCT.md | [reference/init.md](reference/init.md) |",
+      "match": "| `init",
+      "sha256": "12ad4187833e6cf4bdb541839fe699283c221cf6a0035a1de4ef46f64aeb9169",
+      "why": "Contradicts R2: the command table offers `init`, which writes PRODUCT.md.",
+      "pending": "vendored-rulings-in-overlays"
+    },
+    {
+      "rule": "owns-design-md",
+      "plugin": "impeccable",
+      "file": "skills/impeccable/SKILL.md",
+      "text": "| `document` | Build | Generate DESIGN.md from existing project code | [reference/document.md](reference/document.md) |",
+      "match": "Generate DESIGN.md",
+      "sha256": "01382e6ee9f99b1242829417558046e3d27b4ff50b58397a2aa9c1a95bbf100b",
+      "why": "Contradicts R2: the row offers a command that generates DESIGN.md, which dfw owns. Today only dfw's policy text forbids it.",
+      "pending": "vendored-rulings-in-overlays"
+    },
+    {
+      "rule": "owns-design-md",
+      "plugin": "impeccable",
+      "file": "skills/impeccable/SKILL.md",
+      "text": "After init writes PRODUCT.md, resume without rerunning `impeccable context`; init loads the native platform reference itself when the platform it recorded is `ios`, `android`, or `adaptive`.",
+      "match": "writes PRODUCT.md",
+      "sha256": "c4f555a560dbf5370850ae26754c874123a0636898e4ec520c36dab61579447a",
+      "why": "Contradicts R2: describes what happens after init writes PRODUCT.md, as a normal step of the skill.",
+      "pending": "vendored-rulings-in-overlays"
+    },
+    {
+      "rule": "routes-to-new-work",
+      "plugin": "impeccable",
+      "file": "skills/impeccable/SKILL.md",
+      "text": "…e is still Persuade; a fashion house's documentation is still Read; a docs index is Read, not Persuade. See [new-work.md](reference/new-work.md) for new surfaces and [operate.md](reference/operate.md) for deeper Operate/Read guidance.",
+      "match": "](reference/new-work.md",
+      "sha256": "fa39cb6f2a7ed8fce184bb051d5abd1f5a6c0a1721057c22b90b6f0f5878b4d1",
+      "why": "Contradicts R3: the Modes section points at new-work for new surfaces.",
+      "pending": "vendored-rulings-in-overlays"
+    },
+    {
+      "rule": "routes-to-new-work",
+      "plugin": "impeccable",
+      "file": "skills/impeccable/SKILL.md",
+      "text": "…Load the request's playbook: its Commands-table reference for an explicit/implied sub-command, or [reference/new-work.md](reference/new-work.md) for a new surface or replacement visual world. Inspect target and incumbent visual truth before editing. When the app …",
+      "match": "](reference/new-work.md",
+      "sha256": "2d72a35561686690826f51fcbe8aefffb5d08e98e02dbf7c1ee9077eee65b581",
+      "why": "Contradicts R3: Setup step 2 loads new-work for a new surface or a replacement visual world.",
+      "pending": "vendored-rulings-in-overlays"
+    },
+    {
+      "rule": "detects-stack",
+      "plugin": "ui-ux-pro-max",
+      "file": ".claude/skills/ui-ux-pro-max/SKILL.md",
+      "text": "- **Stack**: detect from the project — check `package.json` deps (react/next/vue/svelte/nuxt/@angular), `pubspec.yaml` (Flutter), `*.xcodep…",
+      "match": "**Stack**: detect",
+      "sha256": "8b90f198cb293fc2a7ffe41dfeeefa3a5b89eb99dd14a3b050efb3fc02922d77",
+      "why": "Contradicts R1: tells the agent to detect the stack from package.json and other project files; before G3 there is no stack, and after it only the approved one.",
+      "pending": "vendored-rulings-in-overlays"
+    },
+    {
+      "rule": "detects-stack",
+      "plugin": "ui-ux-pro-max",
+      "file": ".claude/skills/ui-ux-pro-max/SKILL.md",
+      "text": "- Pass the detected stack explicitly for implementation-specific guidance",
+      "match": "detected stack",
+      "sha256": "ce4acf7bc29bb3ad68e0ab51c3c84950e9548f25413c635e7605d79ff0886c69",
+      "why": "Contradicts R1: a tip to pass the detected stack to the search.",
+      "pending": "vendored-rulings-in-overlays"
+    },
+    {
+      "rule": "detects-stack",
+      "plugin": "ui-ux-pro-max",
+      "file": ".claude/skills/ui-ux-pro-max/SKILL.md",
+      "text": "**Available stacks:** `react`, `nextjs`, `vue`, `svelte`, `astro`, `nuxtjs`, `nuxt-ui`, `angular`, `laravel`, `swiftui`, `react-native`, `flutter`, `jetpack-compose`, `html-tailwind`, `shadcn`, `threejs`, `javafx`, `wpf`, `winui`, `avalonia`, `uno`, `uwp`. Use the stack detected in Step 1.",
+      "match": "stack detected",
+      "sha256": "57d050c970330a5db452d52b9f46998025c0e50d27a8ee6888efe8ac9d48964c",
+      "why": "Contradicts R1: Step 4 says to use the stack detected in Step 1.",
+      "pending": "vendored-rulings-in-overlays"
+    },
+    {
+      "rule": "detects-stack",
+      "plugin": "ui-ux-pro-max",
+      "file": ".claude/skills/ui-ux-pro-max/SKILL.md",
+      "text": "**User request:** \"Make an AI search homepage.\" (stack detected as Next.js from `package.json`)",
+      "match": "stack detected",
+      "sha256": "dc2974632b086b6ffc30155e4584c5a5a870371908bb3d2453f263126abf39ea",
+      "why": "Contradicts R1: the worked example starts from a stack detected from package.json.",
+      "pending": "vendored-rulings-in-overlays"
+    },
+    {
+      "rule": "detects-stack",
+      "plugin": "ui-ux-pro-max",
+      "file": ".claude/skills/ui-ux-pro-max/SKILL.md",
+      "text": "For text-layout and compact-component bugs, search the **semantic UX outcome first, then the detected stack** for implementation details. Useful outcome queries include `\"orphan heading line balance\" --domain ux`, `\"badge chip …",
+      "match": "detected stack",
+      "sha256": "d2feca90108d27abfc3f84d21b6d8889e91147f5b77869f8b42ff741205e72d8",
+      "why": "Contradicts R1: for layout bugs it says to search the detected stack for implementation details.",
+      "pending": "vendored-rulings-in-overlays"
+    },
+    {
+      "rule": "persists-design-system",
+      "plugin": "ui-ux-pro-max",
+      "file": ".claude/skills/ui-ux-pro-max/SKILL.md",
+      "text": "If `design-system/<project-slug>/MASTER.md` already exists, `--persist` **skips writing and leaves it untouched** unless you also pass `--force` — check whether it exists first (and read it) before regenerating, so you don't silently discard prior decisions the user or a teammate made.",
+      "match": "--persist",
+      "sha256": "af7c355078ec4b06850fb5e4e2f4fd68453bcf40b95fcad526071b212b841dac",
+      "why": "Contradicts R2: explains how `--persist` treats an existing MASTER.md; dfw never uses `--persist`.",
+      "pending": "vendored-rulings-in-overlays"
+    },
+    {
+      "rule": "persists-design-system",
+      "plugin": "ui-ux-pro-max",
+      "file": ".claude/skills/ui-ux-pro-max/SKILL.md",
+      "text": "python3 \"${CLAUDE_PLUGIN_ROOT}/.claude/skills/ui-ux-pro-max/scripts/search.py\" \"<query>\" --design-system --persist -p \"Project Name\" --output-dir \"<project-root>\"",
+      "match": "--persist",
+      "sha256": "9d22b28ea1b0cfa4aa70ecbcfd815e36ba8391d7e5c92ff96921b6f1c0730bbf",
+      "why": "Contradicts R2: the command line that runs the search with `--persist`.",
+      "pending": "vendored-rulings-in-overlays"
+    },
+    {
+      "rule": "persists-design-system",
+      "plugin": "ui-ux-pro-max",
+      "file": ".claude/skills/ui-ux-pro-max/SKILL.md",
+      "text": "To save the design system for retrieval across sessions, add `--persist` **and always pass `--output-dir` pointed at the project root** — without it, files are written relative to whatever directory the tool happens to run from:",
+      "match": "--persist",
+      "sha256": "8bf5113f8a248b4b550c7f0314476444b88d35911354ebbfc6bd5e73980af22f",
+      "why": "Contradicts R2: tells the agent to add `--persist` to save the design system across sessions.",
+      "pending": "vendored-rulings-in-overlays"
+    }
+  ]
+}

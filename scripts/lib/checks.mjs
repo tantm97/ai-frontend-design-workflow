@@ -3,7 +3,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { REPO_ROOT, RETIRED_PLUGINS, readJson, listFiles, rootDefaults } from './build.mjs';
+import { createHash } from 'node:crypto';
+import { REPO_ROOT, RETIRED_PLUGINS, MODIFICATIONS, readJson, listFiles, rootDefaults } from './build.mjs';
 import { split, topLevelKeys } from './frontmatter.mjs';
 import { releaseTargets } from '../crate-licenses.mjs';
 
@@ -32,6 +33,9 @@ export function provided(pluginDir) {
   return { skills, agents };
 }
 
+/** A `plugin:name` reference in dfw's text (word-bounded: `a:b-c` does not name `a:b`). */
+const XREF = /\b([a-z][a-z0-9-]+):([a-z][a-z0-9-]+)\b/g;
+
 function dfwTextFiles(pluginsRoot) {
   const dfw = path.join(pluginsRoot, 'dfw');
   return listFiles(dfw)
@@ -50,9 +54,8 @@ export function xrefCheck({ pluginsRoot = path.join(REPO_ROOT, 'plugins'), root 
   const errors = [];
   const cache = {};
   const prov = (p) => (cache[p] ||= provided(dirOf(p)));
-  const re = /\b([a-z][a-z0-9-]+):([a-z][a-z0-9-]+)\b/g;
   for (const { rel, text } of dfwTextFiles(pluginsRoot)) {
-    for (const m of text.matchAll(re)) {
+    for (const m of text.matchAll(XREF)) {
       const [, plugin, item] = m;
       if (!names.has(plugin)) continue;
       const p = prov(plugin);
@@ -99,26 +102,300 @@ export function hooksCheck({ pluginsRoot = path.join(REPO_ROOT, 'plugins'), root
   return errors;
 }
 
-/** Lint upstream instruction text for stack-imposing / risky instructions. Returns warnings. */
+/** The checks a proposal runs on a built candidate; named when a half-built one is not checked. */
+export const CONTENT_CHECKS = 'hooks, leftovers, cross references, named parts, size, conflict lint';
+
+/** The conflict-lint rules, and the hits recorded as known (registry/conflict-baseline.json). */
+export const STACK_LINT = path.join('registry', 'stack-lint.json');
+export const CONFLICT_BASELINE = path.join('registry', 'conflict-baseline.json');
+/** A rule without a level is strict: a new hit is an error until someone decides otherwise. */
+const levelOf = (rule) => (rule.level === 'warn' ? 'warn' : 'error');
+const sha256 = (text) => createHash('sha256').update(text).digest('hex');
+const blank = (v) => typeof v !== 'string' || !v.trim();
+/** What matches one baseline entry: the rule, the place and the whole line, never the line number. */
+const hitKey = (h) => [h.rule, h.plugin, h.file, h.sha256].join('\n');
+
+/** The line as a reader sees it in a report or in the baseline: whole when short, else the text around the match. */
+function excerpt(line, at, length) {
+  if (line.length <= 300) return line;
+  const from = Math.max(0, at - 120);
+  const to = Math.min(line.length, at + length + 120);
+  return `${from > 0 ? '…' : ''}${line.slice(from, to)}${to < line.length ? '…' : ''}`;
+}
+
+/**
+ * Lint upstream instruction text for stack-imposing or risky instructions. One hit per rule and
+ * line: the rule, the place, the matched words, the text around them and the hash of the whole
+ * trimmed line. A rule with `plugins` reads only those plugins. MODIFICATIONS.md is dfw's own file.
+ */
 export function conflictLint({ pluginsRoot = path.join(REPO_ROOT, 'plugins'), root = REPO_ROOT, only } = {}) {
-  const rules = readJson(path.join(root, 'registry', 'stack-lint.json')).rules;
+  const rules = readJson(path.join(root, STACK_LINT)).rules.map((r) => ({ ...r, re: new RegExp(r.pattern, r.flags || 'i') }));
   const registry = readJson(path.join(root, 'registry', 'skills.json'));
   const hits = [];
   for (const s of registry.skills) {
     if (only && !only.includes(s.plugin)) continue;
     const dir = path.join(pluginsRoot, s.plugin);
-    for (const rel of listFiles(dir).filter((r) => r.endsWith('.md'))) {
+    const mine = rules.filter((r) => !r.plugins || r.plugins.includes(s.plugin));
+    for (const rel of listFiles(dir).filter((r) => r.endsWith('.md') && r !== MODIFICATIONS)) {
       const lines = fs.readFileSync(path.join(dir, rel), 'utf8').split('\n');
-      lines.forEach((line, i) => {
-        for (const r of rules) {
-          if (new RegExp(r.pattern, r.flags || 'i').test(line)) {
-            hits.push({ rule: r.id, plugin: s.plugin, file: rel, line: i + 1, text: line.trim().slice(0, 200), note: r.note });
-          }
+      lines.forEach((raw, i) => {
+        const line = raw.trim();
+        for (const r of mine) {
+          const m = r.re.exec(line);
+          if (!m) continue;
+          hits.push({
+            rule: r.id,
+            level: levelOf(r),
+            plugin: s.plugin,
+            file: rel,
+            line: i + 1,
+            match: m[0],
+            text: excerpt(line, m.index, m[0].length),
+            sha256: sha256(line),
+            note: r.note,
+          });
         }
       });
     }
   }
   return hits;
+}
+
+/** The baseline file of `root` (no file: no known hits). */
+export function readBaseline(root = REPO_ROOT) {
+  const file = path.join(root, CONFLICT_BASELINE);
+  if (!fs.existsSync(file)) return { hits: [] };
+  // People write this file by hand: a slip names the file, not only a position.
+  let baseline;
+  try {
+    baseline = readJson(file);
+  } catch (e) {
+    throw new Error(`${CONFLICT_BASELINE} is not valid JSON (${e.message}); fix it by hand, then run the command again.`, { cause: e });
+  }
+  if (!Array.isArray(baseline?.hits))
+    throw new Error(`${CONFLICT_BASELINE} needs a "hits" list; fix it by hand, then run the command again.`);
+  return baseline;
+}
+
+/** Hits grouped by baseline key, with the number of equal lines and the first place. */
+function groupHits(hits) {
+  const groups = new Map();
+  for (const h of hits) {
+    const g = groups.get(hitKey(h));
+    if (g) g.copies += 1;
+    else groups.set(hitKey(h), { hit: h, copies: 1 });
+  }
+  return groups;
+}
+
+const entryName = (e) => `${e.rule} ${e.plugin}/${e.file} "${String(e.text ?? '').slice(0, 80)}"`;
+const allowed = (e) => (Number.isInteger(e.count) && e.count > 0 ? e.count : 1);
+
+/**
+ * Compare lint hits with the baseline. A hit without an entry (or one more copy than its entry's
+ * count) is an error for a rule of level error and a warning otherwise. An entry needs a reason;
+ * `pending` names the change that will adapt a line that contradicts a ruling. An entry that
+ * matches nothing is a warning. `plugins` limits the entries to those plugins (a proposal judges
+ * one candidate).
+ */
+export function conflictBaselineCheck(hits, baseline, { plugins } = {}) {
+  const errors = [];
+  const warnings = [];
+  const entries = (baseline.hits || []).filter((e) => !plugins || plugins.includes(e.plugin));
+  const byKey = new Map();
+  for (const e of entries) {
+    const name = entryName(e);
+    if (byKey.has(hitKey(e)))
+      errors.push(
+        `conflict-lint baseline: two entries for one line (${entryName(byKey.get(hitKey(e)))} and ${name}); keep one and set its count.`,
+      );
+    else byKey.set(hitKey(e), e);
+    if (blank(e.why)) errors.push(`conflict-lint baseline: ${name} has no reason; write its "why" in ${CONFLICT_BASELINE}.`);
+    if (e.pending !== undefined && blank(e.pending))
+      errors.push(`conflict-lint baseline: ${name} has an empty "pending"; name the change or issue that will adapt the line.`);
+    if (e.count !== undefined && !(Number.isInteger(e.count) && e.count > 0))
+      errors.push(`conflict-lint baseline: ${name} has count ${JSON.stringify(e.count)}; it must be a whole number of 1 or more.`);
+  }
+  const groups = groupHits(hits);
+  const fresh = [];
+  for (const [key, g] of groups) {
+    const have = byKey.has(key) ? allowed(byKey.get(key)) : 0;
+    if (g.copies <= have) continue;
+    const h = g.hit;
+    fresh.push({ ...h, copies: g.copies, recorded: have, pending: byKey.get(key)?.pending });
+    const more = have ? ` (${g.copies} copies, the baseline records ${have})` : g.copies > 1 ? ` (${g.copies} copies)` : '';
+    const text = `conflict-lint ${h.rule}: ${h.plugin}/${h.file}:${h.line}${more} matched "${h.match}" in "${h.text}" (${h.note})`;
+    if (h.level === 'error')
+      errors.push(
+        `${text} Fix: an overlay op in overlays/ that rewrites the line, or an entry with a reason in ${CONFLICT_BASELINE} (node scripts/skills.mjs baseline adds it without the reason).`,
+      );
+    else warnings.push(text);
+  }
+  const known = new Map();
+  const pending = new Map();
+  for (const [key, e] of byKey) {
+    const copies = groups.get(key)?.copies || 0;
+    if (copies < allowed(e)) {
+      const part = copies ? ` (${copies} of ${allowed(e)} copies)` : '';
+      warnings.push(
+        `conflict-lint baseline: ${e.rule} ${e.plugin}/${e.file} is not found at this pin (no longer, or not yet)${part}. Keep it while the previous pin of ${e.plugin} may be rolled back to, or while its update is being prepared; then node scripts/skills.mjs baseline --prune ${e.plugin}`,
+      );
+    }
+    if (!copies) continue;
+    known.set(e.rule, (known.get(e.rule) || 0) + Math.min(copies, allowed(e)));
+    if (!blank(e.pending)) pending.set(e.pending.trim(), (pending.get(e.pending.trim()) || 0) + 1);
+  }
+  for (const [target, n] of pending)
+    warnings.push(`conflict-lint baseline: ${n} pending entr(ies) contradict a ruling and wait for ${target}`);
+  return { errors, warnings, known, pending, fresh };
+}
+
+/**
+ * The baseline entries a maintainer has to add or replace for these new hits: one per key, no
+ * reason. One more copy of a pending line keeps its `pending`: it still contradicts the ruling.
+ */
+export function readyEntries(fresh) {
+  return fresh.map((h) => ({
+    replaces: h.recorded > 0,
+    entry: {
+      rule: h.rule,
+      plugin: h.plugin,
+      file: h.file,
+      text: h.text,
+      match: h.match,
+      sha256: h.sha256,
+      ...(h.copies > 1 ? { count: h.copies } : {}),
+      why: '',
+      ...(h.pending === undefined ? {} : { pending: h.pending }),
+    },
+  }));
+}
+
+/** `plugin:name` pairs the dfw plugin's text names (the pattern of xrefCheck). */
+function namedParts(pluginsRoot) {
+  const named = new Set();
+  for (const { text } of dfwTextFiles(pluginsRoot)) for (const m of text.matchAll(XREF)) named.add(`${m[1]}:${m[2]}`);
+  return named;
+}
+
+/**
+ * A vendored plugin ships only skills and agents the dfw workflow text names as `<plugin>:<name>`.
+ * `overrides` gives another folder for a plugin (a candidate); `dfwRoot` holds the built dfw plugin.
+ */
+export function unnamedCheck({
+  pluginsRoot = path.join(REPO_ROOT, 'plugins'),
+  root = REPO_ROOT,
+  only,
+  overrides = {},
+  dfwRoot = pluginsRoot,
+} = {}) {
+  const registry = readJson(path.join(root, 'registry', 'skills.json'));
+  const named = namedParts(dfwRoot);
+  const errors = [];
+  for (const s of registry.skills) {
+    if (only && !only.includes(s.plugin)) continue;
+    const dir = overrides[s.plugin] || path.join(pluginsRoot, s.plugin);
+    if (!fs.existsSync(dir)) continue;
+    const p = provided(dir);
+    for (const [kind, names] of [
+      ['skill', p.skills],
+      ['agent', p.agents],
+    ])
+      for (const name of names)
+        if (!named.has(`${s.plugin}:${name}`))
+          errors.push(
+            `${s.plugin}: ships the ${kind} "${name}", which no dfw workflow text names as ${s.plugin}:${name}. Name a use for it in core/workflow, or stop including it (registry/skills.json).`,
+          );
+  }
+  return errors;
+}
+
+/**
+ * A vendored file with a recorded size limit (registry/xref.json `maxBytes`) stays at or under it.
+ * A limit that cannot be checked (no such plugin, no such file, no number) is an error, not a pass.
+ */
+export function sizeCheck({ pluginsRoot = path.join(REPO_ROOT, 'plugins'), root = REPO_ROOT, only, overrides = {} } = {}) {
+  const limits = readJson(path.join(root, 'registry', 'xref.json')).maxBytes || {};
+  const vendored = new Set(readJson(path.join(root, 'registry', 'skills.json')).skills.map((s) => s.plugin));
+  const errors = [];
+  for (const [plugin, files] of Object.entries(limits)) {
+    if (only && !only.includes(plugin)) continue;
+    if (!vendored.has(plugin)) {
+      errors.push(`registry/xref.json maxBytes: "${plugin}" is not a vendored plugin; its size limits were not checked.`);
+      continue;
+    }
+    const dir = overrides[plugin] || path.join(pluginsRoot, plugin);
+    if (!fs.existsSync(dir)) continue; // vendoredChecks reports a plugin that is not built
+    for (const [rel, limit] of Object.entries(files)) {
+      const file = path.join(dir, rel);
+      if (!(Number.isInteger(limit?.bytes) && limit.bytes > 0)) {
+        errors.push(`registry/xref.json maxBytes: ${plugin}/${rel} needs "bytes", a whole number of 1 or more; its size was not checked.`);
+        continue;
+      }
+      if (!fs.existsSync(file)) {
+        errors.push(`registry/xref.json maxBytes: ${plugin}/${rel} does not exist; its size was not checked.`);
+        continue;
+      }
+      const size = fs.statSync(file).size;
+      if (size > limit.bytes)
+        errors.push(`${plugin}/${rel} is ${size} bytes; the limit is ${limit.bytes} (${limit.source}). Shorten the text dfw adds to it.`);
+    }
+  }
+  return errors;
+}
+
+/**
+ * The checks on the built vendored plugins that compare with recorded data: the conflict lint
+ * against its baseline, the named parts, the size limits. validate.mjs adds `errors` to the list
+ * that sets its exit status.
+ */
+export function vendoredChecks({ root = REPO_ROOT, pluginsRoot = path.join(root, 'plugins') } = {}) {
+  const registry = readJson(path.join(root, 'registry', 'skills.json'));
+  const errors = registry.skills
+    .filter((s) => !fs.existsSync(path.join(pluginsRoot, s.plugin)))
+    .map((s) => `${s.plugin}: not built under ${pluginsRoot} (run npm run build); its checks did not run.`);
+  errors.push(...unnamedCheck({ pluginsRoot, root }), ...sizeCheck({ pluginsRoot, root }));
+  let baseline;
+  try {
+    baseline = readBaseline(root);
+  } catch (e) {
+    // Without the baseline every known line would read as new: one error says why the lint did not run.
+    errors.push(`conflict-lint: not verified, ${e.message}`);
+    return { errors, warnings: [], summary: 'conflict-lint: not verified' };
+  }
+  const lint = conflictBaselineCheck(conflictLint({ pluginsRoot, root }), baseline);
+  errors.push(...lint.errors);
+  const total = [...lint.known.values()].reduce((a, b) => a + b, 0);
+  const perRule = [...lint.known].map(([rule, n]) => `${rule} ${n}`).join(', ');
+  const summary = `conflict-lint: ${total} known hit(s) in ${CONFLICT_BASELINE}${perRule ? ` (${perRule})` : ''}`;
+  return { errors, warnings: lint.warnings, summary };
+}
+
+/**
+ * What a proposal decides about a built candidate plugin (`pluginsRoot/<plugin>`): blocking issues
+ * and warnings from the hooks, leftover, cross-reference, named-part, size and conflict-lint
+ * checks, with the baseline entries of that plugin only. Not for a half-built candidate.
+ */
+export function candidateFindings({ skill, pluginsRoot, root = REPO_ROOT, dfwRoot = path.join(root, 'plugins') }) {
+  const only = [skill.plugin];
+  const overrides = { [skill.plugin]: path.join(pluginsRoot, skill.plugin) };
+  const lint = conflictBaselineCheck(conflictLint({ pluginsRoot, root, only }), readBaseline(root), { plugins: only });
+  const hard = lint.fresh.filter((h) => h.level === 'error');
+  const blocking = [
+    ...hooksCheck({ pluginsRoot, root, only }),
+    ...leftoverCheck({ pluginsRoot, only }),
+    ...xrefCheck({ pluginsRoot: dfwRoot, root, overrides }),
+    ...unnamedCheck({ pluginsRoot, root, only, overrides, dfwRoot }),
+    ...sizeCheck({ pluginsRoot, root, only, overrides }),
+    ...lint.errors.filter((e) => e.startsWith('conflict-lint baseline:')),
+    ...hard.map(
+      (h) =>
+        `New conflict-lint line [${h.rule}] ${h.file}:${h.line} matched "${h.match}" (${h.note}). Add an overlay op or a baseline entry with a reason.`,
+    ),
+  ];
+  const soft = lint.fresh.filter((h) => h.level !== 'error');
+  const warnings = soft.length ? [`${soft.length} new conflict-lint line(s) of a warning rule; check against policies/conflicts.md.`] : [];
+  return { blocking, warnings, newConflictHits: lint.fresh, ready: readyEntries(hard) };
 }
 
 export function executableFiles(dir) {
@@ -152,7 +429,8 @@ export function leftoverCheck({ pluginsRoot = path.join(REPO_ROOT, 'plugins'), o
     for (const rel of listFiles(dir)) {
       if (/(^|\/)install-hooks?\.[cm]?js$/.test(rel))
         errors.push(`${plugin}/${rel}: upstream hook installer shipped (delete it in overlays/).`);
-      if (!/\.(md|txt|json)$/.test(rel) || rel === 'UPSTREAM.json') continue; // UPSTREAM.json quotes the overlay's own "why" text
+      // UPSTREAM.json and MODIFICATIONS.md quote the overlays' own "why" texts.
+      if (!/\.(md|txt|json)$/.test(rel) || rel === 'UPSTREAM.json' || rel === MODIFICATIONS) continue;
       const lines = fs.readFileSync(path.join(dir, rel), 'utf8').split('\n');
       const i = lines.findIndex((l) => l.includes('<skill-dir>'));
       if (i >= 0) errors.push(`${plugin}/${rel}:${i + 1}: unresolved <skill-dir> placeholder (add a replace op in overlays/).`);

@@ -39,3 +39,4 @@ Help plan, execute, and synthesize user research studies.
 - Interview guide (questions, probes, activities)
 - Synthesis report (themes, insights, recommendations)
 - Highlight reel (key quotes and observations)
+<!-- dfw-marketplace: this file differs from upstream; see MODIFICATIONS.md at the plugin root. -->
