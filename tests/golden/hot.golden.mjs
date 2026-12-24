@@ -377,6 +377,10 @@ describe('hot: workflow commands', { skip: skipReason() }, () => {
       [['approve', 'XX', '--note', 'x'], {}],
       [['approve', '--note', 'x'], {}],
       [['approve', 'G4', '--note', 'x'], { state: FROZEN }],
+      // Forced to verify with a draft: there is no approved design to compare the app with.
+      [['approve', 'G4', '--note', 'x'], { state: st({ phase: 'verify' }) }],
+      // Forced to verify with a draft: there is no approved design to compare the app with.
+      [['approve', 'G4', '--note', 'x'], { state: st({ phase: 'verify' }) }],
       [['approve', 'G1', '--note', 'x'], { state: null }],
       [['approve'], { state: null }],
       // 0.5.2: a flag that takes a value needs one.

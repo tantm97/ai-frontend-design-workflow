@@ -585,6 +585,12 @@ pub fn approve_gate(
             "G4 is approved at the end of the verify phase.",
         ));
     }
+    // `dfw phase verify --force` gets here with a draft: there is nothing to compare an app with.
+    if gate == gate::G4 && current_approval(state)?.is_none() {
+        return Err(DfwError::new(
+            "G4 says that the app matches the approved design, and no design is approved (G2). Approve the design first: \"dfw phase concepts\", then \"dfw approve G2 --note ...\".",
+        ));
+    }
     let at = now_iso();
     let mut record = Map::new();
     record.insert(field::APPROVED_AT.into(), Value::String(at.clone()));

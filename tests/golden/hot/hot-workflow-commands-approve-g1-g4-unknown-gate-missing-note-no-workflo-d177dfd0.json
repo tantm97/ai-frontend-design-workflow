@@ -61,6 +61,18 @@
     {
       "code": 1,
       "stdout": "",
+      "stderr": "G4 says that the app matches the approved design, and no design is approved (G2). Approve the design first: \"dfw phase concepts\", then \"dfw approve G2 --note ...\".\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "G4 says that the app matches the approved design, and no design is approved (G2). Approve the design first: \"dfw phase concepts\", then \"dfw approve G2 --note ...\".\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
       "stderr": "No dfw workflow in <root>. Run \"dfw init\" first.\n",
       "files": {}
     },
