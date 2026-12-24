@@ -227,6 +227,28 @@ export function lockDesign(root, version) {
   fs.writeFileSync(file, `${JSON.stringify(state, null, 2)}\n`);
 }
 
+/** Approve the design as version 0.6 did: a copy of it with the lock inside. */
+export function copyDesign(root, version) {
+  lockDesign(root, version);
+  const [design, copy] = ['design', path.join('design', 'approved', version)].map((dir) => path.join(root, dir));
+  fs.mkdirSync(copy, { recursive: true });
+  fs.renameSync(path.join(design, 'approval.lock.json'), path.join(copy, 'approval.lock.json'));
+  for (const { path: rel } of designFiles(root).files) {
+    const doc = ['PRODUCT.md', 'DESIGN.md'].find((d) => rel === `docs/${d}`);
+    fs.cpSync(path.join(doc ? root : design, doc ?? rel), path.join(copy, rel));
+  }
+}
+
+/** Run the binary in a project a test is still preparing. */
+export function dfw(root, ...args) {
+  const home = path.join(path.dirname(root), 'setup-home');
+  const project = { DFW_PROJECT_DIR: root, CLAUDE_PROJECT_DIR: root, DFW_PLUGIN_ROOT: path.join(REPO, 'core'), DFW_NOW: NOW };
+  const homes = { HOME: home, USERPROFILE: home, DFW_HOME: path.join(home, 'dfw') };
+  const env = { ...process.env, ...GIT_SETTINGS, ...homes, ...project };
+  const r = spawnSync(nativeBinary(), args, { cwd: root, env, encoding: 'utf8' });
+  if (r.status !== 0) throw r.error || new Error(`dfw ${args.join(' ')}: ${r.stderr}`);
+}
+
 /**
  * Run `dfw <args>` with the given program on a copy of a fixture project; what a user observes,
  * with the temporary paths, the runtime name and the version masked.

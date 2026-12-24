@@ -8,71 +8,52 @@ use serde_json::{json, Map, Value};
 use crate::core::error::DfwError;
 use crate::core::git::Git;
 use crate::core::js;
-use crate::core::paths::{file, project_paths, rel, resolve};
-use crate::core::util::{
-    copy_files, design_files, ensure_inside, now_iso, sha256, write_json_inside,
-};
+use crate::core::paths::{file, project_paths, rel, ProjectPaths};
+use crate::core::util::{design_files, now_iso, write_json_inside};
 
 use super::committed::{listed, standing, Loss, Standing};
 use super::decisions::{
     field as decision, record_change, record_override, topic, Accepted, Change, Override, Place,
     MAX_FINDINGS,
 };
-use super::gates::relative;
-use super::lock::{field, snapshot_dir, ROOT_DOCS};
+use super::lock::{
+    check_snapshot_name, content_hash, differences, field, hash_of, lock_named, locked_doc,
+    own_lock, Difference, Lock, LockedFile, ROOT_DOCS, SCHEMA,
+};
 use super::state::field as state_key;
 use super::state::phase::{CONCEPTS, DONE, VERIFY};
 use super::state::{
-    approve_gate, current_approval, gate, push_history, save_state, state_field_error,
+    approve_gate, approved_versions, current_approval, gate, push_history, save_state,
+    state_field_error,
 };
-
-/// One file of a design hash.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct HashedFile {
-    pub path: String,
-    pub sha256: String,
-}
-
-/// Result of [`hash_design`].
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DesignHash {
-    pub files: Vec<HashedFile>,
-    pub hash: String,
-}
-
-/// `hashDesign(root)`: a hash per file of `design/` (without snapshots and handoff) and of the
-/// root documents, and one hash over all of them.
-pub fn hash_design(root: &Path) -> Result<DesignHash, DfwError> {
-    let design_dir = project_paths(root).design;
-    let mut files = Vec::new();
-    for rel in design_files(&design_dir)? {
-        let sha256 = sha256(fs::read(design_dir.join(&rel))?);
-        files.push(HashedFile { path: rel, sha256 });
-    }
-    for doc in ROOT_DOCS {
-        let abs = root.join(doc);
-        if abs.exists() {
-            files.push(HashedFile {
-                path: format!("docs/{doc}"),
-                sha256: sha256(fs::read(abs)?),
-            });
-        }
-    }
-    let lines: Vec<String> = files
-        .iter()
-        .map(|f| format!("{}  {}", f.sha256, f.path))
-        .collect();
-    Ok(DesignHash {
-        hash: sha256(lines.join("\n")),
-        files,
-    })
-}
 
 /// Refuse to approve a design that no commit could hold, before anything is checked or written:
 /// without git or a repository, with a file git does not take, with a name its line-based input
 /// cannot carry, or with two files for one place in the lock.
 pub fn require_git_takes_design(root: &Path) -> Result<(), DfwError> {
-    let git = Git::open(root)?;
+    taken_by_git(&Git::open(root)?, root).map(|_| ())
+}
+
+/// A file of the design, with the name git has or will have for it.
+struct Taken {
+    /// Relative to the project, as the disk spells it.
+    place: String,
+    name: String,
+}
+
+impl Taken {
+    /// Its path in the lock.
+    fn path(&self) -> String {
+        match ROOT_DOCS.contains(&self.place.as_str()) {
+            true => locked_doc(&self.place),
+            // git may have the folder as `Design/`.
+            false => self.name.chars().skip(rel::DESIGN.len() + 1).collect(),
+        }
+    }
+}
+
+/// The files of the design with git's names, or the refusal of [`require_git_takes_design`].
+fn taken_by_git(git: &Git, root: &Path) -> Result<Vec<Taken>, DfwError> {
     let p = project_paths(root);
     let mut files: Vec<String> = design_files(&p.design)?
         .iter()
@@ -93,21 +74,132 @@ pub fn require_git_takes_design(root: &Path) -> Result<(), DfwError> {
         )));
     }
     let names = git.names(&files)?;
-    let mut left_out: Vec<String> = files
-        .into_iter()
-        .zip(names)
-        .filter_map(|(file, name)| name.is_none().then_some(file))
-        .collect();
+    let mut left_out = Vec::new();
+    let mut taken = Vec::new();
+    for (place, name) in files.into_iter().zip(names) {
+        match name {
+            Some(name) => taken.push(Taken { place, name }),
+            None => left_out.push(place),
+        }
+    }
     // They need not exist yet, and they are no design content.
     left_out.extend(git.ignored(&rel::DESIGN_RECORDS)?);
     if left_out.is_empty() {
-        return Ok(());
+        return Ok(taken);
     }
     Err(DfwError::new(format!(
         "git does not take these files, so no commit could hold the approved version:\n{}\n\"git check-ignore -v <file>\" prints the rule that ignores a file: change it, or move the file out of {}/. A file it says nothing about is in another repository or behind a link: put the file itself there.",
         listed(&left_out),
         rel::DESIGN
     )))
+}
+
+/// The files of an approval as its lock lists them: the design in sorted order, then the documents
+/// of the root.
+fn measured(root: &Path) -> Result<Vec<LockedFile>, DfwError> {
+    let git = Git::open(root)?;
+    let taken = taken_by_git(&git, root)?;
+    let names: Vec<String> = taken.iter().map(|f| f.name.clone()).collect();
+    let blobs = git.ids(&names)?;
+    let mut design = Vec::new();
+    let mut docs = Vec::new();
+    for (file, blob) in taken.iter().zip(blobs) {
+        let list = match ROOT_DOCS.contains(&file.place.as_str()) {
+            true => &mut docs,
+            false => &mut design,
+        };
+        list.push(LockedFile {
+            path: file.path(),
+            sha256: content_hash(&fs::read(root.join(&file.place))?),
+            blob: Some(blob),
+        });
+    }
+    design.sort_by(|a, b| a.path.encode_utf16().cmp(b.path.encode_utf16()));
+    design.extend(docs);
+    Ok(design)
+}
+
+/// The approval before the one that is made.
+enum Before {
+    First,
+    /// Its version; its lock is gone or cannot be read.
+    Unknown(String),
+    Lock(Lock),
+}
+
+/// The lock's `changes`: the version approved before and what was added, changed and removed since.
+fn changes(root: &Path, files: &[LockedFile], before: &Before) -> Result<Value, DfwError> {
+    let lock = match before {
+        Before::First => return Ok(json!({ (field::SINCE): null })),
+        Before::Unknown(version) => return Ok(json!({ (field::SINCE): version })),
+        Before::Lock(lock) => lock,
+    };
+    let (mut added, mut changed, mut removed) = (Vec::new(), Vec::new(), Vec::new());
+    for difference in differences(root, lock)? {
+        match difference {
+            Difference::Added(path) => added.push(path),
+            // The lock itself is listed when its hash is not that of its files.
+            Difference::Modified(path) if path != file::APPROVAL_LOCK => changed.push(path),
+            Difference::Missing(path) => removed.push(path),
+            Difference::Modified(_) | Difference::NoLock(_) => {}
+        }
+    }
+    // The name of a new file is the disk's; the lock has git's.
+    let known = |path: &String| files.iter().any(|f| f.path == *path);
+    let spelled = |path: String| {
+        let same = |f: &&LockedFile| f.path.to_lowercase() == path.to_lowercase();
+        match known(&path) {
+            true => path,
+            false => files
+                .iter()
+                .find(same)
+                .map_or(path.clone(), |f| f.path.clone()),
+        }
+    };
+    let added: Vec<String> = added.into_iter().map(spelled).collect();
+    Ok(json!({
+        (field::SINCE): lock.version,
+        (field::ADDED): added,
+        (field::CHANGED): changed,
+        (field::REMOVED): removed,
+    }))
+}
+
+/// The number in a version name (`v3`).
+fn number_of(version: &str) -> Option<u64> {
+    check_snapshot_name(version).ok()?;
+    version[1..].parse().ok()
+}
+
+/// The highest version number an approval has: in the lock, in the state, or in the name of a
+/// copy of 0.6 (a state that came back older does not know it); 0 when there is none.
+fn highest_taken(p: &ProjectPaths, state: &Value) -> Result<u64, DfwError> {
+    let mut versions: Vec<String> = own_lock(p)?.into_iter().map(|l| l.version).collect();
+    let approved = approved_versions(state).and_then(Value::as_array);
+    versions.extend(
+        approved
+            .into_iter()
+            .flatten()
+            .map(|a| js::to_string(a.get(state_key::VERSION))),
+    );
+    if p.approved.is_dir() {
+        for entry in fs::read_dir(&p.approved)? {
+            versions.push(entry?.file_name().to_string_lossy().into_owned());
+        }
+    }
+    Ok(versions
+        .iter()
+        .filter_map(|v| number_of(v))
+        .max()
+        .unwrap_or(0))
+}
+
+/// An approval that was recorded.
+pub struct Frozen {
+    pub version: String,
+    pub hash: String,
+    /// What the user should know about its number.
+    pub said: Option<String>,
 }
 
 fn design_of(state: &mut Value) -> Result<&mut Map<String, Value>, DfwError> {
@@ -117,9 +209,16 @@ fn design_of(state: &mut Value) -> Result<&mut Map<String, Value>, DfwError> {
     }
 }
 
-/// `freezeDesign(root, state, { note })`: copy the design to `design/approved/v<n>/`, write its
-/// lock file, lock the design and record G2.
-pub fn freeze_design(root: &Path, state: &mut Value, note: Option<Value>) -> Result<(), DfwError> {
+/// `freezeDesign(root, state, { note })`: write the lock of the design, lock it and record G2.
+///
+/// The lock is written first, so a stop in between leaves a draft whose lock is there: the next
+/// approval then records it, or takes the next number when the design is another one by now. No
+/// number is ever given to two designs.
+pub fn freeze_design(
+    root: &Path,
+    state: &mut Value,
+    note: Option<Value>,
+) -> Result<Frozen, DfwError> {
     let p = project_paths(root);
     let note = note.filter(|v| js::truthy(v));
     if !p.manifest.exists() {
@@ -130,61 +229,107 @@ pub fn freeze_design(root: &Path, state: &mut Value, note: Option<Value>) -> Res
     }
     let design = design_of(state)?;
     let version = format!("v{}", js::to_string(design.get(state_key::VERSION)));
-    // The state is the user's file: its version names a folder only in the form freeze writes.
-    let dest = snapshot_dir(&p, &version).map_err(|_| {
-        DfwError::new(format!(
+    let Some(drafted) = number_of(&version) else {
+        return Err(DfwError::new(format!(
             "Cannot freeze: design.version in {} is {}, not a whole number. Set it to the number of this design version (1, 2, ...) and run the command again.",
             rel::STATE,
             js::to_string(design.get(state_key::VERSION))
-        ))
-    })?;
+        )));
+    };
     if design.get(state_key::STATUS).and_then(Value::as_str) == Some("approved") {
         return Err(DfwError::new(format!(
             "Version {version} is already approved. Use \"dfw reopen\" to start a new version."
         )));
     }
-    if dest.exists() {
-        return Err(DfwError::new(format!(
-            "Snapshot {} already exists; refusing to overwrite.",
-            relative(&resolve(root), &resolve(&dest))
-        )));
-    }
-    let DesignHash { files, hash } = hash_design(root)?;
-    // The snapshot is new: `design/approved` linked out of the project must not receive it.
-    ensure_inside(root, &dest)?;
-    copy_files(&p.design, &dest, &design_files(&p.design)?)?;
-    for doc in ROOT_DOCS {
-        let abs = root.join(doc);
-        if abs.exists() {
-            fs::create_dir_all(dest.join("docs"))?;
-            fs::copy(abs, dest.join("docs").join(doc))?;
+    let taken = highest_taken(&p, state)?;
+    let latest = format!("v{taken}");
+    let before = match taken {
+        0 => Before::First,
+        _ => lock_named(&p, &latest)?.map_or(Before::Unknown(latest.clone()), Before::Lock),
+    };
+    if let Before::Lock(lock) = &before {
+        if drafted <= taken && differences(root, lock)?.is_empty() {
+            let at = lock.approved_at.clone().unwrap_or_else(now_iso);
+            record_approval(root, state, taken, &lock.hash, at, lock.note.clone())?;
+            return Ok(Frozen {
+                version: latest.clone(),
+                hash: lock.hash.clone(),
+                said: Some(format!("The approval of {latest} was made before and not recorded; it is recorded now.")),
+            });
         }
     }
+    let files = measured(root)?;
+    let changes = changes(root, &files, &before)?;
+    let hash = hash_of(&files);
+    let number = drafted.max(taken + 1);
+    let version = format!("v{number}");
     let at = now_iso();
-    let files: Vec<Value> = files
+    let listed: Vec<Value> = files
         .iter()
-        .map(|f| json!({ (field::PATH): f.path, (field::SHA256): f.sha256 }))
+        .map(|f| json!({ (field::PATH): f.path, (field::SHA256): f.sha256, (field::BLOB): f.blob }))
         .collect();
     let lock = js::object(vec![
+        (field::SCHEMA, Some(SCHEMA.into())),
         (field::VERSION, Some(version.clone().into())),
         (field::APPROVED_AT, Some(at.clone().into())),
         (field::HASH, Some(hash.clone().into())),
         (field::NOTE, note.clone()),
-        (field::FILES, Some(Value::Array(files))),
+        (field::FILES, Some(Value::Array(listed))),
+        (field::CHANGES, Some(changes)),
     ]);
-    write_json_inside(root, &dest.join(file::APPROVAL_LOCK), &lock)?;
-    design.insert(state_key::STATUS.into(), "approved".into());
-    design.insert(state_key::LOCKED.into(), true.into());
+    write_json_inside(root, &p.design.join(file::APPROVAL_LOCK), &lock)?;
+    let renumbered = number != drafted;
+    if renumbered {
+        push_history(
+            state,
+            json!({
+                (state_key::AT): at,
+                (state_key::EVENT): "renumber",
+                (state_key::FROM): format!("v{drafted}"),
+                (state_key::TO): version,
+            }),
+        )?;
+    }
+    record_approval(root, state, number, &hash, at, note)?;
+    Ok(Frozen {
+        said: renumbered.then(|| {
+            format!("The state said v{drafted}, but {latest} is taken by another design, so this one is {version}.")
+        }),
+        version,
+        hash,
+    })
+}
+
+/// Record an approval whose lock is written: the version, the lock on the design, and G2.
+fn record_approval(
+    root: &Path,
+    state: &mut Value,
+    number: u64,
+    hash: &str,
+    at: String,
+    note: Option<Value>,
+) -> Result<(), DfwError> {
+    let version = format!("v{number}");
     let entry = js::object(vec![
         (state_key::VERSION, Some(version.clone().into())),
-        (state_key::HASH, Some(hash.clone().into())),
+        (state_key::HASH, Some(hash.into())),
         (state_key::AT, Some(at.into())),
         (state_key::NOTE, note.clone()),
     ]);
-    match design.get_mut(state_key::APPROVED) {
-        Some(Value::Array(approved)) => approved.push(entry),
-        _ => return Err(state_field_error("design.approved", "a list")),
-    }
+    let design = design_of(state)?;
+    design.insert(state_key::VERSION.into(), number.into());
+    design.insert(state_key::STATUS.into(), "approved".into());
+    design.insert(state_key::LOCKED.into(), true.into());
+    let Some(Value::Array(approved)) = design.get_mut(state_key::APPROVED) else {
+        return Err(state_field_error("design.approved", "a list"));
+    };
+    let same = |a: &Value| {
+        a.get(state_key::VERSION) == entry.get(state_key::VERSION)
+            && a.get(state_key::HASH) == entry.get(state_key::HASH)
+    };
+    // The last entry is the current approval.
+    approved.retain(|a| !same(a));
+    approved.push(entry);
     let mut extra = Map::new();
     extra.insert(state_key::VERSION.into(), version.into());
     extra.insert(state_key::HASH.into(), hash.into());
@@ -320,10 +465,12 @@ fn reopen_design(
 mod tests {
     use super::*;
     use crate::core::fixture::{SCREEN, SCREEN_PAGE};
-    use crate::core::util::{test_dir, write_json};
-    use crate::workflow::lock::verify_snapshot;
+    use crate::core::git::tests::repository;
+    use crate::core::test_dir::TestDir;
+    use crate::core::util::{read_json, sha256, test_dir, to_json_compact, write_json};
+    use crate::workflow::lock::{approved_differences, verify_snapshot};
     use crate::workflow::state::mode_name::DESIGN;
-    use crate::workflow::state::{load_state, new_state};
+    use crate::workflow::state::new_state;
 
     /// e: a comment file or snapshot version from input never leaves design/
     /// (tests/unit/node-stable.test.mjs; the snapshot part)
@@ -347,144 +494,86 @@ mod tests {
             .starts_with("No approval.lock.json in "));
     }
 
-    /// RV-1: a version in the state that is not a number never names the snapshot folder.
-    #[test]
-    fn a_version_from_the_state_never_leaves_design_approved() {
-        let root = test_dir("freeze-escape");
-        fs::create_dir_all(root.join(rel::DESIGN)).unwrap();
-        fs::write(root.join(rel::MANIFEST), "{}").unwrap();
-        for bad in [
-            json!(format!("1/../../../../{ESCAPED}")),
-            json!("../x"),
-            json!(1.5),
-            json!(null),
-            json!(""),
-        ] {
-            let mut s = new_state(DESIGN, "".into()).unwrap();
-            s[state_key::DESIGN][state_key::VERSION] = bad.clone();
-            let err = freeze_design(&root, &mut s, None).unwrap_err();
-            assert!(
-                err.message().starts_with(&format!(
-                    "Cannot freeze: design.version in {} is ",
-                    rel::STATE
-                )),
-                "{bad}"
-            );
-            assert_eq!(s[state_key::DESIGN]["status"], "draft", "{bad}");
-        }
-        /// The folder a version with `..` would name.
-        const ESCAPED: &str = "escaped";
-        assert!(!root.join(ESCAPED).exists() && !root.parent().unwrap().join(ESCAPED).exists());
-        assert!(!root.join(rel::APPROVED).exists());
-    }
-
-    /// freeze: snapshot, lock, tamper detection, reopen (tests/unit/dfw.test.mjs)
-    #[test]
-    fn freeze_snapshot_lock_tamper_detection_reopen() {
-        let root = test_dir("freeze");
-        let mut s = new_state(DESIGN, "".into()).unwrap();
-        s[state_key::GATES]["G1"] = json!({ "approvedAt": "x" });
-        s[state_key::PHASE] = CONCEPTS.into();
-        save_state(&root, &mut s).unwrap();
+    /// A project in a repository, its design a page and a document.
+    fn draft(label: &str) -> (TestDir, Value) {
+        let root = repository(label);
         fs::create_dir_all(root.join(rel::screen(SCREEN))).unwrap();
-        fs::write(root.join(rel::MANIFEST), r#"{"schema":1,"screens":[]}"#).unwrap();
-        fs::write(root.join(rel::screen(SCREEN_PAGE)), "<html></html>").unwrap();
-        fs::write(root.join(rel::DESIGN_DOC), "# Design").unwrap();
-        let mut s = load_state(&root).unwrap().unwrap();
-        freeze_design(&root, &mut s, Some("ok".into())).unwrap();
-        let design = &s[state_key::DESIGN];
-        assert_eq!(design["status"], "approved");
-        assert!(root.join(rel::approved("v1/docs/DESIGN.md")).exists());
-        assert!(verify_snapshot(&root, "v1").unwrap().is_empty());
-        fs::write(
-            root.join(rel::approved("v1/screens/home/a.html")),
-            "<html>x</html>",
-        )
-        .unwrap();
-        assert_eq!(
-            verify_snapshot(&root, "v1").unwrap(),
-            ["modified: screens/home/a.html"]
+        fs::write(root.join(rel::MANIFEST), "{}").unwrap();
+        fs::write(root.join(rel::screen(SCREEN_PAGE)), "<p>\n").unwrap();
+        fs::write(root.join(rel::PRODUCT_DOC), "# Product").unwrap();
+        let mut state = new_state(DESIGN, "".into()).unwrap();
+        state[state_key::PHASE] = CONCEPTS.into();
+        save_state(&root, &mut state).unwrap();
+        (root, state)
+    }
+
+    fn told(root: &Path, state: &Value) -> Vec<String> {
+        let found = approved_differences(root, state).unwrap().unwrap();
+        found.iter().map(ToString::to_string).collect()
+    }
+
+    /// RV-1: a version in the state that is not a number never names a file or a version.
+    #[test]
+    fn a_version_from_the_state_is_a_whole_number() {
+        let (root, mut state) = draft("freeze-escape");
+        state[state_key::DESIGN][state_key::VERSION] = "1/../../../outside".into();
+        let err = freeze_design(&root, &mut state, None).err().unwrap();
+        assert!(
+            err.message().contains("not a whole number"),
+            "{}",
+            err.message()
         );
-        let mut again = load_state(&root).unwrap().unwrap();
-        assert!(freeze_design(&root, &mut again, None)
-            .unwrap_err()
-            .message()
-            .contains("already approved"));
-        let mut s = load_state(&root).unwrap().unwrap();
-        reopen_design(&root, &mut s, Some("client feedback".into()), None).unwrap();
-        let design = &s[state_key::DESIGN];
-        assert_eq!(design[state_key::VERSION], 2);
-        assert_eq!(design["locked"], false);
-        assert_eq!(s[state_key::GATES]["G2"], Value::Null);
+        assert!(!root.join(rel::APPROVAL_LOCK).exists());
+    }
+
+    /// The hash is the one 0.6 gave the same design (computed as it did, outside this program), so
+    /// an update does not make an approved design another one.
+    #[test]
+    fn the_lock_has_the_hash_of_0_6_and_the_design_is_not_copied() {
+        const HASH_0_6: &str = "e01a967a2a329ce5f591e9f41b873bc03aa5e800e94f285e273ab4bcc26819d1";
+        let (root, mut state) = draft("freeze-lock");
+        fs::write(root.join(rel::design(crate::core::paths::OS_FILES[0])), "x").unwrap();
+        let frozen = freeze_design(&root, &mut state, Some("ok".into())).unwrap();
+        assert_eq!((frozen.version.as_str(), frozen.said), ("v1", None));
+        assert_eq!(frozen.hash, HASH_0_6);
+        assert!(!root.join(rel::APPROVED).exists());
+        let lock = read_json(&root.join(rel::APPROVAL_LOCK), None).unwrap();
+        assert_eq!(lock[field::SCHEMA], SCHEMA);
+        assert_eq!(lock[field::CHANGES], json!({ (field::SINCE): null }));
+        let paths: Vec<&str> = lock[field::FILES]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|f| f[field::PATH].as_str().unwrap())
+            .collect();
+        let page = rel::join(file::SCREENS, SCREEN_PAGE);
+        assert_eq!(paths, [file::MANIFEST, &page, "docs/PRODUCT.md"]);
+        assert_eq!(state[state_key::GATES]["G2"][state_key::HASH], HASH_0_6);
+        assert!(told(&root, &state).is_empty());
+        fs::write(root.join(rel::screen(SCREEN_PAGE)), "<b>\n").unwrap();
+        assert_eq!(told(&root, &state), [format!("modified: {page}")]);
+        let err = freeze_design(&root, &mut state, None).err().unwrap();
+        assert!(err.message().contains("already approved"));
     }
 
     #[test]
-    fn the_lock_file_and_the_records_have_the_node_shape() {
-        let root = test_dir("freeze-shape");
-        fs::create_dir_all(root.join(rel::approved("old"))).unwrap();
-        fs::create_dir_all(root.join(rel::HANDOFF)).unwrap();
-        fs::write(root.join(rel::MANIFEST), "{}").unwrap();
-        /// A stylesheet at the top of `design/`.
-        const CSS: &str = "b.css";
-        /// A handoff file of an earlier version.
-        const OLD_HANDOFF: &str = "v0.md";
-        fs::write(root.join(rel::design(CSS)), "b").unwrap();
-        fs::write(
-            root.join(rel::join(rel::HANDOFF, OLD_HANDOFF)),
-            "not frozen",
-        )
-        .unwrap();
-        fs::write(root.join(rel::PRODUCT_DOC), "# Product").unwrap();
-        let h = hash_design(&root).unwrap();
-        let paths: Vec<&str> = h.files.iter().map(|f| f.path.as_str()).collect();
-        assert_eq!(paths, [CSS, file::MANIFEST, "docs/PRODUCT.md"]);
-        let lines: Vec<String> = h
-            .files
-            .iter()
-            .map(|f| format!("{}  {}", f.sha256, f.path))
-            .collect();
-        assert_eq!(h.hash, sha256(lines.join("\n")));
-
-        let mut s = new_state(DESIGN, "".into()).unwrap();
-        freeze_design(&root, &mut s, None).unwrap();
-        let lock = fs::read_to_string(root.join(rel::approved("v1/approval.lock.json"))).unwrap();
-        assert!(lock.starts_with("{\n  \"version\": \"v1\",\n  \"approvedAt\": \""));
-        assert!(!lock.contains("\"note\""), "no note, no field");
-        assert!(!root.join(rel::approved("v1/handoff")).exists());
-        assert_eq!(s[state_key::GATES]["G2"]["hash"], h.hash.as_str());
-        /// The field of an approval record and of a history entry that names the version.
-        const VERSION: &str = "version";
-        assert_eq!(s[state_key::DESIGN][state_key::APPROVED][0][VERSION], "v1");
-        let last = s[state_key::HISTORY].as_array().unwrap().last().unwrap();
-        assert_eq!(last["gate"], "G2");
-        assert_eq!(last[VERSION], "v1");
-
-        fs::write(root.join(rel::approved("v1/extra.txt")), "x").unwrap();
-        fs::remove_file(root.join(rel::approved("v1/b.css"))).unwrap();
-        assert_eq!(
-            verify_snapshot(&root, "v1").unwrap(),
-            ["missing: b.css", "added: extra.txt"]
-        );
-        assert!(verify_snapshot(&root, "v9")
-            .unwrap_err()
-            .message()
-            .starts_with("No approval.lock.json in "));
-        let mut draft = new_state(DESIGN, "".into()).unwrap();
-        assert!(reopen_design(&root, &mut draft, None, None)
-            .unwrap_err()
-            .message()
-            .contains("needs --reason"));
-        const REASON: &str = "why";
-        assert!(reopen_design(&root, &mut draft, Some(REASON.into()), None)
-            .unwrap_err()
-            .message()
-            .contains("nothing to re-open"));
-        s[state_key::PHASE] = VERIFY.into();
+    fn a_reopen_starts_the_next_version_and_is_recorded() {
+        let (root, mut state) = draft("freeze-reopen");
         let log = || crate::workflow::decisions::read_decisions(&root).unwrap();
+        let refused = |state: &mut Value, reason: Option<Value>, says: &str| {
+            let err = reopen_design(&root, state, reason, None).unwrap_err();
+            assert!(err.message().contains(says), "{}", err.message());
+        };
+        const REASON: &str = "why";
+        const NO_REASON: &str = "needs --reason";
+        refused(&mut state, None, NO_REASON);
+        refused(&mut state, Some(REASON.into()), "nothing to re-open");
+        freeze_design(&root, &mut state, None).unwrap();
+        state[state_key::PHASE] = VERIFY.into();
         let before = log().len();
-        assert!(reopen_design(&root, &mut s, None, None).is_err());
+        refused(&mut state, None, NO_REASON);
         assert_eq!(log().len(), before, "a refused reopen records nothing");
-        reopen_design(&root, &mut s, Some(REASON.into()), None).unwrap();
+        reopen_design(&root, &mut state, Some(REASON.into()), None).unwrap();
         let last = log().pop().unwrap();
         assert_eq!(last[decision::TOPIC], topic::REOPEN);
         assert_eq!(
@@ -492,12 +581,53 @@ mod tests {
             format!("Design v1 re-opened - {REASON}")
         );
         assert_eq!(last[decision::VERSION], "v1");
-        assert_eq!(s[state_key::PHASE], CONCEPTS);
-        let last = s[state_key::HISTORY].as_array().unwrap().last().unwrap();
+        assert_eq!(state[state_key::PHASE], CONCEPTS);
+        assert_eq!(state[state_key::GATES]["G2"], Value::Null);
+        let design = &state[state_key::DESIGN];
+        assert_eq!(design[state_key::VERSION], 2);
+        assert_eq!(design[state_key::LOCKED], false);
+        let last = state[state_key::HISTORY]
+            .as_array()
+            .unwrap()
+            .last()
+            .unwrap();
         assert_eq!(
             (last["from"].as_str(), last["to"].as_str()),
             (Some("v1"), Some("v2"))
         );
+        // The next approval says what changed since.
+        fs::write(root.join(rel::DESIGN_DOC), "x").unwrap();
+        fs::remove_file(root.join(rel::PRODUCT_DOC)).unwrap();
+        freeze_design(&root, &mut state, None).unwrap();
+        let lock = read_json(&root.join(rel::APPROVAL_LOCK), None).unwrap();
+        assert_eq!(
+            to_json_compact(&lock[field::CHANGES]),
+            r#"{"since":"v1","added":["docs/DESIGN.md"],"changed":[],"removed":["docs/PRODUCT.md"]}"#
+        );
+    }
+
+    /// Every place that can name a version is asked, and none that is no version name counts.
+    #[test]
+    fn the_highest_number_is_the_one_no_other_design_may_have() {
+        let (root, mut state) = draft("freeze-taken");
+        let p = project_paths(&root);
+        assert_eq!(highest_taken(&p, &state).unwrap(), 0);
+        fs::create_dir_all(p.approved.join("v2")).unwrap();
+        fs::create_dir_all(p.approved.join("v9-notes")).unwrap();
+        assert_eq!(highest_taken(&p, &state).unwrap(), 2);
+        state[state_key::DESIGN][state_key::APPROVED] =
+            json!([{ (state_key::VERSION): "v3" }, { (state_key::VERSION): 7 }]);
+        assert_eq!(highest_taken(&p, &state).unwrap(), 3);
+        fs::write(
+            root.join(rel::APPROVAL_LOCK),
+            json!({ (field::VERSION): "v4", (field::HASH): "h", (field::FILES): [] }).to_string(),
+        )
+        .unwrap();
+        assert_eq!(highest_taken(&p, &state).unwrap(), 4);
+        // None of the locks is this design: it gets the next number.
+        let frozen = freeze_design(&root, &mut state, None).unwrap();
+        assert_eq!(frozen.version, "v5");
+        assert!(frozen.said.unwrap().contains("v4 is taken"));
     }
 
     /// Moved from cli/tools (doctor's copy of verifySnapshot).

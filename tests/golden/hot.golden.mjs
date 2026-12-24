@@ -14,6 +14,7 @@ import {
   run as runBinary,
   runWith,
   git,
+  copyDesign,
   assertSame,
   skipReason,
   nativeBinary,
@@ -22,7 +23,6 @@ import {
   NOW,
   MINIMAL_STATE,
   STATE_0_6,
-  REPO,
 } from './harness.mjs';
 
 const test = suite('hot');
@@ -589,7 +589,7 @@ describe('hot: workflow commands', { skip: skipReason() }, () => {
     const frozen = (over) => ({
       setup: (root) => {
         write(root, '.dfw/state.json', st({ phase: 'concepts' }));
-        helper(['hot', 'freeze', root, 'v1']);
+        copyDesign(root, 'v1');
         const s = JSON.parse(fs.readFileSync(path.join(root, '.dfw/state.json'), 'utf8'));
         write(root, '.dfw/state.json', { ...s, ...over(s) });
       },
@@ -772,13 +772,13 @@ describe('hot: workflow commands', { skip: skipReason() }, () => {
   });
 
   test('verify-snapshot: the design is as approved, changed, a draft, never approved', () => {
-    /** A project frozen as v1 by the binary (`__debug hot freeze`, the freeze of "dfw approve G2"). */
+    /** A project approved as v1 as 0.6 did it. */
     const frozen =
       (after = () => {}) =>
       (root) => {
         write(root, 'DESIGN.md', '# Design\n');
         write(root, '.dfw/state.json', st({ phase: 'concepts' }));
-        helper(['hot', 'freeze', root, 'v1']);
+        copyDesign(root, 'v1');
         after(root);
       };
     const design = (root, rel) => path.join(root, 'design', rel);
@@ -1855,43 +1855,6 @@ describe('hot: freeze and stack detection (the modules, called directly)', { ski
   }
   const env = { ...process.env, DFW_NOW: NOW, DFW_HOME: path.join(os.tmpdir(), 'dfw-golden-no-home') };
   const native = (what, args) => (root) => spawnSync(nativeBinary(), ['__debug', 'hot', what, root, ...args], { env, encoding: 'utf8' });
-
-  test('freezeDesign: same snapshot, lock file, state and decision log', () => {
-    const project =
-      (state, extra = () => {}) =>
-      (root) => {
-        fs.cpSync(path.join(REPO, 'tests', 'fixtures', 'penpot', 'project'), root, { recursive: true });
-        write(root, '.dfw/state.json', state);
-        write(root, 'PRODUCT.md', '# Product\n');
-        write(root, 'DESIGN.md', '# Design tiếng Việt\n');
-        write(root, 'design/handoff/v0.md', 'not part of a snapshot');
-        write(root, 'design/approved/v0/old.html', 'an older snapshot');
-        extra(root);
-      };
-    for (const [setup, args] of [
-      [project(st({ phase: 'concepts' })), ['First version']],
-      [project(st({ phase: 'concepts' })), []],
-      [
-        project(
-          st({
-            phase: 'concepts',
-            design: { version: 3, status: 'draft', locked: false, approved: [{ version: 'v2', hash: 'x', at: NOW }] },
-          }),
-        ),
-        ['Third'],
-      ],
-      [project(FROZEN), ['again']],
-      [project(st(), (root) => fs.rmSync(path.join(root, 'design', 'design.json'))), ['x']],
-      [project(st(), (root) => write(root, 'design/approved/v1/left.html', 'x')), ['x']],
-    ]) {
-      const b = onCopy(setup, native('freeze', args));
-      assert.deepEqual(b, expected(b));
-    }
-    const ok = onCopy(project(st({ phase: 'concepts' })), native('freeze', ['First version']));
-    assert.equal(ok.code, 0);
-    assert.ok('design/approved/v1/approval.lock.json' in ok.files && 'design/approved/v1/docs/PRODUCT.md' in ok.files);
-    assert.ok(!('design/approved/v1/handoff/v0.md' in ok.files) && !('design/approved/v1/approved/v0/old.html' in ok.files));
-  });
 
   // Studio, hooks and commands are separate processes that write one project at once. Four
   // binary writers (the reference also ran two of its own) add 30 comments each.

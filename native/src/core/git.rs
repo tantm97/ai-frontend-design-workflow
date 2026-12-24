@@ -449,7 +449,7 @@ impl Names {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
     use crate::core::fixture::{HTML_FILE, HTML_FILE_B};
     use crate::core::test_dir::TestDir;
@@ -480,7 +480,7 @@ mod tests {
     }
 
     /// A project in a repository of its own, nothing in it yet.
-    fn repository(label: &str) -> TestDir {
+    pub fn repository(label: &str) -> TestDir {
         let root = test_dir(label);
         user(&root, &["init", "-q"]);
         root

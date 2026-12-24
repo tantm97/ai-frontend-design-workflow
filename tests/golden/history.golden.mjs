@@ -5,7 +5,20 @@ import { describe } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { run, runWith, assertSame, skipReason, nativeBinary, suite, git, commitAll, lockDesign, MINIMAL_STATE } from './harness.mjs';
+import {
+  run,
+  runWith,
+  assertSame,
+  skipReason,
+  nativeBinary,
+  suite,
+  git,
+  commitAll,
+  lockDesign,
+  dfw,
+  MINIMAL_STATE,
+  NOW,
+} from './harness.mjs';
 
 const test = suite('history');
 
@@ -24,6 +37,7 @@ const write = (root, rel, data) => {
 const PAGE = 'design/screens/items/a.html';
 const LOCK = 'design/approval.lock.json';
 const edit = (root) => fs.appendFileSync(path.join(root, PAGE), '<!-- edited -->\n');
+const GATE = { approvedAt: NOW, note: 'ok' };
 const REOPEN = ['reopen', '--reason', 'x'];
 const LOST = [...REOPEN, '--accept-lost'];
 const state = { ...MINIMAL_STATE, phase: 'done' };
@@ -272,5 +286,123 @@ describe('history: reopen', { skip: skipReason() }, () => {
     refused(approved(commitAll), { says: /git was not found on PATH, so it is not known/, why: 'no-git', ...noGit });
     refused(approved(), { says: /no git repository.*git init/s, why: 'no-git' });
     refused(approved(edit), { says: /no git repository/, flag: true, why: 'no-git' });
+  });
+});
+
+describe('history: approve', { skip: skipReason() }, () => {
+  const APPROVE = ['approve', 'G2', '--note', 'ok', '--accept-findings', '--accept-unverified'];
+  const draft = { ...MINIMAL_STATE, phase: 'concepts', gates: { ...MINIMAL_STATE.gates, G1: GATE, DS: GATE } };
+  const approve = (root) => dfw(root, ...APPROVE);
+  const reopen = (root) => dfw(root, 'reopen', '--reason', 'more');
+  const read = (root, rel) => fs.readFileSync(path.join(root, rel), 'utf8');
+  /** `step`, with `.dfw/state.json` afterwards as it was before: a stop between the lock and the state, or an old file that came back. */
+  const unrecorded = (step) => (root) => {
+    const before = read(root, '.dfw/state.json');
+    step(root);
+    write(root, '.dfw/state.json', before);
+  };
+  /** The setup steps of a repository with everything committed, then `dfw approve G2`: its version and changes. */
+  const approves = (steps, version, check = () => {}) => {
+    const setup = (root) => {
+      commitAll(root);
+      for (const step of steps) step(root);
+    };
+    const r = same(APPROVE, { state: draft, setup });
+    assert.equal(r.code, 0, r.stderr);
+    const s = JSON.parse(r.files['.dfw/state.json']);
+    assert.deepEqual([s.design.version, s.design.status, s.design.locked], [Number(version.slice(1)), 'approved', true]);
+    assert.equal(s.design.approved.at(-1).version, version);
+    assert.equal(new Set(s.design.approved.map((a) => a.version + a.hash)).size, s.design.approved.length);
+    assert.ok(!Object.keys(r.files).some((f) => f.startsWith('design/approved/')), 'no copy');
+    check(r, s);
+    return r;
+  };
+  const lockOf = (r) => JSON.parse(r.files[LOCK]);
+
+  test('three approvals leave one lock and no copy, and the lock names what changed', () => {
+    approves([], 'v1', (r) => {
+      assert.deepEqual(lockOf(r).changes, { since: null });
+      assert.match(r.stdout, /Commit it: git add design \.dfw && git commit/);
+    });
+    const next = [approve, commitAll, reopen, edit];
+    approves([...next, ...next], 'v3', (r) =>
+      assert.deepEqual(lockOf(r).changes, { since: 'v2', added: [], changed: ['screens/items/a.html'], removed: [] }),
+    );
+  });
+
+  test('a stop between the lock and the state: the same design is recorded, another one gets the next number', () => {
+    for (const steps of [[], [commitAll]]) {
+      approves([unrecorded(approve), ...steps], 'v1', (r) => {
+        assert.ok(!(LOCK in r.files), 'the lock is not written again');
+        assert.match(r.stdout, /was made before and not recorded/);
+        assert.equal(r.stdout.includes('Commit it'), steps.length === 0);
+      });
+      approves([unrecorded(approve), ...steps, edit], 'v2', (r, s) => {
+        assert.match(r.stdout, /v1 is taken by another design, so this one is v2/);
+        assert.deepEqual(
+          s.history.filter((e) => e.event === 'renumber').map((e) => [e.from, e.to]),
+          [['v1', 'v2']],
+        );
+      });
+    }
+  });
+
+  test('an older state came back', () => {
+    const later = unrecorded((root) => [approve, commitAll, reopen, edit, approve, commitAll].forEach((step) => step(root)));
+    approves([later], 'v2');
+    approves([later, edit], 'v3');
+  });
+
+  test('the state of one side of a merge and the lock of the other', () => {
+    /** Both sides approved their own v1; the merge keeps the state of main and `lock` of feature. */
+    const merged =
+      (lock = (root) => git(root, 'checkout', '-q', 'feature', '--', LOCK)) =>
+      (root) => {
+        git(root, 'checkout', '-q', '-b', 'feature');
+        edit(root);
+        approve(root);
+        commitAll(root);
+        git(root, 'checkout', '-q', 'main');
+        approve(root);
+        commitAll(root);
+        git(root, 'merge', '-q', '--no-commit', '-s', 'ours', 'feature');
+        lock(root);
+        commitAll(root);
+      };
+    const check = (setup, says) => {
+      const r = same(['verify-snapshot'], { state: draft, setup: (root) => (commitAll(root), setup(root)) });
+      assert.equal(r.code, 2);
+      assert.match(r.stdout, says);
+      assert.match(r.stdout, /dfw reopen/);
+    };
+    check(merged(), /the lock is of another design/);
+    approves([merged(), reopen], 'v2');
+    const markers = (root) => write(root, LOCK, `<<<<<<< HEAD\n${read(root, LOCK)}=======\n>>>>>>> feature\n`);
+    check(merged(markers), /cannot be read/);
+    approves([merged(markers), reopen], 'v2', (r) => assert.deepEqual(lockOf(r).changes, { since: 'v1' }));
+    // A state with markers stops every command.
+    const broken = same(['status'], {
+      setup: (root) => write(root, '.dfw/state.json', '<<<<<<< HEAD\n{}\n=======\n{}\n>>>>>>> feature\n'),
+    });
+    assert.equal(broken.code, 1);
+    assert.match(broken.stderr, /git checkout --ours \.dfw\/state\.json.*--theirs/);
+    assert.deepEqual(broken.files, {});
+  });
+
+  test('names git spells in its own way: approved, committed and opened again', { skip: process.platform !== 'darwin' }, () => {
+    const setup = (root) => {
+      write(root, 'design/assets/Logo.svg', '<svg/>');
+      commitAll(root);
+      fs.renameSync(path.join(root, 'design/assets/Logo.svg'), path.join(root, 'design/assets/logo.svg'));
+      write(root, 'design/assets/A\u0309nh 1.svg', '<svg/>');
+      approve(root);
+      const { files } = JSON.parse(read(root, LOCK));
+      const names = files.map((f) => f.path).filter((f) => f.startsWith('assets/'));
+      assert.deepEqual(names, ['assets/Logo.svg', 'assets/\u1ea2nh 1.svg']);
+      dfw(root, 'verify-snapshot');
+      commitAll(root);
+    };
+    const r = runWith(nativeBinary(), [], REOPEN, { state: draft, setup });
+    assert.equal(r.code, 0, r.stderr);
   });
 });

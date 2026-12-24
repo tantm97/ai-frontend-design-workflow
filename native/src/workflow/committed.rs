@@ -11,7 +11,7 @@ use super::lock::{
     approved_differences, fits, hash_of, lock_of, locked_doc, short_hash, snapshot_dir,
     verify_snapshot, Found, Lock, LockedFile, ROOT_DOCS,
 };
-use super::state::field as state_key;
+use super::state::{current_approval, field as state_key};
 use crate::core::error::DfwError;
 use crate::core::git::{Commits, Git, GitError, TreeFile};
 use crate::core::js;
@@ -376,6 +376,22 @@ fn places_of(path: &str) -> Vec<String> {
         .into_iter()
         .chain([rel::design(path)])
         .collect()
+}
+
+/// What the user has to do so that the approved design can be opened again; `None` when a commit
+/// holds it already.
+pub fn commit_reminder(root: &Path, state: &Value) -> Result<Option<String>, DfwError> {
+    let Some(appr) = current_approval(state)? else {
+        return Ok(None);
+    };
+    if standing(root, state, &appr)? == Standing::Held {
+        return Ok(None);
+    }
+    let git = Git::open(root).ok();
+    Ok(Some(format!(
+        "Commit it: {}. \"dfw reopen\" works only when a commit holds the approved version.",
+        commit_command(root, git.as_ref())
+    )))
 }
 
 /// The first files of a list, one per line, and how many more there are.

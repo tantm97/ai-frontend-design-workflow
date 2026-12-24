@@ -576,12 +576,7 @@ fn walk(abs: &Path, rel: &str, exclude: &[&str], out: &mut Vec<String>) -> Resul
 /// Copies the files [`list_files`] returns, with their mode, for a test's folder.
 #[cfg(test)]
 pub fn copy_dir(src: &Path, dest: &Path, exclude: &[&str]) -> Result<(), DfwError> {
-    copy_files(src, dest, &list_files(src, exclude)?)
-}
-
-/// Copies the files `rels` of the folder `src` into `dest`, with their mode.
-pub fn copy_files(src: &Path, dest: &Path, rels: &[String]) -> Result<(), DfwError> {
-    for rel in rels {
+    for rel in &list_files(src, exclude)? {
         let to = dest.join(rel);
         if let Some(dir) = to.parent() {
             fs::create_dir_all(dir)?;

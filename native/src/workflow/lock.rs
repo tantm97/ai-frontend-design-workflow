@@ -13,9 +13,11 @@ use crate::core::js;
 use crate::core::paths::{canonicalize, file, is_content, project_paths, rel, ProjectPaths};
 use crate::core::util::{design_files, list_files, read_json, sha256};
 
-/// The keys of a snapshot's lock file (`design/approved/v<N>/approval.lock.json`):
-/// `{ version, approvedAt, hash, note?, files: [{ path, sha256 }] }`.
+/// The keys of the lock of an approved version (`design/approval.lock.json`; its shape is
+/// `core/schemas/approval-lock.schema.json`). The one dfw wrote into a copy before 0.7.0 has no
+/// `schema`, `blob` and `changes`.
 pub mod field {
+    pub const SCHEMA: &str = "schema";
     /// The snapshot name (`v1`).
     pub const VERSION: &str = "version";
     pub const APPROVED_AT: &str = "approvedAt";
@@ -30,7 +32,17 @@ pub mod field {
     pub const SHA256: &str = "sha256";
     /// The id git gives the file.
     pub const BLOB: &str = "blob";
+    /// What is different from the version approved before.
+    pub const CHANGES: &str = "changes";
+    /// That version; `null` for the first approval.
+    pub const SINCE: &str = "since";
+    pub const ADDED: &str = "added";
+    pub const CHANGED: &str = "changed";
+    pub const REMOVED: &str = "removed";
 }
+
+/// The number of the lock's form.
+pub const SCHEMA: u64 = 1;
 
 /// Canonical product/design documents live at the project root because Impeccable and Hallmark
 /// read them there; they are frozen with the design.
@@ -52,6 +64,8 @@ pub struct Lock {
     pub version: String,
     pub hash: String,
     pub files: Vec<LockedFile>,
+    pub approved_at: Option<String>,
+    pub note: Option<Value>,
 }
 
 impl Lock {
@@ -78,6 +92,8 @@ impl Lock {
             version: text(lock, field::VERSION)?,
             hash: text(lock, field::HASH)?,
             files: files?,
+            approved_at: text(lock, field::APPROVED_AT),
+            note: lock.get(field::NOTE).cloned(),
         })
     }
 }
@@ -90,7 +106,7 @@ pub fn snapshot_dir(p: &ProjectPaths, version: &str) -> Result<PathBuf, DfwError
 }
 
 /// The version names a folder: only the form `freezeDesign` writes (v1, v2, ...).
-fn check_snapshot_name(version: &str) -> Result<(), DfwError> {
+pub fn check_snapshot_name(version: &str) -> Result<(), DfwError> {
     let digits = version.strip_prefix('v').unwrap_or_default();
     if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
         return Err(DfwError::new(format!(
@@ -176,6 +192,27 @@ fn lock_at(path: &Path) -> Result<Found, DfwError> {
         {
             Some(lock) => Found::Lock(lock),
             None => Found::Unreadable,
+        },
+    )
+}
+
+/// The lock beside the design, of whatever version; `None` when there is none dfw can read.
+pub fn own_lock(p: &ProjectPaths) -> Result<Option<Lock>, DfwError> {
+    Ok(match lock_at(&p.design.join(file::APPROVAL_LOCK))? {
+        Found::Lock(lock) => Some(lock),
+        _ => None,
+    })
+}
+
+/// The lock that names `version`: the one beside the design, else the one in a copy of 0.6.
+pub fn lock_named(p: &ProjectPaths, version: &str) -> Result<Option<Lock>, DfwError> {
+    if let Some(lock) = own_lock(p)?.filter(|lock| lock.version == version) {
+        return Ok(Some(lock));
+    }
+    Ok(
+        match lock_at(&snapshot_dir(p, version)?.join(file::APPROVAL_LOCK))? {
+            Found::Lock(lock) if lock.version == version => Some(lock),
+            _ => None,
         },
     )
 }
@@ -364,6 +401,15 @@ fn with_lf(bytes: &[u8]) -> Vec<u8> {
     out
 }
 
+/// The hash a new lock gives a file: of what the user approved, whatever line ends this machine has.
+pub fn content_hash(bytes: &[u8]) -> String {
+    if is_text(bytes) {
+        sha256(with_lf(bytes))
+    } else {
+        sha256(bytes)
+    }
+}
+
 /// Whether a lock's hash is the one of `bytes`: as they are, or for a text file with LF or with CRLF
 /// line ends (another machine may check it out with the others, and 0.6 hashed the bytes it had).
 pub fn fits(bytes: &[u8], hash: &str) -> bool {
@@ -420,6 +466,8 @@ mod tests {
             version: version.to_string(),
             hash: hash_of(files),
             files: files.to_vec(),
+            approved_at: None,
+            note: None,
         }
     }
 

@@ -1751,7 +1751,7 @@ fn gate_state_fields() -> Vec<String> {
         .map(|n| n.trim().to_string())
         .filter(|n| !n.is_empty())
         .collect::<Vec<_>>();
-    let mut allowed: Vec<String> = names
+    names
         .iter()
         .map(|n| {
             field_of
@@ -1759,14 +1759,11 @@ fn gate_state_fields() -> Vec<String> {
                 .unwrap_or_else(|| panic!("rel::{n} of GATE_STATE has no ProjectPaths field"))
                 .clone()
         })
-        .collect();
-    // Frozen snapshots: immutable too, written only by the freeze.
-    allowed.push(field_of["APPROVED"].clone());
-    allowed
+        .collect()
 }
 
-/// The writers of gate state write only the files of `rel::GATE_STATE` (and the frozen
-/// snapshots of `design/approved`): every write in them names a `ProjectPaths` field whose rel
+/// The writers of gate state write only the files of `rel::GATE_STATE` (and the lock of the
+/// approved design): every write in them names a `ProjectPaths` field whose rel
 /// is in that list, or a local built from one (`design-files.md` D11, §0 row 32). The default
 /// `gate.immutable` is built from the same list, so a new gate file a writer writes must join it.
 #[test]
@@ -1792,7 +1789,6 @@ fn gate_state_writers_write_only_gate_state() {
         ("write_atomic", 0),
         ("fs::write", 0),
         ("fs::copy", 1),
-        ("copy_dir", 1),
         ("create_dir_all", 0),
         ("fs::rename", 1),
         ("remove_file", 0),
@@ -1814,9 +1810,9 @@ fn gate_state_writers_write_only_gate_state() {
     let mut writes = 0;
     for rel in writers {
         let text = product_text(rel);
-        // `lock::snapshot_dir` is the one join of `approved/` (snapshot_folders_are_joined_...).
+        // The lock is in `rel::DESIGN_RECORDS`, immutable like the gate files.
         let names_allowed = |expr: &str| {
-            expr.contains("snapshot_dir(")
+            expr.contains("file::APPROVAL_LOCK")
                 || field
                     .captures_iter(expr)
                     .any(|c| allowed.contains(&c[1].to_string()))

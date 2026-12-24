@@ -228,9 +228,7 @@ fn masked(r: &Ran) -> (Option<i32>, String) {
 
 /// The design was frozen: G2 recorded.
 fn frozen(case: &Path) -> bool {
-    fs::read_dir(project(case).join(rel::APPROVED))
-        .map(|mut d| d.next().is_some())
-        .unwrap_or(false)
+    project(case).join(rel::APPROVAL_LOCK).exists()
 }
 
 /// Values the three commands do not read (or read only to fall back to the default, as Node

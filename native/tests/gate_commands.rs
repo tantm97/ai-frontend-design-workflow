@@ -25,6 +25,8 @@ use word::{command, flag, hook_name};
 
 #[path = "support/home.rs"]
 mod home;
+#[path = "support/repo.rs"]
+mod repo;
 
 const DFW: &str = env!(r#"CARGO_BIN_EXE_dfw"#);
 const NOTE: &str = r#"ok"#;
@@ -177,9 +179,17 @@ fn a_gate_command_records_how_it_ran() {
     assert!(ran.stdout.contains(r#"G1 approved"#), "{}", ran.stdout);
     assert_eq!(by(), "agent");
     fs::write(web.join(rel::MANIFEST), "{}").unwrap();
-    run(&[word::command::DEBUG, r#"hot"#, r#"freeze"#, ".", NOTE]);
+    repo::init(&web);
+    run(&[
+        command::APPROVE,
+        "G2",
+        flag::NOTE,
+        NOTE,
+        flag::ACCEPT_FINDINGS,
+        flag::ACCEPT_UNVERIFIED,
+    ]);
     let frozen = last_decision(&web);
-    assert_eq!(frozen[r#"topic"#], r#"gate:G2"#);
+    assert_eq!(frozen[r#"topic"#], r#"gate:G2:accepted-unverified"#);
     assert_eq!(frozen[r#"by"#], r#"cli"#);
 }
 

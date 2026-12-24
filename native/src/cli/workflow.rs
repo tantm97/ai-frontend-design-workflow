@@ -36,14 +36,15 @@ use crate::review::inbox::{is_listening, WAIT_COMMAND};
 use crate::review::status::{self, field as comment, Status};
 use crate::tools::check::{format_report, run_checks, CheckOptions};
 use crate::tools::handoff::{handoff_state, Handoff};
+use crate::workflow::committed::commit_reminder;
 use crate::workflow::decisions::{
     decide, format_decisions, read_decisions, record_change, record_override, topic, Accepted,
     Change, Override, Place, MAX_FINDINGS,
 };
-use crate::workflow::freeze::{freeze_design, reopen_approved, require_git_takes_design};
+use crate::workflow::freeze::{freeze_design, reopen_approved, require_git_takes_design, Frozen};
 use crate::workflow::gate_command::accepts_loss;
 use crate::workflow::lang::{language_status, set_language};
-use crate::workflow::lock::{approved_differences, verify_snapshot};
+use crate::workflow::lock::{approved_differences, short_hash, verify_snapshot};
 use crate::workflow::names::word_kind;
 use crate::workflow::server::field as record;
 use crate::workflow::stack::{detect_stack, framework_name};
@@ -51,7 +52,7 @@ use crate::workflow::state::{
     approve_gate, approved_versions, arg_raw, arg_truthy, current_approval, field, gate,
     gate_title, load_state, mode_name, new_state, push_history, refuse_removed,
     require_checked_state, require_state, save_state, set_field, set_mode, set_phase,
-    state_field_error, summarize, type_error,
+    state_field_error, summarize,
 };
 
 /// The commands of this group.
@@ -512,13 +513,11 @@ fn approve_g2(root: &Path, a: &Args, state: &mut Value, note: Value) -> Result<i
     if !open.is_empty() && !a.truthy(Override::OpenComments.flag()) {
         return Err(DfwError::new(format!("G2 blocked: {} review comment(s) are not resolved or dismissed ({}). Resolve them with the user, or pass --accept-open-comments if the user says so (it is recorded).", open.len(), open.join(", "))));
     }
-    freeze_design(root, state, Some(note.clone()))?;
-    let last = approved_versions(state)
-        .and_then(Value::as_array)
-        .and_then(|list| list.last())
-        .ok_or_else(|| type_error("version"))?;
-    let hash = js::to_string(last.get(field::HASH));
-    let version = js::to_string(last.get(field::VERSION));
+    let Frozen {
+        version,
+        hash,
+        said,
+    } = freeze_design(root, state, Some(note.clone()))?;
     // Recorded only once the design is frozen: a refusal after the checks records nothing.
     let unverified: Vec<Value> = report
         .unverified
@@ -550,9 +549,11 @@ fn approve_g2(root: &Path, a: &Args, state: &mut Value, note: Value) -> Result<i
     )?;
     let mut lines = vec![format!(
         "Design frozen as {version} (sha256 {}).",
-        js::slice16(&hash, 0, 12)
+        short_hash(&hash)
     )];
+    lines.extend(said);
     lines.extend(not_verified.iter().map(|l| l.to_string()));
+    lines.extend(commit_reminder(root, state)?);
     lines.push(summarize(Some(state))?);
     out(&lines.join("\n"));
     Ok(0)
@@ -771,8 +772,7 @@ fn verify_snapshot_cmd(ctx: &Ctx) -> Result<i32, DfwError> {
 /// `__debug hot <what> ...`: what the modules without a native command of their own compute,
 /// for the golden tests and the tests that need several processes.
 /// - `add-comments <root> <tag> <count>`: `addComment(root, { comment: tag + i })` in a loop;
-/// - `stack-detect <root>`: `JSON.stringify(detectStack(root))`;
-/// - `freeze <root> [note]`: `freezeDesign(root, loadState(root), { note })`, prints the state.
+/// - `stack-detect <root>`: `JSON.stringify(detectStack(root))`.
 pub(super) fn debug_hot(ctx: &Ctx) -> Result<i32, DfwError> {
     let a = &ctx.args;
     let root = PathBuf::from(a.pos(3).unwrap_or_default());
@@ -789,14 +789,8 @@ pub(super) fn debug_hot(ctx: &Ctx) -> Result<i32, DfwError> {
             out(&to_json_compact(&detect_stack(&root)?));
             Ok(0)
         }
-        Some("freeze") => {
-            let mut state = require_state(&root)?;
-            freeze_design(&root, &mut state, a.pos(4).map(Value::from))?;
-            out(&to_json_compact(&state));
-            Ok(0)
-        }
         other => Err(DfwError::new(format!(
-            "Unknown __debug hot subcommand \"{}\". Known: add-comments, stack-detect, freeze",
+            "Unknown __debug hot subcommand \"{}\". Known: add-comments, stack-detect",
             other.unwrap_or_default()
         ))),
     }

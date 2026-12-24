@@ -4,6 +4,7 @@
 //! lacks a field or holds one of the wrong type is an error that names the field
 //! ([`state_field_error`]): a command exits with 1, a hook fails open.
 
+use std::fs;
 use std::path::Path;
 
 use serde_json::{json, Map, Value};
@@ -131,13 +132,6 @@ pub fn arg_truthy(args: &Args, key: &str) -> Option<Value> {
     arg_raw(args, key).filter(|v| js::truthy(v))
 }
 
-/// The `TypeError` JavaScript throws when a property is read from `undefined`.
-pub fn type_error(property: &str) -> DfwError {
-    DfwError::internal(format!(
-        "Cannot read properties of undefined (reading '{property}')"
-    ))
-}
-
 /// A field of `.dfw/state.json` that is missing or not of the `kind` the workflow needs ("an
 /// object", "a list"): the user's file to fix.
 pub fn state_field_error(field: &str, kind: &str) -> DfwError {
@@ -197,7 +191,7 @@ pub fn set_field(state: &mut Value, key: &str, value: Option<Value>) -> Result<(
 /// workflow. Reading converts ([`upgrade`]) and never writes: the next command that saves the
 /// state writes the new shape.
 pub fn load_state(root: &Path) -> Result<Option<Value>, DfwError> {
-    let state = read_json(&project_paths(root).state, Some(Value::Null))?;
+    let state = read_state(root)?;
     Some(state)
         .filter(|v| js::truthy(v))
         .map(upgrade)
@@ -214,7 +208,7 @@ pub struct GateState {
 
 /// [`load_state`] for the write gate: a state of a later dfw is given as it is, with its refusal.
 pub fn load_gate_state(root: &Path) -> Result<Option<GateState>, DfwError> {
-    let raw = read_json(&project_paths(root).state, Some(Value::Null))?;
+    let raw = read_state(root)?;
     if !js::truthy(&raw) {
         return Ok(None);
     }
@@ -228,6 +222,23 @@ pub fn load_gate_state(root: &Path) -> Result<Option<GateState>, DfwError> {
             later: None,
         },
     }))
+}
+
+/// The state file as it is. One with the conflict markers of a merge is named as such.
+fn read_state(root: &Path) -> Result<Value, DfwError> {
+    let path = project_paths(root).state;
+    read_json(&path, Some(Value::Null)).map_err(|err| {
+        let merged = fs::read_to_string(&path).is_ok_and(|text| {
+            text.lines().any(|line| line.starts_with("<<<<<<< "))
+        });
+        if !merged {
+            return err;
+        }
+        DfwError::new(format!(
+            "{0} has the conflict markers of a merge. Take one side whole: \"git checkout --ours {0}\" (this branch) or \"git checkout --theirs {0}\" (the merged one), then run the command again.",
+            rel::STATE
+        ))
+    })
 }
 
 /// The refusal of a state with a schema later than [`SCHEMA`].
