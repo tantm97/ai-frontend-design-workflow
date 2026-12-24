@@ -14,7 +14,7 @@ import http from 'node:http';
 import net from 'node:net';
 import zlib from 'node:zlib';
 import { spawn, spawnSync } from 'node:child_process';
-import { nativeBinary, skipReason, REPO, GOLDEN, NOW, MINIMAL_STATE, suite, expected } from './harness.mjs';
+import { nativeBinary, skipReason, REPO, GOLDEN, NOW, MINIMAL_STATE, STATE_0_6, suite, expected } from './harness.mjs';
 
 const test = suite('studio');
 const FIX = path.join(REPO, 'tests', 'fixtures', 'penpot');
@@ -516,7 +516,7 @@ async function fakeApp() {
 async function startProxy(tmp, name, target) {
   const root = path.join(tmp, name, 'project');
   fs.mkdirSync(root, { recursive: true });
-  write(root, '.dfw/state.json', `${JSON.stringify(MINIMAL_STATE, null, 2)}\n`);
+  write(root, '.dfw/state.json', `${JSON.stringify(STATE_0_6, null, 2)}\n`);
   write(root, '.dfw/reviews/rv_1.json', { schema: 1, id: 'rv_1', startedAt: NOW, designVersion: 'v1', comments: [] });
   const port = await freePort();
   const env = { ...process.env, DFW_HOME: path.join(tmp, name, 'home'), DFW_NOW: NOW, DFW_PLUGIN_ROOT: path.join(REPO, 'core') };

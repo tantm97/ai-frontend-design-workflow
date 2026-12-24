@@ -430,7 +430,7 @@ mod tests {
 
     fn project(label: &str) -> crate::core::test_dir::TestDir {
         let root = test_dir(label);
-        save_state(&root, &mut new_state("new-product", "".into()).unwrap()).unwrap();
+        save_state(&root, &mut new_state("design", "".into()).unwrap()).unwrap();
         root
     }
 

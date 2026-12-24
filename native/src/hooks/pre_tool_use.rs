@@ -420,7 +420,9 @@ mod tests {
         mode: Option<&str>,
     ) -> (crate::core::test_dir::TestDir, HookInput) {
         let root = test_dir(label);
-        let mut state = crate::workflow::state::new_state("new-product", "".into()).unwrap();
+        let mut state =
+            crate::workflow::state::new_state(crate::workflow::names::mode::DESIGN, "".into())
+                .unwrap();
         crate::workflow::state::save_state(&root, &mut state).unwrap();
         let mut input = shell_call(&root, Some(json!(command)));
         if let Some(mode) = mode {
@@ -497,7 +499,9 @@ mod tests {
     fn a_shell_write_of_a_locked_design_is_denied() {
         let root = test_dir("shell-hook");
         fs::create_dir_all(root.join(rel::DFW)).unwrap();
-        let mut state = crate::workflow::state::new_state("new-product", "".into()).unwrap();
+        let mut state =
+            crate::workflow::state::new_state(crate::workflow::names::mode::DESIGN, "".into())
+                .unwrap();
         state["design"]["locked"] = true.into();
         fs::write(
             root.join(rel::join(rel::DFW, file::STATE)),

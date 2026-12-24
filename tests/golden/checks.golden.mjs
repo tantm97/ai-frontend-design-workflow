@@ -17,7 +17,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { assertSame, expected, nativeBinary, runWith, skipReason, suite, REPO, NOW, MINIMAL_STATE } from './harness.mjs';
+import { assertSame, expected, nativeBinary, runWith, skipReason, suite, REPO, NOW, MINIMAL_STATE, STATE_0_6 } from './harness.mjs';
 
 const test = suite('checks');
 const CORE = path.join(REPO, 'core');
@@ -173,7 +173,7 @@ const ONLY_NESTED = 'design/screens/only/a.html';
 /** A second project inside the copy: `--root nested` makes targets relative to the working directory differ from project-relative ones. */
 const nested = (root) => {
   fs.cpSync(path.join(root, 'design'), path.join(root, 'nested', 'design'), { recursive: true });
-  write(root, 'nested/.dfw/state.json', MINIMAL_STATE);
+  write(root, 'nested/.dfw/state.json', STATE_0_6);
   write(root, `nested/${SCREEN}`, BAD_SCREEN);
   write(root, `nested/${ONLY_NESTED}`, BAD_SCREEN);
 };

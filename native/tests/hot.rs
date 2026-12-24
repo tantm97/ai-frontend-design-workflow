@@ -313,7 +313,7 @@ fn presence_written_only_for_an_edit_the_gate_allows() {
     fs::create_dir_all(root.join(rel::REVIEWS)).unwrap();
     fs::write(
         root.join(rel::STATE),
-        json!({ "mode": "new-product", "phase": "concepts", "active": true, "design": { "version": 1, "status": "draft", "locked": false, "approved": [] }, "gates": {} }).to_string(),
+        json!({ "mode": names::mode::DESIGN, "phase": "concepts", "active": true, "design": { "version": 1, "status": "draft", "locked": false, "approved": [] }, "gates": {} }).to_string(),
     )
     .unwrap();
     let file = root.join(rel::screen(DEMO_PAGE));
@@ -433,7 +433,7 @@ const ENGINE_NOT_VERIFIED: [&str; 2] = [
 
 /// cli: init, gates, approve G2 blocked by MUST findings (tests/unit/dfw.test.mjs)
 ///
-/// The native commands (phase, approve G1/G3, status, decisions) run between the ones still
+/// The native commands (phase, approve G1, status, decisions) run between the ones still
 /// forwarded to Node (init of an empty folder, system, approve DS/G2, stack, handoff), on the
 /// same state file.
 #[test]
@@ -542,23 +542,47 @@ fn cli_init_gates_approve_g2_blocked_by_must_findings() {
             && frozen.contains("; axe (axe-core not downloaded"),
         "{frozen}"
     );
-    fails(&[command::PHASE, names::phase::IMPLEMENT], "G3");
     ok(&[
         command::STACK,
         sub::SET,
         flag::JSON,
         r#"{"framework":{"name":"Vue"}}"#,
     ]);
-    ok(&[command::APPROVE, "G3", flag::NOTE, "Vue 3 + plain CSS"]);
-    ok(&[command::PHASE, names::phase::IMPLEMENT]);
-    assert!(ok(&[command::STATUS]).contains("phase=implement"));
+    ok(&[command::PHASE, names::phase::DONE]);
+    let status = ok(&[command::STATUS]);
+    assert!(status.contains("phase=done") && status.contains("stack: Vue"));
     assert!(ok(&[command::HANDOFF]).contains(&rel::join(rel::HANDOFF, HANDOFF_NOTE)));
     let decisions = ok(&[command::DECISIONS]);
     assert!(decisions.contains("gate:G1"));
-    assert!(decisions.contains("gate:G3"));
     assert!(decisions.contains("gate:G2:accepted-unverified"));
     // The snapshot the Node side froze is intact for the native check.
     assert_eq!(ok(&[command::VERIFY_SNAPSHOT]), "Snapshot v1 intact.\n");
+}
+
+/// The coding is not dfw's any more: the old words say so, with `--force` too, and write nothing.
+#[test]
+fn the_removed_words_are_refused() {
+    let root = tmp_dir("removed-words");
+    cli(&root, &[command::INIT, flag::PRODUCT, "Test"]).ok();
+    let before = fs::read(root.join(rel::STATE)).unwrap();
+    for (args, said) in [
+        (
+            &[command::PHASE, names::old::IMPLEMENT, flag::FORCE][..],
+            "Phase \"implement\" was removed",
+        ),
+        (
+            &[command::APPROVE, names::old::G3, flag::NOTE, "Vue"],
+            "Gate \"G3\" was removed",
+        ),
+    ] {
+        let r = cli(&root, args);
+        assert!(
+            r.code == 1 && r.stderr.contains(said),
+            "{args:?}: {}",
+            r.stderr
+        );
+    }
+    assert_eq!(fs::read(root.join(rel::STATE)).unwrap(), before);
 }
 
 /// Every override of a gate check is a decision in the log (AGENTS.md rule 1): at DS

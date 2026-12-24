@@ -1,0 +1,29 @@
+{
+  "test": "align: node 0.5.2 behaviour > h: a stack.json that is not an object: nothing approves it any more",
+  "results": [
+    {
+      "code": 0,
+      "stdout": "dfw: product=\"Fixture\" mode=design phase=done\ndesign: v1 approved (locked), approved v1\ngates: G1=approved DS=approved G2=approved G4=open\ncomments: 0 active, 0 awaiting user verification, 0 resolved\nstudio: not running\ncanvas: studio\nstack: not set\n",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "dfw: product=\"Fixture\" mode=design phase=done\ndesign: v1 approved (locked), approved v1\ngates: G1=approved DS=approved G2=approved G4=open\ncomments: 0 active, 0 awaiting user verification, 0 resolved\nstudio: not running\ncanvas: studio\nstack: not set\n",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "dfw: product=\"Fixture\" mode=design phase=done\ndesign: v1 approved (locked), approved v1\ngates: G1=approved DS=approved G2=approved G4=open\ncomments: 0 active, 0 awaiting user verification, 0 resolved\nstudio: not running\ncanvas: studio\nstack: not set\n",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "dfw: product=\"Fixture\" mode=design phase=done\ndesign: v1 approved (locked), approved v1\ngates: G1=approved DS=approved G2=approved G4=open\ncomments: 0 active, 0 awaiting user verification, 0 resolved\nstudio: not running\ncanvas: studio\nstack: not set\n",
+      "stderr": "",
+      "files": {}
+    }
+  ]
+}

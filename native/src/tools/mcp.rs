@@ -334,7 +334,7 @@ fn tools() -> Value {
         },
         {
             (key::NAME): tool::CLI,
-            (key::DESCRIPTION): "Run a dfw CLI command, e.g. [\"status\"], [\"init\",\"--mode\",\"new-product\"], [\"shoot\",\"--page\",\"borrow\",\"--states\"]. [\"help\"] lists every command.",
+            (key::DESCRIPTION): "Run a dfw CLI command, e.g. [\"status\"], [\"init\",\"--mode\",\"existing-project\"], [\"shoot\",\"--page\",\"borrow\",\"--states\"]. [\"help\"] lists every command.",
             (key::INPUT_SCHEMA): {
                 (key::TYPE): "object",
                 (key::PROPERTIES): { (arg::ARGS): { (key::TYPE): "array", (key::ITEMS): { (key::TYPE): "string" } }, (arg::CWD): { (key::TYPE): "string", (key::DESCRIPTION): "Project root (absolute path)." } },
@@ -585,7 +585,7 @@ mod tests {
         let root = crate::core::util::test_dir("mcp-global");
         let dfw = root.join(crate::core::paths::rel::DFW);
         std::fs::create_dir_all(&dfw).unwrap();
-        let state = crate::workflow::state::new_state("new-product", "".into()).unwrap();
+        let state = crate::workflow::state::new_state("design", "".into()).unwrap();
         std::fs::write(dfw.join(crate::core::paths::file::STATE), state.to_string()).unwrap();
         let config = crate::core::paths::global_dir().join(crate::core::paths::file::CONFIG);
         let r = can_write(
@@ -612,7 +612,7 @@ mod tests {
         let root = crate::core::util::test_dir("mcp-case");
         std::fs::create_dir_all(root.join(rel::APPROVED)).unwrap();
         std::fs::create_dir_all(root.join(rel::DFW)).unwrap();
-        let state = crate::workflow::state::new_state("new-product", "".into()).unwrap();
+        let state = crate::workflow::state::new_state("design", "".into()).unwrap();
         std::fs::write(root.join(rel::STATE), state.to_string()).unwrap();
         let r = can_write(
             Some(&json!([frozen, gate_file])),

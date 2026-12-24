@@ -5,10 +5,10 @@
   "type": "object",
   "required": ["schema", "product", "mode", "phase", "design", "gates", "history"],
   "properties": {
-    "schema": { "const": 1 },
+    "schema": { "const": 2 },
     "product": { "type": "string" },
-    "mode": { "enum": ["new-product", "existing-project", "design-only", "implement-approved", "ui-refinement", "quick-change", "review-only"] },
-    "phase": { "enum": ["discovery", "direction", "system", "concepts", "stack", "implement", "verify", "audit", "done"] },
+    "mode": { "enum": ["design", "existing-project", "ui-refinement", "quick-change", "review-only"] },
+    "phase": { "enum": ["discovery", "direction", "system", "concepts", "verify", "audit", "done"] },
     "active": { "type": "boolean" },
     "createdAt": { "type": "string" },
     "updatedAt": { "type": "string" },
@@ -25,7 +25,7 @@
     "gates": {
       "type": "object",
       "additionalProperties": false,
-      "properties": { "G1": { "$ref": "#/$defs/gate" }, "DS": { "$ref": "#/$defs/gate" }, "G2": { "$ref": "#/$defs/gate" }, "G3": { "$ref": "#/$defs/gate" }, "G4": { "$ref": "#/$defs/gate" } }
+      "properties": { "G1": { "$ref": "#/$defs/gate" }, "DS": { "$ref": "#/$defs/gate" }, "G2": { "$ref": "#/$defs/gate" }, "G4": { "$ref": "#/$defs/gate" } }
     },
     "waived": { "type": "object", "additionalProperties": { "type": "string" } },
     "history": { "type": "array", "items": { "type": "object", "required": ["at", "event"], "properties": { "at": { "type": "string" }, "event": { "type": "string" } } } }

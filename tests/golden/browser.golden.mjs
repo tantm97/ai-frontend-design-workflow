@@ -638,7 +638,7 @@ describe('tools: install, uninstall, doctor (fake host CLIs)', { skip: skipReaso
     );
     assert.match(
       full.stdout,
-      /\nok {3}project workflow - new-product\/discovery\nWARN approved snapshot v1 intact - modified: changed\.html; missing: gone\.html; added: added\.css\n/,
+      /\nok {3}project workflow - design\/discovery\nWARN approved snapshot v1 intact - modified: changed\.html; missing: gone\.html; added: added\.css\n/,
     );
     assert.match(
       full.stdout,

@@ -154,33 +154,6 @@ fn config_set_without_a_value_is_a_usage_error() {
     assert_eq!(fs::read_to_string(root.join(rel::CONFIG)).unwrap(), before);
 }
 
-/// h: approve G3 refuses a stack.json that is not an object
-#[test]
-fn approve_g3_refuses_a_stack_json_that_is_not_an_object() {
-    let root = project("h");
-    let file = root.join(rel::STACK);
-    for content in ["[1,2]", "\"next\"", "5", "null"] {
-        fs::write(&file, content).unwrap();
-        user_error(
-            &dfw(&root, &[command::APPROVE, "G3", flag::NOTE, "ok"], ""),
-            &format!("G3 needs a stack proposal: {} must hold a JSON object (run: dfw stack set ... or dfw stack detect --write).", rel::STACK),
-        );
-        assert_eq!(
-            fs::read_to_string(&file).unwrap(),
-            content,
-            "left as it was"
-        );
-        assert_eq!(state(&root)["gates"]["G3"], Value::Null);
-    }
-    fs::write(&file, r#"{"framework":{"name":"x"}}"#).unwrap();
-    assert_eq!(
-        dfw(&root, &[command::APPROVE, "G3", flag::NOTE, "ok"], "").code,
-        0
-    );
-    let stack: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
-    assert_eq!(stack["status"], "approved");
-}
-
 /// j: names that are prototype keys are not ids (the CLI part)
 #[test]
 fn prototype_names_are_not_ids_on_the_command_line() {

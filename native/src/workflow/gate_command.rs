@@ -13,6 +13,7 @@ use crate::core::js;
 use crate::core::paths::{env_nonempty, find_project_root, project_env, real_path, resolve};
 use crate::core::util::{parse_args, require_flag_values, wants_help, Args};
 use crate::core::word::command;
+use crate::workflow::names::{removed, word_kind};
 use crate::workflow::state::{gate_title, load_state, mode_info, normalize_mode, PHASES};
 
 /// The flags the list and the answers read, by key.
@@ -209,6 +210,15 @@ fn possible(args: &[Arg], words: &[String], parsed: &Args) -> bool {
 fn incomplete(gate: &GateCommand, args: &Args) -> Option<String> {
     if let Err(err) = require_flag_values(args) {
         return Some(err.message().into());
+    }
+    let gone = match gate {
+        GateCommand::Approve(name) => removed(word_kind::GATE, name),
+        GateCommand::Phase(name) => removed(word_kind::PHASE, name),
+        GateCommand::Mode(name) => removed(word_kind::MODE, name),
+        _ => None,
+    };
+    if gone.is_some() {
+        return gone;
     }
     let (what, known) = match gate {
         GateCommand::Approve(name) => ("a gate", gate_title(name).is_some()),

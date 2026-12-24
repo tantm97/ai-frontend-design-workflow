@@ -45,7 +45,19 @@
     },
     {
       "code": 0,
-      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"ask\",\"permissionDecisionReason\":\"dfw: \\\"dfw phase implement --force --reason x\\\" in <root> moves the project to phase implement past the checks that block it. Allow it only if you asked for this.\"}}",
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"ask\",\"permissionDecisionReason\":\"dfw: \\\"dfw phase verify --force --reason x\\\" in <root> moves the project to phase verify past the checks that block it. Allow it only if you asked for this.\"}}",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw: this command would fail, so the user is not asked about it: Phase \\\"implement\\\" was removed in dfw 0.7.0: dfw no longer leads the coding, the project's own process does. \\\"dfw handoff\\\" writes the approved design down for it, \\\"dfw phase verify\\\" checks an app against the design, and \\\"dfw stack set\\\" records the stack. Complete it and run it again.\"}}",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw: this command would fail, so the user is not asked about it: Gate \\\"G3\\\" was removed in dfw 0.7.0: dfw no longer leads the coding, the project's own process does. \\\"dfw handoff\\\" writes the approved design down for it, \\\"dfw phase verify\\\" checks an app against the design, and \\\"dfw stack set\\\" records the stack. Complete it and run it again.\"}}",
       "stderr": "",
       "files": {}
     },

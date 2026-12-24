@@ -1,0 +1,95 @@
+{
+  "test": "hot: workflow commands > a state of 0.6 is converted when it is read, and written by the next saving command",
+  "results": [
+    {
+      "code": 0,
+      "stdout": "dfw: product=\"Fixture\" mode=design phase=verify\ndesign: v1 approved (locked), approved v1\ngates: G1=approved DS=approved G2=approved G4=open\ncomments: 0 active, 0 awaiting user verification, 0 resolved\nstudio: not running\ncanvas: studio\nstack: not set\nnext: compare the app with the approved design; when accepted: \"dfw approve G4 --note ...\", then \"dfw phase done\"\n",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "dfw paused (gates and hooks off) for <root>\n",
+      "stderr": "",
+      "files": {
+        ".dfw/decisions.jsonl": "{\"at\":\"2026-01-02T03:04:05.678Z\",\"level\":1,\"topic\":\"gate:pause\",\"decision\":\"Gates and hooks paused\",\"by\":\"cli\"}\n",
+        ".dfw/state.json": "{\n  \"schema\": 2,\n  \"product\": \"Fixture\",\n  \"mode\": \"design\",\n  \"phase\": \"verify\",\n  \"active\": false,\n  \"createdAt\": \"2026-01-02T03:04:05.678Z\",\n  \"updatedAt\": \"2026-01-02T03:04:05.678Z\",\n  \"design\": {\n    \"version\": 1,\n    \"status\": \"approved\",\n    \"locked\": true,\n    \"approved\": [\n      {\n        \"version\": \"v1\",\n        \"hash\": \"abc\",\n        \"at\": \"2026-01-02T03:04:05.678Z\"\n      }\n    ]\n  },\n  \"gates\": {\n    \"G1\": {\n      \"approvedAt\": \"2026-01-02T03:04:05.678Z\",\n      \"note\": \"ok\"\n    },\n    \"DS\": {\n      \"approvedAt\": \"2026-01-02T03:04:05.678Z\",\n      \"note\": \"ok\"\n    },\n    \"G2\": {\n      \"approvedAt\": \"2026-01-02T03:04:05.678Z\",\n      \"note\": \"ok\",\n      \"version\": \"v1\",\n      \"hash\": \"abc\"\n    },\n    \"G4\": null\n  },\n  \"waived\": {},\n  \"history\": [\n    {\n      \"at\": \"2026-01-02T03:04:05.678Z\",\n      \"event\": \"init\",\n      \"mode\": \"new-product\"\n    },\n    {\n      \"at\": \"2026-01-02T03:04:05.678Z\",\n      \"event\": \"upgrade\",\n      \"from\": {\n        \"mode\": \"new-product\",\n        \"phase\": \"implement\"\n      },\n      \"to\": {\n        \"mode\": \"design\",\n        \"phase\": \"verify\"\n      }\n    },\n    {\n      \"at\": \"2026-01-02T03:04:05.678Z\",\n      \"event\": \"pause\"\n    }\n  ]\n}\n"
+      }
+    },
+    {
+      "code": 0,
+      "stdout": "dfw: product=\"Fixture\" mode=design phase=done\ndesign: v1 approved (locked), approved v1\ngates: G1=approved DS=approved G2=approved G4=open\ncomments: 0 active, 0 awaiting user verification, 0 resolved\nstudio: not running\ncanvas: studio\nstack: not set\n",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "dfw paused (gates and hooks off) for <root>\n",
+      "stderr": "",
+      "files": {
+        ".dfw/decisions.jsonl": "{\"at\":\"2026-01-02T03:04:05.678Z\",\"level\":1,\"topic\":\"gate:pause\",\"decision\":\"Gates and hooks paused\",\"by\":\"cli\"}\n",
+        ".dfw/state.json": "{\n  \"schema\": 2,\n  \"product\": \"Fixture\",\n  \"mode\": \"design\",\n  \"phase\": \"done\",\n  \"active\": false,\n  \"createdAt\": \"2026-01-02T03:04:05.678Z\",\n  \"updatedAt\": \"2026-01-02T03:04:05.678Z\",\n  \"design\": {\n    \"version\": 1,\n    \"status\": \"approved\",\n    \"locked\": true,\n    \"approved\": [\n      {\n        \"version\": \"v1\",\n        \"hash\": \"abc\",\n        \"at\": \"2026-01-02T03:04:05.678Z\"\n      }\n    ]\n  },\n  \"gates\": {\n    \"G1\": {\n      \"approvedAt\": \"2026-01-02T03:04:05.678Z\",\n      \"note\": \"ok\"\n    },\n    \"DS\": {\n      \"approvedAt\": \"2026-01-02T03:04:05.678Z\",\n      \"note\": \"ok\"\n    },\n    \"G2\": {\n      \"approvedAt\": \"2026-01-02T03:04:05.678Z\",\n      \"note\": \"ok\",\n      \"version\": \"v1\",\n      \"hash\": \"abc\"\n    },\n    \"G4\": null\n  },\n  \"waived\": {},\n  \"history\": [\n    {\n      \"at\": \"2026-01-02T03:04:05.678Z\",\n      \"event\": \"init\",\n      \"mode\": \"new-product\"\n    },\n    {\n      \"at\": \"2026-01-02T03:04:05.678Z\",\n      \"event\": \"upgrade\",\n      \"from\": {\n        \"mode\": \"design-only\",\n        \"phase\": \"stack\"\n      },\n      \"to\": {\n        \"mode\": \"design\",\n        \"phase\": \"done\"\n      }\n    },\n    {\n      \"at\": \"2026-01-02T03:04:05.678Z\",\n      \"event\": \"pause\"\n    }\n  ]\n}\n"
+      }
+    },
+    {
+      "code": 0,
+      "stdout": "dfw: product=\"Fixture\" mode=design phase=verify\ndesign: v1 approved (locked), approved v1\ngates: G1=approved DS=approved G2=approved G4=open\ncomments: 0 active, 0 awaiting user verification, 0 resolved\nstudio: not running\ncanvas: studio\nstack: not set\nnext: compare the app with the approved design; when accepted: \"dfw approve G4 --note ...\", then \"dfw phase done\"\n",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "dfw paused (gates and hooks off) for <root>\n",
+      "stderr": "",
+      "files": {
+        ".dfw/decisions.jsonl": "{\"at\":\"2026-01-02T03:04:05.678Z\",\"level\":1,\"topic\":\"gate:pause\",\"decision\":\"Gates and hooks paused\",\"by\":\"cli\"}\n",
+        ".dfw/state.json": "{\n  \"schema\": 2,\n  \"product\": \"Fixture\",\n  \"mode\": \"design\",\n  \"phase\": \"verify\",\n  \"active\": false,\n  \"createdAt\": \"2026-01-02T03:04:05.678Z\",\n  \"updatedAt\": \"2026-01-02T03:04:05.678Z\",\n  \"design\": {\n    \"version\": 1,\n    \"status\": \"approved\",\n    \"locked\": true,\n    \"approved\": [\n      {\n        \"version\": \"v1\",\n        \"hash\": \"abc\",\n        \"at\": \"2026-01-02T03:04:05.678Z\"\n      }\n    ]\n  },\n  \"gates\": {\n    \"G1\": {\n      \"approvedAt\": \"2026-01-02T03:04:05.678Z\",\n      \"note\": \"ok\"\n    },\n    \"DS\": {\n      \"approvedAt\": \"2026-01-02T03:04:05.678Z\",\n      \"note\": \"ok\"\n    },\n    \"G2\": {\n      \"approvedAt\": \"2026-01-02T03:04:05.678Z\",\n      \"note\": \"ok\",\n      \"version\": \"v1\",\n      \"hash\": \"abc\"\n    },\n    \"G4\": null\n  },\n  \"waived\": {},\n  \"history\": [\n    {\n      \"at\": \"2026-01-02T03:04:05.678Z\",\n      \"event\": \"init\",\n      \"mode\": \"new-product\"\n    },\n    {\n      \"at\": \"2026-01-02T03:04:05.678Z\",\n      \"event\": \"upgrade\",\n      \"from\": {\n        \"mode\": \"implement-approved\",\n        \"phase\": \"implement\"\n      },\n      \"to\": {\n        \"mode\": \"design\",\n        \"phase\": \"verify\"\n      }\n    },\n    {\n      \"at\": \"2026-01-02T03:04:05.678Z\",\n      \"event\": \"pause\"\n    }\n  ]\n}\n"
+      }
+    },
+    {
+      "code": 0,
+      "stdout": "dfw: product=\"Fixture\" mode=review-only phase=audit\ndesign: v1 approved (locked), approved v1\ngates: G1=approved DS=approved G2=approved G4=open\ncomments: 0 active, 0 awaiting user verification, 0 resolved\nstudio: not running\ncanvas: studio\nstack: not set\nnext: review-only: report findings, change nothing\n",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "dfw paused (gates and hooks off) for <root>\n",
+      "stderr": "",
+      "files": {
+        ".dfw/decisions.jsonl": "{\"at\":\"2026-01-02T03:04:05.678Z\",\"level\":1,\"topic\":\"gate:pause\",\"decision\":\"Gates and hooks paused\",\"by\":\"cli\"}\n",
+        ".dfw/state.json": "{\n  \"schema\": 2,\n  \"product\": \"Fixture\",\n  \"mode\": \"review-only\",\n  \"phase\": \"audit\",\n  \"active\": false,\n  \"createdAt\": \"2026-01-02T03:04:05.678Z\",\n  \"updatedAt\": \"2026-01-02T03:04:05.678Z\",\n  \"design\": {\n    \"version\": 1,\n    \"status\": \"approved\",\n    \"locked\": true,\n    \"approved\": [\n      {\n        \"version\": \"v1\",\n        \"hash\": \"abc\",\n        \"at\": \"2026-01-02T03:04:05.678Z\"\n      }\n    ]\n  },\n  \"gates\": {\n    \"G1\": {\n      \"approvedAt\": \"2026-01-02T03:04:05.678Z\",\n      \"note\": \"ok\"\n    },\n    \"DS\": {\n      \"approvedAt\": \"2026-01-02T03:04:05.678Z\",\n      \"note\": \"ok\"\n    },\n    \"G2\": {\n      \"approvedAt\": \"2026-01-02T03:04:05.678Z\",\n      \"note\": \"ok\",\n      \"version\": \"v1\",\n      \"hash\": \"abc\"\n    },\n    \"G4\": null\n  },\n  \"waived\": {},\n  \"history\": [\n    {\n      \"at\": \"2026-01-02T03:04:05.678Z\",\n      \"event\": \"init\",\n      \"mode\": \"new-product\"\n    },\n    {\n      \"at\": \"2026-01-02T03:04:05.678Z\",\n      \"event\": \"upgrade\",\n      \"from\": {\n        \"mode\": \"review-only\",\n        \"phase\": \"stack\"\n      },\n      \"to\": {\n        \"mode\": \"review-only\",\n        \"phase\": \"audit\"\n      }\n    },\n    {\n      \"at\": \"2026-01-02T03:04:05.678Z\",\n      \"event\": \"pause\"\n    }\n  ]\n}\n"
+      }
+    },
+    {
+      "code": 0,
+      "stdout": "dfw: product=\"Fixture\" mode=design phase=system\ndesign: v1 draft\ngates: G1=approved DS=open G2=open G4=open\ncomments: 0 active, 0 awaiting user verification, 0 resolved\nstudio: not running\ncanvas: studio\nstack: not set\nnext: review the Design System page in the studio: write its link in your reply (\"dfw studio start\" prints it) and start \"dfw comments wait --timeout 3600\" in the background; when the user approves: \"dfw approve DS --note ...\"\n",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "dfw paused (gates and hooks off) for <root>\n",
+      "stderr": "",
+      "files": {
+        ".dfw/decisions.jsonl": "{\"at\":\"2026-01-02T03:04:05.678Z\",\"level\":1,\"topic\":\"gate:pause\",\"decision\":\"Gates and hooks paused\",\"by\":\"cli\"}\n",
+        ".dfw/state.json": "{\n  \"schema\": 2,\n  \"product\": \"Fixture\",\n  \"mode\": \"design\",\n  \"phase\": \"system\",\n  \"active\": false,\n  \"createdAt\": \"2026-01-02T03:04:05.678Z\",\n  \"updatedAt\": \"2026-01-02T03:04:05.678Z\",\n  \"design\": {\n    \"version\": 1,\n    \"status\": \"draft\",\n    \"locked\": false,\n    \"approved\": []\n  },\n  \"gates\": {\n    \"G1\": {\n      \"approvedAt\": \"2026-01-02T03:04:05.678Z\",\n      \"note\": \"ok\"\n    },\n    \"DS\": null,\n    \"G2\": null,\n    \"G4\": null\n  },\n  \"waived\": {},\n  \"history\": [\n    {\n      \"at\": \"2026-01-02T03:04:05.678Z\",\n      \"event\": \"init\",\n      \"mode\": \"new-product\"\n    },\n    {\n      \"at\": \"2026-01-02T03:04:05.678Z\",\n      \"event\": \"upgrade\",\n      \"from\": {\n        \"mode\": \"new-product\",\n        \"phase\": \"stack\"\n      },\n      \"to\": {\n        \"mode\": \"design\",\n        \"phase\": \"system\"\n      }\n    },\n    {\n      \"at\": \"2026-01-02T03:04:05.678Z\",\n      \"event\": \"pause\"\n    }\n  ]\n}\n"
+      }
+    },
+    {
+      "code": 0,
+      "stdout": "dfw: product=\"Fixture\" mode=design phase=discovery\ndesign: v1 draft\ngates: G1=open DS=open G2=open G4=open\ncomments: 0 active, 0 awaiting user verification, 0 resolved\nstudio: not running\ncanvas: studio\nstack: not set\nnext: finish discovery (PRODUCT.md), then \"dfw phase direction\"\n",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "dfw paused (gates and hooks off) for <root>\n",
+      "stderr": "",
+      "files": {
+        ".dfw/decisions.jsonl": "{\"at\":\"2026-01-02T03:04:05.678Z\",\"level\":1,\"topic\":\"gate:pause\",\"decision\":\"Gates and hooks paused\",\"by\":\"cli\"}\n",
+        ".dfw/state.json": "{\n  \"schema\": 2,\n  \"product\": \"Fixture\",\n  \"mode\": \"design\",\n  \"phase\": \"discovery\",\n  \"active\": false,\n  \"createdAt\": \"2026-01-02T03:04:05.678Z\",\n  \"updatedAt\": \"2026-01-02T03:04:05.678Z\",\n  \"design\": {\n    \"version\": 1,\n    \"status\": \"draft\",\n    \"locked\": false,\n    \"approved\": []\n  },\n  \"gates\": {\n    \"G1\": null,\n    \"DS\": null,\n    \"G2\": null,\n    \"G4\": null\n  },\n  \"waived\": {},\n  \"history\": [\n    {\n      \"at\": \"2026-01-02T03:04:05.678Z\",\n      \"event\": \"init\",\n      \"mode\": \"new-product\"\n    },\n    {\n      \"at\": \"2026-01-02T03:04:05.678Z\",\n      \"event\": \"upgrade\",\n      \"from\": {\n        \"mode\": \"new-product\",\n        \"phase\": \"stack\"\n      },\n      \"to\": {\n        \"mode\": \"design\",\n        \"phase\": \"discovery\"\n      }\n    },\n    {\n      \"at\": \"2026-01-02T03:04:05.678Z\",\n      \"event\": \"pause\"\n    }\n  ]\n}\n"
+      }
+    }
+  ]
+}

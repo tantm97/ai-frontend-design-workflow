@@ -850,7 +850,7 @@ mod tests {
             Some(r#"{"gate":{"immutable":null}}"#),
         );
         let c = load(&root).unwrap();
-        let state = new_state("new-product", "".into()).unwrap();
+        let state = new_state("design", "".into()).unwrap();
         for gate_file in rel::GATE_STATE {
             let file = if rel::GATE_STATE_DIRS.contains(&gate_file) {
                 rel::join(gate_file, REVIEW_SESSION)

@@ -201,9 +201,9 @@ fn pause_resume_mode_and_reopen_are_recorded() {
             r#"Gates and hooks resumed"#,
         ),
         (
-            [&[command::MODE, mode::DESIGN_ONLY][..], &reason].concat(),
+            [&[command::MODE, mode::UI_REFINEMENT][..], &reason].concat(),
             r#"mode"#,
-            r#"Mode changed from new-product to design-only - hotfix"#,
+            r#"Mode changed from design to ui-refinement - hotfix"#,
         ),
     ] {
         let ran = run(&args);

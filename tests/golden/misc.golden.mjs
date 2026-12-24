@@ -99,7 +99,7 @@ describe('stack', { skip: skipReason() }, () => {
 
   test('set changes no gate, whatever is approved', () => {
     const record = { approvedAt: '2026-01-01T00:00:00.000Z', note: 'ok' };
-    const state = st({ gates: { ...MINIMAL_STATE.gates, G1: record, G3: record } });
+    const state = st({ gates: { ...MINIMAL_STATE.gates, G1: record } });
     const r = same(['stack', 'set', '--json', '{"framework":{"name":"Vue"}}'], { state });
     assert.deepEqual(Object.keys(r.files), ['.dfw/stack.json']);
   });
@@ -126,7 +126,7 @@ describe('stack', { skip: skipReason() }, () => {
 describe('handoff', { skip: skipReason() }, () => {
   const approved = (over = {}) =>
     st({
-      phase: 'stack',
+      phase: 'done',
       design: {
         version: 1,
         status: 'approved',
@@ -178,7 +178,7 @@ describe('handoff', { skip: skipReason() }, () => {
 
   test('writes design/handoff/<version>.md from the approved snapshot, the stack and resolved comments', () => {
     const r = same(['handoff'], {
-      state: approved({ gates: { ...MINIMAL_STATE.gates, G2: { at: 'x' }, G3: { at: 'y' } } }),
+      state: approved({ gates: { ...MINIMAL_STATE.gates, G2: { at: 'x' } } }),
       setup: (root) => {
         snapshot(design)(root);
         write(root, '.dfw/stack.json', {

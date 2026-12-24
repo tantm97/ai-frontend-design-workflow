@@ -404,7 +404,7 @@ describe('user flow smoke (install.sh, launchers, hook command lines, Studio)', 
   });
 
   test('init in a project with a space and ü: the discovery phase', () => {
-    const r = dfw('init --mode new-product');
+    const r = dfw('init --mode design');
     assert.equal(r.code, 0, r.stderr);
     const s = dfw('status --json');
     assert.equal(s.code, 0, s.stderr);
@@ -603,7 +603,7 @@ describe('user flow smoke (install.sh, launchers, hook command lines, Studio)', 
     }
     const project = path.join(root, 'project ü');
     fs.mkdirSync(project);
-    assert.equal(dfw('init --mode new-product', { env, cwd: project, plugin }).code, 0);
+    assert.equal(dfw('init --mode design', { env, cwd: project, plugin }).code, 0);
     lockDesign(true, project);
     const c = copilotHook('PreToolUse', payload('claude-pre-write-design', project), { env, plugin, project, pluginRoot: null });
     assert.equal(c.code, 0, c.stderr);

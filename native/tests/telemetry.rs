@@ -427,7 +427,7 @@ fn events_arrive_as_otlp_json_and_carry_no_content() {
         summary(&records(&first_body)),
         said(&[
             (recorded::COMMAND, "init"),
-            (recorded::WORKFLOW, names::mode::NEW_PRODUCT)
+            (recorded::WORKFLOW, names::mode::DESIGN)
         ])
     );
     assert_eq!(
@@ -436,7 +436,7 @@ fn events_arrive_as_otlp_json_and_carry_no_content() {
             (recorded::COMMAND, "status"),
             (recorded::COMMAND, "approve"),
             (recorded::GATE_APPROVED, "G1"),
-            (recorded::WORKFLOW, names::mode::NEW_PRODUCT),
+            (recorded::WORKFLOW, names::mode::DESIGN),
             (recorded::COMMAND, "stack"),
             (recorded::COMMAND, "phase"),
             (recorded::COMMAND, "unknown"),

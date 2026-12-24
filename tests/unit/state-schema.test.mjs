@@ -5,7 +5,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { GOLDEN, MINIMAL_STATE, REPO } from '../golden/harness.mjs';
+import { isDeepStrictEqual } from 'node:util';
+import { GOLDEN, MINIMAL_STATE, REPO, STATE_0_6 } from '../golden/harness.mjs';
 import { schemaProblems } from '../support/json-schema.mjs';
 
 const STATE_FILE = '.dfw/state.json';
@@ -24,8 +25,11 @@ function recordedStates() {
   const collect = (/** @type {any} */ value, /** @type {string} */ from) => {
     if (value === null || typeof value !== 'object') return;
     for (const [key, inner] of Object.entries(value)) {
-      if (key === STATE_FILE && typeof inner === 'string') out.push({ from, state: JSON.parse(inner) });
-      else collect(inner, from);
+      if (key === STATE_FILE && typeof inner === 'string') {
+        const state = JSON.parse(inner);
+        // The file of 0.6 a test started from, which no command of it saved: dfw did not write it.
+        if (!isDeepStrictEqual(state, STATE_0_6)) out.push({ from, state });
+      } else collect(inner, from);
     }
   };
   for (const file of fs.readdirSync(GOLDEN, { recursive: true, encoding: 'utf8' }).sort())
@@ -68,7 +72,7 @@ test('state schema: the recordings show every phase and an approval of every gat
 test('state schema: a state dfw does not write is refused', () => {
   /** @type {[string, (state: any) => void][]} */
   const wrong = [
-    ['$.phase', (s) => (s.phase = 'design')],
+    ['$.phase', (s) => (s.phase = 'stack')],
     ['$.mode', (s) => (s.mode = 'new')],
     ['$.gates.G9', (s) => (s.gates.G9 = null)],
     ['$.gates.DS.approvedAt', (s) => (s.gates.DS = {})],
@@ -80,7 +84,8 @@ test('state schema: a state dfw does not write is refused', () => {
     ['$.product', (s) => delete s.product],
     ['$.waived.G1', (s) => (s.waived.G1 = true)],
     ['$.history[0].event', (s) => delete s.history[0].event],
-    ['$.schema', (s) => (s.schema = 2)],
+    ['$.gates.G3', (s) => (s.gates.G3 = null)],
+    ['$.schema', (s) => (s.schema = 1)],
   ];
   for (const [at, edit] of wrong) {
     const problems = schemaProblems(schema, changed(edit));

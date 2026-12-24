@@ -6,7 +6,7 @@ import { describe } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { run, assertSame, skipReason, MINIMAL_STATE, NOW, suite } from './harness.mjs';
+import { run, assertSame, skipReason, MINIMAL_STATE, STATE_0_6, NOW, suite } from './harness.mjs';
 
 const test = suite('align');
 
@@ -28,9 +28,9 @@ const write = (root, rel, data) => {
 const st = (over = {}) => structuredClone({ ...MINIMAL_STATE, ...over });
 const GATE = { approvedAt: NOW, note: 'ok' };
 const FROZEN = st({
-  phase: 'stack',
+  phase: 'done',
   design: { version: 1, status: 'approved', locked: true, approved: [{ version: 'v1', hash: 'abc', at: NOW }] },
-  gates: { G1: GATE, DS: GATE, G2: { ...GATE, version: 'v1', hash: 'abc' }, G3: null, G4: null },
+  gates: { G1: GATE, DS: GATE, G2: { ...GATE, version: 'v1', hash: 'abc' }, G4: null },
 });
 const session = (comments) => (root) =>
   write(root, '.dfw/reviews/rv_1.json', { schema: 1, id: 'rv_1', startedAt: NOW, designVersion: 'v1', comments });
@@ -218,19 +218,17 @@ describe('align: node 0.5.2 behaviour', { skip: skipReason() }, () => {
     });
   });
 
-  test('h: approve G3 refuses a stack.json that is not an object', () => {
+  test('h: a stack.json that is not an object: nothing approves it any more', () => {
     for (const content of ['[1,2]', '"next"', '5', 'null']) {
-      const r = same(['approve', 'G3', '--note', 'ok'], { state: FROZEN, setup: (root) => write(root, '.dfw/stack.json', content) });
-      assert.equal(r.code, 1);
+      const setup = (root) => write(root, '.dfw/stack.json', content);
+      const r = same(['status'], { state: FROZEN, setup });
+      assert.equal(r.code, 0);
       assert.deepEqual(r.files, {});
     }
-    assert.equal(
-      same(['approve', 'G3', '--note', 'ok'], {
-        state: FROZEN,
-        setup: (root) => write(root, '.dfw/stack.json', { framework: { name: 'x' } }),
-      }).code,
-      0,
-    );
+  });
+
+  test('a project of 0.6 is read as one of this version', () => {
+    assert.match(same(['status'], { state: { ...STATE_0_6, phase: 'stack' } }).stdout, /mode=design phase=discovery/);
   });
 
   test('i: setting the status a comment already has is refused', () => {

@@ -1,4 +1,4 @@
-//! Ports `core/lib/stack.mjs`: detect the technology stack of an existing project (input to gate G3).
+//! Ports `core/lib/stack.mjs`: detect the technology stack of an existing project, which the handoff names.
 
 use std::fs;
 use std::path::Path;
@@ -10,8 +10,7 @@ use crate::core::error::DfwError;
 use crate::core::js;
 use crate::core::util::{iso_from_millis, read_json};
 
-/// The keys of `.dfw/stack.json`: what [`detect_stack`] finds, and what `dfw stack` and
-/// `dfw approve G3` add.
+/// The keys of `.dfw/stack.json`: what [`detect_stack`] finds, and what `dfw stack` adds.
 pub mod field {
     pub const DETECTED_AT: &str = "detectedAt";
     /// `javascript`, `static`, `php`, ... or `unknown`.

@@ -15,7 +15,7 @@ use crate::core::util::{
 use super::decisions::{field as decision, record_change, topic, Change};
 use super::gates::relative;
 use super::state::field as state_key;
-use super::state::phase::{CONCEPTS, DONE, IMPLEMENT, STACK, VERIFY};
+use super::state::phase::{CONCEPTS, DONE, VERIFY};
 use super::state::{approve_gate, gate, push_history, save_state, state_field_error};
 
 /// The keys of a snapshot's lock file (`design/approved/v<N>/approval.lock.json`):
@@ -264,7 +264,7 @@ pub fn reopen_design(
     }
     let late = matches!(
         state.get(state_key::PHASE).and_then(Value::as_str),
-        Some(IMPLEMENT | VERIFY | DONE | STACK)
+        Some(VERIFY | DONE)
     );
     if late {
         state[state_key::PHASE] = CONCEPTS.into();
@@ -297,7 +297,7 @@ mod tests {
     use super::*;
     use crate::core::fixture::{SCREEN, SCREEN_PAGE};
     use crate::core::util::{test_dir, write_json};
-    use crate::workflow::state::mode_name::NEW_PRODUCT;
+    use crate::workflow::state::mode_name::DESIGN;
     use crate::workflow::state::{load_state, new_state};
 
     /// e: a comment file or snapshot version from input never leaves design/
@@ -335,7 +335,7 @@ mod tests {
             json!(null),
             json!(""),
         ] {
-            let mut s = new_state(NEW_PRODUCT, "".into()).unwrap();
+            let mut s = new_state(DESIGN, "".into()).unwrap();
             s[state_key::DESIGN][state_key::VERSION] = bad.clone();
             let err = freeze_design(&root, &mut s, None).unwrap_err();
             assert!(
@@ -357,7 +357,7 @@ mod tests {
     #[test]
     fn freeze_snapshot_lock_tamper_detection_reopen() {
         let root = test_dir("freeze");
-        let mut s = new_state(NEW_PRODUCT, "".into()).unwrap();
+        let mut s = new_state(DESIGN, "".into()).unwrap();
         s[state_key::GATES]["G1"] = json!({ "approvedAt": "x" });
         s[state_key::PHASE] = CONCEPTS.into();
         save_state(&root, &mut s).unwrap();
@@ -420,7 +420,7 @@ mod tests {
             .collect();
         assert_eq!(h.hash, sha256(lines.join("\n")));
 
-        let mut s = new_state(NEW_PRODUCT, "".into()).unwrap();
+        let mut s = new_state(DESIGN, "".into()).unwrap();
         freeze_design(&root, &mut s, None).unwrap();
         let lock = fs::read_to_string(root.join(rel::approved("v1/approval.lock.json"))).unwrap();
         assert!(lock.starts_with("{\n  \"version\": \"v1\",\n  \"approvedAt\": \""));
@@ -444,7 +444,7 @@ mod tests {
             .unwrap_err()
             .message()
             .starts_with("No approval.lock.json in "));
-        let mut draft = new_state(NEW_PRODUCT, "".into()).unwrap();
+        let mut draft = new_state(DESIGN, "".into()).unwrap();
         assert!(reopen_design(&root, &mut draft, None)
             .unwrap_err()
             .message()

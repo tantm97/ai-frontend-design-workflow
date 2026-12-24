@@ -29,16 +29,25 @@ const UPDATE = process.env.DFW_GOLDEN_UPDATE === '1';
 
 /** What `dfw init --product Fixture` writes at NOW: the default `.dfw/state.json` of a run. */
 export const MINIMAL_STATE = {
-  schema: 1,
+  schema: 2,
   product: 'Fixture',
-  mode: 'new-product',
+  mode: 'design',
   phase: 'discovery',
   active: true,
   createdAt: NOW,
   updatedAt: NOW,
   design: { version: 1, status: 'draft', locked: false, approved: [] },
-  gates: { G1: null, DS: null, G2: null, G3: null, G4: null },
+  gates: { G1: null, DS: null, G2: null, G4: null },
   waived: {},
+  history: [{ at: NOW, event: 'init', mode: 'design' }],
+};
+
+/** The same project as 0.6 wrote it, in the given phase and mode: what every suite reads once (C8). */
+export const STATE_0_6 = {
+  ...MINIMAL_STATE,
+  schema: 1,
+  mode: 'new-product',
+  gates: { G1: null, DS: null, G2: null, G3: null, G4: null },
   history: [{ at: NOW, event: 'init', mode: 'new-product' }],
 };
 

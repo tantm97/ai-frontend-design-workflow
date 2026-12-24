@@ -150,7 +150,7 @@ mod tests {
     /// with a Studio record of this process (alive) at `STUDIO`.
     fn project(label: &str, phase: &str) -> crate::core::test_dir::TestDir {
         let root = test_dir(label);
-        let mut state = new_state("new-product", "".into()).unwrap();
+        let mut state = new_state("design", "".into()).unwrap();
         state[field::PHASE] = json!(phase);
         save_state(&root, &mut state).unwrap();
         let p = project_paths(&root);
@@ -212,7 +212,7 @@ mod tests {
         let root = project("stop-no-studio", CONCEPTS);
         std::fs::remove_file(project_paths(&root).studio).unwrap();
         assert!(stop_in(&root, false).is_none(), "no Studio");
-        let root = project("stop-other-phase", "stack");
+        let root = project("stop-other-phase", "verify");
         assert!(stop_in(&root, false).is_none(), "not a design phase");
     }
 }

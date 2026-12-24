@@ -107,9 +107,9 @@ fn mcp_server_initialize_guide_cli_tool_write_gate() {
     fs::create_dir_all(root.join(rel::DFW)).unwrap();
     fs::write(
         root.join(rel::STATE),
-        json!({ "schema": 1, "product": "", "mode": "new-product", "phase": names::phase::DISCOVERY, "active": true,
+        json!({ "schema": 2, "product": "", "mode": names::mode::DESIGN, "phase": names::phase::DISCOVERY, "active": true,
             "design": { "version": 1, "status": "draft", "locked": false, "approved": [] },
-            "gates": { "G1": null, "DS": null, "G2": null, "G3": null, "G4": null }, "waived": {}, "history": [] })
+            "gates": { "G1": null, "DS": null, "G2": null, "G4": null }, "waived": {}, "history": [] })
         .to_string(),
     )
     .unwrap();

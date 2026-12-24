@@ -7,8 +7,7 @@
 
 /// The folder of the app's source files.
 pub const APP_DIR: &str = "src";
-/// A file of the app: implementation code the write gate holds back until G2, G3 and the
-/// implement phase.
+/// A file of the app: code the write gate refuses in `review-only` alone.
 pub const APP_FILE: &str = "src/a.ts";
 /// Another file of the app, for a second write in the same test.
 pub const APP_MODULE: &str = "src/app.ts";

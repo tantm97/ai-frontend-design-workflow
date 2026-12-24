@@ -961,7 +961,7 @@ mod tests {
 
     /// The project root of the tests that need no folder on disk.
     const PROJ: &str = "/proj";
-    const NEW_PRODUCT: &str = "new-product";
+    const DESIGN_MODE: &str = "design";
     const REVIEW_ONLY: &str = "review-only";
     const OUTSIDE: &str = "outside the project";
 
@@ -971,7 +971,7 @@ mod tests {
         const SCREEN: &str = "a/a.html";
         let root = PathBuf::from(PROJ);
         let config = defaults();
-        let s = new_state(NEW_PRODUCT, "".into()).unwrap();
+        let s = new_state(DESIGN_MODE, "".into()).unwrap();
         let w = |s: &Value, f: &str| decide_write(&root, Some(s), &config, &root.join(f)).allow;
         assert!(w(&s, &rel::screen(SCREEN)));
         assert!(w(&s, "PRODUCT.md"));
@@ -1030,7 +1030,7 @@ mod tests {
     fn refusals_say_why() {
         let root = PathBuf::from(PROJ);
         let config = defaults();
-        let mut s = new_state(NEW_PRODUCT, "".into()).unwrap();
+        let mut s = new_state(DESIGN_MODE, "".into()).unwrap();
         let reason = |s: &Value, f: &str| {
             decide_write(&root, Some(s), &config, &root.join(f))
                 .reason
@@ -1067,7 +1067,7 @@ mod tests {
 
     /// A frozen design: v1 approved and locked.
     fn locked_design() -> Value {
-        let mut s = new_state(NEW_PRODUCT, "".into()).unwrap();
+        let mut s = new_state(DESIGN_MODE, "".into()).unwrap();
         s["design"] = json!({ "version": 1, "status": "approved", "locked": true, "approved": [{ "version": "v1" }] });
         s
     }
@@ -1099,7 +1099,7 @@ mod tests {
         /// `design/screens/x.html` with another case.
         const DESIGN_UPPER: &str = "DESIGN/screens/x.html";
         let config = defaults();
-        let draft = new_state(NEW_PRODUCT, "".into()).unwrap();
+        let draft = new_state(DESIGN_MODE, "".into()).unwrap();
         let decide = |s: &Value, rel: &str| decide_text(s, &config, rel);
         let frozen = rel::design(FROZEN_VARIANT);
         for variant in [frozen.as_str(), "DESIGN/APPROVED/v1/a.html"] {
@@ -1201,7 +1201,7 @@ mod tests {
         symlink(SNAPSHOTS_DIR, root.join(rel::APPROVED)).unwrap();
         symlink(root.join(APP_DIR), root.join(rel::design(CODE_LINK))).unwrap();
         symlink(root.join(rel::STATE), root.join(rel::design(NOTES_FILE))).unwrap();
-        let draft = new_state(NEW_PRODUCT, "".into()).unwrap();
+        let draft = new_state(DESIGN_MODE, "".into()).unwrap();
         let reason =
             |s: &Value, f: &str| decide_write(&root, Some(s), &config, &root.join(f)).reason;
         let page = crate::core::fixture::index_page("v1");
@@ -1265,7 +1265,7 @@ mod tests {
         use crate::core::fixture::SECRETS_FILE;
         let mut config = defaults();
         config["gate"]["immutable"] = json!([format!("**/{SECRETS_FILE}")]);
-        let draft = new_state(NEW_PRODUCT, "".into()).unwrap();
+        let draft = new_state(DESIGN_MODE, "".into()).unwrap();
         let in_dfw = rel::join(rel::DFW, SECRETS_FILE);
         let in_app = rel::join(crate::core::fixture::APP_DIR, SECRETS_FILE);
         assert_eq!(
@@ -1416,7 +1416,7 @@ mod tests {
     }
 
     fn draft() -> Value {
-        new_state(NEW_PRODUCT, "".into()).unwrap()
+        new_state(DESIGN_MODE, "".into()).unwrap()
     }
 
     /// The refusal of `cmd`; the test fails when it is allowed.

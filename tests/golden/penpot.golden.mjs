@@ -11,7 +11,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { runWith, assertSame, nativeBinary, skipReason, REPO, GOLDEN, NOW, MINIMAL_STATE, suite, expected } from './harness.mjs';
+import { runWith, assertSame, nativeBinary, skipReason, REPO, GOLDEN, NOW, MINIMAL_STATE, STATE_0_6, suite, expected } from './harness.mjs';
 
 const test = suite('penpot');
 const FIX = path.join(REPO, 'tests', 'fixtures', 'penpot');
@@ -851,7 +851,7 @@ describe('penpot live comments', { skip: skipReason() }, () => {
     const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dfw-golden-live-')));
     const root = path.join(tmp, 'native');
     fs.cpSync(path.join(FIX, 'project'), root, { recursive: true });
-    write(root, '.dfw/state.json', `${JSON.stringify(MINIMAL_STATE, null, 2)}\n`);
+    write(root, '.dfw/state.json', `${JSON.stringify(STATE_0_6, null, 2)}\n`);
     const doc = fixtureExport(generatedAt);
     write(root, `.dfw/penpot/exports/${doc.id}.json`, doc);
     write(root, '.dfw/penpot/export.json', doc);
