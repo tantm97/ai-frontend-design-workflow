@@ -639,10 +639,7 @@ fn cli_init_gates_approve_g2_blocked_by_must_findings() {
     let decisions = ok(&[command::DECISIONS]);
     assert!(decisions.contains("gate:G1"));
     assert!(decisions.contains("gate:G2:accepted-unverified"));
-    assert_eq!(
-        ok(&[command::VERIFY_SNAPSHOT]),
-        "Design v1 matches its lock.\n"
-    );
+    assert!(ok(&[command::VERIFY_SNAPSHOT]).starts_with("Design v1 matches its lock.\nIts files: "));
 }
 
 /// The coding is not dfw's any more: the old words say so, with `--force` too, and write nothing.

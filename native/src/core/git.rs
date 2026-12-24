@@ -332,6 +332,31 @@ impl Git {
         self.answer(&["cat-file", "blob", id])
     }
 
+    /// The bytes of each file of `ids`, as [`Git::blob`] gives them, in one call.
+    pub fn blobs(&self, ids: &[String]) -> Result<Vec<Vec<u8>>, GitError> {
+        let mut input = ids.join("\n").into_bytes();
+        input.push(b'\n');
+        let (code, out, words) = self.call(&["cat-file", "--batch"], Some(input))?;
+        if code != 0 {
+            return Err(GitError::Refused(words));
+        }
+        let mut rest = out.as_slice();
+        let mut blobs = Vec::with_capacity(ids.len());
+        for id in ids {
+            // `<id> blob <size>`, the bytes, a line end.
+            let answer = split_line(rest).and_then(|(head, after)| {
+                let size: usize = head.strip_prefix(&format!("{id} blob "))?.parse().ok()?;
+                Some((after.get(..size)?, after.get(size + 1..)?))
+            });
+            let Some((bytes, after)) = answer else {
+                return Err(GitError::Refused(format!("{id}: no such file")));
+            };
+            blobs.push(bytes.to_vec());
+            rest = after;
+        }
+        Ok(blobs)
+    }
+
     /// The files of the project in `commit`; no links and no submodules.
     pub fn tree(&self, commit: &str) -> Result<Vec<TreeFile>, GitError> {
         const FILE: &str = "100";
@@ -381,6 +406,13 @@ impl Git {
             .iter()
             .find_map(|line| line.strip_prefix(' ').map(str::to_string)))
     }
+}
+
+/// The first line of `out` and what follows it.
+fn split_line(out: &[u8]) -> Option<(String, &[u8])> {
+    let end = out.iter().position(|b| *b == b'\n')?;
+    let line = String::from_utf8_lossy(&out[..end]).into_owned();
+    Some((line, &out[end + 1..]))
 }
 
 fn text_lines(out: &[u8]) -> Vec<String> {

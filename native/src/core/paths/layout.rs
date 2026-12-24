@@ -170,6 +170,9 @@ pub mod rel {
     pub const ASSETS: &str = "design/assets";
     pub const HANDOFF: &str = "design/handoff";
     pub const DFW: &str = ".dfw";
+    /// What dfw can make again: approved versions read back from git, one folder each.
+    pub const CACHE: &str = ".dfw/cache";
+    pub const APPROVED_CACHE: &str = ".dfw/cache/approved";
     pub const STATE: &str = ".dfw/state.json";
     pub const CONFIG: &str = ".dfw/config.json";
     pub const CONFIG_LOCAL: &str = ".dfw/config.local.json";

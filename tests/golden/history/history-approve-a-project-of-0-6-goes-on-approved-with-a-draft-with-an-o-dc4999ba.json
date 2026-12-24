@@ -9,7 +9,7 @@
     },
     {
       "code": 0,
-      "stdout": "Design v2 matches its lock.\n",
+      "stdout": "Design v2 matches its lock.\nIts files: <root>\n",
       "stderr": "",
       "files": {}
     },
@@ -93,7 +93,7 @@
     },
     {
       "code": 0,
-      "stdout": "Design v2 matches its lock.\n",
+      "stdout": "Design v2 matches its lock.\nIts files: <root>\n",
       "stderr": "",
       "files": {}
     },

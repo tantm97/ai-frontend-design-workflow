@@ -1,0 +1,11 @@
+{
+  "test": "history: an earlier version > the folder of a version: laid out like a project, ignored by git, never trusted",
+  "results": [
+    {
+      "code": 0,
+      "stdout": "Design v1 is intact: commit f05f4b0e1da3 holds it.\nIts files: <root>/.dfw/cache/approved/v1-29ccc1a3879d\n",
+      "stderr": "",
+      "files": {}
+    }
+  ]
+}

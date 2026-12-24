@@ -670,6 +670,73 @@ describe('history: an earlier version', { skip: skipReason() }, () => {
     assert.match(lost.stderr, /was given up at 2026-01-02T/);
   });
 
+  /** The folder `verify-snapshot v1` prints, and what is in it. */
+  const folderOf = (root) => {
+    const said = dfw(root, 'verify-snapshot', 'v1');
+    const folder = said.split('\nIts files: ')[1].trim();
+    const files = fs.readdirSync(folder, { recursive: true, withFileTypes: true }).filter((f) => f.isFile());
+    return { folder, files: files.map((f) => path.relative(folder, path.join(f.parentPath, f.name)).split(path.sep).join('/')).sort() };
+  };
+
+  test('the folder of a version: laid out like a project, ignored by git, never trusted', () => {
+    let page, files, dirty;
+    const setup = (root) => {
+      write(root, 'PRODUCT.md', '# Product\n');
+      write(root, 'design/assets/logo.png', Buffer.from([0, 255, 13, 10, 10, 0]));
+      steps(lock('v1'), commitAll, draftOf(2), edit, commitAll)(root);
+      write(root, 'PRODUCT.md', '# Another\n');
+      const first = folderOf(root);
+      page = fs.readFileSync(path.join(first.folder, PAGE), 'utf8');
+      files = first.files;
+      assert.deepEqual([...fs.readFileSync(path.join(first.folder, 'design/assets/logo.png'))], [0, 255, 13, 10, 10, 0]);
+      assert.equal(fs.readFileSync(path.join(first.folder, 'PRODUCT.md'), 'utf8'), '# Product\n');
+      dirty = git(root, 'status', '--porcelain');
+      // Changed, missing and added files: the folder is written again.
+      for (const harm of [
+        () => fs.appendFileSync(path.join(first.folder, PAGE), 'x'),
+        () => fs.rmSync(path.join(first.folder, PAGE)),
+        () => write(first.folder, 'design/other.html', 'x'),
+      ]) {
+        harm();
+        assert.deepEqual(folderOf(root).files, files);
+        assert.equal(fs.readFileSync(path.join(first.folder, PAGE), 'utf8'), page);
+      }
+      assert.deepEqual(fs.readdirSync(path.dirname(first.folder)), [path.basename(first.folder)]);
+    };
+    ask(setup, 'v1', 0, /\nIts files: .*v1-[0-9a-f]{12}\n/);
+    assert.ok(files.includes('PRODUCT.md') && files.includes(PAGE));
+    assert.ok(!files.includes(LOCK));
+    assert.doesNotMatch(page, /edited/);
+    assert.equal(dirty, ' M PRODUCT.md\n');
+  });
+
+  test('the folder of a version: from a copy of 0.6, and a file git keeps through a filter', () => {
+    const copied = (root) => {
+      write(root, 'PRODUCT.md', '# Product\n');
+      copyDesign(root, 'v1');
+      steps(draftOf(2), edit)(root);
+      const { files } = folderOf(root);
+      assert.ok(files.includes('PRODUCT.md') && !files.includes('docs/PRODUCT.md'));
+    };
+    ask(copied, 'v1', 0, /its copy in/);
+    // The lock has the id git gave the file, and its smudge program fails when it is started.
+    const kept = (root) => {
+      git(root, 'init', '-q', '-b', 'main');
+      write(root, '.gitattributes', '*.html filter=upper\n');
+      git(root, 'config', 'filter.upper.clean', "tr 'a-z' 'A-Z'");
+      git(root, 'config', 'filter.upper.smudge', 'false');
+      git(root, 'config', 'filter.upper.required', 'true');
+      lockDesign(root, 'v1', (files) =>
+        files.map((f) => ({
+          ...f,
+          blob: git(root, 'hash-object', f.path.startsWith('docs/') ? f.path.slice(5) : `design/${f.path}`).trim(),
+        })),
+      );
+      steps(commitAll, draftOf(2), edit, commitAll)(root);
+    };
+    ask(kept, 'v1', 0, [/is intact: commit/, /design\/screens\/items\/a\.html/, /git worktree add <folder> [0-9a-f]{40}/]);
+  });
+
   test('doctor: each earlier version, a squashed one as a warning, the exit code as before', () => {
     const squashed = (root) => {
       steps(lock('v1'), commitAll, (r) => git(r, 'checkout', '-q', '-b', 'feature'))(root);

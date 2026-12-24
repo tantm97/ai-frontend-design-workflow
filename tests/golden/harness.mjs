@@ -241,7 +241,7 @@ export function copyDesign(root, version) {
   }
 }
 
-/** Run the binary in a project a test is still preparing. */
+/** Run the binary in a project a test is still preparing; what it printed. */
 export function dfw(root, ...args) {
   const home = path.join(path.dirname(root), 'setup-home');
   const project = { DFW_PROJECT_DIR: root, CLAUDE_PROJECT_DIR: root, DFW_PLUGIN_ROOT: path.join(REPO, 'core'), DFW_NOW: NOW };
@@ -249,6 +249,7 @@ export function dfw(root, ...args) {
   const env = { ...process.env, ...GIT_SETTINGS, ...homes, ...project };
   const r = spawnSync(nativeBinary(), args, { cwd: root, env, encoding: 'utf8' });
   if (r.status !== 0) throw r.error || new Error(`dfw ${args.join(' ')}: ${r.stderr}`);
+  return r.stdout;
 }
 
 /**

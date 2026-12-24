@@ -1,5 +1,6 @@
 //! Workflow state: phases, gates, freeze, decisions, stack, language, server records.
 
+pub mod approved_tree;
 pub mod changelog;
 pub mod committed;
 pub mod decisions;

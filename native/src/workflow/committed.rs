@@ -163,6 +163,55 @@ impl<'a> History<'a> {
     }
 }
 
+/// A file of an approved version: its path in the project, and its bytes as they are stored.
+pub struct Stored {
+    pub path: String,
+    pub bytes: Vec<u8>,
+    /// Whether the bytes are the approved ones. Else git keeps the file in a form of a filter.
+    pub approved: bool,
+}
+
+impl History<'_> {
+    /// The files of the version of `lock`, which [`History::read_back`] found at `source`.
+    pub fn files(&self, source: &Source, lock: &Lock) -> Result<Vec<Stored>, DfwError> {
+        let listed: Vec<&LockedFile> = content_of(lock).collect();
+        let contents = match source {
+            Source::Commit(commit) => {
+                let git = self.git.as_ref().map_err(Clone::clone)?;
+                let tree = git.tree(commit)?;
+                let (names, mut read) = (Names::of(&tree), Read::default());
+                let mut ids = Vec::with_capacity(listed.len());
+                for locked in &listed {
+                    let held = names.holds(git, &lock.version, locked, &mut read)?;
+                    let held = held.ok_or_else(|| {
+                        DfwError::internal(format!("{}: not in {commit}", locked.path))
+                    })?;
+                    ids.push(held.id.clone());
+                }
+                git.blobs(&ids)?
+            }
+            Source::Design | Source::Copy => {
+                let p = project_paths(self.root);
+                let copy = snapshot_dir(&p, &lock.version)?;
+                let from = |locked: &&LockedFile| match source {
+                    Source::Copy => copy.join(&locked.path),
+                    _ => self.root.join(&places_of(&locked.path)[0]),
+                };
+                let read = listed.iter().map(from).map(std::fs::read);
+                read.collect::<Result<_, _>>()?
+            }
+        };
+        let files = listed.iter().zip(contents);
+        Ok(files
+            .map(|(locked, bytes)| Stored {
+                path: places_of(&locked.path)[0].clone(),
+                approved: fits(&bytes, &locked.sha256),
+                bytes,
+            })
+            .collect())
+    }
+}
+
 /// Most files a message names.
 const SHOWN: usize = 10;
 
@@ -491,7 +540,7 @@ const ASKED_AT_ONCE: usize = 20_000;
 
 /// The files of a lock that are design content: 0.6 also locked what an operating system leaves in
 /// a folder.
-fn content_of(lock: &Lock) -> impl Iterator<Item = &LockedFile> {
+pub fn content_of(lock: &Lock) -> impl Iterator<Item = &LockedFile> {
     lock.files.iter().filter(|f| is_content(&f.path))
 }
 
@@ -680,7 +729,7 @@ fn missing(
 
 /// Where in the project a file of a lock is: a root document has the path of a file that `design/`
 /// may have instead.
-fn places_of(path: &str) -> Vec<String> {
+pub fn places_of(path: &str) -> Vec<String> {
     let doc = ROOT_DOCS.iter().find(|doc| path == locked_doc(doc));
     doc.map(|doc| doc.to_string())
         .into_iter()

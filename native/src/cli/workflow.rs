@@ -36,6 +36,7 @@ use crate::review::inbox::{is_listening, WAIT_COMMAND};
 use crate::review::status::{self, field as comment, Status};
 use crate::tools::check::{format_report, run_checks, CheckOptions};
 use crate::tools::handoff::{handoff_state, Handoff};
+use crate::workflow::approved_tree::{approved_tree, ApprovedTree};
 use crate::workflow::committed::{commit_reminder, History};
 use crate::workflow::decisions::{
     decide, format_decisions, read_decisions, record_change, record_override, topic, Accepted,
@@ -722,13 +723,20 @@ fn verify_snapshot_cmd(ctx: &Ctx) -> Result<i32, DfwError> {
     let appr = history.approval(ctx.args.pos(1).filter(|v| !v.is_empty()))?;
     let version = js::to_string(appr.get(field::VERSION));
     if current_approval(&state)?.as_ref() != Some(&appr) {
-        let (source, _) = history.read_back(&appr)?;
-        out(&format!("Design {version} is intact: {source}."));
+        let (source, lock) = history.read_back(&appr)?;
+        let files = match approved_tree(&root, &history, &source, &lock)? {
+            ApprovedTree::At(folder) => files_in(&folder),
+            ApprovedTree::Filtered(message) => message,
+        };
+        out(&format!("Design {version} is intact: {source}.\n{files}"));
         return Ok(0);
     }
     let found = approved_differences(&root, &state)?.unwrap_or_default();
     if found.is_empty() {
-        out(&format!("Design {version} matches its lock."));
+        out(&format!(
+            "Design {version} matches its lock.\n{}",
+            files_in(&root)
+        ));
         return Ok(0);
     }
     let lines: Vec<String> = found.iter().map(ToString::to_string).collect();
@@ -737,6 +745,11 @@ fn verify_snapshot_cmd(ctx: &Ctx) -> Result<i32, DfwError> {
         lines.join("\n")
     ));
     Ok(exit::PROBLEMS)
+}
+
+/// The line that names the folder with the files of an approved version.
+fn files_in(folder: &Path) -> String {
+    format!("Its files: {}", folder.display())
 }
 
 /// `__debug hot <what> ...`: what the modules without a native command of their own compute,

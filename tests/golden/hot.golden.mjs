@@ -792,7 +792,7 @@ describe('hot: workflow commands', { skip: skipReason() }, () => {
       });
     for (const setup of [frozen(), moved()]) {
       const ok = same(['verify-snapshot'], { setup });
-      assert.deepEqual([ok.code, ok.stdout], [0, 'Design v1 matches its lock.\n']);
+      assert.deepEqual([ok.code, ok.stdout], [0, 'Design v1 matches its lock.\nIts files: <root>\n']);
       same(['verify-snapshot', 'v1'], { setup });
     }
     const changes = (root) => {
