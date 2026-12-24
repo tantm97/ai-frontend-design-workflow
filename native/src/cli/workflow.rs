@@ -40,7 +40,8 @@ use crate::workflow::decisions::{
     decide, format_decisions, read_decisions, record_change, record_override, topic, Accepted,
     Change, Override, Place, MAX_FINDINGS,
 };
-use crate::workflow::freeze::{freeze_design, reopen_design, require_git_takes_design};
+use crate::workflow::freeze::{freeze_design, reopen_approved, require_git_takes_design};
+use crate::workflow::gate_command::accepts_loss;
 use crate::workflow::lang::{language_status, set_language};
 use crate::workflow::lock::{approved_differences, verify_snapshot};
 use crate::workflow::names::word_kind;
@@ -395,6 +396,7 @@ fn record_overrides(
                 count: o.count,
                 items: o.items,
                 note: Some(note),
+                details: Vec::new(),
             },
         )?;
     }
@@ -586,7 +588,8 @@ fn approve(ctx: &Ctx) -> Result<i32, DfwError> {
 fn reopen(ctx: &Ctx) -> Result<i32, DfwError> {
     let root = ctx.root();
     let mut state = require_checked_state(&root)?;
-    reopen_design(&root, &mut state, arg_raw(&ctx.args, "reason"))?;
+    let reason = arg_raw(&ctx.args, "reason");
+    reopen_approved(&root, &mut state, reason, accepts_loss(&ctx.args))?;
     out(&summarize(Some(&state))?);
     Ok(0)
 }

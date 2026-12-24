@@ -195,6 +195,38 @@ export function commitAll(dir, message = 'all') {
   git(dir, 'commit', '-q', '--allow-empty', '-m', message);
 }
 
+const sha256 = (data) => crypto.createHash('sha256').update(data).digest('hex');
+
+/** The files of a project's design as a lock lists them, and their hash. */
+export function designFiles(root) {
+  const at = path.join(root, 'design');
+  const files = fs
+    .readdirSync(at, { recursive: true, withFileTypes: true })
+    .filter((f) => f.isFile())
+    .map((f) => path.join(f.parentPath, f.name))
+    .map((abs) => ({ path: path.relative(at, abs).split(path.sep).join('/'), sha256: sha256(fs.readFileSync(abs)) }))
+    .filter((f) => !/^(approved\/|handoff\/|approval\.lock\.json$|CHANGELOG\.md$)/.test(f.path))
+    .sort((a, b) => (a.path < b.path ? -1 : 1));
+  for (const doc of ['PRODUCT.md', 'DESIGN.md'])
+    if (fs.existsSync(path.join(root, doc))) files.push({ path: `docs/${doc}`, sha256: sha256(fs.readFileSync(path.join(root, doc))) });
+  return { files, hash: sha256(files.map((f) => `${f.sha256}  ${f.path}`).join('\n')) };
+}
+
+/** Approve the design as it is, without its checks: the lock beside it, and the state. */
+export function lockDesign(root, version) {
+  const { files, hash } = designFiles(root);
+  fs.writeFileSync(
+    path.join(root, 'design', 'approval.lock.json'),
+    `${JSON.stringify({ version, approvedAt: NOW, hash, files }, null, 2)}\n`,
+  );
+  const file = path.join(root, '.dfw', 'state.json');
+  const state = JSON.parse(fs.readFileSync(file, 'utf8'));
+  const approved = [...state.design.approved.filter((a) => a.version !== version), { version, hash, at: NOW }];
+  state.design = { version: Number(version.slice(1)), status: 'approved', locked: true, approved };
+  state.gates = { ...state.gates, G2: { approvedAt: NOW, note: 'ok', version, hash } };
+  fs.writeFileSync(file, `${JSON.stringify(state, null, 2)}\n`);
+}
+
 /**
  * Run `dfw <args>` with the given program on a copy of a fixture project; what a user observes,
  * with the temporary paths, the runtime name and the version masked.

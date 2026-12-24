@@ -270,3 +270,47 @@ fn hostile_commands_end_cleanly() {
     assert_eq!(out, Value::Null);
     assert_eq!(ran.stderr.lines().count(), 1, "{}", ran.stderr);
 }
+
+/// The hook decides from the path alone: it starts no git, though the approval behind it does.
+#[test]
+#[cfg(unix)]
+fn the_hook_starts_no_git() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = locked_project("no-git");
+    let programs = root.join(r#".programs"#);
+    let started = root.join(r#"started"#);
+    fs::create_dir_all(&programs).unwrap();
+    let git = programs.join(r#"git"#);
+    let script = format!("#!/bin/sh\n: > '{}'\nexit 1\n", started.display());
+    fs::write(&git, script).unwrap();
+    fs::set_permissions(&git, fs::Permissions::from_mode(0o755)).unwrap();
+    let run = |args: &[&str], stdin: &Value| {
+        let mut child = home::command(DFW, &root, &root.join(r#".user"#), &root.join(r#".home"#))
+            .env(r#"PATH"#, &programs)
+            .args(args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let _ = child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(stdin.to_string().as_bytes());
+        child.wait_with_output().unwrap()
+    };
+    for path in [rel::APPROVAL_LOCK, rel::MANIFEST, r#"src/app.ts"#] {
+        for call in [
+            json!({ r#"cwd"#: root.to_path_buf(), r#"tool_name"#: tool::WRITE, r#"tool_input"#: { r#"file_path"#: path } }),
+            json!({ r#"cwd"#: root.to_path_buf(), r#"tool_name"#: tool::alias::BASH, r#"tool_input"#: { r#"command"#: format!("echo x > {path}") } }),
+        ] {
+            let ran = run(&[command::HOOK, hook_name::PRE_TOOL_USE], &call);
+            assert!(ran.status.success());
+            assert_eq!(ran.stdout.is_empty(), path == r#"src/app.ts"#, "{call}");
+        }
+    }
+    assert!(!started.exists());
+    run(&[command::REOPEN, flag::REASON, "x"], &Value::Null);
+    assert!(started.exists(), "the stand-in works");
+}

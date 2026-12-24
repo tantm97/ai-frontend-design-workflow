@@ -69,6 +69,8 @@ pub mod field {
     /// The blockers `dfw phase --force` overrode.
     pub const FORCED: &str = "forced";
     pub const REASON: &str = "reason";
+    /// A reopen: why git does not hold the version the user gave up.
+    pub const LOST: &str = "lost";
 }
 
 /// The design version, as a refusal prints it (`String(design.version)`: `undefined` when

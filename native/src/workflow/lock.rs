@@ -28,6 +28,8 @@ pub mod field {
     /// A file of the snapshot, relative to its folder.
     pub const PATH: &str = "path";
     pub const SHA256: &str = "sha256";
+    /// The id git gives the file.
+    pub const BLOB: &str = "blob";
 }
 
 /// Canonical product/design documents live at the project root because Impeccable and Hallmark
@@ -40,6 +42,8 @@ pub struct LockedFile {
     /// Relative to `design/`; a document of the project root as `docs/<name>`.
     pub path: String,
     pub sha256: String,
+    /// The id git gives the file; a lock of 0.6 has none.
+    pub blob: Option<String>,
 }
 
 /// The lock of an approved version.
@@ -51,6 +55,11 @@ pub struct Lock {
 }
 
 impl Lock {
+    /// The lock in the bytes of a file; `None` when it is not one.
+    pub fn parse(bytes: &[u8]) -> Option<Lock> {
+        Lock::from_value(&serde_json::from_slice(bytes).ok()?)
+    }
+
     /// The lock in a JSON document; `None` when it is not one.
     fn from_value(lock: &Value) -> Option<Lock> {
         let text = |v: &Value, key: &str| v.get(key)?.as_str().map(str::to_string);
@@ -61,6 +70,7 @@ impl Lock {
                 Some(LockedFile {
                     path: text(f, field::PATH)?,
                     sha256: text(f, field::SHA256)?,
+                    blob: text(f, field::BLOB),
                 })
             })
             .collect();
@@ -401,6 +411,7 @@ mod tests {
         LockedFile {
             path: path.to_string(),
             sha256: sha256(bytes),
+            blob: None,
         }
     }
 

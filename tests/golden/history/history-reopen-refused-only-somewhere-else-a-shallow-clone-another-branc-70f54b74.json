@@ -1,0 +1,59 @@
+{
+  "test": "history: reopen > refused: only somewhere else (a shallow clone, another branch, a tag)",
+  "results": [
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "This clone has only a part of the history, and no commit in it holds design v1. Nothing was changed. Run \"git fetch --unshallow\", then run the command again.\n",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "dfw: product=\"Fixture\" mode=design phase=concepts\ndesign: v2 draft\ngates: G1=open DS=open G2=open G4=open\n",
+      "stderr": "",
+      "files": {
+        ".dfw/decisions.jsonl": "{\"at\":\"2026-01-02T03:04:05.678Z\",\"level\":1,\"topic\":\"design:reopen\",\"decision\":\"Design v1 re-opened - x\",\"version\":\"v1\",\"by\":\"cli\"}\n{\"at\":\"2026-01-02T03:04:05.678Z\",\"level\":1,\"topic\":\"design:reopen:accepted-lost\",\"decision\":\"Accepted 1 file(s) of the approved design that git does not hold at the reopening of v1.\",\"flag\":\"--accept-lost\",\"count\":1,\"files\":[\"design/screens/items/a.html\"],\"version\":\"v1\",\"hash\":\"a0e8c8f83185fd8e89387c8ae26628863d3a326b9a347b0f4dfc2fcd82b02e81\",\"why\":\"shallow\",\"note\":\"x\",\"by\":\"cli\"}\n",
+        ".dfw/state.json": "{\n  \"schema\": 2,\n  \"product\": \"Fixture\",\n  \"mode\": \"design\",\n  \"phase\": \"concepts\",\n  \"active\": true,\n  \"createdAt\": \"2026-01-02T03:04:05.678Z\",\n  \"updatedAt\": \"2026-01-02T03:04:05.678Z\",\n  \"design\": {\n    \"version\": 2,\n    \"status\": \"draft\",\n    \"locked\": false,\n    \"approved\": [\n      {\n        \"version\": \"v1\",\n        \"hash\": \"a0e8c8f83185fd8e89387c8ae26628863d3a326b9a347b0f4dfc2fcd82b02e81\",\n        \"at\": \"2026-01-02T03:04:05.678Z\"\n      }\n    ]\n  },\n  \"gates\": {\n    \"G1\": null,\n    \"DS\": null,\n    \"G2\": null,\n    \"G4\": null\n  },\n  \"waived\": {},\n  \"history\": [\n    {\n      \"at\": \"2026-01-02T03:04:05.678Z\",\n      \"event\": \"init\",\n      \"mode\": \"design\"\n    },\n    {\n      \"at\": \"2026-01-02T03:04:05.678Z\",\n      \"event\": \"reopen\",\n      \"from\": \"v1\",\n      \"to\": \"v2\",\n      \"reason\": \"x\",\n      \"lost\": \"shallow\",\n      \"hash\": \"a0e8c8f83185fd8e89387c8ae26628863d3a326b9a347b0f4dfc2fcd82b02e81\"\n    }\n  ]\n}\n"
+      }
+    },
+    {
+      "code": 0,
+      "stdout": "dfw: product=\"Fixture\" mode=design phase=concepts\ndesign: v2 draft\ngates: G1=open DS=open G2=open G4=open\n",
+      "stderr": "",
+      "files": {
+        ".dfw/decisions.jsonl": "{\"at\":\"2026-01-02T03:04:05.678Z\",\"level\":1,\"topic\":\"design:reopen\",\"decision\":\"Design v1 re-opened - x\",\"version\":\"v1\",\"by\":\"cli\"}\n",
+        ".dfw/state.json": "{\n  \"schema\": 2,\n  \"product\": \"Fixture\",\n  \"mode\": \"design\",\n  \"phase\": \"concepts\",\n  \"active\": true,\n  \"createdAt\": \"2026-01-02T03:04:05.678Z\",\n  \"updatedAt\": \"2026-01-02T03:04:05.678Z\",\n  \"design\": {\n    \"version\": 2,\n    \"status\": \"draft\",\n    \"locked\": false,\n    \"approved\": [\n      {\n        \"version\": \"v1\",\n        \"hash\": \"a0e8c8f83185fd8e89387c8ae26628863d3a326b9a347b0f4dfc2fcd82b02e81\",\n        \"at\": \"2026-01-02T03:04:05.678Z\"\n      }\n    ]\n  },\n  \"gates\": {\n    \"G1\": null,\n    \"DS\": null,\n    \"G2\": null,\n    \"G4\": null\n  },\n  \"waived\": {},\n  \"history\": [\n    {\n      \"at\": \"2026-01-02T03:04:05.678Z\",\n      \"event\": \"init\",\n      \"mode\": \"design\"\n    },\n    {\n      \"at\": \"2026-01-02T03:04:05.678Z\",\n      \"event\": \"reopen\",\n      \"from\": \"v1\",\n      \"to\": \"v2\",\n      \"reason\": \"x\"\n    }\n  ]\n}\n"
+      }
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "No commit of this branch holds design v1, but \"feature\" does. Nothing was changed. Merge it, or take its .dfw/state.json, then run the command again.\n",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "dfw: product=\"Fixture\" mode=design phase=concepts\ndesign: v2 draft\ngates: G1=open DS=open G2=open G4=open\n",
+      "stderr": "",
+      "files": {
+        ".dfw/decisions.jsonl": "{\"at\":\"2026-01-02T03:04:05.678Z\",\"level\":1,\"topic\":\"design:reopen\",\"decision\":\"Design v1 re-opened - x\",\"version\":\"v1\",\"by\":\"cli\"}\n{\"at\":\"2026-01-02T03:04:05.678Z\",\"level\":1,\"topic\":\"design:reopen:accepted-lost\",\"decision\":\"Accepted 1 file(s) of the approved design that git does not hold at the reopening of v1.\",\"flag\":\"--accept-lost\",\"count\":1,\"files\":[\"design/approval.lock.json\"],\"version\":\"v1\",\"hash\":\"a0e8c8f83185fd8e89387c8ae26628863d3a326b9a347b0f4dfc2fcd82b02e81\",\"why\":\"other-branch\",\"note\":\"x\",\"by\":\"cli\"}\n",
+        ".dfw/state.json": "{\n  \"schema\": 2,\n  \"product\": \"Fixture\",\n  \"mode\": \"design\",\n  \"phase\": \"concepts\",\n  \"active\": true,\n  \"createdAt\": \"2026-01-02T03:04:05.678Z\",\n  \"updatedAt\": \"2026-01-02T03:04:05.678Z\",\n  \"design\": {\n    \"version\": 2,\n    \"status\": \"draft\",\n    \"locked\": false,\n    \"approved\": [\n      {\n        \"version\": \"v1\",\n        \"hash\": \"a0e8c8f83185fd8e89387c8ae26628863d3a326b9a347b0f4dfc2fcd82b02e81\",\n        \"at\": \"2026-01-02T03:04:05.678Z\"\n      }\n    ]\n  },\n  \"gates\": {\n    \"G1\": null,\n    \"DS\": null,\n    \"G2\": null,\n    \"G4\": null\n  },\n  \"waived\": {},\n  \"history\": [\n    {\n      \"at\": \"2026-01-02T03:04:05.678Z\",\n      \"event\": \"init\",\n      \"mode\": \"design\"\n    },\n    {\n      \"at\": \"2026-01-02T03:04:05.678Z\",\n      \"event\": \"reopen\",\n      \"from\": \"v1\",\n      \"to\": \"v2\",\n      \"reason\": \"x\",\n      \"lost\": \"other-branch\",\n      \"hash\": \"a0e8c8f83185fd8e89387c8ae26628863d3a326b9a347b0f4dfc2fcd82b02e81\"\n    }\n  ]\n}\n"
+      }
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "No commit of this branch holds design v1, but \"approved-v1\" does. Nothing was changed. Merge it, or take its .dfw/state.json, then run the command again.\n",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "dfw: product=\"Fixture\" mode=design phase=concepts\ndesign: v2 draft\ngates: G1=open DS=open G2=open G4=open\n",
+      "stderr": "",
+      "files": {
+        ".dfw/decisions.jsonl": "{\"at\":\"2026-01-02T03:04:05.678Z\",\"level\":1,\"topic\":\"design:reopen\",\"decision\":\"Design v1 re-opened - x\",\"version\":\"v1\",\"by\":\"cli\"}\n{\"at\":\"2026-01-02T03:04:05.678Z\",\"level\":1,\"topic\":\"design:reopen:accepted-lost\",\"decision\":\"Accepted 1 file(s) of the approved design that git does not hold at the reopening of v1.\",\"flag\":\"--accept-lost\",\"count\":1,\"files\":[\"design/approval.lock.json\"],\"version\":\"v1\",\"hash\":\"a0e8c8f83185fd8e89387c8ae26628863d3a326b9a347b0f4dfc2fcd82b02e81\",\"why\":\"other-branch\",\"note\":\"x\",\"by\":\"cli\"}\n",
+        ".dfw/state.json": "{\n  \"schema\": 2,\n  \"product\": \"Fixture\",\n  \"mode\": \"design\",\n  \"phase\": \"concepts\",\n  \"active\": true,\n  \"createdAt\": \"2026-01-02T03:04:05.678Z\",\n  \"updatedAt\": \"2026-01-02T03:04:05.678Z\",\n  \"design\": {\n    \"version\": 2,\n    \"status\": \"draft\",\n    \"locked\": false,\n    \"approved\": [\n      {\n        \"version\": \"v1\",\n        \"hash\": \"a0e8c8f83185fd8e89387c8ae26628863d3a326b9a347b0f4dfc2fcd82b02e81\",\n        \"at\": \"2026-01-02T03:04:05.678Z\"\n      }\n    ]\n  },\n  \"gates\": {\n    \"G1\": null,\n    \"DS\": null,\n    \"G2\": null,\n    \"G4\": null\n  },\n  \"waived\": {},\n  \"history\": [\n    {\n      \"at\": \"2026-01-02T03:04:05.678Z\",\n      \"event\": \"init\",\n      \"mode\": \"design\"\n    },\n    {\n      \"at\": \"2026-01-02T03:04:05.678Z\",\n      \"event\": \"reopen\",\n      \"from\": \"v1\",\n      \"to\": \"v2\",\n      \"reason\": \"x\",\n      \"lost\": \"other-branch\",\n      \"hash\": \"a0e8c8f83185fd8e89387c8ae26628863d3a326b9a347b0f4dfc2fcd82b02e81\"\n    }\n  ]\n}\n"
+      }
+    }
+  ]
+}

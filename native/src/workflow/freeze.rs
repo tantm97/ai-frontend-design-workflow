@@ -13,12 +13,18 @@ use crate::core::util::{
     copy_files, design_files, ensure_inside, now_iso, sha256, write_json_inside,
 };
 
-use super::decisions::{field as decision, record_change, topic, Change};
+use super::committed::{listed, standing, Loss, Standing};
+use super::decisions::{
+    field as decision, record_change, record_override, topic, Accepted, Change, Override, Place,
+    MAX_FINDINGS,
+};
 use super::gates::relative;
 use super::lock::{field, snapshot_dir, ROOT_DOCS};
 use super::state::field as state_key;
 use super::state::phase::{CONCEPTS, DONE, VERIFY};
-use super::state::{approve_gate, gate, push_history, save_state, state_field_error};
+use super::state::{
+    approve_gate, current_approval, gate, push_history, save_state, state_field_error,
+};
 
 /// One file of a design hash.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -62,22 +68,6 @@ pub fn hash_design(root: &Path) -> Result<DesignHash, DfwError> {
     })
 }
 
-/// Most files a refusal names.
-const SHOWN_FILES: usize = 10;
-
-/// The first files of a list, one per line, and how many more there are.
-fn shown_files(files: &[String]) -> String {
-    let mut lines: Vec<String> = files
-        .iter()
-        .take(SHOWN_FILES)
-        .map(|f| format!("  {f}"))
-        .collect();
-    if files.len() > SHOWN_FILES {
-        lines.push(format!("  and {} more", files.len() - SHOWN_FILES));
-    }
-    lines.join("\n")
-}
-
 /// Refuse to approve a design that no commit could hold, before anything is checked or written:
 /// without git or a repository, with a file git does not take, with a name its line-based input
 /// cannot carry, or with two files for one place in the lock.
@@ -115,7 +105,7 @@ pub fn require_git_takes_design(root: &Path) -> Result<(), DfwError> {
     }
     Err(DfwError::new(format!(
         "git does not take these files, so no commit could hold the approved version:\n{}\n\"git check-ignore -v <file>\" prints the rule that ignores a file: change it, or move the file out of {}/. A file it says nothing about is in another repository or behind a link: put the file itself there.",
-        shown_files(&left_out),
+        listed(&left_out),
         rel::DESIGN
     )))
 }
@@ -201,13 +191,8 @@ pub fn freeze_design(root: &Path, state: &mut Value, note: Option<Value>) -> Res
     approve_gate(root, state, gate::G2, note, extra)
 }
 
-/// `reopenDesign(root, state, { reason })`: start the next design version as a draft. G2 and G4
-/// are cleared; a phase after the design goes back to `concepts`.
-pub fn reopen_design(
-    root: &Path,
-    state: &mut Value,
-    reason: Option<Value>,
-) -> Result<(), DfwError> {
+/// The reason of a reopen, when the current version is approved and one is given.
+fn reopen_reason(state: &mut Value, reason: Option<Value>) -> Result<Value, DfwError> {
     let Some(reason) = reason.filter(|v| js::truthy(v)) else {
         return Err(DfwError::new(
             "Re-opening an approved design needs --reason (it is recorded as a change proposal).",
@@ -219,6 +204,61 @@ pub fn reopen_design(
             "The current design version is not approved; nothing to re-open.",
         ));
     }
+    Ok(reason)
+}
+
+/// `dfw reopen`: open the approved version again when git (or a copy of 0.6) holds it, or when the
+/// user gives it up (`accept_lost`), which is recorded.
+pub fn reopen_approved(
+    root: &Path,
+    state: &mut Value,
+    reason: Option<Value>,
+    accept_lost: bool,
+) -> Result<(), DfwError> {
+    let reason = reopen_reason(state, reason)?;
+    let loss = match current_approval(state)? {
+        None => None,
+        Some(approval) => match standing(root, state, &approval)? {
+            Standing::Held => None,
+            Standing::Lost(loss) if accept_lost => Some(loss),
+            Standing::Unfinished(message) | Standing::Lost(Loss { message, .. }) => {
+                return Err(DfwError::new(message))
+            }
+        },
+    };
+    reopen_design(root, state, Some(reason.clone()), loss.as_ref())?;
+    let Some(loss) = loss else {
+        return Ok(());
+    };
+    let files = loss.files.iter().take(MAX_FINDINGS);
+    record_override(
+        root,
+        &Accepted {
+            kind: Override::Lost,
+            place: Place::Reopen(&loss.version),
+            count: loss.files.len(),
+            items: files.map(|f| f.as_str().into()).collect(),
+            note: Some(&reason),
+            details: vec![
+                (decision::VERSION, loss.version.as_str().into()),
+                (decision::HASH, loss.hash.as_str().into()),
+                (decision::WHY, loss.why.as_str().into()),
+            ],
+        },
+    )
+}
+
+/// `reopenDesign(root, state, { reason })`: start the next design version as a draft. G2 and G4
+/// are cleared; a phase after the design goes back to `concepts`. `loss`: git does not hold the
+/// version, and the user gave it up.
+fn reopen_design(
+    root: &Path,
+    state: &mut Value,
+    reason: Option<Value>,
+    loss: Option<&Loss>,
+) -> Result<(), DfwError> {
+    let reason = reopen_reason(state, reason)?;
+    let design = design_of(state)?;
     let from = design.get(state_key::VERSION).cloned();
     // `from + 1` of JavaScript: a number is added to, text is appended to.
     let next = match &from {
@@ -247,13 +287,21 @@ pub fn reopen_design(
     }
     push_history(
         state,
-        json!({
-            (state_key::AT): now_iso(),
-            (state_key::EVENT): "reopen",
-            (state_key::FROM): format!("v{}", js::to_string(from.as_ref())),
-            (state_key::TO): format!("v{}", js::to_string(Some(&next))),
-            (state_key::REASON): reason,
-        }),
+        js::object(vec![
+            (state_key::AT, Some(now_iso().into())),
+            (state_key::EVENT, Some("reopen".into())),
+            (
+                state_key::FROM,
+                Some(format!("v{}", js::to_string(from.as_ref())).into()),
+            ),
+            (
+                state_key::TO,
+                Some(format!("v{}", js::to_string(Some(&next))).into()),
+            ),
+            (state_key::REASON, Some(reason.clone())),
+            (state_key::LOST, loss.map(|loss| loss.why.as_str().into())),
+            (state_key::HASH, loss.map(|loss| loss.hash.as_str().into())),
+        ]),
     )?;
     save_state(root, state)?;
     let version = format!("v{}", js::to_string(from.as_ref()));
@@ -363,7 +411,7 @@ mod tests {
             .message()
             .contains("already approved"));
         let mut s = load_state(&root).unwrap().unwrap();
-        reopen_design(&root, &mut s, Some("client feedback".into())).unwrap();
+        reopen_design(&root, &mut s, Some("client feedback".into()), None).unwrap();
         let design = &s[state_key::DESIGN];
         assert_eq!(design[state_key::VERSION], 2);
         assert_eq!(design["locked"], false);
@@ -422,21 +470,21 @@ mod tests {
             .message()
             .starts_with("No approval.lock.json in "));
         let mut draft = new_state(DESIGN, "".into()).unwrap();
-        assert!(reopen_design(&root, &mut draft, None)
+        assert!(reopen_design(&root, &mut draft, None, None)
             .unwrap_err()
             .message()
             .contains("needs --reason"));
         const REASON: &str = "why";
-        assert!(reopen_design(&root, &mut draft, Some(REASON.into()))
+        assert!(reopen_design(&root, &mut draft, Some(REASON.into()), None)
             .unwrap_err()
             .message()
             .contains("nothing to re-open"));
         s[state_key::PHASE] = VERIFY.into();
         let log = || crate::workflow::decisions::read_decisions(&root).unwrap();
         let before = log().len();
-        assert!(reopen_design(&root, &mut s, None).is_err());
+        assert!(reopen_design(&root, &mut s, None, None).is_err());
         assert_eq!(log().len(), before, "a refused reopen records nothing");
-        reopen_design(&root, &mut s, Some(REASON.into())).unwrap();
+        reopen_design(&root, &mut s, Some(REASON.into()), None).unwrap();
         let last = log().pop().unwrap();
         assert_eq!(last[decision::TOPIC], topic::REOPEN);
         assert_eq!(

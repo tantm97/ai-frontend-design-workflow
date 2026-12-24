@@ -7,8 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
-import { run, assertSame, skipReason, nativeBinary, MINIMAL_STATE, REPO, suite, expected } from './harness.mjs';
+import { run, assertSame, skipReason, nativeBinary, lockDesign, MINIMAL_STATE, REPO, suite, expected } from './harness.mjs';
 
 const test = suite('misc');
 
@@ -159,18 +158,8 @@ describe('handoff', { skip: skipReason() }, () => {
         write(root, 'design/system/components/forms/input.html', '<input>');
         write(root, 'design/system/components/notes.md', 'x');
       }
-      const sha256 = (data) => createHash('sha256').update(data).digest('hex');
-      const at = path.join(root, 'design');
-      const files = (fs.existsSync(at) ? fs.readdirSync(at, { recursive: true, withFileTypes: true }) : [])
-        .filter((f) => f.isFile())
-        .map((f) => path.join(f.parentPath, f.name))
-        .map((abs) => ({ path: path.relative(at, abs).split(path.sep).join('/'), sha256: sha256(fs.readFileSync(abs)) }))
-        .sort((a, b) => (a.path < b.path ? -1 : 1));
-      const hash = sha256(files.map((f) => `${f.sha256}  ${f.path}`).join('\n'));
-      write(root, 'design/approval.lock.json', { version: 'v1', hash, files });
-      const state = JSON.parse(fs.readFileSync(path.join(root, '.dfw/state.json'), 'utf8'));
-      state.design.approved[0].hash = hash;
-      write(root, '.dfw/state.json', state);
+      fs.mkdirSync(path.join(root, 'design'), { recursive: true });
+      lockDesign(root, 'v1');
       after(root);
     };
   const design = {

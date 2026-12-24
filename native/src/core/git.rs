@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::core::error::DfwError;
 use crate::core::paths::{canonicalize, rel};
@@ -14,6 +14,17 @@ const PROGRAM: &str = "git";
 
 /// How long one call may take.
 const CALL_TIMEOUT: Duration = Duration::from_secs(10);
+/// How long the calls of one search through the history may take together.
+const SEARCH_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// The files whose presence says that git is in the middle of something, and what.
+const UNFINISHED: [(&str, &str); 5] = [
+    ("MERGE_HEAD", "merge"),
+    ("rebase-merge", "rebase"),
+    ("rebase-apply", "rebase"),
+    ("CHERRY_PICK_HEAD", "cherry-pick"),
+    ("REVERT_HEAD", "revert"),
+];
 
 /// What another git process (a hook that runs dfw) hands down and would point these calls at
 /// another repository, index or reading of a path. `git rev-parse --local-env-vars` lists most;
@@ -81,10 +92,32 @@ impl From<GitError> for DfwError {
 pub struct Git {
     exe: PathBuf,
     root: PathBuf,
+    /// The project's folder in the repository: empty, or with a `/` at its end.
+    prefix: String,
     timeout: Duration,
+    /// When a search has to be done.
+    deadline: Option<Instant>,
+}
+
+/// The commits a search goes through.
+pub enum Commits {
+    /// `HEAD` and what it is made from.
+    Branch,
+    /// Every branch and tag, also of remotes, as far as they are here.
+    Everywhere,
+}
+
+/// A file of a commit.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TreeFile {
+    /// Relative to the project.
+    pub path: String,
+    pub id: String,
 }
 
 impl Git {
+    pub const HEAD: &'static str = "HEAD";
+
     /// The repository of the project `root`.
     pub fn open(root: &Path) -> Result<Git, GitError> {
         let exe = find_executable(PROGRAM).ok_or(GitError::NotInstalled)?;
@@ -92,13 +125,27 @@ impl Git {
     }
 
     fn with(exe: PathBuf, root: &Path, timeout: Duration) -> Result<Git, GitError> {
-        let git = Git {
+        let mut git = Git {
             exe,
             root: root.to_path_buf(),
+            prefix: String::new(),
             timeout,
+            deadline: None,
         };
-        git.answer(&["rev-parse", "--show-prefix"])?;
+        let prefix = git.answer(&["rev-parse", "--show-prefix"])?;
+        let prefix = String::from_utf8_lossy(&prefix);
+        git.prefix = prefix.strip_suffix('\n').unwrap_or(&prefix).to_string();
         Ok(git)
+    }
+
+    /// The same repository, for calls that together have the time of one search.
+    pub fn for_a_search(self) -> Git {
+        let whole = SEARCH_TIMEOUT.min(self.timeout * 3);
+        Git {
+            deadline: Some(Instant::now() + whole),
+            timeout: whole,
+            ..self
+        }
     }
 
     /// The output of `git <args>` in the project; an exit code other than 0 is an error.
@@ -118,6 +165,12 @@ impl Git {
         args: &[&str],
         input: Option<Vec<u8>>,
     ) -> Result<(i32, Vec<u8>, String), GitError> {
+        let left = self.deadline.map_or(self.timeout, |end| {
+            end.saturating_duration_since(Instant::now())
+        });
+        if left.is_zero() {
+            return Err(GitError::OutOfTime);
+        }
         let root = self.root.to_string_lossy();
         let args: Vec<String> = ["-C", &root]
             .iter()
@@ -131,7 +184,7 @@ impl Git {
                 unset: &INHERITED,
                 stdin: input,
             },
-            self.timeout,
+            left,
         );
         if ran.timed_out {
             return Err(GitError::OutOfTime);
@@ -193,6 +246,148 @@ impl Git {
             _ => Err(GitError::Refused(words)),
         }
     }
+}
+
+/// The history. Paths are relative to the project; [`Git::at`] makes them git's own.
+impl Git {
+    /// Whether anything was committed here.
+    pub fn has_commit(&self) -> Result<bool, GitError> {
+        let (code, _, _) = self.call(&["rev-parse", "--verify", "-q", "HEAD^{commit}"], None)?;
+        Ok(code == 0)
+    }
+
+    /// The commits that changed the design, newest first; before them `HEAD`, or where every
+    /// branch and tag stands.
+    pub fn commits(&self, which: &Commits) -> Result<Vec<String>, GitError> {
+        let (start, tips): (&[&str], _) = match which {
+            Commits::Branch if !self.has_commit()? => return Ok(Vec::new()),
+            Commits::Branch => (&[Git::HEAD], self.lines(&["rev-parse", Git::HEAD])?),
+            Commits::Everywhere => (
+                &["--branches", "--tags", "--remotes"],
+                self.lines(&["rev-list", "--no-walk", "--branches", "--tags", "--remotes"])?,
+            ),
+        };
+        let design = [rel::DESIGN, rel::PRODUCT_DOC, rel::DESIGN_DOC].map(any_case);
+        let mut args = vec!["log", "--full-history", "--format=%H"];
+        args.extend(start);
+        args.push("--");
+        args.extend(design.iter().map(String::as_str));
+        let mut commits = tips;
+        for commit in self.lines(&args)? {
+            if !commits.contains(&commit) {
+                commits.push(commit);
+            }
+        }
+        Ok(commits)
+    }
+
+    /// The name of the file `path` of the project in `commit`, for [`Git::ids_of`].
+    pub fn at(&self, commit: &str, path: &str) -> String {
+        format!("{commit}:{}{path}", self.prefix)
+    }
+
+    /// The ids of the files with these names ([`Git::at`]); `None` where there is none.
+    pub fn ids_of(&self, names: &[String]) -> Result<Vec<Option<String>>, GitError> {
+        let answer = self.asked(
+            &["cat-file", "--batch-check=%(objecttype) %(objectname)"],
+            names,
+        )?;
+        Ok(answer
+            .iter()
+            .map(|line| line.strip_prefix("blob ").map(str::to_string))
+            .collect())
+    }
+
+    /// The id git gives each of the project's `files` when it is added now, with the filters of
+    /// this repository.
+    pub fn ids(&self, files: &[String]) -> Result<Vec<String>, GitError> {
+        let from_top: Vec<String> = files
+            .iter()
+            .map(|f| format!("{}{f}", self.prefix))
+            .collect();
+        self.asked(&["hash-object", "--stdin-paths"], &from_top)
+    }
+
+    /// The answer of a command that takes one line and gives one for each of `lines`.
+    fn asked(&self, args: &[&str], lines: &[String]) -> Result<Vec<String>, GitError> {
+        if lines.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut input = lines.join("\n").into_bytes();
+        input.push(b'\n');
+        let (code, out, words) = self.call(args, Some(input))?;
+        let answer: Vec<String> = text_lines(&out);
+        if code != 0 || answer.len() != lines.len() {
+            return Err(GitError::Refused(words));
+        }
+        Ok(answer)
+    }
+
+    fn lines(&self, args: &[&str]) -> Result<Vec<String>, GitError> {
+        Ok(text_lines(&self.answer(args)?))
+    }
+
+    /// The bytes of a file as git stores them: no program of a filter runs.
+    pub fn blob(&self, id: &str) -> Result<Vec<u8>, GitError> {
+        self.answer(&["cat-file", "blob", id])
+    }
+
+    /// The files of the project in `commit`; no links and no submodules.
+    pub fn tree(&self, commit: &str) -> Result<Vec<TreeFile>, GitError> {
+        const FILE: &str = "100";
+        Ok(fields(&self.answer(&["ls-tree", "-r", "-z", commit])?)
+            .filter_map(|entry| {
+                let (about, path) = entry.split_once('\t')?;
+                let id = about.rsplit(' ').next()?;
+                about.starts_with(FILE).then(|| TreeFile {
+                    path: path.to_string(),
+                    id: id.to_string(),
+                })
+            })
+            .collect())
+    }
+
+    /// What git is in the middle of, when it is.
+    pub fn unfinished(&self) -> Result<Option<&'static str>, GitError> {
+        let mut args = vec!["rev-parse"];
+        for (file, _) in UNFINISHED {
+            args.extend(["--git-path", file]);
+        }
+        let places = self.lines(&args)?;
+        Ok(places
+            .iter()
+            .zip(UNFINISHED)
+            .find(|(place, _)| self.root.join(place).exists())
+            .map(|(_, (_, what))| what))
+    }
+
+    pub fn is_shallow(&self) -> Result<bool, GitError> {
+        let answer = self.lines(&["rev-parse", "--is-shallow-repository"])?;
+        Ok(answer.first().is_some_and(|line| line == "true"))
+    }
+
+    /// A branch or tag with `commit` in its history; a branch of this repository first.
+    pub fn name_of(&self, commit: &str) -> Result<Option<String>, GitError> {
+        let contains = format!("--contains={commit}");
+        let names = self.lines(&[
+            "for-each-ref",
+            &contains,
+            "--format=%(symref) %(refname:short)",
+            "refs/heads",
+            "refs/remotes",
+            "refs/tags",
+        ])?;
+        Ok(names
+            .iter()
+            .find_map(|line| line.strip_prefix(' ').map(str::to_string)))
+    }
+}
+
+fn text_lines(out: &[u8]) -> Vec<String> {
+    String::from_utf8_lossy(out)
+        .lines()
+        .map(str::to_string)
+        .collect()
 }
 
 /// A pathspec that finds `path` under any letter case: the folder may be tracked as `Design`.
@@ -277,6 +472,8 @@ mod tests {
         let git = Git {
             exe: find_executable(PROGRAM).unwrap(),
             root: dir.to_path_buf(),
+            prefix: String::new(),
+            deadline: None,
             timeout: CALL_TIMEOUT,
         };
         git.answer(args).unwrap();

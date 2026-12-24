@@ -585,15 +585,30 @@ describe('hot: workflow commands', { skip: skipReason() }, () => {
   });
 
   test('reopen, pause and resume', () => {
+    /** Approved as v1 with the copy of 0.6, which holds the version without git. */
+    const frozen = (over) => ({
+      setup: (root) => {
+        write(root, '.dfw/state.json', st({ phase: 'concepts' }));
+        helper(['hot', 'freeze', root, 'v1']);
+        const s = JSON.parse(fs.readFileSync(path.join(root, '.dfw/state.json'), 'utf8'));
+        write(root, '.dfw/state.json', { ...s, ...over(s) });
+      },
+    });
     for (const phase of ['verify', 'done', 'concepts', 'audit']) {
-      const r = same(['reopen', '--reason', 'Client feedback'], { state: { ...FROZEN, phase, gates: { ...FROZEN.gates, G4: GATE } } });
+      const r = same(
+        ['reopen', '--reason', 'Client feedback'],
+        frozen((s) => ({ phase, gates: { ...s.gates, G4: GATE } })),
+      );
       assert.equal(r.code, 0);
       const s = JSON.parse(r.files['.dfw/state.json']);
       assert.deepEqual([s.design.version, s.design.status, s.design.locked, s.gates.G2, s.gates.G4], [2, 'draft', false, null, null]);
       assert.equal(s.phase, ['concepts', 'audit'].includes(phase) ? phase : 'concepts');
     }
     same(['reopen', '--reason'], { state: FROZEN });
-    same(['reopen', '--reason', 'x'], { state: { ...FROZEN, design: { ...APPROVED_DESIGN, version: 2.5 } } });
+    same(
+      ['reopen', '--reason', 'x'],
+      frozen((s) => ({ design: { ...s.design, version: 2.5 } })),
+    );
     for (const [args, opts] of [
       [['reopen'], { state: FROZEN }],
       [['reopen', '--reason='], { state: FROZEN }],

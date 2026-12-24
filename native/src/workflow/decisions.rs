@@ -53,6 +53,11 @@ pub mod field {
     pub const WAIVED: &str = "waived";
     /// The approved version a reopen opened again.
     pub const VERSION: &str = "version";
+    /// Its hash, and why git does not hold it, when the user gave it up.
+    pub const HASH: &str = "hash";
+    pub const WHY: &str = "why";
+    /// The files of it that differ or are missing.
+    pub const FILES: &str = "files";
 }
 
 /// The values of [`field::BY`].
@@ -100,17 +105,20 @@ pub enum Override {
     Options,
     /// The blockers of a phase move (`dfw phase --force`).
     Blockers,
+    /// An approved version git does not hold, at a reopen (`--accept-lost`).
+    Lost,
 }
 
 impl Override {
     /// Every override.
     #[cfg(test)]
-    pub const ALL: [Override; 5] = [
+    pub const ALL: [Override; 6] = [
         Self::Findings,
         Self::Unverified,
         Self::OpenComments,
         Self::Options,
         Self::Blockers,
+        Self::Lost,
     ];
 
     /// The flag's name as `Args` reads it (without the dashes).
@@ -120,6 +128,7 @@ impl Override {
             Self::Unverified => "accept-unverified",
             Self::OpenComments => "accept-open-comments",
             Self::Options | Self::Blockers => "force",
+            Self::Lost => "accept-lost",
         }
     }
 
@@ -131,6 +140,7 @@ impl Override {
             Self::OpenComments => "accepted-open-comments",
             Self::Options => "accepted-options",
             Self::Blockers => "forced",
+            Self::Lost => "accepted-lost",
         }
     }
 
@@ -142,6 +152,7 @@ impl Override {
             Self::OpenComments => field::COMMENTS,
             Self::Options => field::OPTIONS,
             Self::Blockers => field::BLOCKERS,
+            Self::Lost => field::FILES,
         }
     }
 
@@ -158,6 +169,7 @@ impl Override {
             Self::OpenComments => "open review comment(s)",
             Self::Options => "active preset option theme(s)",
             Self::Blockers => "phase blocker(s)",
+            Self::Lost => "file(s) of the approved design that git does not hold",
         }
     }
 }
@@ -167,6 +179,8 @@ impl Override {
 pub enum Place<'a> {
     Gate(&'a str),
     Phase(&'a str),
+    /// The approved version that is opened again.
+    Reopen(&'a str),
 }
 
 /// One override the user gave: what it let through, where, and the user's note.
@@ -178,6 +192,8 @@ pub struct Accepted<'a> {
     pub count: usize,
     pub items: Vec<Value>,
     pub note: Option<&'a Value>,
+    /// What the entry holds besides.
+    pub details: Vec<(&'static str, Value)>,
 }
 
 /// The entry of one override: `{ at, level, topic, decision, flag, count, <items>, note?, by }`,
@@ -190,6 +206,10 @@ pub fn acceptance_entry(at: &str, accepted: &Accepted) -> Value {
             format!("{}:{to}:{}", state_field::PHASE, kind.topic()),
             format!("{} {to}", state_field::PHASE),
         ),
+        Place::Reopen(version) => (
+            format!("{}:{}", topic::REOPEN, kind.topic()),
+            format!("the reopening of {version}"),
+        ),
     };
     let names: Vec<String> = accepted
         .items
@@ -201,7 +221,7 @@ pub fn acceptance_entry(at: &str, accepted: &Accepted) -> Value {
     } else {
         format!(": {}", names.join(", "))
     };
-    js::object(vec![
+    let mut entry = vec![
         (field::AT, Some(at.into())),
         (field::LEVEL, Some(USER_LEVEL.into())),
         (field::TOPIC, Some(topic.into())),
@@ -222,18 +242,24 @@ pub fn acceptance_entry(at: &str, accepted: &Accepted) -> Value {
         ),
         (field::COUNT, Some(accepted.count.into())),
         (kind.items_key(), Some(Value::Array(accepted.items.clone()))),
+    ];
+    let details = accepted.details.iter().cloned();
+    entry.extend(details.map(|(key, value)| (key, Some(value))));
+    entry.extend([
         (
             field::NOTE,
             accepted.note.filter(|v| js::truthy(v)).cloned(),
         ),
         (field::BY, Some(actor().into())),
-    ])
+    ]);
+    js::object(entry)
 }
 
 /// Append the override to the decision log; an override that accepted nothing records nothing.
 /// The caller records it only after the gate or the phase move it belongs to (`errors.md` E6).
 pub fn record_override(root: &Path, accepted: &Accepted) -> Result<(), DfwError> {
-    if accepted.count == 0 {
+    // A version can be lost with no file to name: its lock is gone too.
+    if accepted.count == 0 && accepted.kind != Override::Lost {
         return Ok(());
     }
     append_jsonl_inside(
@@ -392,6 +418,7 @@ mod tests {
             (Override::OpenComments, flag::ACCEPT_OPEN_COMMENTS),
             (Override::Options, flag::FORCE),
             (Override::Blockers, flag::FORCE),
+            (Override::Lost, "--accept-lost"),
         ];
         assert_eq!(typed.len(), Override::ALL.len());
         for (kind, typed) in typed {
@@ -505,6 +532,13 @@ mod tests {
                 1,
                 r#"{"at":"t","level":1,"topic":"phase:system:forced","decision":"Accepted 1 phase blocker(s) at phase system.","flag":"--force","count":1,"blockers":["G1 is not approved yet."],"note":"as is","by":"cli"}"#,
             ),
+            (
+                Override::Lost,
+                Place::Reopen("v1"),
+                vec![json!("a.html")],
+                1,
+                r#"{"at":"t","level":1,"topic":"design:reopen:accepted-lost","decision":"Accepted 1 file(s) of the approved design that git does not hold at the reopening of v1.","flag":"--accept-lost","count":1,"files":["a.html"],"note":"as is","by":"cli"}"#,
+            ),
         ];
         assert_eq!(cases.len(), Override::ALL.len(), "a case per override");
         for (kind, place, items, count, want) in cases {
@@ -514,6 +548,7 @@ mod tests {
                 count,
                 items,
                 note: Some(&note),
+                details: Vec::new(),
             };
             assert_eq!(to_json_compact(&acceptance_entry("t", &accepted)), want);
         }
@@ -526,6 +561,7 @@ mod tests {
                 count: 1,
                 items: vec![json!(COMMENT_ID)],
                 note,
+                details: Vec::new(),
             };
             assert!(acceptance_entry("t", &accepted).get(field::NOTE).is_none());
         }
@@ -541,6 +577,7 @@ mod tests {
             count: 0,
             items: Vec::new(),
             note: None,
+            details: Vec::new(),
         };
         record_override(&root, &none).unwrap();
         assert!(read_decisions(&root).unwrap().is_empty());

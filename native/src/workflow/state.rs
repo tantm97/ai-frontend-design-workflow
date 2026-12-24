@@ -586,6 +586,7 @@ pub fn set_phase(
             kind: Override::Blockers,
             place: Place::Phase(to_name),
             count: blockers.len(),
+            details: Vec::new(),
             items: blockers,
             note: reason.as_ref(),
         },
