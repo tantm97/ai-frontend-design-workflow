@@ -3,13 +3,13 @@
   "results": [
     {
       "code": 0,
-      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\"src/App.tsx\\\" (redirection). Implementation files cannot be modified yet (\\\"src/App.tsx\\\"). Missing: G2 (approved, frozen design), G3 (approved technology stack), phase \\\"implement\\\" (current: \\\"discovery\\\"). Continue the design workflow (/dfw status) or, if the user explicitly wants this edit outside the workflow, ask them to add the path to gate.allow (dfw config set gate.allow ...). Do not write files through the shell.\"}}",
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\"design/screens/a.html\\\" (redirection). Design v1 is approved and locked. Visual changes to an approved design need user approval: ask the user, then run \\\"dfw reopen --reason <why>\\\". Do not write files through the shell.\"}}",
       "stderr": "",
       "files": {}
     },
     {
       "code": 0,
-      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\"src/App.tsx\\\" (redirection). Implementation files cannot be modified yet (\\\"src/App.tsx\\\"). Missing: G2 (approved, frozen design), G3 (approved technology stack), phase \\\"implement\\\" (current: \\\"discovery\\\"). Continue the design workflow (/dfw status) or, if the user explicitly wants this edit outside the workflow, ask them to add the path to gate.allow (dfw config set gate.allow ...). Do not write files through the shell.\"}}",
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\"design/screens/a.html\\\" (redirection). Design v1 is approved and locked. Visual changes to an approved design need user approval: ask the user, then run \\\"dfw reopen --reason <why>\\\". Do not write files through the shell.\"}}",
       "stderr": "",
       "files": {}
     },
@@ -75,43 +75,37 @@
     },
     {
       "code": 0,
-      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\"src/a.ts\\\" (touch). Implementation files cannot be modified yet (\\\"src/a.ts\\\"). Missing: G2 (approved, frozen design), G3 (approved technology stack), phase \\\"implement\\\" (current: \\\"discovery\\\"). Continue the design workflow (/dfw status) or, if the user explicitly wants this edit outside the workflow, ask them to add the path to gate.allow (dfw config set gate.allow ...). Do not write files through the shell.\"}}",
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\"design/screens/a.html\\\" (touch). Design v1 is approved and locked. Visual changes to an approved design need user approval: ask the user, then run \\\"dfw reopen --reason <why>\\\". Do not write files through the shell.\"}}",
       "stderr": "",
       "files": {}
     },
     {
       "code": 0,
-      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\"src/a.ts\\\" (touch). Implementation files cannot be modified yet (\\\"src/a.ts\\\"). Missing: G2 (approved, frozen design), G3 (approved technology stack), phase \\\"implement\\\" (current: \\\"discovery\\\"). Continue the design workflow (/dfw status) or, if the user explicitly wants this edit outside the workflow, ask them to add the path to gate.allow (dfw config set gate.allow ...). Do not write files through the shell.\"}}",
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\"design/screens/a.html\\\" (touch). Design v1 is approved and locked. Visual changes to an approved design need user approval: ask the user, then run \\\"dfw reopen --reason <why>\\\". Do not write files through the shell.\"}}",
       "stderr": "",
       "files": {}
     },
     {
       "code": 0,
-      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\"src/a.ts\\\" (redirection). Implementation files cannot be modified yet (\\\"src/a.ts\\\"). Missing: G2 (approved, frozen design), G3 (approved technology stack), phase \\\"implement\\\" (current: \\\"discovery\\\"). Continue the design workflow (/dfw status) or, if the user explicitly wants this edit outside the workflow, ask them to add the path to gate.allow (dfw config set gate.allow ...). Do not write files through the shell.\"}}",
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\"design/screens/a.html\\\" (redirection). Design v1 is approved and locked. Visual changes to an approved design need user approval: ask the user, then run \\\"dfw reopen --reason <why>\\\". Do not write files through the shell.\"}}",
       "stderr": "",
       "files": {}
     },
     {
       "code": 0,
-      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\"src/a.ts\\\" (redirection). Implementation files cannot be modified yet (\\\"src/a.ts\\\"). Missing: G2 (approved, frozen design), G3 (approved technology stack), phase \\\"implement\\\" (current: \\\"discovery\\\"). Continue the design workflow (/dfw status) or, if the user explicitly wants this edit outside the workflow, ask them to add the path to gate.allow (dfw config set gate.allow ...). Do not write files through the shell.\"}}",
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\"design/screens/a.html\\\" (redirection). Design v1 is approved and locked. Visual changes to an approved design need user approval: ask the user, then run \\\"dfw reopen --reason <why>\\\". Do not write files through the shell.\"}}",
       "stderr": "",
       "files": {}
     },
     {
       "code": 0,
-      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\"src/a.ts\\\" (redirection). Implementation files cannot be modified yet (\\\"src/a.ts\\\"). Missing: G2 (approved, frozen design), G3 (approved technology stack), phase \\\"implement\\\" (current: \\\"discovery\\\"). Continue the design workflow (/dfw status) or, if the user explicitly wants this edit outside the workflow, ask them to add the path to gate.allow (dfw config set gate.allow ...). Do not write files through the shell.\"}}",
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\"design/screens/a.html\\\" (redirection). Design v1 is approved and locked. Visual changes to an approved design need user approval: ask the user, then run \\\"dfw reopen --reason <why>\\\". Do not write files through the shell.\"}}",
       "stderr": "",
       "files": {}
     },
     {
       "code": 0,
-      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\"src/a.ts\\\" (redirection). Implementation files cannot be modified yet (\\\"src/a.ts\\\"). Missing: G2 (approved, frozen design), G3 (approved technology stack), phase \\\"implement\\\" (current: \\\"discovery\\\"). Continue the design workflow (/dfw status) or, if the user explicitly wants this edit outside the workflow, ask them to add the path to gate.allow (dfw config set gate.allow ...). Do not write files through the shell.\"}}",
-      "stderr": "",
-      "files": {}
-    },
-    {
-      "code": 0,
-      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\".dfw/state.json\\\" (ln -s target). \\\".dfw/state.json\\\" holds dfw's gates, approvals, decisions, settings or review comments; only dfw commands change it. Run the dfw command for the change (dfw approve, dfw reopen, dfw decide, dfw config set, dfw stack set, dfw comments ...); approvals, re-opening and gate settings need the user's word first. Do not write dfw's files through the shell.\"}}",
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\"design/screens/a.html\\\" (redirection). Design v1 is approved and locked. Visual changes to an approved design need user approval: ask the user, then run \\\"dfw reopen --reason <why>\\\". Do not write files through the shell.\"}}",
       "stderr": "",
       "files": {}
     },
@@ -123,25 +117,19 @@
     },
     {
       "code": 0,
-      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\"src\\\" (rm -r). Implementation files cannot be modified yet (\\\"src\\\"). Missing: G2 (approved, frozen design), G3 (approved technology stack), phase \\\"implement\\\" (current: \\\"discovery\\\"). Continue the design workflow (/dfw status) or, if the user explicitly wants this edit outside the workflow, ask them to add the path to gate.allow (dfw config set gate.allow ...). Do not write files through the shell.\"}}",
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\".dfw/state.json\\\" (ln -s target). \\\".dfw/state.json\\\" holds dfw's gates, approvals, decisions, settings or review comments; only dfw commands change it. Run the dfw command for the change (dfw approve, dfw reopen, dfw decide, dfw config set, dfw stack set, dfw comments ...); approvals, re-opening and gate settings need the user's word first. Do not write dfw's files through the shell.\"}}",
       "stderr": "",
       "files": {}
     },
     {
       "code": 0,
-      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\"src\\\" (rm -r). Implementation files cannot be modified yet (\\\"src\\\"). Missing: G2 (approved, frozen design), G3 (approved technology stack), phase \\\"implement\\\" (current: \\\"discovery\\\"). Continue the design workflow (/dfw status) or, if the user explicitly wants this edit outside the workflow, ask them to add the path to gate.allow (dfw config set gate.allow ...). Do not write files through the shell.\"}}",
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\"design\\\" (rm -r). \\\"design/approved\\\" is part of a frozen, approved design snapshot and is immutable. To change the approved design, ask the user, then run \\\"dfw reopen --reason <why>\\\" and edit the working copy in design/. Do not write dfw's files through the shell.\"}}",
       "stderr": "",
       "files": {}
     },
     {
       "code": 0,
-      "stdout": "",
-      "stderr": "",
-      "files": {}
-    },
-    {
-      "code": 0,
-      "stdout": "",
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\"design\\\" (rm -r). \\\"design/approved\\\" is part of a frozen, approved design snapshot and is immutable. To change the approved design, ask the user, then run \\\"dfw reopen --reason <why>\\\" and edit the working copy in design/. Do not write dfw's files through the shell.\"}}",
       "stderr": "",
       "files": {}
     },
@@ -243,13 +231,37 @@
     },
     {
       "code": 0,
-      "stdout": "{\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\"src/App.tsx\\\" (redirection). Implementation files cannot be modified yet (\\\"src/App.tsx\\\"). Missing: G2 (approved, frozen design), G3 (approved technology stack), phase \\\"implement\\\" (current: \\\"discovery\\\"). Continue the design workflow (/dfw status) or, if the user explicitly wants this edit outside the workflow, ask them to add the path to gate.allow (dfw config set gate.allow ...). Do not write files through the shell.\"}",
+      "stdout": "",
       "stderr": "",
       "files": {}
     },
     {
       "code": 0,
-      "stdout": "{\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\"src/App.tsx\\\" (redirection). Implementation files cannot be modified yet (\\\"src/App.tsx\\\"). Missing: G2 (approved, frozen design), G3 (approved technology stack), phase \\\"implement\\\" (current: \\\"discovery\\\"). Continue the design workflow (/dfw status) or, if the user explicitly wants this edit outside the workflow, ask them to add the path to gate.allow (dfw config set gate.allow ...). Do not write files through the shell.\"}",
+      "stdout": "",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\"design/screens/a.html\\\" (redirection). Design v1 is approved and locked. Visual changes to an approved design need user approval: ask the user, then run \\\"dfw reopen --reason <why>\\\". Do not write files through the shell.\"}",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\"design/screens/a.html\\\" (redirection). Design v1 is approved and locked. Visual changes to an approved design need user approval: ask the user, then run \\\"dfw reopen --reason <why>\\\". Do not write files through the shell.\"}",
       "stderr": "",
       "files": {}
     },
@@ -315,43 +327,37 @@
     },
     {
       "code": 0,
-      "stdout": "{\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\"src/a.ts\\\" (touch). Implementation files cannot be modified yet (\\\"src/a.ts\\\"). Missing: G2 (approved, frozen design), G3 (approved technology stack), phase \\\"implement\\\" (current: \\\"discovery\\\"). Continue the design workflow (/dfw status) or, if the user explicitly wants this edit outside the workflow, ask them to add the path to gate.allow (dfw config set gate.allow ...). Do not write files through the shell.\"}",
+      "stdout": "{\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\"design/screens/a.html\\\" (touch). Design v1 is approved and locked. Visual changes to an approved design need user approval: ask the user, then run \\\"dfw reopen --reason <why>\\\". Do not write files through the shell.\"}",
       "stderr": "",
       "files": {}
     },
     {
       "code": 0,
-      "stdout": "{\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\"src/a.ts\\\" (touch). Implementation files cannot be modified yet (\\\"src/a.ts\\\"). Missing: G2 (approved, frozen design), G3 (approved technology stack), phase \\\"implement\\\" (current: \\\"discovery\\\"). Continue the design workflow (/dfw status) or, if the user explicitly wants this edit outside the workflow, ask them to add the path to gate.allow (dfw config set gate.allow ...). Do not write files through the shell.\"}",
+      "stdout": "{\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\"design/screens/a.html\\\" (touch). Design v1 is approved and locked. Visual changes to an approved design need user approval: ask the user, then run \\\"dfw reopen --reason <why>\\\". Do not write files through the shell.\"}",
       "stderr": "",
       "files": {}
     },
     {
       "code": 0,
-      "stdout": "{\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\"src/a.ts\\\" (redirection). Implementation files cannot be modified yet (\\\"src/a.ts\\\"). Missing: G2 (approved, frozen design), G3 (approved technology stack), phase \\\"implement\\\" (current: \\\"discovery\\\"). Continue the design workflow (/dfw status) or, if the user explicitly wants this edit outside the workflow, ask them to add the path to gate.allow (dfw config set gate.allow ...). Do not write files through the shell.\"}",
+      "stdout": "{\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\"design/screens/a.html\\\" (redirection). Design v1 is approved and locked. Visual changes to an approved design need user approval: ask the user, then run \\\"dfw reopen --reason <why>\\\". Do not write files through the shell.\"}",
       "stderr": "",
       "files": {}
     },
     {
       "code": 0,
-      "stdout": "{\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\"src/a.ts\\\" (redirection). Implementation files cannot be modified yet (\\\"src/a.ts\\\"). Missing: G2 (approved, frozen design), G3 (approved technology stack), phase \\\"implement\\\" (current: \\\"discovery\\\"). Continue the design workflow (/dfw status) or, if the user explicitly wants this edit outside the workflow, ask them to add the path to gate.allow (dfw config set gate.allow ...). Do not write files through the shell.\"}",
+      "stdout": "{\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\"design/screens/a.html\\\" (redirection). Design v1 is approved and locked. Visual changes to an approved design need user approval: ask the user, then run \\\"dfw reopen --reason <why>\\\". Do not write files through the shell.\"}",
       "stderr": "",
       "files": {}
     },
     {
       "code": 0,
-      "stdout": "{\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\"src/a.ts\\\" (redirection). Implementation files cannot be modified yet (\\\"src/a.ts\\\"). Missing: G2 (approved, frozen design), G3 (approved technology stack), phase \\\"implement\\\" (current: \\\"discovery\\\"). Continue the design workflow (/dfw status) or, if the user explicitly wants this edit outside the workflow, ask them to add the path to gate.allow (dfw config set gate.allow ...). Do not write files through the shell.\"}",
+      "stdout": "{\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\"design/screens/a.html\\\" (redirection). Design v1 is approved and locked. Visual changes to an approved design need user approval: ask the user, then run \\\"dfw reopen --reason <why>\\\". Do not write files through the shell.\"}",
       "stderr": "",
       "files": {}
     },
     {
       "code": 0,
-      "stdout": "{\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\"src/a.ts\\\" (redirection). Implementation files cannot be modified yet (\\\"src/a.ts\\\"). Missing: G2 (approved, frozen design), G3 (approved technology stack), phase \\\"implement\\\" (current: \\\"discovery\\\"). Continue the design workflow (/dfw status) or, if the user explicitly wants this edit outside the workflow, ask them to add the path to gate.allow (dfw config set gate.allow ...). Do not write files through the shell.\"}",
-      "stderr": "",
-      "files": {}
-    },
-    {
-      "code": 0,
-      "stdout": "{\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\".dfw/state.json\\\" (ln -s target). \\\".dfw/state.json\\\" holds dfw's gates, approvals, decisions, settings or review comments; only dfw commands change it. Run the dfw command for the change (dfw approve, dfw reopen, dfw decide, dfw config set, dfw stack set, dfw comments ...); approvals, re-opening and gate settings need the user's word first. Do not write dfw's files through the shell.\"}",
+      "stdout": "{\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\"design/screens/a.html\\\" (redirection). Design v1 is approved and locked. Visual changes to an approved design need user approval: ask the user, then run \\\"dfw reopen --reason <why>\\\". Do not write files through the shell.\"}",
       "stderr": "",
       "files": {}
     },
@@ -363,25 +369,19 @@
     },
     {
       "code": 0,
-      "stdout": "{\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\"src\\\" (rm -r). Implementation files cannot be modified yet (\\\"src\\\"). Missing: G2 (approved, frozen design), G3 (approved technology stack), phase \\\"implement\\\" (current: \\\"discovery\\\"). Continue the design workflow (/dfw status) or, if the user explicitly wants this edit outside the workflow, ask them to add the path to gate.allow (dfw config set gate.allow ...). Do not write files through the shell.\"}",
+      "stdout": "{\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\".dfw/state.json\\\" (ln -s target). \\\".dfw/state.json\\\" holds dfw's gates, approvals, decisions, settings or review comments; only dfw commands change it. Run the dfw command for the change (dfw approve, dfw reopen, dfw decide, dfw config set, dfw stack set, dfw comments ...); approvals, re-opening and gate settings need the user's word first. Do not write dfw's files through the shell.\"}",
       "stderr": "",
       "files": {}
     },
     {
       "code": 0,
-      "stdout": "{\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\"src\\\" (rm -r). Implementation files cannot be modified yet (\\\"src\\\"). Missing: G2 (approved, frozen design), G3 (approved technology stack), phase \\\"implement\\\" (current: \\\"discovery\\\"). Continue the design workflow (/dfw status) or, if the user explicitly wants this edit outside the workflow, ask them to add the path to gate.allow (dfw config set gate.allow ...). Do not write files through the shell.\"}",
+      "stdout": "{\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\"design\\\" (rm -r). \\\"design/approved\\\" is part of a frozen, approved design snapshot and is immutable. To change the approved design, ask the user, then run \\\"dfw reopen --reason <why>\\\" and edit the working copy in design/. Do not write dfw's files through the shell.\"}",
       "stderr": "",
       "files": {}
     },
     {
       "code": 0,
-      "stdout": "",
-      "stderr": "",
-      "files": {}
-    },
-    {
-      "code": 0,
-      "stdout": "",
+      "stdout": "{\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\"design\\\" (rm -r). \\\"design/approved\\\" is part of a frozen, approved design snapshot and is immutable. To change the approved design, ask the user, then run \\\"dfw reopen --reason <why>\\\" and edit the working copy in design/. Do not write dfw's files through the shell.\"}",
       "stderr": "",
       "files": {}
     },
@@ -483,13 +483,37 @@
     },
     {
       "code": 0,
-      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\"src/App.tsx\\\" (redirection). Implementation files cannot be modified yet (\\\"src/App.tsx\\\"). Missing: G2 (approved, frozen design), G3 (approved technology stack), phase \\\"implement\\\" (current: \\\"discovery\\\"). Continue the design workflow (/dfw status) or, if the user explicitly wants this edit outside the workflow, ask them to add the path to gate.allow (dfw config set gate.allow ...). Do not write files through the shell.\"}}",
+      "stdout": "",
       "stderr": "",
       "files": {}
     },
     {
       "code": 0,
-      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\"src/App.tsx\\\" (redirection). Implementation files cannot be modified yet (\\\"src/App.tsx\\\"). Missing: G2 (approved, frozen design), G3 (approved technology stack), phase \\\"implement\\\" (current: \\\"discovery\\\"). Continue the design workflow (/dfw status) or, if the user explicitly wants this edit outside the workflow, ask them to add the path to gate.allow (dfw config set gate.allow ...). Do not write files through the shell.\"}}",
+      "stdout": "",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\"design/screens/a.html\\\" (redirection). Design v1 is approved and locked. Visual changes to an approved design need user approval: ask the user, then run \\\"dfw reopen --reason <why>\\\". Do not write files through the shell.\"}}",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\"design/screens/a.html\\\" (redirection). Design v1 is approved and locked. Visual changes to an approved design need user approval: ask the user, then run \\\"dfw reopen --reason <why>\\\". Do not write files through the shell.\"}}",
       "stderr": "",
       "files": {}
     },
@@ -555,43 +579,37 @@
     },
     {
       "code": 0,
-      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\"src/a.ts\\\" (touch). Implementation files cannot be modified yet (\\\"src/a.ts\\\"). Missing: G2 (approved, frozen design), G3 (approved technology stack), phase \\\"implement\\\" (current: \\\"discovery\\\"). Continue the design workflow (/dfw status) or, if the user explicitly wants this edit outside the workflow, ask them to add the path to gate.allow (dfw config set gate.allow ...). Do not write files through the shell.\"}}",
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\"design/screens/a.html\\\" (touch). Design v1 is approved and locked. Visual changes to an approved design need user approval: ask the user, then run \\\"dfw reopen --reason <why>\\\". Do not write files through the shell.\"}}",
       "stderr": "",
       "files": {}
     },
     {
       "code": 0,
-      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\"src/a.ts\\\" (touch). Implementation files cannot be modified yet (\\\"src/a.ts\\\"). Missing: G2 (approved, frozen design), G3 (approved technology stack), phase \\\"implement\\\" (current: \\\"discovery\\\"). Continue the design workflow (/dfw status) or, if the user explicitly wants this edit outside the workflow, ask them to add the path to gate.allow (dfw config set gate.allow ...). Do not write files through the shell.\"}}",
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\"design/screens/a.html\\\" (touch). Design v1 is approved and locked. Visual changes to an approved design need user approval: ask the user, then run \\\"dfw reopen --reason <why>\\\". Do not write files through the shell.\"}}",
       "stderr": "",
       "files": {}
     },
     {
       "code": 0,
-      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\"src/a.ts\\\" (redirection). Implementation files cannot be modified yet (\\\"src/a.ts\\\"). Missing: G2 (approved, frozen design), G3 (approved technology stack), phase \\\"implement\\\" (current: \\\"discovery\\\"). Continue the design workflow (/dfw status) or, if the user explicitly wants this edit outside the workflow, ask them to add the path to gate.allow (dfw config set gate.allow ...). Do not write files through the shell.\"}}",
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\"design/screens/a.html\\\" (redirection). Design v1 is approved and locked. Visual changes to an approved design need user approval: ask the user, then run \\\"dfw reopen --reason <why>\\\". Do not write files through the shell.\"}}",
       "stderr": "",
       "files": {}
     },
     {
       "code": 0,
-      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\"src/a.ts\\\" (redirection). Implementation files cannot be modified yet (\\\"src/a.ts\\\"). Missing: G2 (approved, frozen design), G3 (approved technology stack), phase \\\"implement\\\" (current: \\\"discovery\\\"). Continue the design workflow (/dfw status) or, if the user explicitly wants this edit outside the workflow, ask them to add the path to gate.allow (dfw config set gate.allow ...). Do not write files through the shell.\"}}",
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\"design/screens/a.html\\\" (redirection). Design v1 is approved and locked. Visual changes to an approved design need user approval: ask the user, then run \\\"dfw reopen --reason <why>\\\". Do not write files through the shell.\"}}",
       "stderr": "",
       "files": {}
     },
     {
       "code": 0,
-      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\"src/a.ts\\\" (redirection). Implementation files cannot be modified yet (\\\"src/a.ts\\\"). Missing: G2 (approved, frozen design), G3 (approved technology stack), phase \\\"implement\\\" (current: \\\"discovery\\\"). Continue the design workflow (/dfw status) or, if the user explicitly wants this edit outside the workflow, ask them to add the path to gate.allow (dfw config set gate.allow ...). Do not write files through the shell.\"}}",
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\"design/screens/a.html\\\" (redirection). Design v1 is approved and locked. Visual changes to an approved design need user approval: ask the user, then run \\\"dfw reopen --reason <why>\\\". Do not write files through the shell.\"}}",
       "stderr": "",
       "files": {}
     },
     {
       "code": 0,
-      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\"src/a.ts\\\" (redirection). Implementation files cannot be modified yet (\\\"src/a.ts\\\"). Missing: G2 (approved, frozen design), G3 (approved technology stack), phase \\\"implement\\\" (current: \\\"discovery\\\"). Continue the design workflow (/dfw status) or, if the user explicitly wants this edit outside the workflow, ask them to add the path to gate.allow (dfw config set gate.allow ...). Do not write files through the shell.\"}}",
-      "stderr": "",
-      "files": {}
-    },
-    {
-      "code": 0,
-      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\".dfw/state.json\\\" (ln -s target). \\\".dfw/state.json\\\" holds dfw's gates, approvals, decisions, settings or review comments; only dfw commands change it. Run the dfw command for the change (dfw approve, dfw reopen, dfw decide, dfw config set, dfw stack set, dfw comments ...); approvals, re-opening and gate settings need the user's word first. Do not write dfw's files through the shell.\"}}",
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\"design/screens/a.html\\\" (redirection). Design v1 is approved and locked. Visual changes to an approved design need user approval: ask the user, then run \\\"dfw reopen --reason <why>\\\". Do not write files through the shell.\"}}",
       "stderr": "",
       "files": {}
     },
@@ -603,25 +621,19 @@
     },
     {
       "code": 0,
-      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\"src\\\" (rm -r). Implementation files cannot be modified yet (\\\"src\\\"). Missing: G2 (approved, frozen design), G3 (approved technology stack), phase \\\"implement\\\" (current: \\\"discovery\\\"). Continue the design workflow (/dfw status) or, if the user explicitly wants this edit outside the workflow, ask them to add the path to gate.allow (dfw config set gate.allow ...). Do not write files through the shell.\"}}",
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\".dfw/state.json\\\" (ln -s target). \\\".dfw/state.json\\\" holds dfw's gates, approvals, decisions, settings or review comments; only dfw commands change it. Run the dfw command for the change (dfw approve, dfw reopen, dfw decide, dfw config set, dfw stack set, dfw comments ...); approvals, re-opening and gate settings need the user's word first. Do not write dfw's files through the shell.\"}}",
       "stderr": "",
       "files": {}
     },
     {
       "code": 0,
-      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\"src\\\" (rm -r). Implementation files cannot be modified yet (\\\"src\\\"). Missing: G2 (approved, frozen design), G3 (approved technology stack), phase \\\"implement\\\" (current: \\\"discovery\\\"). Continue the design workflow (/dfw status) or, if the user explicitly wants this edit outside the workflow, ask them to add the path to gate.allow (dfw config set gate.allow ...). Do not write files through the shell.\"}}",
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\"design\\\" (rm -r). \\\"design/approved\\\" is part of a frozen, approved design snapshot and is immutable. To change the approved design, ask the user, then run \\\"dfw reopen --reason <why>\\\" and edit the working copy in design/. Do not write dfw's files through the shell.\"}}",
       "stderr": "",
       "files": {}
     },
     {
       "code": 0,
-      "stdout": "",
-      "stderr": "",
-      "files": {}
-    },
-    {
-      "code": 0,
-      "stdout": "",
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\"design\\\" (rm -r). \\\"design/approved\\\" is part of a frozen, approved design snapshot and is immutable. To change the approved design, ask the user, then run \\\"dfw reopen --reason <why>\\\" and edit the working copy in design/. Do not write dfw's files through the shell.\"}}",
       "stderr": "",
       "files": {}
     },
@@ -723,7 +735,31 @@
     },
     {
       "code": 0,
-      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\"src/App.tsx\\\" (redirection). Implementation files cannot be modified yet (\\\"src/App.tsx\\\"). Missing: G2 (approved, frozen design), G3 (approved technology stack), phase \\\"implement\\\" (current: \\\"discovery\\\"). Continue the design workflow (/dfw status) or, if the user explicitly wants this edit outside the workflow, ask them to add the path to gate.allow (dfw config set gate.allow ...). Do not write files through the shell.\"}}",
+      "stdout": "",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\"design/screens/a.html\\\" (redirection). Design v1 is approved and locked. Visual changes to an approved design need user approval: ask the user, then run \\\"dfw reopen --reason <why>\\\". Do not write files through the shell.\"}}",
       "stderr": "",
       "files": {}
     },
@@ -753,7 +789,7 @@
     },
     {
       "code": 0,
-      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\"files.txt\\\" (redirection). (Decided under the project root, because the cd before it may not have happened. Use the Edit or Write tool with an absolute path, or write outside the project.) Implementation files cannot be modified yet (\\\"files.txt\\\"). Missing: G2 (approved, frozen design), G3 (approved technology stack), phase \\\"implement\\\" (current: \\\"discovery\\\"). Continue the design workflow (/dfw status) or, if the user explicitly wants this edit outside the workflow, ask them to add the path to gate.allow (dfw config set gate.allow ...). Do not write files through the shell.\"}}",
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\"DESIGN.md\\\" (redirection). (Decided under the project root, because the cd before it may not have happened. Use the Edit or Write tool with an absolute path, or write outside the project.) Design v1 is approved and locked. Visual changes to an approved design need user approval: ask the user, then run \\\"dfw reopen --reason <why>\\\". Do not write files through the shell.\"}}",
       "stderr": "",
       "files": {}
     },

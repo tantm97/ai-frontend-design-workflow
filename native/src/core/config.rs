@@ -857,7 +857,7 @@ mod tests {
             } else {
                 gate_file.to_string()
             };
-            let d = decide_write(&root, Some(&state), &c, &root.join(&file)).unwrap();
+            let d = decide_write(&root, Some(&state), &c, &root.join(&file));
             assert!(!d.allow, "{file}");
             assert!(
                 d.reason.unwrap().contains("only dfw commands change it"),
@@ -869,8 +869,7 @@ mod tests {
             Some(&state),
             &c,
             &root.join(rel::join(rel::DFW, NOTES_FILE)),
-        )
-        .unwrap();
+        );
         assert!(notes.allow, "the rest of {}/ stays writable", rel::DFW);
         fs::remove_dir_all(&root).unwrap();
     }

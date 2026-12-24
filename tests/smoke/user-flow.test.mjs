@@ -115,6 +115,14 @@ function payload(/** @type {string} */ name, project = PROJECT) {
   return JSON.stringify(fill(JSON.parse(text)));
 }
 
+/** Locks the project's design as `dfw approve G2` does, or opens it again: only the fields the write gate reads. */
+function lockDesign(/** @type {boolean} */ locked, project = PROJECT) {
+  const file = path.join(project, '.dfw', 'state.json');
+  const state = JSON.parse(fs.readFileSync(file, 'utf8'));
+  state.design.locked = locked;
+  fs.writeFileSync(file, JSON.stringify(state, null, 2));
+}
+
 /** The hooks.json of a host from a plugin folder. */
 function hooksOf(/** @type {'claude' | 'copilot'} */ host, plugin = PLUGIN) {
   return JSON.parse(fs.readFileSync(path.join(plugin, 'hosts', host, 'hooks.json'), 'utf8')).hooks;
@@ -408,11 +416,17 @@ describe('user flow smoke (install.sh, launchers, hook command lines, Studio)', 
     assert.equal(start.code, 0, start.stderr);
     assert.match(start.stdout, /dfw: product=/);
 
+    lockDesign(true);
+    const locked = claudeHook('PreToolUse', payload('claude-pre-write-design'));
+    lockDesign(false);
+    assert.equal(locked.code, 0, locked.stderr);
+    const deny = answer(locked.stdout);
+    assert.equal(deny?.hookSpecificOutput?.permissionDecision, 'deny', locked.stdout);
+    assert.match(deny.hookSpecificOutput.permissionDecisionReason, /design v1 is approved and locked/);
+
     const code = claudeHook('PreToolUse', payload('claude-pre-write-code'));
     assert.equal(code.code, 0, code.stderr);
-    const deny = answer(code.stdout);
-    assert.equal(deny?.hookSpecificOutput?.permissionDecision, 'deny', code.stdout);
-    assert.match(deny.hookSpecificOutput.permissionDecisionReason, /G2/);
+    assert.doesNotMatch(code.stdout, /"deny"/);
 
     const design = claudeHook('PreToolUse', payload('claude-pre-write-design'));
     assert.equal(design.code, 0, design.stderr);
@@ -445,7 +459,8 @@ describe('user flow smoke (install.sh, launchers, hook command lines, Studio)', 
       for (const PATH of paths) {
         const env = { ...ENV, PATH };
         const opts = { env, shell: shell ?? undefined };
-        for (const name of ['claude-pre-write-code', 'copilot-pre-write-code']) {
+        lockDesign(true);
+        for (const name of ['claude-pre-write-design', 'copilot-pre-write-design']) {
           const r = copilotHook('PreToolUse', payload(name), opts);
           assert.equal(r.code, 0, psExit(r, `${label} ${name}`));
           const a = answer(r.stdout);
@@ -458,7 +473,8 @@ describe('user flow smoke (install.sh, launchers, hook command lines, Studio)', 
           }
           assert.equal(a.hookSpecificOutput, undefined, `${label}: Copilot's answer is top-level`);
         }
-        for (const name of ['claude-pre-write-design', 'copilot-pre-write-design']) {
+        lockDesign(false);
+        for (const name of ['claude-pre-write-design', 'copilot-pre-write-design', 'claude-pre-write-code', 'copilot-pre-write-code']) {
           const r = copilotHook('PreToolUse', payload(name), opts);
           assert.equal(r.code, 0, `${label} ${name}: ${r.stderr}`);
           assert.doesNotMatch(r.stdout, /"deny"/, `${label} ${name}`);
@@ -588,7 +604,8 @@ describe('user flow smoke (install.sh, launchers, hook command lines, Studio)', 
     const project = path.join(root, 'project ü');
     fs.mkdirSync(project);
     assert.equal(dfw('init --mode new-product', { env, cwd: project, plugin }).code, 0);
-    const c = copilotHook('PreToolUse', payload('claude-pre-write-code', project), { env, plugin, project, pluginRoot: null });
+    lockDesign(true, project);
+    const c = copilotHook('PreToolUse', payload('claude-pre-write-design', project), { env, plugin, project, pluginRoot: null });
     assert.equal(c.code, 0, c.stderr);
     assert.equal(answer(c.stdout)?.permissionDecision, 'deny', `${c.stdout}${c.stderr}`);
   });

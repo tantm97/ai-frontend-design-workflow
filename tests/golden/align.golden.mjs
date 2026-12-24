@@ -98,7 +98,7 @@ describe('align: node 0.5.2 behaviour', { skip: skipReason() }, () => {
     for (const stdin of ['null', '[]', '"text"', '5']) assert.match(same(['hook', 'session-start'], { stdin }).stdout, /phase=discovery/);
     for (const tool of [['Write'], { name: 'Write' }, 5, true]) {
       for (const key of ['tool_name', 'toolName']) {
-        same(['hook', 'pre-tool-use'], { stdin: JSON.stringify({ [key]: tool, tool_input: { file_path: 'src/a.ts' } }) });
+        same(['hook', 'pre-tool-use'], { stdin: JSON.stringify({ [key]: tool, tool_input: { file_path: '.dfw/state.json' } }) });
       }
     }
   });
@@ -118,10 +118,12 @@ describe('align: node 0.5.2 behaviour', { skip: skipReason() }, () => {
   });
 
   test('d: the write gate applies to a file whose name starts with two dots', () => {
-    for (const file of ['..x.ts', '..x/y.ts', '...', '../x.ts', '..']) {
-      same(['hook', 'pre-tool-use'], { stdin: JSON.stringify({ tool_name: 'Write', tool_input: { file_path: file } }) });
-    }
-    const denied = same(['hook', 'pre-tool-use'], { stdin: JSON.stringify({ tool_name: 'Write', tool_input: { file_path: '..x.ts' } }) });
+    // In a review every path of the project is refused, and no path outside it.
+    const state = st({ mode: 'review-only', phase: 'audit' });
+    const write = (file) =>
+      same(['hook', 'pre-tool-use'], { state, stdin: JSON.stringify({ tool_name: 'Write', tool_input: { file_path: file } }) });
+    for (const file of ['..x.ts', '..x/y.ts', '...', '../x.ts', '..']) write(file);
+    const denied = write('..x.ts');
     assert.match(denied.stdout, /"permissionDecision":"deny"/);
   });
 

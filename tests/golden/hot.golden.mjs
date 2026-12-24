@@ -1014,7 +1014,6 @@ describe('hot: hooks', { skip: skipReason() }, () => {
   const STATES = {
     discovery: st(),
     frozen: FROZEN,
-    implement: { ...FROZEN, phase: 'implement', gates: { ...FROZEN.gates, G3: GATE } },
     paused: st({ active: false }),
     reviewOnly: st({ mode: 'review-only', phase: 'audit' }),
   };
@@ -1041,12 +1040,9 @@ describe('hot: hooks', { skip: skipReason() }, () => {
         }
       }
     }
-    assert.ok(seen.allow > 100 && seen.deny > 100, JSON.stringify(seen));
-    assert.equal(pre([], edit('src/App.tsx')[0], { state: STATES.implement }).stdout, '');
-    assert.match(
-      pre([], edit('src/App.tsx')[0]).stdout,
-      /Missing: G2 \(approved, frozen design\), G3 \(approved technology stack\), phase \\"implement\\" \(current: \\"discovery\\"\)/,
-    );
+    assert.ok(seen.allow > 100 && seen.deny > 60, JSON.stringify(seen));
+    // App code is no file of the gate's, before any approval and after it.
+    for (const state of [STATES.discovery, FROZEN]) assert.equal(pre([], edit('src/App.tsx')[0], { state }).stdout, '');
     assert.match(pre([], edit('design/screens/items/a.html')[0], { state: FROZEN }).stdout, /design v1 is approved and locked/);
     assert.match(pre([], edit('design/approved/v1/a.html')[0]).stdout, /is immutable/);
     assert.match(pre([], edit('design/x.html')[0], { state: STATES.reviewOnly }).stdout, /review-only mode/);
@@ -1086,7 +1082,8 @@ describe('hot: hooks', { skip: skipReason() }, () => {
     assert.notEqual(
       pre(
         [],
-        json((root) => ({ cwd: path.join(root, 'design'), tool_name: 'Write', tool_input: { file_path: '../src/a.ts' } })),
+        json((root) => ({ cwd: path.join(root, 'src'), tool_name: 'Write', tool_input: { file_path: '../design/a.html' } })),
+        { state: FROZEN },
       ).stdout,
       '',
     );
@@ -1100,45 +1097,55 @@ describe('hot: hooks', { skip: skipReason() }, () => {
     ];
     const decision = (r) => (r.stdout ? (JSON.parse(r.stdout).hookSpecificOutput || JSON.parse(r.stdout)).permissionDecision : 'allow');
     const DENIED = [
-      'echo x > src/App.tsx',
+      'echo x > design/screens/a.html',
       'cat s.json | tee .dfw/state.json',
       'cp /tmp/state.json .dfw/',
       'chmod 000 .dfw/state.json',
       'rm -rf .dfw/reviews',
       'rm -rf ..',
-      'cd src && touch a.ts',
-      "sh -c 'printf x >> src/a.ts'",
-      'x=$(echo y > src/a.ts)',
-      'ln -s ../.dfw/state.json design/g.json && printf x > design/g.json',
-      'rm -rf src',
+      'cd design/screens && touch a.html',
+      "sh -c 'printf x >> design/screens/a.html'",
+      'x=$(echo y > design/screens/a.html)',
+      'ln -s ../.dfw/state.json src/g.json && printf x > src/g.json',
+      'rm -rf design',
     ];
     const ALLOWED = [
       'cat design/approved/v1/a.html',
       'npm test 2>&1 | head',
       'echo x > /dev/null',
-      'echo x > design/screens/a.html',
+      'echo x > src/App.tsx',
+      'rm -rf src',
       'mkdir -p design',
-      'git rm --cached src/a.ts',
+      'git rm --cached design/screens/a.html',
       'dfw tokens build',
-      'OUT=src/a.ts; echo x > "$OUT"',
-      "python3 -c \"open('src/a.ts','w')\"",
+      'OUT=design/screens/a.html; echo x > "$OUT"',
+      "python3 -c \"open('design/screens/a.html','w')\"",
     ];
     for (const host of HOSTS) {
-      for (const cmd of DENIED) for (const p of bash(cmd)) assert.equal(decision(pre(host, p)), 'deny', `${host} ${cmd}`);
-      for (const cmd of ALLOWED) for (const p of bash(cmd)) assert.equal(decision(pre(host, p)), 'allow', `${host} ${cmd}`);
+      for (const cmd of DENIED)
+        for (const p of bash(cmd)) assert.equal(decision(pre(host, p, { state: FROZEN })), 'deny', `${host} ${cmd}`);
+      for (const cmd of ALLOWED)
+        for (const p of bash(cmd)) assert.equal(decision(pre(host, p, { state: FROZEN })), 'allow', `${host} ${cmd}`);
     }
-    const [claude] = bash('echo x > src/App.tsx');
-    assert.match(pre([], claude).stdout, /^\{.*dfw gate: the shell command writes \\"src\/App.tsx\\" \(redirection\)\./);
-    assert.equal(decision(pre([], claude, { state: STATES.implement })), 'allow');
-    assert.equal(decision(pre([], claude, { state: STATES.paused })), 'allow');
+    const [claude] = bash('echo x > design/screens/a.html');
+    assert.match(
+      pre([], claude, { state: FROZEN }).stdout,
+      /^\{.*dfw gate: the shell command writes \\"design\/screens\/a.html\\" \(redirection\)\. Design v1 is approved/,
+    );
+    assert.equal(decision(pre([], claude)), 'allow');
+    assert.equal(decision(pre([], claude, { state: { ...FROZEN, active: false } })), 'allow');
     assert.equal(decision(pre([], claude, { state: null })), 'allow');
     assert.equal(decision(pre([], bash("sed -i '' 's/a/b/' design/screens/items/a.html")[0], { state: FROZEN })), 'deny');
-    assert.match(pre([], bash('cd /tmp/scratch; ls > files.txt')[0]).stdout, /Decided under the project root/);
+    assert.match(pre([], bash('cd /tmp/scratch; ls > DESIGN.md')[0], { state: FROZEN }).stdout, /Decided under the project root/);
     // Copilot's PowerShell tool is not read.
-    const ps = json((root) => ({ cwd: root, toolName: 'powershell', toolArgs: JSON.stringify({ command: 'Set-Content src/App.tsx x' }) }));
-    assert.equal(pre(['--host', 'copilot'], ps).stdout, '');
+    const ps = json((root) => ({
+      cwd: root,
+      toolName: 'powershell',
+      toolArgs: JSON.stringify({ command: 'Set-Content design/screens/a.html x' }),
+    }));
+    assert.equal(pre(['--host', 'copilot'], ps, { state: FROZEN }).stdout, '');
     // A payload the gate cannot read: allowed, one line on standard error.
-    for (const command of [undefined, 5, { a: 1 }, 'echo x\0 > src/a.ts', 'x'.repeat(1_048_577)]) {
+    for (const command of [undefined, 5, { a: 1 }, 'echo x\0 > design/a.html', 'x'.repeat(1_048_577)]) {
       const r = pre(
         [],
         json((root) => ({ cwd: root, tool_name: 'Bash', tool_input: command === undefined ? {} : { command } })),
@@ -1220,7 +1227,7 @@ describe('hot: hooks', { skip: skipReason() }, () => {
       for (const cmd of DENIED) for (const p of bash(cmd)) assert.equal(decision(pre(host, p)), 'deny', `${host} ${cmd}`);
       for (const cmd of ALLOWED) for (const p of bash(cmd)) assert.equal(decision(pre(host, p)), 'allow', `${host} ${cmd}`);
     }
-    assert.equal(decision(pre([], bash('chmod 000 .')[0], { state: STATES.implement })), 'deny');
+    assert.equal(decision(pre([], bash('chmod 000 .')[0], { state: FROZEN })), 'deny');
   });
 
   test('pre-tool-use: apply_patch bodies, paths relative to the session cwd', () => {
@@ -1243,10 +1250,10 @@ describe('hot: hooks', { skip: skipReason() }, () => {
     const inDesign = patch(body('*** Add File: screens/a.html'), (root) => path.join(root, 'design'));
     const atRoot = patch(body('*** Add File: screens/a.html'));
     for (const host of HOSTS) {
-      for (const payload of inDesign) assert.equal(pre(host, payload).stdout, '');
-      for (const payload of atRoot) assert.notEqual(pre(host, payload).stdout, '');
+      for (const payload of inDesign) assert.notEqual(pre(host, payload, { state: FROZEN }).stdout, '');
+      for (const payload of atRoot) assert.equal(pre(host, payload, { state: FROZEN }).stdout, '');
     }
-    assert.equal(JSON.parse(pre(['--host', 'copilot'], atRoot[0]).stdout).permissionDecision, 'deny');
+    assert.equal(JSON.parse(pre(['--host', 'copilot'], inDesign[0], { state: FROZEN }).stdout).permissionDecision, 'deny');
   });
 
   test('pre-tool-use: the presence note names the element about to be edited', () => {
@@ -1288,11 +1295,12 @@ describe('hot: hooks', { skip: skipReason() }, () => {
     assert.equal(note({}, '.dfw/notes.md'), null);
     assert.equal(note({}, 'design/handoff/v1.md', { state: FROZEN }).file, 'handoff/v1.md');
     assert.equal(note(edits[0], file, { state: STATES.paused }), null);
-    assert.equal(note({}, 'src/a.ts', { state: STATES.implement }), null);
+    assert.equal(note({}, 'src/a.ts'), null);
   });
 
   test('pre-tool-use fails open identically: no state, broken state, odd payloads, unknown host', () => {
-    const src = edit('src/App.tsx', { tool: 'Write' });
+    // A gate file: refused whatever the design's state is, so an answer that lets it through is the fail-open.
+    const src = edit('.dfw/state.json', { tool: 'Write' });
     for (const host of HOSTS) {
       for (const payload of src) {
         assert.equal(pre(host, payload, { state: null }).stdout, '', 'no workflow: nothing is gated');
@@ -1330,10 +1338,13 @@ describe('hot: hooks', { skip: skipReason() }, () => {
       }
     }
     // Without a cwd in the payload the process's working directory (the project) is used.
-    assert.notEqual(same(['hook', 'pre-tool-use'], { stdin: '{"tool_name":"Write","tool_input":{"file_path":"src/a.ts"}}' }).stdout, '');
+    assert.notEqual(
+      same(['hook', 'pre-tool-use'], { stdin: '{"tool_name":"Write","tool_input":{"file_path":".dfw/state.json"}}' }).stdout,
+      '',
+    );
     assert.notEqual(
       same(['hook', 'pre-tool-use'], {
-        stdin: '{"tool_name":"Write","tool_input":{"file_path":"src/a.ts"}}',
+        stdin: '{"tool_name":"Write","tool_input":{"file_path":".dfw/state.json"}}',
         env: { DFW_PROJECT_DIR: '', CLAUDE_PROJECT_DIR: '' },
       }).stdout,
       '',
@@ -1348,8 +1359,11 @@ describe('hot: hooks', { skip: skipReason() }, () => {
       JSON.parse(same(['hook', 'pre-tool-use'], hookOpts(src[0], { env: { DFW_HOST: 'copilot' } })).stdout).permissionDecision,
       'deny',
     );
-    // gate.allow of the project config opens a path.
-    assert.equal(pre([], src[0], { setup: (root) => write(root, '.dfw/config.json', { gate: { allow: ['src/**'] } }) }).stdout, '');
+    // gate.allow of the project config opens a path of a locked design.
+    const allow = (root) => write(root, '.dfw/config.json', { gate: { allow: ['design/notes/**'] } });
+    const [note] = edit('design/notes/a.md', { tool: 'Write' });
+    assert.notEqual(pre([], note, { state: FROZEN }).stdout, '');
+    assert.equal(pre([], note, { state: FROZEN, setup: allow }).stdout, '');
     assert.equal(
       sameButStderr(['hook', 'pre-tool-use'], hookOpts(src[0], { setup: (root) => write(root, '.dfw/config.json', '{ nope') })).stdout,
       '',

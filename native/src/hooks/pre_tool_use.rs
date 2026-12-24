@@ -117,7 +117,7 @@ pub fn tool_files(input: &HookInput) -> Result<Vec<PathBuf>, DfwError> {
     Ok(files.iter().map(|f| resolve(cwd.join(f))).collect())
 }
 
-/// `preToolUse(input)`: refuse a write the gates do not allow yet; otherwise note what is edited.
+/// `preToolUse(input)`: refuse a write the gate protects a file from; otherwise note what is edited.
 pub fn pre_tool_use(input: &HookInput, host: &Host) -> Result<Option<HookResult>, DfwError> {
     if input.tool_name.as_deref() == Some(tool::SHELL) {
         return shell_gate(input, host);
@@ -138,7 +138,7 @@ pub fn pre_tool_use(input: &HookInput, host: &Host) -> Result<Option<HookResult>
     let config = load_config(Some(&root))?;
     let gate = WriteGate::new(&root, Some(&state), &config);
     for f in &files {
-        let decision = gate.decide(f)?;
+        let decision = gate.decide(f);
         if !decision.allow {
             return Ok(Some(HookResult::Deny(decision.reason.unwrap_or_default())));
         }
@@ -230,7 +230,14 @@ fn write_refusal(
         return Ok(None);
     }
     let config = load_config(Some(&root))?;
-    shell_refusal(&root, &state, &config, reading, &paths, file_tools(host))
+    Ok(shell_refusal(
+        &root,
+        &state,
+        &config,
+        reading,
+        &paths,
+        file_tools(host),
+    ))
 }
 
 /// `notePresence(root, input, absFile)`: tell the Studio what the agent is about to edit
@@ -457,12 +464,12 @@ mod tests {
     /// A write the gate refuses is named first; a paused workflow still asks.
     #[test]
     fn a_refused_write_wins_over_the_question() {
-        let command = r#"dfw approve G1 --note a > src/log.ts"#;
+        let command = r#"dfw approve G1 --note a > .dfw/state.json"#;
         let (root, input) = gated("ask-write", command, Some(r#"default"#));
         let Some(HookResult::Deny(reason)) = pre_tool_use(&input, claude()).unwrap() else {
             panic!("expected a deny");
         };
-        assert!(reason.contains(r#"src/log.ts"#), "{reason}");
+        assert!(reason.contains(r#".dfw/state.json"#), "{reason}");
         let mut state = load_state(&root).unwrap().unwrap();
         state[field::ACTIVE] = json!(false);
         crate::workflow::state::save_state(&root, &mut state).unwrap();
@@ -484,19 +491,21 @@ mod tests {
         }
     }
 
-    /// In a workflow before G2 a visible shell write of app code is denied; reading is not.
+    /// With a locked design a visible shell write of a design file is denied; reading it and
+    /// writing app code are not.
     #[test]
-    fn a_shell_write_before_the_gates_is_denied() {
+    fn a_shell_write_of_a_locked_design_is_denied() {
         let root = test_dir("shell-hook");
         fs::create_dir_all(root.join(rel::DFW)).unwrap();
-        let state = crate::workflow::state::new_state("new-product", "".into()).unwrap();
+        let mut state = crate::workflow::state::new_state("new-product", "".into()).unwrap();
+        state["design"]["locked"] = true.into();
         fs::write(
             root.join(rel::join(rel::DFW, file::STATE)),
             state.to_string(),
         )
         .unwrap();
         let deny = pre_tool_use(
-            &shell_call(&root, Some(json!("echo x > src/App.tsx"))),
+            &shell_call(&root, Some(json!(r#"echo x > design/a.html"#))),
             claude(),
         )
         .unwrap();
@@ -504,13 +513,15 @@ mod tests {
             panic!("expected a deny, got {deny:?}");
         };
         assert!(
-            reason.starts_with("dfw gate: the shell command writes \"src/App.tsx\" (redirection)."),
+            reason.starts_with(
+                r#"dfw gate: the shell command writes "design/a.html" (redirection)."#
+            ),
             "{reason}"
         );
-        assert_eq!(
-            pre_tool_use(&shell_call(&root, Some(json!("cat src/App.tsx"))), claude()).unwrap(),
-            None
-        );
+        for command in [r#"cat design/a.html"#, r#"touch src/App.tsx"#] {
+            let call = shell_call(&root, Some(json!(command)));
+            assert_eq!(pre_tool_use(&call, claude()).unwrap(), None, "{command}");
+        }
     }
 
     /// The ids the Node pattern read, now read from tags: the first `id` of an instance, every

@@ -16,8 +16,10 @@ use serde_json::{json, Value};
 #[path = "support/product.rs"]
 mod product;
 use layout::{file, rel};
+#[cfg(unix)]
+use product::fixture;
 use product::test_dir::TestDir;
-use product::{fixture, host_id, layout, wire, word};
+use product::{host_id, layout, wire, word};
 
 use wire::{reply, tool};
 use word::{command, flag, hook_name};
@@ -26,8 +28,6 @@ use word::{command, flag, hook_name};
 mod home;
 
 const DFW: &str = env!(r#"CARGO_BIN_EXE_dfw"#);
-/// App code before the gates.
-const APP: &str = fixture::APP_COMPONENT;
 
 struct Ran {
     code: i32,
@@ -52,6 +52,16 @@ fn dfw(root: &Path, args: &[&str], stdin: &str) -> Ran {
         stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
         stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
     }
+}
+
+/// [`project`] with design v1 approved and locked.
+fn locked_project(label: &str) -> TestDir {
+    let root = project(label);
+    let mut state: Value =
+        serde_json::from_str(&fs::read_to_string(state_file(&root)).unwrap()).unwrap();
+    state[r#"design"#] = json!({ r#"version"#: 1, r#"status"#: r#"approved"#, r#"locked"#: true, r#"approved"#: [{ r#"version"#: "v1" }] });
+    fs::write(state_file(&root), state.to_string()).unwrap();
+    root
 }
 
 /// A project with a workflow in discovery (no gate passed).
@@ -105,8 +115,8 @@ fn decision(out: &Value) -> Option<&str> {
 }
 
 #[test]
-fn both_hosts_deny_a_visible_shell_write_before_the_gates() {
-    let root = project(r#"deny"#);
+fn both_hosts_deny_a_visible_shell_write_of_a_locked_design() {
+    let root = locked_project(r#"deny"#);
     let before = fs::read(state_file(&root)).unwrap();
     // On Windows Copilot names PowerShell `Bash` too, so the hook does not read its shell calls.
     let hosts: &[Option<&str>] = if cfg!(windows) {
@@ -116,8 +126,8 @@ fn both_hosts_deny_a_visible_shell_write_before_the_gates() {
     };
     for &host in hosts {
         for cmd in [
-            r#"echo x > src/App.tsx"#,
-            r#"ln -s ../.dfw/state.json design/g.json && printf x > design/g.json"#,
+            r#"echo x > design/screens/a.html"#,
+            r#"ln -s ../.dfw/state.json src/g.json && printf x > src/g.json"#,
             r#"cp /tmp/state.json .dfw/"#,
         ] {
             let (out, _) = shell(&root, cmd, host);
@@ -129,7 +139,8 @@ fn both_hosts_deny_a_visible_shell_write_before_the_gates() {
         }
         for cmd in [
             r#"npm test 2>&1 | head"#,
-            r#"cat src/App.tsx"#,
+            r#"cat design/screens/a.html"#,
+            r#"echo x > src/App.tsx"#,
             r#"dfw status"#,
         ] {
             let (out, _) = shell(&root, cmd, host);
@@ -142,7 +153,7 @@ fn both_hosts_deny_a_visible_shell_write_before_the_gates() {
         r#"the state is unchanged"#
     );
     // Copilot's PowerShell tool is not matched by the plugin and not read by the hook.
-    let ps = json!({ r#"cwd"#: root.as_path(), r#"toolName"#: r#"powershell"#, r#"toolArgs"#: json!({ r#"command"#: r#"Set-Content src/App.tsx x"# }).to_string() });
+    let ps = json!({ r#"cwd"#: root.as_path(), r#"toolName"#: r#"powershell"#, r#"toolArgs"#: json!({ r#"command"#: r#"Set-Content design/screens/a.html x"# }).to_string() });
     let ran = dfw(
         &root,
         &[
@@ -195,7 +206,7 @@ fn both_hosts_refuse_a_protected_folder_s_own_entry() {
         fs::read_link(root.join(rel::APPROVED)).unwrap(),
         Path::new(fixture::SNAPSHOTS_DIR)
     );
-    let write = json!({ r#"cwd"#: root.as_path(), r#"tool_name"#: tool::WRITE, r#"tool_input"#: { r#"file_path"#: root.join(APP), r#"content"#: r#"x"# } });
+    let write = json!({ r#"cwd"#: root.as_path(), r#"tool_name"#: tool::WRITE, r#"tool_input"#: { r#"file_path"#: state_file(&root), r#"content"#: r#"x"# } });
     let ran = dfw(
         &root,
         &[command::HOOK, hook_name::PRE_TOOL_USE],
@@ -205,14 +216,8 @@ fn both_hosts_refuse_a_protected_folder_s_own_entry() {
 }
 
 #[test]
-fn after_the_gates_the_shell_writes_app_code() {
-    let root = project(r#"after"#);
-    let mut state: Value =
-        serde_json::from_str(&fs::read_to_string(state_file(&root)).unwrap()).unwrap();
-    state[r#"design"#] = json!({ r#"version"#: 1, r#"status"#: r#"approved"#, r#"locked"#: true, r#"approved"#: [{ r#"version"#: "v1" }] });
-    state[r#"gates"#]["G3"] = json!({ r#"approvedAt"#: "x" });
-    state[r#"phase"#] = r#"implement"#.into();
-    fs::write(state_file(&root), state.to_string()).unwrap();
+fn the_shell_writes_app_code_before_any_gate() {
+    let root = project(r#"app"#);
     let (out, _) = shell(&root, r#"echo x > src/App.tsx"#, None);
     assert_eq!(out, Value::Null);
 }
@@ -250,7 +255,8 @@ fn the_global_settings_are_refused_even_without_a_workflow() {
 fn hostile_commands_end_cleanly() {
     let root = project(r#"hostile"#);
     let deep = format!(
-        r#"echo x > {APP}; {} true {}"#,
+        r#"echo x > {}; {} true {}"#,
+        rel::STATE,
         "( ".repeat(10_000),
         " )".repeat(10_000)
     );

@@ -422,7 +422,7 @@ describe('mcp server on stdio', { skip: skipReason() }, () => {
         call('dfw', { args: [] }),
         call('dfw', { args: 'status' }),
         call('dfw', { args: ['status', 1] }),
-        call('dfw_can_write', { files: ['src/App.tsx', 'design/screens/a.html', '../outside.txt', '.dfw/notes.md'] }),
+        call('dfw_can_write', { files: ['.dfw/state.json', 'src/App.tsx', 'design/screens/a.html', '../outside.txt', '.dfw/notes.md'] }),
         call('dfw_can_write', { files: ['design/screens/a.html'] }),
         call('dfw_can_write', { files: [] }),
         call('dfw_can_write', {}),
@@ -447,7 +447,8 @@ describe('mcp server on stdio', { skip: skipReason() }, () => {
     assert.equal(replies[9].result.isError, true, 'install is not available through MCP');
     const gate = replies[13].result;
     assert.equal(gate.isError, true);
-    assert.match(gate.content[0].text, /DENIED {2}src\/App\.tsx/);
+    assert.match(gate.content[0].text, /DENIED {2}\.dfw\/state\.json/);
+    assert.match(gate.content[0].text, /ALLOWED src\/App\.tsx/);
     assert.match(gate.content[0].text, /ALLOWED design\/screens\/a\.html/);
     assert.equal(replies[14].result.isError, false);
     assert.equal(replies[17].error.code, -32602);

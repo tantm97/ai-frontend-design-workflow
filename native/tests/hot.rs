@@ -25,8 +25,8 @@ use wire::{patch, reply, tool};
 use word::{command, flag, hook_name, sub};
 
 use fixture::{
-    APP_ENTRY, APP_FILE, APP_MODULE, BUTTON_MASTER, DEMO_PAGE, HANDOFF_NOTE, HTML_FILE,
-    OTHER_HTML_FILE, SCREEN, SCREEN_PAGE,
+    APP_ENTRY, BUTTON_MASTER, DEMO_PAGE, HANDOFF_NOTE, HTML_FILE, OTHER_HTML_FILE, SCREEN,
+    SCREEN_PAGE,
 };
 
 #[path = "support/home.rs"]
@@ -142,9 +142,9 @@ fn path_str(p: &Path) -> String {
     p.to_string_lossy().into_owned()
 }
 
-/// hooks: pre-tool-use denies code before gates, fails open on bad input (tests/unit/dfw.test.mjs)
+/// hooks: pre-tool-use denies a gate file, allows app code, fails open on bad input (tests/unit/dfw.test.mjs)
 #[test]
-fn hooks_pre_tool_use_denies_code_before_gates_fails_open_on_bad_input() {
+fn hooks_pre_tool_use_denies_gate_files_fails_open_on_bad_input() {
     let root = fixture_project("pre");
     cli(&root, &[command::INIT]).ok();
     let run_hook = |tool: &str, file: &str| {
@@ -154,13 +154,14 @@ fn hooks_pre_tool_use_denies_code_before_gates_fails_open_on_bad_input() {
             &json!({ "tool_name": tool, "tool_input": { "file_path": root.join(file) }, "cwd": root.as_path() }),
         )
     };
-    let deny: Value = serde_json::from_str(&run_hook(tool::WRITE, APP_ENTRY)).unwrap();
+    let deny: Value = serde_json::from_str(&run_hook(tool::WRITE, rel::STATE)).unwrap();
     assert_eq!(
         deny[reply::HOOK_SPECIFIC_OUTPUT][reply::PERMISSION_DECISION],
         reply::DENY
     );
     assert_eq!(run_hook(tool::WRITE, &rel::design(OTHER_HTML_FILE)), "");
-    assert_eq!(run_hook("Read", APP_ENTRY), "");
+    assert_eq!(run_hook(tool::WRITE, APP_ENTRY), "", "app code");
+    assert_eq!(run_hook("Read", rel::STATE), "");
     let mut bad = dfw_command(&root, &[command::HOOK, hook_name::PRE_TOOL_USE]);
     bad.env("CLAUDE_PROJECT_DIR", &root);
     let bad = run(bad, "not json");
@@ -227,14 +228,14 @@ fn hook_cli_host_copilot_denies_in_copilot_format() {
     };
     let create = |path: &str| json!({ "cwd": root.as_path(), "toolName": tool::alias::CREATE, "toolArgs": json!({ "path": path }).to_string() });
     let out: Value =
-        serde_json::from_str(&run_hook(create(APP_FILE), Some(host_id::COPILOT))).unwrap();
+        serde_json::from_str(&run_hook(create(rel::STATE), Some(host_id::COPILOT))).unwrap();
     assert_eq!(out[reply::PERMISSION_DECISION], reply::DENY);
     assert_eq!(
         run_hook(create(&rel::design(HTML_FILE)), Some(host_id::COPILOT)),
         ""
     );
     let claude: Value = serde_json::from_str(&run_hook(
-        json!({ "cwd": root.as_path(), "tool_name": tool::WRITE, "tool_input": { "file_path": root.join(APP_FILE) } }),
+        json!({ "cwd": root.as_path(), "tool_name": tool::WRITE, "tool_input": { "file_path": root.join(rel::STATE) } }),
         None,
     ))
     .unwrap();
@@ -242,16 +243,16 @@ fn hook_cli_host_copilot_denies_in_copilot_format() {
         claude[reply::HOOK_SPECIFIC_OUTPUT][reply::PERMISSION_DECISION],
         reply::DENY
     );
-    // Relative patch paths resolve against the session cwd (here design/), not the project root.
+    // Relative patch paths resolve against the session cwd (here .dfw/), not the project root.
     let patch = |cwd: &Path, file: &str| {
         run_hook(
             json!({ "cwd": cwd, "toolName": tool::alias::APPLY_PATCH, "toolArgs": patch::body(&[(patch::ADD, file)]) }),
             Some(host_id::COPILOT),
         )
     };
-    let page = rel::join(file::SCREENS, HTML_FILE);
-    assert_eq!(patch(&root.join(rel::DESIGN), &page), "");
-    let denied: Value = serde_json::from_str(&patch(&root, &page)).unwrap();
+    let in_dfw = root.join(rel::DFW);
+    assert_eq!(patch(&root, file::STATE), "");
+    let denied: Value = serde_json::from_str(&patch(&in_dfw, file::STATE)).unwrap();
     assert_eq!(denied[reply::PERMISSION_DECISION], reply::DENY);
 }
 
@@ -326,8 +327,8 @@ fn presence_written_only_for_an_edit_the_gate_allows() {
         run(cmd, &input.to_string()).ok()
     };
     assert!(
-        edit(&root.join(APP_MODULE)).contains("\"permissionDecision\":\"deny\""),
-        "implementation is gated"
+        edit(&root.join(rel::approved(HTML_FILE))).contains("\"permissionDecision\":\"deny\""),
+        "a snapshot is frozen"
     );
     assert!(!note.exists());
     assert_eq!(edit(&file), "");

@@ -20,7 +20,7 @@ use layout::rel;
 use product::test_dir::TestDir;
 use product::{fixture, layout, mcp_names, names, word};
 
-use fixture::{APP_COMPONENT, HTML_FILE};
+use fixture::HTML_FILE;
 
 use word::{command, flag, sub};
 
@@ -132,7 +132,7 @@ fn mcp_server_initialize_guide_cli_tool_write_gate() {
             tool(mcp_tool::CLI, json!({ "args": ["install"] })),
             tool(
                 mcp_tool::CAN_WRITE,
-                json!({ "files": [APP_COMPONENT, &rel::screen(HTML_FILE)], "cwd": cwd }),
+                json!({ "files": [rel::STATE, &rel::screen(HTML_FILE)], "cwd": cwd }),
             ),
             ("nope/method", json!({})),
         ],
@@ -182,7 +182,7 @@ fn mcp_server_initialize_guide_cli_tool_write_gate() {
     assert!(is_error(6));
 
     assert!(is_error(7));
-    assert!(text(7).contains(&format!("DENIED  {APP_COMPONENT}")));
+    assert!(text(7).contains(&format!("DENIED  {}", rel::STATE)));
     assert!(text(7).contains(&format!("ALLOWED {}", rel::screen(HTML_FILE))));
 
     assert_eq!(replies[8]["error"]["code"], -32601);

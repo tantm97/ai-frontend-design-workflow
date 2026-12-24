@@ -27,7 +27,19 @@
     },
     {
       "code": 0,
-      "stdout": "",
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: \\\".dfw/state.json\\\" holds dfw's gates, approvals, decisions, settings or review comments; only dfw commands change it. Run the dfw command for the change (dfw approve, dfw reopen, dfw decide, dfw config set, dfw stack set, dfw comments ...); approvals, re-opening and gate settings need the user's word first.\"}}",
+      "stderr": "<not compared>",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: \\\".dfw/state.json\\\" holds dfw's gates, approvals, decisions, settings or review comments; only dfw commands change it. Run the dfw command for the change (dfw approve, dfw reopen, dfw decide, dfw config set, dfw stack set, dfw comments ...); approvals, re-opening and gate settings need the user's word first.\"}}",
+      "stderr": "<not compared>",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: \\\".dfw/state.json\\\" holds dfw's gates, approvals, decisions, settings or review comments; only dfw commands change it. Run the dfw command for the change (dfw approve, dfw reopen, dfw decide, dfw config set, dfw stack set, dfw comments ...); approvals, re-opening and gate settings need the user's word first.\"}}",
       "stderr": "<not compared>",
       "files": {}
     },
@@ -39,79 +51,7 @@
     },
     {
       "code": 0,
-      "stdout": "",
-      "stderr": "<not compared>",
-      "files": {}
-    },
-    {
-      "code": 0,
-      "stdout": "",
-      "stderr": "<not compared>",
-      "files": {}
-    },
-    {
-      "code": 0,
-      "stdout": "",
-      "stderr": "<not compared>",
-      "files": {}
-    },
-    {
-      "code": 0,
-      "stdout": "",
-      "stderr": "<not compared>",
-      "files": {}
-    },
-    {
-      "code": 0,
-      "stdout": "",
-      "stderr": "",
-      "files": {}
-    },
-    {
-      "code": 0,
-      "stdout": "",
-      "stderr": "<not compared>",
-      "files": {}
-    },
-    {
-      "code": 0,
-      "stdout": "",
-      "stderr": "<not compared>",
-      "files": {}
-    },
-    {
-      "code": 0,
-      "stdout": "",
-      "stderr": "<not compared>",
-      "files": {}
-    },
-    {
-      "code": 0,
-      "stdout": "",
-      "stderr": "<not compared>",
-      "files": {}
-    },
-    {
-      "code": 0,
-      "stdout": "",
-      "stderr": "<not compared>",
-      "files": {}
-    },
-    {
-      "code": 0,
-      "stdout": "",
-      "stderr": "<not compared>",
-      "files": {}
-    },
-    {
-      "code": 0,
-      "stdout": "",
-      "stderr": "<not compared>",
-      "files": {}
-    },
-    {
-      "code": 0,
-      "stdout": "",
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: \\\".dfw/state.json\\\" holds dfw's gates, approvals, decisions, settings or review comments; only dfw commands change it. Run the dfw command for the change (dfw approve, dfw reopen, dfw decide, dfw config set, dfw stack set, dfw comments ...); approvals, re-opening and gate settings need the user's word first.\"}}",
       "stderr": "<not compared>",
       "files": {}
     },
@@ -147,7 +87,19 @@
     },
     {
       "code": 0,
-      "stdout": "",
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: \\\".dfw/state.json\\\" holds dfw's gates, approvals, decisions, settings or review comments; only dfw commands change it. Run the dfw command for the change (dfw approve, dfw reopen, dfw decide, dfw config set, dfw stack set, dfw comments ...); approvals, re-opening and gate settings need the user's word first.\"}}",
+      "stderr": "<not compared>",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: \\\".dfw/state.json\\\" holds dfw's gates, approvals, decisions, settings or review comments; only dfw commands change it. Run the dfw command for the change (dfw approve, dfw reopen, dfw decide, dfw config set, dfw stack set, dfw comments ...); approvals, re-opening and gate settings need the user's word first.\"}}",
+      "stderr": "<not compared>",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: \\\".dfw/state.json\\\" holds dfw's gates, approvals, decisions, settings or review comments; only dfw commands change it. Run the dfw command for the change (dfw approve, dfw reopen, dfw decide, dfw config set, dfw stack set, dfw comments ...); approvals, re-opening and gate settings need the user's word first.\"}}",
       "stderr": "<not compared>",
       "files": {}
     },
@@ -159,79 +111,7 @@
     },
     {
       "code": 0,
-      "stdout": "",
-      "stderr": "<not compared>",
-      "files": {}
-    },
-    {
-      "code": 0,
-      "stdout": "",
-      "stderr": "<not compared>",
-      "files": {}
-    },
-    {
-      "code": 0,
-      "stdout": "",
-      "stderr": "<not compared>",
-      "files": {}
-    },
-    {
-      "code": 0,
-      "stdout": "",
-      "stderr": "<not compared>",
-      "files": {}
-    },
-    {
-      "code": 0,
-      "stdout": "",
-      "stderr": "",
-      "files": {}
-    },
-    {
-      "code": 0,
-      "stdout": "",
-      "stderr": "<not compared>",
-      "files": {}
-    },
-    {
-      "code": 0,
-      "stdout": "",
-      "stderr": "<not compared>",
-      "files": {}
-    },
-    {
-      "code": 0,
-      "stdout": "",
-      "stderr": "<not compared>",
-      "files": {}
-    },
-    {
-      "code": 0,
-      "stdout": "",
-      "stderr": "<not compared>",
-      "files": {}
-    },
-    {
-      "code": 0,
-      "stdout": "",
-      "stderr": "<not compared>",
-      "files": {}
-    },
-    {
-      "code": 0,
-      "stdout": "",
-      "stderr": "<not compared>",
-      "files": {}
-    },
-    {
-      "code": 0,
-      "stdout": "",
-      "stderr": "<not compared>",
-      "files": {}
-    },
-    {
-      "code": 0,
-      "stdout": "",
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: \\\".dfw/state.json\\\" holds dfw's gates, approvals, decisions, settings or review comments; only dfw commands change it. Run the dfw command for the change (dfw approve, dfw reopen, dfw decide, dfw config set, dfw stack set, dfw comments ...); approvals, re-opening and gate settings need the user's word first.\"}}",
       "stderr": "<not compared>",
       "files": {}
     },
@@ -267,7 +147,19 @@
     },
     {
       "code": 0,
-      "stdout": "",
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: \\\".dfw/state.json\\\" holds dfw's gates, approvals, decisions, settings or review comments; only dfw commands change it. Run the dfw command for the change (dfw approve, dfw reopen, dfw decide, dfw config set, dfw stack set, dfw comments ...); approvals, re-opening and gate settings need the user's word first.\"}}",
+      "stderr": "<not compared>",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: \\\".dfw/state.json\\\" holds dfw's gates, approvals, decisions, settings or review comments; only dfw commands change it. Run the dfw command for the change (dfw approve, dfw reopen, dfw decide, dfw config set, dfw stack set, dfw comments ...); approvals, re-opening and gate settings need the user's word first.\"}}",
+      "stderr": "<not compared>",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: \\\".dfw/state.json\\\" holds dfw's gates, approvals, decisions, settings or review comments; only dfw commands change it. Run the dfw command for the change (dfw approve, dfw reopen, dfw decide, dfw config set, dfw stack set, dfw comments ...); approvals, re-opening and gate settings need the user's word first.\"}}",
       "stderr": "<not compared>",
       "files": {}
     },
@@ -279,79 +171,7 @@
     },
     {
       "code": 0,
-      "stdout": "",
-      "stderr": "<not compared>",
-      "files": {}
-    },
-    {
-      "code": 0,
-      "stdout": "",
-      "stderr": "<not compared>",
-      "files": {}
-    },
-    {
-      "code": 0,
-      "stdout": "",
-      "stderr": "<not compared>",
-      "files": {}
-    },
-    {
-      "code": 0,
-      "stdout": "",
-      "stderr": "<not compared>",
-      "files": {}
-    },
-    {
-      "code": 0,
-      "stdout": "",
-      "stderr": "",
-      "files": {}
-    },
-    {
-      "code": 0,
-      "stdout": "",
-      "stderr": "<not compared>",
-      "files": {}
-    },
-    {
-      "code": 0,
-      "stdout": "",
-      "stderr": "<not compared>",
-      "files": {}
-    },
-    {
-      "code": 0,
-      "stdout": "",
-      "stderr": "<not compared>",
-      "files": {}
-    },
-    {
-      "code": 0,
-      "stdout": "",
-      "stderr": "<not compared>",
-      "files": {}
-    },
-    {
-      "code": 0,
-      "stdout": "",
-      "stderr": "<not compared>",
-      "files": {}
-    },
-    {
-      "code": 0,
-      "stdout": "",
-      "stderr": "<not compared>",
-      "files": {}
-    },
-    {
-      "code": 0,
-      "stdout": "",
-      "stderr": "<not compared>",
-      "files": {}
-    },
-    {
-      "code": 0,
-      "stdout": "",
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: \\\".dfw/state.json\\\" holds dfw's gates, approvals, decisions, settings or review comments; only dfw commands change it. Run the dfw command for the change (dfw approve, dfw reopen, dfw decide, dfw config set, dfw stack set, dfw comments ...); approvals, re-opening and gate settings need the user's word first.\"}}",
       "stderr": "<not compared>",
       "files": {}
     },
@@ -387,7 +207,19 @@
     },
     {
       "code": 0,
-      "stdout": "",
+      "stdout": "{\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: \\\".dfw/state.json\\\" holds dfw's gates, approvals, decisions, settings or review comments; only dfw commands change it. Run the dfw command for the change (dfw approve, dfw reopen, dfw decide, dfw config set, dfw stack set, dfw comments ...); approvals, re-opening and gate settings need the user's word first.\"}",
+      "stderr": "<not compared>",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: \\\".dfw/state.json\\\" holds dfw's gates, approvals, decisions, settings or review comments; only dfw commands change it. Run the dfw command for the change (dfw approve, dfw reopen, dfw decide, dfw config set, dfw stack set, dfw comments ...); approvals, re-opening and gate settings need the user's word first.\"}",
+      "stderr": "<not compared>",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: \\\".dfw/state.json\\\" holds dfw's gates, approvals, decisions, settings or review comments; only dfw commands change it. Run the dfw command for the change (dfw approve, dfw reopen, dfw decide, dfw config set, dfw stack set, dfw comments ...); approvals, re-opening and gate settings need the user's word first.\"}",
       "stderr": "<not compared>",
       "files": {}
     },
@@ -399,79 +231,7 @@
     },
     {
       "code": 0,
-      "stdout": "",
-      "stderr": "<not compared>",
-      "files": {}
-    },
-    {
-      "code": 0,
-      "stdout": "",
-      "stderr": "<not compared>",
-      "files": {}
-    },
-    {
-      "code": 0,
-      "stdout": "",
-      "stderr": "<not compared>",
-      "files": {}
-    },
-    {
-      "code": 0,
-      "stdout": "",
-      "stderr": "<not compared>",
-      "files": {}
-    },
-    {
-      "code": 0,
-      "stdout": "",
-      "stderr": "",
-      "files": {}
-    },
-    {
-      "code": 0,
-      "stdout": "",
-      "stderr": "<not compared>",
-      "files": {}
-    },
-    {
-      "code": 0,
-      "stdout": "",
-      "stderr": "<not compared>",
-      "files": {}
-    },
-    {
-      "code": 0,
-      "stdout": "",
-      "stderr": "<not compared>",
-      "files": {}
-    },
-    {
-      "code": 0,
-      "stdout": "",
-      "stderr": "<not compared>",
-      "files": {}
-    },
-    {
-      "code": 0,
-      "stdout": "",
-      "stderr": "<not compared>",
-      "files": {}
-    },
-    {
-      "code": 0,
-      "stdout": "",
-      "stderr": "<not compared>",
-      "files": {}
-    },
-    {
-      "code": 0,
-      "stdout": "",
-      "stderr": "<not compared>",
-      "files": {}
-    },
-    {
-      "code": 0,
-      "stdout": "",
+      "stdout": "{\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: \\\".dfw/state.json\\\" holds dfw's gates, approvals, decisions, settings or review comments; only dfw commands change it. Run the dfw command for the change (dfw approve, dfw reopen, dfw decide, dfw config set, dfw stack set, dfw comments ...); approvals, re-opening and gate settings need the user's word first.\"}",
       "stderr": "<not compared>",
       "files": {}
     },
@@ -507,7 +267,31 @@
     },
     {
       "code": 0,
+      "stdout": "{\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: \\\".dfw/state.json\\\" holds dfw's gates, approvals, decisions, settings or review comments; only dfw commands change it. Run the dfw command for the change (dfw approve, dfw reopen, dfw decide, dfw config set, dfw stack set, dfw comments ...); approvals, re-opening and gate settings need the user's word first.\"}",
+      "stderr": "<not compared>",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: \\\".dfw/state.json\\\" holds dfw's gates, approvals, decisions, settings or review comments; only dfw commands change it. Run the dfw command for the change (dfw approve, dfw reopen, dfw decide, dfw config set, dfw stack set, dfw comments ...); approvals, re-opening and gate settings need the user's word first.\"}",
+      "stderr": "<not compared>",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: \\\".dfw/state.json\\\" holds dfw's gates, approvals, decisions, settings or review comments; only dfw commands change it. Run the dfw command for the change (dfw approve, dfw reopen, dfw decide, dfw config set, dfw stack set, dfw comments ...); approvals, re-opening and gate settings need the user's word first.\"}",
+      "stderr": "<not compared>",
+      "files": {}
+    },
+    {
+      "code": 0,
       "stdout": "",
+      "stderr": "<not compared>",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: \\\".dfw/state.json\\\" holds dfw's gates, approvals, decisions, settings or review comments; only dfw commands change it. Run the dfw command for the change (dfw approve, dfw reopen, dfw decide, dfw config set, dfw stack set, dfw comments ...); approvals, re-opening and gate settings need the user's word first.\"}",
       "stderr": "<not compared>",
       "files": {}
     },
@@ -520,276 +304,6 @@
     {
       "code": 0,
       "stdout": "",
-      "stderr": "<not compared>",
-      "files": {}
-    },
-    {
-      "code": 0,
-      "stdout": "",
-      "stderr": "<not compared>",
-      "files": {}
-    },
-    {
-      "code": 0,
-      "stdout": "",
-      "stderr": "<not compared>",
-      "files": {}
-    },
-    {
-      "code": 0,
-      "stdout": "",
-      "stderr": "<not compared>",
-      "files": {}
-    },
-    {
-      "code": 0,
-      "stdout": "",
-      "stderr": "<not compared>",
-      "files": {}
-    },
-    {
-      "code": 0,
-      "stdout": "",
-      "stderr": "<not compared>",
-      "files": {}
-    },
-    {
-      "code": 0,
-      "stdout": "",
-      "stderr": "<not compared>",
-      "files": {}
-    },
-    {
-      "code": 0,
-      "stdout": "",
-      "stderr": "<not compared>",
-      "files": {}
-    },
-    {
-      "code": 0,
-      "stdout": "",
-      "stderr": "<not compared>",
-      "files": {}
-    },
-    {
-      "code": 0,
-      "stdout": "",
-      "stderr": "<not compared>",
-      "files": {}
-    },
-    {
-      "code": 0,
-      "stdout": "",
-      "stderr": "<not compared>",
-      "files": {}
-    },
-    {
-      "code": 0,
-      "stdout": "",
-      "stderr": "<not compared>",
-      "files": {}
-    },
-    {
-      "code": 0,
-      "stdout": "",
-      "stderr": "<not compared>",
-      "files": {}
-    },
-    {
-      "code": 0,
-      "stdout": "",
-      "stderr": "<not compared>",
-      "files": {}
-    },
-    {
-      "code": 0,
-      "stdout": "",
-      "stderr": "<not compared>",
-      "files": {}
-    },
-    {
-      "code": 0,
-      "stdout": "",
-      "stderr": "<not compared>",
-      "files": {}
-    },
-    {
-      "code": 0,
-      "stdout": "",
-      "stderr": "<not compared>",
-      "files": {}
-    },
-    {
-      "code": 0,
-      "stdout": "",
-      "stderr": "<not compared>",
-      "files": {}
-    },
-    {
-      "code": 0,
-      "stdout": "",
-      "stderr": "<not compared>",
-      "files": {}
-    },
-    {
-      "code": 0,
-      "stdout": "",
-      "stderr": "<not compared>",
-      "files": {}
-    },
-    {
-      "code": 0,
-      "stdout": "",
-      "stderr": "<not compared>",
-      "files": {}
-    },
-    {
-      "code": 0,
-      "stdout": "",
-      "stderr": "<not compared>",
-      "files": {}
-    },
-    {
-      "code": 0,
-      "stdout": "",
-      "stderr": "<not compared>",
-      "files": {}
-    },
-    {
-      "code": 0,
-      "stdout": "",
-      "stderr": "<not compared>",
-      "files": {}
-    },
-    {
-      "code": 0,
-      "stdout": "",
-      "stderr": "<not compared>",
-      "files": {}
-    },
-    {
-      "code": 0,
-      "stdout": "",
-      "stderr": "<not compared>",
-      "files": {}
-    },
-    {
-      "code": 0,
-      "stdout": "",
-      "stderr": "<not compared>",
-      "files": {}
-    },
-    {
-      "code": 0,
-      "stdout": "",
-      "stderr": "<not compared>",
-      "files": {}
-    },
-    {
-      "code": 0,
-      "stdout": "",
-      "stderr": "<not compared>",
-      "files": {}
-    },
-    {
-      "code": 0,
-      "stdout": "",
-      "stderr": "<not compared>",
-      "files": {}
-    },
-    {
-      "code": 0,
-      "stdout": "",
-      "stderr": "<not compared>",
-      "files": {}
-    },
-    {
-      "code": 0,
-      "stdout": "",
-      "stderr": "<not compared>",
-      "files": {}
-    },
-    {
-      "code": 0,
-      "stdout": "",
-      "stderr": "<not compared>",
-      "files": {}
-    },
-    {
-      "code": 0,
-      "stdout": "",
-      "stderr": "<not compared>",
-      "files": {}
-    },
-    {
-      "code": 0,
-      "stdout": "",
-      "stderr": "<not compared>",
-      "files": {}
-    },
-    {
-      "code": 0,
-      "stdout": "",
-      "stderr": "<not compared>",
-      "files": {}
-    },
-    {
-      "code": 0,
-      "stdout": "",
-      "stderr": "<not compared>",
-      "files": {}
-    },
-    {
-      "code": 0,
-      "stdout": "",
-      "stderr": "<not compared>",
-      "files": {}
-    },
-    {
-      "code": 0,
-      "stdout": "",
-      "stderr": "<not compared>",
-      "files": {}
-    },
-    {
-      "code": 0,
-      "stdout": "",
-      "stderr": "<not compared>",
-      "files": {}
-    },
-    {
-      "code": 0,
-      "stdout": "",
-      "stderr": "<not compared>",
-      "files": {}
-    },
-    {
-      "code": 0,
-      "stdout": "",
-      "stderr": "<not compared>",
-      "files": {}
-    },
-    {
-      "code": 0,
-      "stdout": "",
-      "stderr": "<not compared>",
-      "files": {}
-    },
-    {
-      "code": 0,
-      "stdout": "",
-      "stderr": "<not compared>",
-      "files": {}
-    },
-    {
-      "code": 0,
-      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: implementation files cannot be modified yet (\\\"src/a.ts\\\"). Missing: G2 (approved, frozen design), G3 (approved technology stack), phase \\\"implement\\\" (current: \\\"discovery\\\"). Continue the design workflow (/dfw status) or, if the user explicitly wants this edit outside the workflow, ask them to add the path to gate.allow (dfw config set gate.allow ...).\"}}",
-      "stderr": "",
-      "files": {}
-    },
-    {
-      "code": 0,
-      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: implementation files cannot be modified yet (\\\"src/a.ts\\\"). Missing: G2 (approved, frozen design), G3 (approved technology stack), phase \\\"implement\\\" (current: \\\"discovery\\\"). Continue the design workflow (/dfw status) or, if the user explicitly wants this edit outside the workflow, ask them to add the path to gate.allow (dfw config set gate.allow ...).\"}}",
       "stderr": "",
       "files": {}
     },
@@ -807,13 +321,25 @@
     },
     {
       "code": 0,
-      "stdout": "{\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: implementation files cannot be modified yet (\\\"src/App.tsx\\\"). Missing: G2 (approved, frozen design), G3 (approved technology stack), phase \\\"implement\\\" (current: \\\"discovery\\\"). Continue the design workflow (/dfw status) or, if the user explicitly wants this edit outside the workflow, ask them to add the path to gate.allow (dfw config set gate.allow ...).\"}",
+      "stdout": "",
       "stderr": "<not compared>",
       "files": {}
     },
     {
       "code": 0,
-      "stdout": "{\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: implementation files cannot be modified yet (\\\"src/App.tsx\\\"). Missing: G2 (approved, frozen design), G3 (approved technology stack), phase \\\"implement\\\" (current: \\\"discovery\\\"). Continue the design workflow (/dfw status) or, if the user explicitly wants this edit outside the workflow, ask them to add the path to gate.allow (dfw config set gate.allow ...).\"}",
+      "stdout": "{\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: \\\".dfw/state.json\\\" holds dfw's gates, approvals, decisions, settings or review comments; only dfw commands change it. Run the dfw command for the change (dfw approve, dfw reopen, dfw decide, dfw config set, dfw stack set, dfw comments ...); approvals, re-opening and gate settings need the user's word first.\"}",
+      "stderr": "<not compared>",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: \\\".dfw/state.json\\\" holds dfw's gates, approvals, decisions, settings or review comments; only dfw commands change it. Run the dfw command for the change (dfw approve, dfw reopen, dfw decide, dfw config set, dfw stack set, dfw comments ...); approvals, re-opening and gate settings need the user's word first.\"}",
+      "stderr": "<not compared>",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: \\\".dfw/state.json\\\" holds dfw's gates, approvals, decisions, settings or review comments; only dfw commands change it. Run the dfw command for the change (dfw approve, dfw reopen, dfw decide, dfw config set, dfw stack set, dfw comments ...); approvals, re-opening and gate settings need the user's word first.\"}",
       "stderr": "<not compared>",
       "files": {}
     },
@@ -825,8 +351,14 @@
     },
     {
       "code": 0,
-      "stdout": "{\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: implementation files cannot be modified yet (\\\"src/App.tsx\\\"). Missing: G2 (approved, frozen design), G3 (approved technology stack), phase \\\"implement\\\" (current: \\\"discovery\\\"). Continue the design workflow (/dfw status) or, if the user explicitly wants this edit outside the workflow, ask them to add the path to gate.allow (dfw config set gate.allow ...).\"}",
-      "stderr": "",
+      "stdout": "{\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: \\\".dfw/state.json\\\" holds dfw's gates, approvals, decisions, settings or review comments; only dfw commands change it. Run the dfw command for the change (dfw approve, dfw reopen, dfw decide, dfw config set, dfw stack set, dfw comments ...); approvals, re-opening and gate settings need the user's word first.\"}",
+      "stderr": "<not compared>",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "",
+      "stderr": "<not compared>",
       "files": {}
     },
     {
@@ -834,6 +366,482 @@
       "stdout": "",
       "stderr": "",
       "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "",
+      "stderr": "<not compared>",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "",
+      "stderr": "<not compared>",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "",
+      "stderr": "<not compared>",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: \\\".dfw/state.json\\\" holds dfw's gates, approvals, decisions, settings or review comments; only dfw commands change it. Run the dfw command for the change (dfw approve, dfw reopen, dfw decide, dfw config set, dfw stack set, dfw comments ...); approvals, re-opening and gate settings need the user's word first.\"}}",
+      "stderr": "<not compared>",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: \\\".dfw/state.json\\\" holds dfw's gates, approvals, decisions, settings or review comments; only dfw commands change it. Run the dfw command for the change (dfw approve, dfw reopen, dfw decide, dfw config set, dfw stack set, dfw comments ...); approvals, re-opening and gate settings need the user's word first.\"}}",
+      "stderr": "<not compared>",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: \\\".dfw/state.json\\\" holds dfw's gates, approvals, decisions, settings or review comments; only dfw commands change it. Run the dfw command for the change (dfw approve, dfw reopen, dfw decide, dfw config set, dfw stack set, dfw comments ...); approvals, re-opening and gate settings need the user's word first.\"}}",
+      "stderr": "<not compared>",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "",
+      "stderr": "<not compared>",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: \\\".dfw/state.json\\\" holds dfw's gates, approvals, decisions, settings or review comments; only dfw commands change it. Run the dfw command for the change (dfw approve, dfw reopen, dfw decide, dfw config set, dfw stack set, dfw comments ...); approvals, re-opening and gate settings need the user's word first.\"}}",
+      "stderr": "<not compared>",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "",
+      "stderr": "<not compared>",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "",
+      "stderr": "<not compared>",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "",
+      "stderr": "<not compared>",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "",
+      "stderr": "<not compared>",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: \\\".dfw/state.json\\\" holds dfw's gates, approvals, decisions, settings or review comments; only dfw commands change it. Run the dfw command for the change (dfw approve, dfw reopen, dfw decide, dfw config set, dfw stack set, dfw comments ...); approvals, re-opening and gate settings need the user's word first.\"}}",
+      "stderr": "<not compared>",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: \\\".dfw/state.json\\\" holds dfw's gates, approvals, decisions, settings or review comments; only dfw commands change it. Run the dfw command for the change (dfw approve, dfw reopen, dfw decide, dfw config set, dfw stack set, dfw comments ...); approvals, re-opening and gate settings need the user's word first.\"}}",
+      "stderr": "<not compared>",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: \\\".dfw/state.json\\\" holds dfw's gates, approvals, decisions, settings or review comments; only dfw commands change it. Run the dfw command for the change (dfw approve, dfw reopen, dfw decide, dfw config set, dfw stack set, dfw comments ...); approvals, re-opening and gate settings need the user's word first.\"}}",
+      "stderr": "<not compared>",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "",
+      "stderr": "<not compared>",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: \\\".dfw/state.json\\\" holds dfw's gates, approvals, decisions, settings or review comments; only dfw commands change it. Run the dfw command for the change (dfw approve, dfw reopen, dfw decide, dfw config set, dfw stack set, dfw comments ...); approvals, re-opening and gate settings need the user's word first.\"}}",
+      "stderr": "<not compared>",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "",
+      "stderr": "<not compared>",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "",
+      "stderr": "<not compared>",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "",
+      "stderr": "<not compared>",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "",
+      "stderr": "<not compared>",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: \\\".dfw/state.json\\\" holds dfw's gates, approvals, decisions, settings or review comments; only dfw commands change it. Run the dfw command for the change (dfw approve, dfw reopen, dfw decide, dfw config set, dfw stack set, dfw comments ...); approvals, re-opening and gate settings need the user's word first.\"}}",
+      "stderr": "<not compared>",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: \\\".dfw/state.json\\\" holds dfw's gates, approvals, decisions, settings or review comments; only dfw commands change it. Run the dfw command for the change (dfw approve, dfw reopen, dfw decide, dfw config set, dfw stack set, dfw comments ...); approvals, re-opening and gate settings need the user's word first.\"}}",
+      "stderr": "<not compared>",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: \\\".dfw/state.json\\\" holds dfw's gates, approvals, decisions, settings or review comments; only dfw commands change it. Run the dfw command for the change (dfw approve, dfw reopen, dfw decide, dfw config set, dfw stack set, dfw comments ...); approvals, re-opening and gate settings need the user's word first.\"}}",
+      "stderr": "<not compared>",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "",
+      "stderr": "<not compared>",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: \\\".dfw/state.json\\\" holds dfw's gates, approvals, decisions, settings or review comments; only dfw commands change it. Run the dfw command for the change (dfw approve, dfw reopen, dfw decide, dfw config set, dfw stack set, dfw comments ...); approvals, re-opening and gate settings need the user's word first.\"}}",
+      "stderr": "<not compared>",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "",
+      "stderr": "<not compared>",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "",
+      "stderr": "<not compared>",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "",
+      "stderr": "<not compared>",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "",
+      "stderr": "<not compared>",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "",
+      "stderr": "<not compared>",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "",
+      "stderr": "<not compared>",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "",
+      "stderr": "<not compared>",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "",
+      "stderr": "<not compared>",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "",
+      "stderr": "<not compared>",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "",
+      "stderr": "<not compared>",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "",
+      "stderr": "<not compared>",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "",
+      "stderr": "<not compared>",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "",
+      "stderr": "<not compared>",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "",
+      "stderr": "<not compared>",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "",
+      "stderr": "<not compared>",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "",
+      "stderr": "<not compared>",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "",
+      "stderr": "<not compared>",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "",
+      "stderr": "<not compared>",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "",
+      "stderr": "<not compared>",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "",
+      "stderr": "<not compared>",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "",
+      "stderr": "<not compared>",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "",
+      "stderr": "<not compared>",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "",
+      "stderr": "<not compared>",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "",
+      "stderr": "<not compared>",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "",
+      "stderr": "<not compared>",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "",
+      "stderr": "<not compared>",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "",
+      "stderr": "<not compared>",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "",
+      "stderr": "<not compared>",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "",
+      "stderr": "<not compared>",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "",
+      "stderr": "<not compared>",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "",
+      "stderr": "<not compared>",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "",
+      "stderr": "<not compared>",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "",
+      "stderr": "<not compared>",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "",
+      "stderr": "<not compared>",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "",
+      "stderr": "<not compared>",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "",
+      "stderr": "<not compared>",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "",
+      "stderr": "<not compared>",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "",
+      "stderr": "<not compared>",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "",
+      "stderr": "<not compared>",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "",
+      "stderr": "<not compared>",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "",
+      "stderr": "<not compared>",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: \\\".dfw/state.json\\\" holds dfw's gates, approvals, decisions, settings or review comments; only dfw commands change it. Run the dfw command for the change (dfw approve, dfw reopen, dfw decide, dfw config set, dfw stack set, dfw comments ...); approvals, re-opening and gate settings need the user's word first.\"}}",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: \\\".dfw/state.json\\\" holds dfw's gates, approvals, decisions, settings or review comments; only dfw commands change it. Run the dfw command for the change (dfw approve, dfw reopen, dfw decide, dfw config set, dfw stack set, dfw comments ...); approvals, re-opening and gate settings need the user's word first.\"}}",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "",
+      "stderr": "<not compared>",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "",
+      "stderr": "<not compared>",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: \\\".dfw/state.json\\\" holds dfw's gates, approvals, decisions, settings or review comments; only dfw commands change it. Run the dfw command for the change (dfw approve, dfw reopen, dfw decide, dfw config set, dfw stack set, dfw comments ...); approvals, re-opening and gate settings need the user's word first.\"}",
+      "stderr": "<not compared>",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: \\\".dfw/state.json\\\" holds dfw's gates, approvals, decisions, settings or review comments; only dfw commands change it. Run the dfw command for the change (dfw approve, dfw reopen, dfw decide, dfw config set, dfw stack set, dfw comments ...); approvals, re-opening and gate settings need the user's word first.\"}",
+      "stderr": "<not compared>",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "",
+      "stderr": "<not compared>",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: \\\".dfw/state.json\\\" holds dfw's gates, approvals, decisions, settings or review comments; only dfw commands change it. Run the dfw command for the change (dfw approve, dfw reopen, dfw decide, dfw config set, dfw stack set, dfw comments ...); approvals, re-opening and gate settings need the user's word first.\"}",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: design v1 is approved and locked. Visual changes to an approved design need user approval: ask the user, then run \\\"dfw reopen --reason <why>\\\".\"}}",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "",
+      "stderr": "",
+      "files": {
+        ".dfw/presence.json": "{\n  \"file\": \"notes/a.md\",\n  \"dfwId\": null,\n  \"at\": \"2026-01-02T03:04:05.678Z\"\n}\n"
+      }
     },
     {
       "code": 0,

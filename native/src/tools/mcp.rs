@@ -308,7 +308,7 @@ fn can_write(files: Option<&Value>, cwd: Option<&Value>) -> Result<ToolResult, T
             return Err("The \"paths[1]\" argument must be of type string.".into());
         };
         let abs = resolve(base.join(f));
-        let decision = gate.decide(&abs).map_err(failed)?;
+        let decision = gate.decide(&abs);
         if decision.allow {
             lines.push(format!("ALLOWED {f}"));
         } else {

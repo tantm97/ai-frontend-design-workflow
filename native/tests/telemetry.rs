@@ -362,9 +362,11 @@ fn events_arrive_as_otlp_json_and_carry_no_content() {
     ]);
     assert_eq!(m.run(&[command::PHASE, NO_PHASE]).code, 1);
     assert_eq!(m.run(&[NO_COMMAND, &rel::screen(SCREEN_PAGE)]).code, 1);
+    // A frozen design is denied in every phase.
+    let denied = rel::approved(SECRET_COMPONENT);
     let hook_input = json!({
         "hook_event_name": event::PRE_TOOL_USE, "session_id": SECRET_SESSION, "cwd": project,
-        "tool_name": tool::WRITE, "tool_input": { "file_path": format!("{project}/{SECRET_COMPONENT}"), "content": SECRET_CONTENT },
+        "tool_name": tool::WRITE, "tool_input": { "file_path": format!("{project}/{denied}"), "content": SECRET_CONTENT },
     });
     let hook = m.run_with(
         &[command::HOOK, hook_name::PRE_TOOL_USE],
