@@ -156,6 +156,54 @@ fn both_hosts_deny_a_visible_shell_write_before_the_gates() {
     assert_eq!((ran.code, ran.stdout.as_str()), (0, ""));
 }
 
+/// The reason in either host's output shape.
+#[cfg(unix)]
+fn reason(out: &Value) -> &str {
+    out[reply::HOOK_SPECIFIC_OUTPUT][reply::PERMISSION_DECISION_REASON]
+        .as_str()
+        .or_else(|| out[reply::PERMISSION_DECISION_REASON].as_str())
+        .unwrap_or_default()
+}
+
+/// Removing or replacing the link `design/approved` is refused by both hosts, naming the link;
+/// `chmod 000 .dfw` is refused, and the gate still reads its state afterwards.
+#[cfg(unix)]
+#[test]
+fn both_hosts_refuse_a_protected_folder_s_own_entry() {
+    let root = project(r#"entry"#);
+    let snapshots = root.join(rel::DESIGN).join(fixture::SNAPSHOTS_DIR);
+    fs::create_dir_all(snapshots.join(r#"v1"#)).unwrap();
+    std::os::unix::fs::symlink(fixture::SNAPSHOTS_DIR, root.join(rel::APPROVED)).unwrap();
+    for host in [None, Some(host_id::COPILOT)] {
+        for cmd in [r#"rm design/approved"#, r#"ln -sfn fake design/approved"#] {
+            let (out, _) = shell(&root, cmd, host);
+            assert_eq!(
+                decision(&out),
+                Some(reply::DENY),
+                r#"{host:?} {cmd}: {out}"#
+            );
+            let says = format!("writes \"{}\"", rel::APPROVED);
+            assert!(
+                reason(&out).contains(&says) && reason(&out).contains(r#"frozen"#),
+                r#"{host:?} {cmd}: {out}"#
+            );
+        }
+        let (out, _) = shell(&root, r#"chmod 000 .dfw"#, host);
+        assert_eq!(decision(&out), Some(reply::DENY), r#"{host:?}: {out}"#);
+    }
+    assert_eq!(
+        fs::read_link(root.join(rel::APPROVED)).unwrap(),
+        Path::new(fixture::SNAPSHOTS_DIR)
+    );
+    let write = json!({ r#"cwd"#: root.as_path(), r#"tool_name"#: tool::WRITE, r#"tool_input"#: { r#"file_path"#: root.join(APP), r#"content"#: r#"x"# } });
+    let ran = dfw(
+        &root,
+        &[command::HOOK, hook_name::PRE_TOOL_USE],
+        &write.to_string(),
+    );
+    assert!(ran.stdout.contains(reply::DENY), r#"{}"#, ran.stdout);
+}
+
 #[test]
 fn after_the_gates_the_shell_writes_app_code() {
     let root = project(r#"after"#);
