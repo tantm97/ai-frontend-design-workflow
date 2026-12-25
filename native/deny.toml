@@ -1,0 +1,48 @@
+# What `cargo deny check` refuses among the crates of Cargo.lock (CI job native, on Linux; in
+# `npm run check` when cargo-deny is installed). The licence of each crate is also listed for
+# THIRD_PARTY_NOTICES.md by scripts/crate-licenses.mjs: this file says which are allowed.
+
+[graph]
+# The targets of .github/workflows/release-binaries.yml (scripts/validate.mjs compares them).
+targets = [
+  "aarch64-apple-darwin",
+  "x86_64-apple-darwin",
+  "x86_64-unknown-linux-musl",
+  "aarch64-unknown-linux-musl",
+  "x86_64-pc-windows-msvc",
+]
+
+# A known vulnerability, an unmaintained or unsound crate, or a yanked version fails. "all": by
+# default cargo-deny looks for the last two among the direct dependencies only. An exception names the
+# advisory, the reason and when it can go.
+[advisories]
+unmaintained = "all"
+unsound = "all"
+yanked = "deny"
+ignore = []
+
+# Permissive licences only: the binary links every crate and is MIT. A new licence is added here in
+# the change that brings the crate. An entry that no crate needs is an error, so the list stays true.
+[licenses]
+allow = [
+  "Apache-2.0",
+  "BSD-3-Clause",
+  "CDLA-Permissive-2.0",
+  "ISC",
+  "MIT",
+  "Unicode-3.0",
+  "Zlib",
+]
+unused-allowed-license = "deny"
+
+# Two versions of one crate come through dependencies, where this repository cannot choose: a warning.
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+
+# Crates come from crates.io only: no git dependency, no other registry.
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

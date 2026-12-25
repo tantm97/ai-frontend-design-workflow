@@ -447,28 +447,29 @@ export function leftoverCheck({ pluginsRoot = path.join(REPO_ROOT, 'plugins'), o
 }
 
 /**
- * One release version everywhere (contracts.md C14): the plugin manifests come from
- * core/manifest.json, the binary's from native/Cargo.toml, the npx installer's from package.json.
- * Returns the error text, or null when they agree.
+ * What does not hold between the Rust files that name the same thing twice (dependencies-release.md
+ * DR6, DR11): `rust-version` is the toolchain that builds dfw, and native/deny.toml checks the crates
+ * of the targets that are released.
+ * @param {string} [root]
+ * @returns {string[]}
  */
-export function versionMismatch(root = REPO_ROOT) {
+export function supplyChainCheck(root = REPO_ROOT) {
   const read = (rel) => fs.readFileSync(path.join(root, rel), 'utf8');
-  const lock = JSON.parse(read('package-lock.json'));
-  const cargoLock = /\[\[package\]\]\nname = "dfw"\nversion = "([^"]+)"/.exec(read('native/Cargo.lock'));
-  const versions = {
-    'core/manifest.json': JSON.parse(read('core/manifest.json')).version,
-    'package.json': JSON.parse(read('package.json')).version,
-    'package-lock.json': lock.version,
-    'package-lock.json packages[""]': lock.packages?.['']?.version,
-    'native/Cargo.toml': /^version = "([^"]+)"$/m.exec(read('native/Cargo.toml'))?.[1],
-    'native/Cargo.lock (dfw)': cargoLock?.[1],
-  };
-  const distinct = new Set(Object.values(versions));
-  return distinct.size === 1
-    ? null
-    : `versions differ: ${Object.entries(versions)
-        .map(([f, v]) => `${f} ${v ?? '(none)'}`)
-        .join(', ')}. Bump them together.`;
+  const errors = [];
+  const declared = /^rust-version = "([^"]+)"$/m.exec(read('native/Cargo.toml'))?.[1];
+  const channel = /^channel = "([^"]+)"$/m.exec(read('native/rust-toolchain.toml'))?.[1];
+  if (!declared || declared !== channel)
+    errors.push(
+      `native/Cargo.toml has rust-version ${declared ?? '(none)'}, native/rust-toolchain.toml channel ${channel ?? '(none)'}: raise them together`,
+    );
+  const listed = /^targets = \[([^\]]*)\]/m.exec(read('native/deny.toml'))?.[1] ?? '';
+  const checked = [...listed.matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+  const released = releaseTargets(read(`${WORKFLOWS_DIR}/release-binaries.yml`));
+  if (JSON.stringify([...checked].sort()) !== JSON.stringify([...released].sort()))
+    errors.push(
+      `native/deny.toml checks the targets ${checked.join(', ') || '(none)'}, release-binaries.yml builds ${released.join(', ')}`,
+    );
+  return errors;
 }
 
 /** Component paths a manifest names (`skills`, `agents`, `hooks`), as a flat list. */

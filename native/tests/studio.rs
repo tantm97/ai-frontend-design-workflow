@@ -12,11 +12,9 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
-#[path = "support/product.rs"]
-mod product;
+use dfw::testing::test_dir::TestDir;
+use dfw::testing::{fixture, layout, word};
 use layout::{file, rel};
-use product::test_dir::TestDir;
-use product::{fixture, layout, word};
 
 use fixture::{SCREEN, SCREEN_PAGE};
 
@@ -90,12 +88,16 @@ fn output_within(mut cmd: Command, stdin: &str, limit: Duration) -> Output {
     }
 }
 
+/// A port nothing listens on. Asked for with `home::alone`: the server of another test, started
+/// while this listener is open, would inherit it and keep the port.
 fn free_port() -> u16 {
-    TcpListener::bind(("127.0.0.1", 0))
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port()
+    home::alone(|| {
+        TcpListener::bind(("127.0.0.1", 0))
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port()
+    })
 }
 
 /// The server log of a project's `.dfw/`, for a failure message: a start that failed only on
@@ -126,13 +128,17 @@ fn studio_start_with_a_broken_design_json_can_be_stopped() {
     fs::create_dir_all(root.join(rel::screen(SCREEN))).unwrap();
     fs::write(root.join(rel::screen(SCREEN_PAGE)), "<p>a</p>").unwrap();
     fs::write(root.join(rel::MANIFEST), "{ broken").unwrap();
+    let _stop = StopOnDrop(command::STUDIO, vec![root.to_path_buf()]);
     let port = free_port();
     let (code, stdout, stderr) = cli(
         &root,
         &[command::STUDIO, sub::START, "--port", &port.to_string()],
     );
     assert_eq!(code, 0, "{stdout}{stderr}");
-    assert!(stdout.contains(&format!("studio running: http://127.0.0.1:{port}/")));
+    assert!(
+        stdout.contains(&format!("studio running: http://127.0.0.1:{port}/")),
+        "asked for port {port}: {stdout}"
+    );
     assert!(root.join(rel::join(rel::DFW, file::STUDIO)).exists());
     assert_eq!(status_of(port, PING), Some(200));
     assert_eq!(
@@ -211,11 +217,12 @@ fn a_copied_project_does_not_trust_the_copied_studio_json() {
         );
         stdout
     };
+    let _stop_original = StopOnDrop(command::STUDIO, vec![original.clone()]);
     start(&original, port);
     let copy = dir.join("copy");
     copy_dir(&original, &copy);
     let copy = copy.canonicalize().unwrap();
-    let _stop = StopOnDrop(command::STUDIO, vec![copy.clone(), original.clone()]);
+    let _stop_copy = StopOnDrop(command::STUDIO, vec![copy.clone()]);
     assert!(copy.join(rel::join(rel::DFW, file::STUDIO)).exists());
 
     let (_, stdout, _) = cli(&copy, &[command::STUDIO, sub::STATUS]);
@@ -279,11 +286,12 @@ fn a_copied_project_does_not_trust_the_copied_review_json() {
         );
         stdout
     };
+    let _stop_original = StopOnDrop(command::REVIEW, vec![original.clone()]);
     start(&original, port);
     let copy = dir.join("copy");
     copy_dir(&original, &copy);
     let copy = copy.canonicalize().unwrap();
-    let _stop = StopOnDrop(command::REVIEW, vec![copy.clone(), original.clone()]);
+    let _stop_copy = StopOnDrop(command::REVIEW, vec![copy.clone()]);
     assert!(copy.join(rel::join(rel::DFW, file::REVIEW)).exists());
 
     let (_, stdout, _) = cli(&copy, &[command::REVIEW, sub::STATUS]);

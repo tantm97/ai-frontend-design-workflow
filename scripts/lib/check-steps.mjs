@@ -21,6 +21,8 @@ export const WINDOWS_TARGET = 'x86_64-pc-windows-gnu';
 export const MUSL_TARGET = 'x86_64-unknown-linux-musl';
 export const MUSL_CC = 'musl-gcc';
 const LINUX = 'linux';
+/** The check of the crates; its version and hash are in .github/workflows (dependencies-release.md DR11). */
+export const CARGO_DENY = 'cargo-deny';
 /** Builds the C code of the dependencies for the Windows clippy: nothing (clippy never links). */
 export const NO_OP_CC = path.join(REPO, 'scripts', 'lib', 'no-op-cc.mjs');
 /** The cc crate's per-target compiler and archiver variables (`-` in the target becomes `_`). */
@@ -35,7 +37,7 @@ export const SKIP_LINE = /^SKIP: (.+)$/m;
 /**
  * @typedef {{ name: string, cmd: string, args: string[], cwd?: string, env?: Record<string, string>,
  *   chrome?: boolean, target?: string, skip?: RegExp, optional?: boolean, compiler?: string,
- *   only?: string }} Step
+ *   program?: string, only?: string }} Step
  * @param {{ platform?: string, stress?: boolean, threads?: number }} [opts]
  * @returns {Step[]}
  */
@@ -77,6 +79,9 @@ export function checkSteps({ platform = process.platform, stress = false, thread
       only: LINUX,
     },
     { name: 'golden', cmd: 'node', args: ['--test', 'tests/golden/'], env: { DFW_REQUIRE_BIN: '1' } },
+    // The advisories, licences and sources of the crates (native/deny.toml); it reads the advisory
+    // database from the network.
+    { name: 'cargo deny', cmd: CARGO_DENY, args: ['check'], cwd: NATIVE, optional: true, program: CARGO_DENY },
     // One user's path with the debug binary: install.sh, the launchers, each host's hook lines, the Studio.
     { name: 'smoke', cmd: 'node', args: ['--test', 'tests/smoke/*.test.mjs'], env: { DFW_REQUIRE_BIN: '1' } },
     {
@@ -108,7 +113,7 @@ export function checkSteps({ platform = process.platform, stress = false, thread
       steps.push({
         name: `cargo test stress ${i}/${STRESS_RUNS}`,
         cmd: cargo,
-        args: ['test', '--bin', 'dfw', '--', `--test-threads=${many}`],
+        args: ['test', '--lib', '--', `--test-threads=${many}`],
         cwd: NATIVE,
       });
   }
@@ -151,6 +156,7 @@ export function notRunReason(step, { platform = process.platform, installedTarge
   if (!step.optional) return null;
   if (step.target && !installedTargets.includes(step.target))
     return `the Rust target ${step.target} is not installed (rustup target add ${step.target}, in native/)`;
+  if (step.program && !onPath(step.program)) return `${step.program} is not on PATH (cargo install --locked ${step.program})`;
   if (step.compiler && !onPath(step.compiler)) return `${step.compiler} is not on PATH (apt-get install musl-tools)`;
   return null;
 }

@@ -1,6 +1,6 @@
 //! What a host sends to a hook, named once: the hook events, the names of the tools that write
-//! files and the body of an apply_patch call; and what a hook answers it ([`reply`]). It uses nothing else, so the binary tests include it too
-//! (`#[path = "../src/core/host/wire.rs"] mod wire;`) and build their hook payloads from it.
+//! files and the body of an apply_patch call; and what a hook answers it
+//! ([`reply`]). The binary tests build their hook payloads from it too (`dfw::testing::wire`).
 
 /// Hook events, by the names Claude Code gives them (`hook_event_name`); every host's output is
 /// formatted for one of them.
@@ -45,10 +45,8 @@ pub mod tool {
 /// (`*** Update File: a/b.ts`, `*** Move to: c.ts`) with the changes under it, `*** End Patch`.
 pub mod patch {
     /// The first line of a body.
-    #[cfg(test)]
     pub const BEGIN: &str = "*** Begin Patch";
     /// The last line of a body.
-    #[cfg(test)]
     pub const END: &str = "*** End Patch";
     /// The headers that name a file, each followed by its path.
     pub const ADD: &str = "*** Add File: ";
@@ -59,14 +57,12 @@ pub mod patch {
     pub const HEADERS: [&str; 4] = [ADD, UPDATE, DELETE, MOVE_TO];
 
     /// Header lines, one per `(header, path)`, joined by `\n`.
-    #[cfg(test)]
     pub fn lines(lines: &[(&str, &str)]) -> String {
         let lines: Vec<String> = lines.iter().map(|(h, p)| format!("{h}{p}")).collect();
         lines.join("\n")
     }
 
     /// A whole body: [`BEGIN`], the header [`lines`], [`END`].
-    #[cfg(test)]
     pub fn body(headers: &[(&str, &str)]) -> String {
         format!("{BEGIN}\n{}\n{END}", lines(headers))
     }

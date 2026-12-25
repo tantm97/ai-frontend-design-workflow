@@ -1,6 +1,5 @@
 //! The names the dfw MCP server answers with: its own, its tools' and the keys a client reads
-//! them by. It uses nothing else, so the binary tests include it too
-//! (`#[path = "../src/tools/mcp/names.rs"] mod mcp_names;`).
+//! them by. The binary tests use them too (`dfw::testing::mcp_names`).
 
 /// The server's name, its prompt's, and the name dfw is registered under in each tool's MCP
 /// config.
