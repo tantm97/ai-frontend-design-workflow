@@ -1,6 +1,6 @@
 //! The layout of a project: the names of its folders and files, one home for every path
-//! `dfw` reads or writes in a project. It uses nothing else, so the binary tests include it too
-//! (`#[path = "../src/core/paths/layout.rs"] mod layout;`) and build their fixture paths from it.
+//! `dfw` reads or writes in a project. The binary tests build their fixture paths from it too
+//! (`dfw::testing::layout`).
 
 /// Names of the folders and files of a project, one level each: what a `join` takes. A tokens
 /// folder (`design/tokens`, or an approved copy of it) holds [`file::TOKENS_JSON`],
@@ -162,9 +162,7 @@ pub mod rel {
     pub const DESIGN: &str = "design";
     pub const MANIFEST: &str = "design/design.json";
     pub const SCREENS: &str = "design/screens";
-    #[cfg(test)]
     pub const STYLES: &str = "design/styles";
-    #[cfg(test)]
     pub const BASE_CSS: &str = "design/styles/base.css";
     pub const APPROVED: &str = "design/approved";
     pub const ASSETS: &str = "design/assets";
@@ -183,11 +181,8 @@ pub mod rel {
     /// The SHA-256 of each design file dfw last wrote whole (`design/written.rs`): a file that
     /// differs from it holds the user's edits.
     pub const WRITTEN: &str = ".dfw/written.json";
-    #[cfg(test)]
     pub const SHOTS: &str = ".dfw/shots";
-    #[cfg(test)]
     pub const EDITS: &str = ".dfw/edits";
-    #[cfg(test)]
     pub const PENPOT: &str = ".dfw/penpot";
     pub const PENPOT_EXPORT: &str = ".dfw/penpot/export.json";
     pub const PENPOT_TOKENS: &str = ".dfw/penpot/tokens.penpot.json";
@@ -229,10 +224,8 @@ pub mod rel {
     pub const CHANGELOG: &str = "design/CHANGELOG.md";
     /// The links of the screens and where their implementation stands.
     pub const TRACKING: &str = "design/tracking.json";
-    /// The records of the approvals.
-    pub const APPROVAL_RECORDS: [&str; 2] = [APPROVAL_LOCK, CHANGELOG];
-    /// What dfw writes about the design, and nobody else.
-    pub const DESIGN_RECORDS: [&str; 3] = [APPROVAL_LOCK, CHANGELOG, TRACKING];
+    /// The records of the approvals: dfw writes them, nobody else.
+    pub const DESIGN_RECORDS: [&str; 2] = [APPROVAL_LOCK, CHANGELOG];
     /// The product brief at the project root.
     pub const PRODUCT_DOC: &str = "PRODUCT.md";
     /// The design notes at the project root.
@@ -265,7 +258,6 @@ pub mod rel {
     }
 
     /// A file or folder of `design/screens/` (`home/a.html`).
-    #[cfg(test)]
     pub fn screen(rest: &str) -> String {
         join(SCREENS, rest)
     }

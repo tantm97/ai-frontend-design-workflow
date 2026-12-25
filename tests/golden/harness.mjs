@@ -252,6 +252,9 @@ export function dfw(root, ...args) {
   return r.stdout;
 }
 
+/** How the system says that the program closed its stdin before all of it was written (EOF: Windows). */
+const PIPE_CLOSED = ['EPIPE', 'EOF'];
+
 /**
  * Run `dfw <args>` with the given program on a copy of a fixture project; what a user observes,
  * with the temporary paths, the runtime name and the version masked.
@@ -259,7 +262,9 @@ export function dfw(root, ...args) {
  * state (object for .dfw/state.json; default MINIMAL_STATE; null = no workflow), setup(root)
  * (prepare the copy before the run), git (true: the prepared copy is a repository with everything
  * committed), env (extra variables), normalize(text) (mask ids or other
- * values that legitimately differ per run; applied to file names as well), timeout (ms).
+ * values that legitimately differ per run; applied to file names as well), timeout (ms),
+ * unread (true: the command answers without reading its stdin, so the end of the pipe may be gone
+ * before the text is written; anywhere else that is an error).
  */
 export function runWith(cmd, cmdArgs, args, opts = {}) {
   const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dfw-golden-')));
@@ -301,7 +306,7 @@ export function runWith(cmd, cmdArgs, args, opts = {}) {
       encoding: 'utf8',
       timeout: opts.timeout ?? 180_000,
     });
-    if (r.error) throw r.error;
+    if (r.error && !(opts.unread && PIPE_CLOSED.includes(r.error.code))) throw r.error;
 
     // Temp paths differ per run and the checkout differs per machine; JSON output carries them
     // escaped (Windows backslashes).
@@ -336,11 +341,13 @@ export function runWith(cmd, cmdArgs, args, opts = {}) {
   }
 }
 
-/** The release version in output ("dfw 0.6.0", `"version": "0.6.0"`) as `<version>`. */
+/** The release version in output ("dfw 0.6.0", `"version": "0.6.0"`) as `<version>`. "removed in dfw 0.7.0" names
+ * a release for good and stays. */
 export function maskVersion(text) {
   return String(text)
-    .split(`dfw ${VERSION}`)
-    .join('dfw <version>')
+    .split(`removed in dfw ${VERSION}`)
+    .map((part) => part.split(`dfw ${VERSION}`).join('dfw <version>'))
+    .join(`removed in dfw ${VERSION}`)
     .split(`"version": "${VERSION}"`)
     .join('"version": "<version>"')
     .split(`"version":"${VERSION}"`)

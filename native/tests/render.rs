@@ -15,11 +15,9 @@ use std::process::Command;
 
 use serde_json::{json, Value};
 
-#[path = "support/product.rs"]
-mod product;
+use dfw::testing::test_dir::TestDir;
+use dfw::testing::{fixture, layout, wire, word};
 use layout::{file, rel};
-use product::test_dir::TestDir;
-use product::{fixture, layout, wire, word};
 
 use fixture::screen_page;
 
@@ -77,16 +75,19 @@ fn dfw(sandbox: &Path, args: &[&str], stdin: &str) -> (i32, String, String) {
 /// No browser profile and no browser process of this sandbox is left.
 fn assert_no_browser_left(sandbox: &Path) {
     let tmp = sandbox.join("tmp");
-    let profiles: Vec<_> = fs::read_dir(&tmp)
-        .unwrap()
-        .map(|e| e.unwrap().file_name())
-        .collect();
-    assert!(profiles.is_empty(), "profiles left: {profiles:?}");
+    let no_profile = || {
+        let profiles: Vec<_> = fs::read_dir(&tmp)
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert!(profiles.is_empty(), "profiles left: {profiles:?}");
+    };
+    no_profile();
     // pgrep is a POSIX tool: on Windows the profile check above is the evidence.
     if cfg!(windows) {
         return;
     }
-    // Chrome's helper processes exit a moment after the browser: poll with a deadline (T12).
+    // A killed process is still listed for a moment: poll with a deadline (T12), red when one stays.
     let left = || {
         let out = Command::new("pgrep")
             .args(["-f", &tmp.display().to_string()])
@@ -94,13 +95,15 @@ fn assert_no_browser_left(sandbox: &Path) {
             .unwrap();
         String::from_utf8_lossy(&out.stdout).into_owned()
     };
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
     let mut pids = left();
     while !pids.is_empty() && std::time::Instant::now() < deadline {
         std::thread::sleep(std::time::Duration::from_millis(100));
         pids = left();
     }
     assert!(pids.is_empty(), "browser processes left behind: {pids}");
+    // A process that was still there can have written one again.
+    no_profile();
 }
 
 fn page(body: &str) -> String {

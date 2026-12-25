@@ -2,6 +2,8 @@
 //! What is not sure to be a name is given too: a text no file of the design answers to is dropped
 //! by the caller, and a mark that is stale too often is better than one that is wrongly good.
 
+use std::collections::BTreeSet;
+
 use crate::core::paths::{file, rel};
 use crate::design::compose::attr;
 use crate::design::html::{attr_value, Tag, Token, Tokenizer};
@@ -31,6 +33,8 @@ const BASE_TAG: &str = "base";
 /// The name of the icon an `<svg>` of a composed page was made from.
 const ICON: &str = "data-dfw-icon";
 const URL: &str = "url(";
+/// The longest piece of a text that is tried as a name; an embedded picture is longer.
+const MAX_NAME: usize = 4096;
 /// How many pages inside a page (`srcdoc`) are read.
 const MAX_DEPTH: usize = 8;
 
@@ -48,11 +52,17 @@ impl Loads {
         self.names.extend(names.into_iter().map(|n| (n, false)));
     }
 
-    /// Of a stylesheet, or of a script: each quoted text, and what `url()` holds.
+    /// Of a stylesheet, a script or a JSON file.
     pub fn of_text(text: &str) -> Loads {
         let mut loads = Loads::default();
-        loads.extend(quoted_names(text));
+        loads.text(text);
         loads
+    }
+
+    /// Each quoted text, what `url()` holds, and every other piece of the text that can be a name.
+    fn text(&mut self, text: &str) {
+        self.extend(quoted_names(text));
+        self.extend(pieces(text));
     }
 
     /// Of a page (a composed one, or an SVG file).
@@ -80,7 +90,7 @@ impl Loads {
                         self.tag(html, &tag, depth);
                     }
                 }
-                Token::RawText(text) if in_code => self.extend(quoted_names(&html[text])),
+                Token::RawText(text) if in_code => self.text(&html[text]),
                 _ => {}
             }
         }
@@ -114,9 +124,7 @@ impl Loads {
                     self.extend(parts.map(str::to_string).collect());
                 }
                 name => {
-                    if name == attr::STYLE || value.to_ascii_lowercase().contains(URL) {
-                        self.extend(quoted_names(&value));
-                    }
+                    self.text(&value);
                     let frames = FRAMES.iter();
                     let is_frame = |(on, with): &(&str, &str)| *with == name && tag.is(html, on);
                     self.names.push((value, frames.clone().any(is_frame)));
@@ -156,6 +164,23 @@ fn quoted_names(text: &str) -> Vec<String> {
         }
     }
     names
+}
+
+/// The text cut at every quote, and cut at whatever else can stand around a name: [`quoted_names`]
+/// pairs quotes, and one in a regular expression or a comment shifts all that follow; HTML and
+/// JSON in a string have quotes of their own.
+fn pieces(text: &str) -> Vec<String> {
+    let is_quote = |c: char| matches!(c, '"' | '\'' | '`' | '\n');
+    let is_end = |c: char| is_quote(c) || c.is_whitespace() || "()<>[]{}=,;:&|".contains(c);
+    let all = text.split(is_quote).chain(text.split(is_end));
+    let all = all.map(|piece| piece.trim_matches(|c: char| c == '\\' || c.is_whitespace()));
+    let all: BTreeSet<&str> = all
+        .filter(|piece| !piece.is_empty() && piece.len() <= MAX_NAME)
+        .collect();
+    // JSON and scripts may write a slash as `\/`.
+    all.into_iter()
+        .map(|piece| piece.replace("\\/", "/"))
+        .collect()
 }
 
 /// The text up to one of `ends`, its escapes read as CSS reads them, and what follows.

@@ -6,7 +6,7 @@ use std::path::{Component, Path, PathBuf, MAIN_SEPARATOR};
 
 use super::error::DfwError;
 
-mod layout;
+pub mod layout;
 
 #[cfg(test)]
 pub use self::layout::OS_FILES;

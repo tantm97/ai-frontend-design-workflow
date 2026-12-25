@@ -13,9 +13,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-#[path = "support/product.rs"]
-mod product;
-use product::test_dir;
+use dfw::testing::test_dir;
 
 /// The layer table of A2, as data. `None` = the side module `assets` (usable by every layer).
 const LAYERS: &[(&str, Option<u8>)] = &[
@@ -30,6 +28,7 @@ const LAYERS: &[(&str, Option<u8>)] = &[
     ("studio", Some(4)),
     ("cli", Some(5)),
     ("telemetry", Some(5)),
+    ("lib", Some(5)),
     ("main", Some(5)),
     ("assets", None),
 ];
@@ -62,7 +61,7 @@ fn allowed(from: &str, to: &str) -> bool {
 }
 
 /// The group a source file belongs to: its first folder under `src/`, or the file stem
-/// (`main.rs` -> `main`, `assets.rs` -> `assets`).
+/// (`lib.rs` -> `lib`, `assets.rs` -> `assets`).
 fn group_of(rel: &Path) -> String {
     let mut parts = rel.components();
     let first = parts
@@ -75,8 +74,9 @@ fn group_of(rel: &Path) -> String {
     }
 }
 
-/// The product lines of a file: `#[cfg(test)]` items (a module or a function, by brace depth)
-/// are left out. Returns (line number, text).
+/// The product lines of a file: `#[cfg(test)]` items (by brace depth) are left out, and so is
+/// everything from the test module on, which ends a file (`product_part` of conventions.rs): braces
+/// in the strings of its fixtures are not counted. Returns (line number, text).
 fn product_lines(text: &str) -> Vec<(usize, &str)> {
     let mut out = Vec::new();
     let mut skipping = false;
@@ -91,6 +91,9 @@ fn product_lines(text: &str) -> Vec<(usize, &str)> {
         if pending {
             if t.starts_with("#[") || t.is_empty() {
                 continue;
+            }
+            if t.starts_with("mod ") && t.trim_end().ends_with('{') {
+                break;
             }
             pending = false;
             skipping = true;
@@ -215,14 +218,77 @@ fn the_checker_reports_an_upward_edge_and_skips_test_code() {
     fs::create_dir_all(src.join("core")).unwrap();
     fs::write(
         src.join("core/bad.rs"),
-        "use crate::core::util;\nfn f() { crate::browser::cdp::x(); }\n#[cfg(test)]\nmod tests {\n    use crate::studio::api;\n}\n#[cfg(test)]\nfn helper() {\n    crate::cli::run();\n}\nfn g() { crate::design::y(); } // crate::studio in a comment\n",
+        "use crate::core::util;\nfn f() { crate::browser::cdp::x(); }\n#[cfg(test)]\nfn helper() {\n    crate::cli::run();\n}\nfn g() { crate::design::y(); } // crate::studio in a comment\n#[cfg(test)]\nmod tests {\n    use crate::studio::api;\n}\n",
     )
     .unwrap();
     let found = violations(&src);
     drop(dir);
     assert_eq!(found.len(), 2, "{found:?}");
     assert!(found[0].contains("src/core/bad.rs:2") && found[0].contains("`crate::browser`"));
-    assert!(found[1].contains("src/core/bad.rs:11") && found[1].contains("`crate::design`"));
+    assert!(found[1].contains("src/core/bad.rs:7") && found[1].contains("`crate::design`"));
+}
+
+/// The modules compiled into the library for the binary tests alone, and the files that may name
+/// them: the modules themselves, the list of `core` and `lib.rs`, which hands them on.
+const TEST_MODULES: [&str; 3] = ["fixture", "test_dir", "testing"];
+const TEST_MODULE_HOMES: [&str; 4] = [
+    "core/fixture.rs",
+    "core/test_dir.rs",
+    "core/mod.rs",
+    "lib.rs",
+];
+
+/// Every place where product code names a test module, as printable lines.
+fn test_module_uses(src: &Path) -> Vec<String> {
+    let mut files = Vec::new();
+    rust_files(src, &mut files);
+    files.sort();
+    let mut out = Vec::new();
+    for file in files {
+        let rel = file.strip_prefix(src).unwrap().to_string_lossy();
+        let rel = rel.replace('\\', "/");
+        if TEST_MODULE_HOMES.contains(&rel.as_str()) || rel.ends_with("tests.rs") {
+            continue;
+        }
+        let text = fs::read_to_string(&file).unwrap();
+        for (n, line) in product_lines(&text) {
+            let code = line.split("//").next().unwrap_or("");
+            let mut words = code.split(|c: char| !c.is_ascii_alphanumeric() && c != '_');
+            if words.any(|word| TEST_MODULES.contains(&word)) {
+                out.push(format!("src/{rel}:{n}: {}", line.trim()));
+            }
+        }
+    }
+    out
+}
+
+/// `core::fixture` and `core::test_dir` are in the library so that the binary tests reach them;
+/// the compiler no longer refuses them in product code, this test does.
+#[test]
+fn product_code_does_not_use_the_test_modules() {
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let found = test_module_uses(&src);
+    assert!(
+        found.is_empty(),
+        "product code uses a module that is there for tests only:\n{}",
+        found.join("\n")
+    );
+}
+
+#[test]
+fn the_checker_reports_a_test_module_in_product_code_and_skips_test_code() {
+    let dir = test_dir::TestDir::new("test-modules");
+    let src = dir.join("src");
+    fs::create_dir_all(src.join("core")).unwrap();
+    fs::write(
+        src.join("core/bad.rs"),
+        "use crate::core::{fixture, util};\n#[cfg(test)]\nfn g() {\n    crate::core::fixture::APP_FILE;\n}\nfn f() { crate::core::test_dir::TestDir::new(\"x\"); } // fixture\n// a fixture\n#[cfg(test)]\nmod tests {\n    const OPEN: &str = \"}\";\n    use crate::core::fixture::APP_FILE;\n}\n",
+    )
+    .unwrap();
+    let found = test_module_uses(&src);
+    drop(dir);
+    assert_eq!(found.len(), 2, "{found:?}");
+    assert!(found[0].contains("src/core/bad.rs:1:") && found[1].contains("src/core/bad.rs:6:"));
 }
 
 /// The module path of a source file: `core/js/mod.rs` -> `core::js`, `core/util.rs` -> `core::util`.
@@ -360,7 +426,7 @@ fn module_graph(src: &Path) -> BTreeMap<String, BTreeSet<String>> {
     let mut graph = BTreeMap::new();
     for f in files {
         let rel = f.strip_prefix(src).unwrap().to_path_buf();
-        if rel.file_name().is_some_and(|n| n == "tests.rs") || rel == Path::new("main.rs") {
+        if rel.file_name().is_some_and(|n| n == "tests.rs") || rel == Path::new("lib.rs") {
             continue;
         }
         let here = module_path(&rel);

@@ -112,7 +112,9 @@ mod tests {
     use super::*;
     use crate::browser::pixeldiff::decode_rgba;
     use crate::core::util::test_dir;
+    use std::path::Path;
     use std::process::Command;
+    use std::time::{Duration, Instant};
 
     fn job(url: &str, out: PathBuf) -> Job {
         Job {
@@ -125,6 +127,62 @@ mod tests {
             scale: 1.0,
             inside: None,
         }
+    }
+
+    /// The processes of the browser with its profile in `tmp` that stay. A killed process is still
+    /// listed for a moment: wait for the end.
+    fn left(tmp: &Path) -> String {
+        let deadline = Instant::now() + Duration::from_secs(15);
+        while !listed(tmp).is_empty() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        listed(tmp)
+    }
+
+    fn assert_nothing_left(tmp: &Path) {
+        assert_eq!(left(tmp), "", "browser processes left behind");
+        assert_eq!(std::fs::read_dir(tmp).unwrap().count(), 0, "profile left");
+    }
+
+    /// The process ids whose command line names `what`.
+    fn listed(what: &Path) -> String {
+        let mut pgrep = Command::new("pgrep");
+        let found = pgrep.args(["-f", &what.display().to_string()]).output();
+        String::from_utf8_lossy(&found.unwrap().stdout).into_owned()
+    }
+
+    /// The network service is stopped, so it cannot end by itself: only dfw ends it.
+    #[test]
+    #[ignore = "needs Chrome"]
+    fn a_helper_that_hangs_ends_with_a_real_browser() {
+        let dir = test_dir("hang");
+        let tmp = dir.join("tmp");
+        std::fs::create_dir(&tmp).unwrap();
+        let renderer = open_renderer_with(&LaunchOptions {
+            temp_dir: Some(tmp.clone()),
+            ..LaunchOptions::default()
+        })
+        .unwrap();
+        let service = || {
+            let helpers = listed(Path::new("utility-sub-type=network"));
+            let ours = listed(&tmp);
+            let found = helpers.lines().find(|pid| ours.lines().any(|p| p == *pid));
+            found.map(str::to_string)
+        };
+        let deadline = Instant::now() + Duration::from_secs(15);
+        while service().is_none() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        let pid = service().expect("the network service of the browser");
+        let signal = |name: &str| Command::new("kill").args([name, &pid]).status();
+        assert!(signal("-STOP").unwrap().success());
+        renderer.close();
+        let stays = left(&tmp);
+        if !stays.is_empty() {
+            let _ = signal("-KILL");
+        }
+        assert_eq!(stays, "", "a helper outlives the browser");
+        assert_nothing_left(&tmp);
     }
 
     /// Real browser: viewport, full page, element and scale screenshots, a failing job, and
@@ -199,10 +257,6 @@ mod tests {
             0,
             "profile removed"
         );
-        let left = Command::new("pgrep")
-            .args(["-f", &tmp.display().to_string()])
-            .output()
-            .unwrap();
-        assert!(left.stdout.is_empty(), "browser processes left behind");
+        assert_nothing_left(&tmp);
     }
 }

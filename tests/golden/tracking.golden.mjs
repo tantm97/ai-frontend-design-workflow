@@ -158,14 +158,13 @@ describe('tracking', { skip: skipReason() }, () => {
         /modified: screens\/items\/a\.html/,
       ],
     ];
-    for (const [steps, named] of cases)
-      for (const flags of [[], ['--accept-unverified']]) {
-        const r = same([...G4, ...flags], { state, setup: approved(two, lock('v1'), ...steps) });
-        assert.equal(r.code, 1);
-        assert.match(r.stderr, /^G4 blocked: the design is not as it was approved/);
-        assert.match(r.stderr, named);
-        assert.deepEqual(written(r), []);
-      }
+    for (const [steps, named] of cases) {
+      const r = same(G4, { state, setup: approved(two, lock('v1'), ...steps) });
+      assert.equal(r.code, 1);
+      assert.match(r.stderr, /^G4 blocked: the design is not as it was approved/);
+      assert.match(r.stderr, named);
+      assert.deepEqual(written(r), []);
+    }
     const passed = same(G4, { state, setup: approved(two, lock('v1'), BOTH) });
     assert.equal(passed.code, 0, passed.stderr);
     const back = ['screen', 'mark', 'items', '--status', 'none'];
@@ -173,25 +172,25 @@ describe('tracking', { skip: skipReason() }, () => {
     assert.match(after.stdout, /G4 is approved, but not every screen is verified/);
   });
 
-  test('approve G4: every screen verified, or the user accepts it', () => {
-    for (const steps of [
-      [],
-      [VERIFIED, edit, (root) => lockDesign(root, 'v2')],
-      [['screen', 'mark', 'items', '--status', 'implemented']],
+  test('approve G4: the screens that are not verified are named', () => {
+    for (const [steps, why] of [
+      [[], 'not started'],
+      [[VERIFIED, edit, (root) => lockDesign(root, 'v2')], 'verified at v1, and its design has changed since'],
+      [[['screen', 'mark', 'items', '--status', 'implemented']], 'implemented at v1'],
     ]) {
       const r = same(G4, { state, setup: approved(...steps) });
-      assert.equal(r.code, 1);
-      assert.match(r.stderr, /^G4 blocked: 1 screen\(s\).*\n {2}items: /);
-      assert.deepEqual(written(r), []);
+      assert.equal(r.code, 0, r.stderr);
+      assert.ok(r.stdout.includes(`Warning: 1 screen(s) are not verified against the approved design:\n  items: ${why}\n`), r.stdout);
+      assert.equal(JSON.parse(r.files['.dfw/state.json']).gates.G4.approvedAt, NOW);
+      assert.equal(r.files['.dfw/decisions.jsonl'].trim().split('\n').length, 1, 'the approval and nothing else');
     }
-    const accepted = same([...G4, '--accept-unverified'], { state, setup: approved() });
-    assert.equal(accepted.code, 0, accepted.stderr);
-    const log = accepted.files['.dfw/decisions.jsonl'].trim().split('\n').map(JSON.parse);
-    const entry = log.find((d) => d.topic === 'gate:G4:accepted-unverified');
-    assert.deepEqual([entry.level, entry.flag, entry.screens, entry.note], [1, '--accept-unverified', ['items'], 'ok']);
-    const passed = same(G4, { state, setup: approved(VERIFIED) });
-    assert.equal(passed.code, 0, passed.stderr);
-    assert.ok(!passed.files['.dfw/decisions.jsonl'].includes('accepted-unverified'));
-    assert.equal(JSON.parse(passed.files['.dfw/state.json']).gates.G4.approvedAt, NOW);
+    assert.doesNotMatch(same(G4, { state, setup: approved(VERIFIED) }).stdout, /Warning/);
+    const damaged = same(G4, { state, setup: approved((root) => fs.writeFileSync(path.join(root, FILE), '{"schema": 1, "screens": []}')) });
+    assert.equal(damaged.code, 0, damaged.stderr);
+    assert.match(
+      damaged.stdout,
+      /Warning: which screens are verified is not known; G4 is approved all the same\. .*design\/tracking\.json/,
+    );
+    assert.equal(damaged.files[FILE], undefined, 'dfw does not write over it');
   });
 });

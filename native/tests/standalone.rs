@@ -16,11 +16,9 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
-#[path = "support/product.rs"]
-mod product;
+use dfw::testing::test_dir::TestDir;
+use dfw::testing::{layout, mcp_names, word};
 use layout::{file, rel};
-use product::test_dir::TestDir;
-use product::{layout, mcp_names, word};
 
 use word::{command, flag, sub};
 
