@@ -48,7 +48,7 @@ The workflow is called **dfw** (design-first workflow): `/dfw` in Claude Code, `
   - a rendered layout check (overlaps, parts sticking out of their component, clipped text, voids), including 320px with text at 125%;
   - axe-core for rendered accessibility;
   - Impeccable and Hallmark sloplint, each finding at the screen, stylesheet or master line it comes from, once;
-  - `dfw verify --screens checkout --url http://localhost:3000` compares single screens of the running app with the approved design at every breakpoint: how much differs, and three images each. It keeps the last comparison in `design/tracking.json` (never the host or the query) and marks nothing; somebody looks at the images first. It does not sign in, and it names the states and themes it did not compare.
+  - `dfw verify --screens checkout --url http://localhost:3000` compares single screens of the running app with the approved design at every breakpoint: how much differs, and three images each. It keeps the last comparison in `design/tracking.json` (never the host or the query) and marks nothing; somebody looks at the images first. It waits until the page is quiet, 10 seconds at most; when a request is still open then, it keeps nothing for that screen and ends with exit code 2. It does not sign in, and it names the states and themes it did not compare.
   - `dfw diff` for a pixel diff of any two images or folders (pixelmatch: % changed plus a diff image).
 
   A check that could not run is reported as NOT VERIFIED, never as passing. `npm run bench` measures the checks on seeded defects.
