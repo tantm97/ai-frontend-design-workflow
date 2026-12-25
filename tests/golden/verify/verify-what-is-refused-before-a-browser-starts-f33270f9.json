@@ -22,13 +22,13 @@
     {
       "code": 1,
       "stdout": "",
-      "stderr": "Unexpected word \"v1\" for \"dfw verify\".\n  dfw verify --screens <id>[,...] --url <app> [--route <path>] [--json]\n                                                Compare screens of the running app with the approved design at every breakpoint (Studio running): share that differs, three\n                                                images each, kept in design/tracking.json. Marks nothing: look, then dfw screen mark. --route: the page of one screen; exit 2: a page was not seen\n\nRun \"dfw help\" for every command.\n",
+      "stderr": "Unexpected word \"v1\" for \"dfw verify\".\n  dfw verify --screens <id>[,...] --url <app> [--route <path>] [--json]\n                                                Compare screens of the running app with the approved design at every breakpoint (Studio running): share that differs, three\n                                                images each, kept in design/tracking.json. Marks nothing: look, then dfw screen mark. --route: the page of one screen\n                                                exit 2: a page was not seen (another address, 404, one plain colour). It waits for the page to load, not for data that comes later\n\nRun \"dfw help\" for every command.\n",
       "files": {}
     },
     {
       "code": 1,
       "stdout": "",
-      "stderr": "Unknown option --bp for \"dfw verify\".\n  dfw verify --screens <id>[,...] --url <app> [--route <path>] [--json]\n                                                Compare screens of the running app with the approved design at every breakpoint (Studio running): share that differs, three\n                                                images each, kept in design/tracking.json. Marks nothing: look, then dfw screen mark. --route: the page of one screen; exit 2: a page was not seen\n\nRun \"dfw help\" for every command.\n",
+      "stderr": "Unknown option --bp for \"dfw verify\".\n  dfw verify --screens <id>[,...] --url <app> [--route <path>] [--json]\n                                                Compare screens of the running app with the approved design at every breakpoint (Studio running): share that differs, three\n                                                images each, kept in design/tracking.json. Marks nothing: look, then dfw screen mark. --route: the page of one screen\n                                                exit 2: a page was not seen (another address, 404, one plain colour). It waits for the page to load, not for data that comes later\n\nRun \"dfw help\" for every command.\n",
       "files": {}
     },
     {
@@ -82,7 +82,7 @@
     {
       "code": 1,
       "stdout": "",
-      "stderr": "The route \"/\\\\evil.example\" of the screen \"items\" has a backslash or a control character. Give the page to compare with --route <path>, one screen at a time.\n",
+      "stderr": "The route \"/\\\\evil.example\" of the screen \"items\" has a backslash, or a control or an invisible character. Give the page to compare with --route <path>, one screen at a time.\n",
       "files": {}
     },
     {

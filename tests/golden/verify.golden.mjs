@@ -113,7 +113,7 @@ describe('verify', { skip: skipReason() }, () => {
         const at = req.url.split('?')[0];
         const send = (code, body, head = {}) => (res.writeHead(code, { 'content-type': 'text/html', ...head }), res.end(body));
         if (at.startsWith('/design/') || at === '/same') return send(200, fs.readFileSync(page));
-        if (at === '/other') return send(200, '<body style="background:#000">' + 'x<br>'.repeat(300));
+        if (at === '/other') return send(200, '<body style="background:#000;color:#fff">' + 'x<br>'.repeat(300));
         if (at === '/moved') return send(302, '', { location: '/login' });
         if (at === '/script') return send(200, '<script>location.replace("/login")</script>');
         if (at === '/login') return send(200, 'sign in');
@@ -160,7 +160,7 @@ describe('verify', { skip: skipReason() }, () => {
       assert.deepEqual(schemaProblems(schema, JSON.parse(same.files[FILE])), []);
       assert.doesNotMatch(same.files[FILE] + same.stdout, /secret|127\.0\.0\.1/);
 
-      // A fragment that is no route changes no page.
+      // A route behind `#` that stays, and a fragment that is no route.
       for (const page of ['/same#/cart', '/anchor']) assert.equal(compare(page).code, 0, page);
 
       const other = compare('/other');

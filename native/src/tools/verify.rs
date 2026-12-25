@@ -308,9 +308,8 @@ fn forget_images(root: &Path, plan: &Plan, breakpoints: &[Breakpoint]) {
 /// Whether an image shows nothing: every pixel has the colour of the first.
 fn is_blank(file: &Path) -> bool {
     decode_rgba(file).is_ok_and(|image| {
-        let mut pixels = image.rgba.chunks_exact(4);
-        let first = pixels.next();
-        pixels.all(|pixel| Some(pixel) == first)
+        let pixels = image.rgba.as_chunks::<4>().0;
+        pixels.iter().all(|pixel| *pixel == pixels[0])
     })
 }
 

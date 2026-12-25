@@ -3,7 +3,7 @@
   "results": [
     {
       "code": 0,
-      "stdout": "dfw: product=\"Fixture\" mode=design phase=verify\ndesign: v1 approved (locked), approved v1\ngates: G1=open DS=open G2=approved G4=open\ncomments: 0 active, 0 awaiting user verification, 0 resolved\nstudio: not running\ncanvas: studio\nstack: not set\nnext: compare the app with the approved design and mark each screen that matches (\"dfw screen mark <id> --status verified\"; \"dfw status --screens\" lists them); when accepted: \"dfw approve G4 --note ...\", then \"dfw phase done\"\nscreens: 1 (0 in-progress, 0 implemented, 0 verified; 0 with a changed design)\n  items  not started  compared at v1: 0.00% different, before its design changed\n",
+      "stdout": "dfw: product=\"Fixture\" mode=design phase=verify\ndesign: v1 approved (locked), approved v1\ngates: G1=open DS=open G2=approved G4=open\ncomments: 0 active, 0 awaiting user verification, 0 resolved\nstudio: not running\ncanvas: studio\nstack: not set\nnext: compare the app with the approved design and mark each screen that matches (\"dfw screen mark <id> --status verified\"; \"dfw status --screens\" lists them); when accepted: \"dfw approve G4 --note ...\", then \"dfw phase done\"\nscreens: 1 (0 in-progress, 0 implemented, 0 verified; 0 with a changed design)\n  items  not started  compared at v1: 0.00% different, before its design changed\nA small share is no proof that a screen looks right: look at the images (dfw verify).\n",
       "stderr": "",
       "files": {}
     },
