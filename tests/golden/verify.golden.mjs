@@ -119,6 +119,7 @@ describe('verify', { skip: skipReason() }, () => {
         if (at === '/login') return send(200, 'sign in');
         if (at === '/port') return send(302, '', { location: 'http://127.0.0.1:' + other.address().port + '/port' });
         if (at === '/hash') return send(200, '<script>location.hash = "#/login?next=secret"</script>sign in');
+        if (at === '/anchor') return send(200, '<script>location.hash = "top"</script>a page');
         if (at === '/blank') return send(200, '');
         send(404, 'nothing here');
       });
@@ -159,7 +160,8 @@ describe('verify', { skip: skipReason() }, () => {
       assert.deepEqual(schemaProblems(schema, JSON.parse(same.files[FILE])), []);
       assert.doesNotMatch(same.files[FILE] + same.stdout, /secret|127\.0\.0\.1/);
 
-      assert.equal(compare('/same#/cart').code, 0);
+      // A fragment that is no route changes no page.
+      for (const page of ['/same#/cart', '/anchor']) assert.equal(compare(page).code, 0, page);
 
       const other = compare('/other');
       assert.equal(other.code, 0, other.stdout + other.stderr);
