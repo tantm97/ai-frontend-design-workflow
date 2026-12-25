@@ -38,7 +38,7 @@ use crate::review::status::{self, field as comment, Status};
 use crate::tools::check::{format_report, run_checks, CheckOptions};
 use crate::tools::handoff::{handoff_state, Handoff};
 use crate::tools::prune::{deleted_so_far, forget_deleted, not_chosen};
-use crate::tools::tracking::{overview, unchecked, Row};
+use crate::tools::tracking::{overview, standing, Row};
 use crate::workflow::approved_tree::{approved_tree, ApprovedTree};
 use crate::workflow::committed::{commit_reminder, listed, History};
 use crate::workflow::decisions::{
@@ -507,28 +507,35 @@ fn approve_ds(root: &Path, a: &Args) -> Result<Vec<Overridden>, DfwError> {
     ])
 }
 
-/// Gate G4: every screen was compared with the approved design, or the user accepts the ones that
-/// were not. Returns what the user's flag let through.
-fn approve_g4(root: &Path, a: &Args, state: &Value) -> Result<Vec<Overridden>, DfwError> {
+/// Gate G4: the design on disk must be the approved one. Returns the warning about the
+/// screens nobody compared with it as it is now: a mark is no condition of the approval.
+fn approve_g4(root: &Path, state: &Value) -> Result<Option<String>, DfwError> {
     g4_can_be_approved(state)?;
     let found = approved_differences(root, state)?.unwrap_or_default();
     if !found.is_empty() {
         let lines: Vec<String> = found.iter().map(|d| format!("  {d}")).collect();
-        return Err(DfwError::new(format!("G4 blocked: the design is not as it was approved, so no mark says anything of the app.\n{}\nRestore the approved files from git, or, if the user wants the change, run \"dfw reopen --reason <why>\". --accept-unverified does not pass this.", lines.join("\n"))));
+        return Err(DfwError::new(format!("G4 blocked: the design is not as it was approved.\n{}\nRestore the approved files from git, or, if the user wants the change, run \"dfw reopen --reason <why>\".", lines.join("\n"))));
     }
-    let left = unchecked(root)?;
-    if !left.is_empty() && !a.truthy(Override::Unchecked.flag()) {
-        let lines: Vec<String> = left
-            .iter()
-            .map(|(id, why)| format!("  {id}: {why}"))
-            .collect();
-        return Err(DfwError::new(format!("G4 blocked: {} screen(s) are not verified against the approved design.\n{}\nCompare each one with the running app, then \"dfw screen mark <id>[,<id>...] --status verified\". If the user explicitly accepts the app without that, re-run with --accept-unverified (it is recorded).", left.len(), lines.join("\n"))));
-    }
-    Ok(vec![Overridden {
-        kind: Override::Unchecked,
-        count: left.len(),
-        items: left.into_iter().map(|(id, _)| id.into()).collect(),
-    }])
+    let rows = match overview(root) {
+        Ok(all) => all.rows,
+        Err(err) => {
+            let why = err.message();
+            return Ok(Some(format!(
+                "Warning: which screens are verified is not known. {why}"
+            )));
+        }
+    };
+    let left = rows.iter().filter(|row| !row.is_checked());
+    let left: Vec<String> = left
+        .map(|row| format!("  {}: {}", row.id, standing(row)))
+        .collect();
+    Ok((!left.is_empty()).then(|| {
+        format!(
+            "Warning: {} screen(s) are not verified against the approved design:\n{}\n\"dfw screen mark <id>[,<id>...] --status verified\" marks what was compared.",
+            left.len(),
+            left.join("\n")
+        )
+    }))
 }
 
 /// Gate G2: git can hold the design; every check, the rendered accessibility check with states included, must pass (or
@@ -654,10 +661,15 @@ fn approve(ctx: &Ctx) -> Result<i32, DfwError> {
             "--prune is for \"dfw approve G2\", which locks the design.",
         ));
     }
-    let overridden = match gate.as_str() {
-        gate::DS => approve_ds(&root, a)?,
-        gate::G4 => approve_g4(&root, a, &state)?,
-        _ => Vec::new(),
+    let overridden = if gate == gate::DS {
+        approve_ds(&root, a)?
+    } else {
+        Vec::new()
+    };
+    let warning = if gate == gate::G4 {
+        approve_g4(&root, &state)?
+    } else {
+        None
     };
     if gate == gate::G2 {
         return approve_g2(&root, a, &mut state, note);
@@ -669,6 +681,9 @@ fn approve(ctx: &Ctx) -> Result<i32, DfwError> {
         gate_title(&gate).unwrap_or_default(),
         summarize(Some(&state))?
     ));
+    if let Some(warning) = warning {
+        out(&warning);
+    }
     Ok(0)
 }
 

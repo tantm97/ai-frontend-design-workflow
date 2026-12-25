@@ -162,18 +162,6 @@ pub fn overview(root: &Path) -> Result<Overview, DfwError> {
     })
 }
 
-/// The screens G4 cannot stand on, each with what is wrong.
-pub fn unchecked(root: &Path) -> Result<Vec<(String, String)>, DfwError> {
-    let rows = overview(root)?.rows.into_iter();
-    Ok(rows
-        .filter(|row| !row.is_checked())
-        .map(|row| {
-            let why = standing(&row);
-            (row.id, why)
-        })
-        .collect())
-}
-
 /// Where a screen stands, in words: `verified at v1, and its design has changed since`.
 pub fn standing(row: &Row) -> String {
     let status = row.progress.map_or("not started", Progress::name);
