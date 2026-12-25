@@ -7,15 +7,16 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use crate::core::error::DfwError;
-use crate::core::paths::{canonicalize, rel};
+use crate::core::paths::{canonicalize, file, rel};
 use crate::core::process::{find_executable, run_bytes, Input, Spawn};
+use crate::core::util::make_temp_dir;
 
 const PROGRAM: &str = "git";
 
 /// How long one call may take.
 const CALL_TIMEOUT: Duration = Duration::from_secs(10);
 /// How long the calls of one search through the history may take together.
-const SEARCH_TIMEOUT: Duration = Duration::from_secs(30);
+pub const SEARCH_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// The files whose presence says that git is in the middle of something, and what.
 const UNFINISHED: [(&str, &str); 5] = [
@@ -111,6 +112,15 @@ pub enum Commits {
     Everywhere,
 }
 
+/// A lock some commit has in another folder than the project's.
+pub struct LockElsewhere {
+    /// The folder of the project then: empty, or with a `/` at its end.
+    pub folder: String,
+    /// The place of a lock beside the design, as git spells it.
+    pub place: String,
+    pub bytes: Vec<u8>,
+}
+
 /// A file of a commit.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TreeFile {
@@ -163,11 +173,16 @@ impl Git {
         if folders.is_empty() || folders.contains(&self.prefix) {
             return Ok(None);
         }
-        let up = self.lines(&["rev-parse", "--show-cdup"])?;
-        let top = self.root.join(up.first().map_or("", String::as_str));
+        let top = self.top()?;
         let here = canonicalize(&self.root).ok();
         let same = |folder: &String| canonicalize(&top.join(folder)).ok() == here;
         Ok(folders.into_iter().find(same).map(|folder| (top, folder)))
+    }
+
+    /// The top of the repository on disk.
+    fn top(&self) -> Result<PathBuf, GitError> {
+        let up = self.lines(&["rev-parse", "--show-cdup"])?;
+        Ok(self.root.join(up.first().map_or("", String::as_str)))
     }
 
     /// Pathspecs from the top of the repository for the design and its documents, in any letter
@@ -221,6 +236,17 @@ impl Git {
         args: &[&str],
         input: Option<Vec<u8>>,
     ) -> Result<(i32, Vec<u8>, String), GitError> {
+        self.call_with(dir, args, input, None)
+    }
+
+    /// [`Git::call_in`], with `index` in the place of the repository's index.
+    fn call_with(
+        &self,
+        dir: &Path,
+        args: &[&str],
+        input: Option<Vec<u8>>,
+        index: Option<&Path>,
+    ) -> Result<(i32, Vec<u8>, String), GitError> {
         let left = self.deadline.map_or(self.timeout, |end| {
             end.saturating_duration_since(Instant::now())
         });
@@ -233,10 +259,13 @@ impl Git {
             .chain(args)
             .map(|a| a.to_string())
             .collect();
+        let index = index.map(|file| file.to_string_lossy());
+        let mut set = SETTINGS.to_vec();
+        set.extend(index.as_deref().map(|file| ("GIT_INDEX_FILE", file)));
         let ran = run_bytes(
             &Spawn::direct(self.exe.to_string_lossy(), args),
             Input {
-                set: &SETTINGS,
+                set: &set,
                 unset: &INHERITED,
                 stdin: input,
             },
@@ -318,22 +347,76 @@ impl Git {
         }
     }
 
-    /// Whether git keeps the project's file `path` in another form than the disk has it: a filter
-    /// (as git LFS has), `ident`, or another encoding. Line ends are not meant.
-    pub fn is_filtered(&self, path: &str) -> Result<bool, GitError> {
-        let args = [
-            "check-attr",
-            "-z",
-            "filter",
-            "ident",
-            "working-tree-encoding",
-            "--",
-            path,
-        ];
-        let answer: Vec<String> = fields(&self.answer(&args)?).collect();
+    /// Those of the project's `files` that git keeps in another form than the disk has them, by the
+    /// attributes of `commit` or by today's: a filter (as git LFS has), `ident`, or another
+    /// encoding. Line ends are not meant. A rule may have been removed after the commit.
+    pub fn filtered(&self, commit: &str, files: &[String]) -> Result<BTreeSet<String>, GitError> {
+        const ATTRIBUTES: &str = ".gitattributes";
+        let top = self.top()?;
+        let files: Vec<String> = files
+            .iter()
+            .map(|f| format!("{}{f}", self.prefix))
+            .collect();
+        let mut found = self.with_filter(&top, &files, None)?;
+        // Every folder above one of the files can have rules.
+        let folders: BTreeSet<&str> = files
+            .iter()
+            .flat_map(|f| f.match_indices('/').map(|(at, _)| &f[..=at]))
+            .chain([""])
+            .collect();
+        let rules: Vec<String> = folders.iter().map(|f| format!("{f}{ATTRIBUTES}")).collect();
+        let names: Vec<String> = rules.iter().map(|f| format!("{commit}:{f}")).collect();
+        let entries: String = rules
+            .iter()
+            .zip(self.ids_of(&names)?)
+            .filter_map(|(file, id)| Some(format!("100644 {}\t{file}\0", id?)))
+            .collect();
+        if !entries.is_empty() {
+            // git reads the rules of a commit only through an index: one of its own, outside the
+            // repository.
+            let failed = |err: std::io::Error| GitError::Refused(err.to_string());
+            let dir = make_temp_dir(&std::env::temp_dir(), "dfw-attributes-").map_err(failed)?;
+            let index = dir.join("index");
+            let args = ["update-index", "-z", "--index-info"];
+            let made = self.call_with(&top, &args, Some(entries.into_bytes()), Some(&index));
+            let more = made.and_then(|(code, _, words)| match code {
+                0 => self.with_filter(&top, &files, Some(&index)),
+                _ => Err(GitError::Refused(words)),
+            });
+            // Cleanup: our own temporary folder.
+            let _ = fs::remove_dir_all(&dir);
+            found.extend(more?);
+        }
+        Ok(found
+            .iter()
+            .filter_map(|f| f.strip_prefix(&self.prefix).map(str::to_string))
+            .collect())
+    }
+
+    /// Those of `files`, from the `top`, with such an attribute, by the rules on disk or in `index`.
+    fn with_filter(
+        &self,
+        top: &Path,
+        files: &[String],
+        index: Option<&Path>,
+    ) -> Result<BTreeSet<String>, GitError> {
+        let mut args = vec!["check-attr", "-z", "--stdin"];
+        args.extend(index.map(|_| "--cached"));
+        args.extend(["filter", "ident", "working-tree-encoding"]);
+        let input = files.iter().flat_map(|f| [f.as_bytes(), b"\0"]).flatten();
+        let input = input.copied().collect();
+        let (code, out, words) = self.call_with(top, &args, Some(input), index)?;
+        if code != 0 {
+            return Err(GitError::Refused(words));
+        }
+        let answer: Vec<String> = fields(&out).collect();
         // Path, attribute, value.
-        let mut values = answer.iter().skip(2).step_by(3);
-        Ok(values.any(|value| !["unspecified", "unset"].contains(&value.as_str())))
+        let set = answer
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .filter(|a| !["unspecified", "unset"].contains(&a[2].as_str()));
+        Ok(set.map(|a| a[0].clone()).collect())
     }
 
     /// Those of `files` a rule of git ignores. A tracked file is not ignored, and a file need not
@@ -383,36 +466,51 @@ impl Git {
         Ok(commits)
     }
 
-    /// The other folders of the repository where a file `file` of a project was at some time, each
-    /// with the name git has for the file below it: the project's folder may have been moved.
-    pub fn other_folders(
-        &self,
-        which: &Commits,
-        file: &str,
-    ) -> Result<Vec<(String, String)>, GitError> {
-        let place = format!(":(top,icase,glob)**/{file}");
-        let mut args = vec![
-            "log",
-            "-m",
-            "--full-history",
-            "--format=",
-            "--name-only",
+    /// Every lock a commit ever had in another folder of the repository: the project's folder may
+    /// have been moved. This looks at every commit of the repository, so it is asked last.
+    pub fn locks_elsewhere(&self) -> Result<Vec<LockElsewhere>, GitError> {
+        let copy = rel::join(&rel::approved("*"), file::APPROVAL_LOCK);
+        let places = [rel::APPROVAL_LOCK, &copy].map(|f| format!(":(top,icase,glob)**/{f}"));
+        let mut args = vec!["log", "-m", "--full-history", "--no-renames", "--format="];
+        args.extend([
+            "--raw",
+            "--no-abbrev",
             "-z",
-        ];
-        match which {
-            Commits::Branch if !self.has_commit()? => return Ok(Vec::new()),
-            Commits::Branch => args.push(Git::HEAD),
-            Commits::Everywhere => args.extend(["--branches", "--tags", "--remotes"]),
+            "--branches",
+            "--tags",
+            "--remotes",
+        ]);
+        if self.has_commit()? {
+            args.push(Git::HEAD);
         }
-        args.extend(["--", &place]);
-        let found: BTreeSet<String> = fields(&self.answer(&args)?).collect();
-        let folder = |path: &String| {
-            let (folder, name) = path.split_at_checked(path.len().checked_sub(file.len())?)?;
-            Some((folder.to_string(), name.to_string()))
-        };
-        let folders = found.iter().filter_map(folder);
-        Ok(folders
-            .filter(|(folder, _)| *folder != self.prefix)
+        args.push("--");
+        args.extend(places.iter().map(String::as_str));
+        let out = self.answer(&args)?;
+        // `:<mode> <mode> <id> <id> <letter>`, then the path.
+        let changes: Vec<String> = fields(&out).collect();
+        let found: BTreeSet<(String, String, String)> = changes
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .filter_map(|change| {
+                let id = change[0].split(' ').nth(3)?;
+                let (folder, place) = split_lock(&change[1])?;
+                let gone = id.bytes().all(|b| b == b'0');
+                (!gone && folder != self.prefix)
+                    .then(|| (folder.to_string(), place.to_string(), id.to_string()))
+            })
+            .collect();
+        if found.is_empty() {
+            return Ok(Vec::new());
+        }
+        let ids: Vec<String> = found.iter().map(|(_, _, id)| id.clone()).collect();
+        let locks = found.into_iter().zip(self.blobs(&ids)?);
+        Ok(locks
+            .map(|((folder, place, _), bytes)| LockElsewhere {
+                folder,
+                place,
+                bytes,
+            })
             .collect())
     }
 
@@ -575,6 +673,16 @@ fn text_lines(out: &[u8]) -> Vec<String> {
 
 /// What an approval is made of.
 const DESIGN_AND_DOCS: [&str; 3] = [rel::DESIGN, rel::PRODUCT_DOC, rel::DESIGN_DOC];
+
+/// The project's folder and the place of a lock beside its design, from the path of a lock.
+fn split_lock(path: &str) -> Option<(&str, &str)> {
+    let lower = path.to_ascii_lowercase();
+    if lower.ends_with(rel::APPROVAL_LOCK) {
+        return path.split_at_checked(path.len() - rel::APPROVAL_LOCK.len());
+    }
+    let copies = lower.rfind(&format!("{}/", rel::APPROVED))?;
+    Some((path.get(..copies)?, rel::APPROVAL_LOCK))
+}
 
 /// `name` as the folder it starts with, which is `folder` in any letter case, and the rest.
 fn split_folder<'a>(name: &'a str, folder: &str) -> Option<(&'a str, &'a str)> {
