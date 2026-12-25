@@ -15,9 +15,10 @@ const STEP: usize = 8;
 const LIMIT: u32 = 3;
 
 /// One try: the halves take turns up to this often, and the shortest time of each half counts, so a
-/// burst of load in one half does not. A try within the limit ends after [`FEW`] turns, for one
-/// alone can be a burst in the small half that hides growth, or as soon as it has taken
-/// [`SETTLED`]: that is longer than a burst. One over the limit goes on, but not past [`LONG`].
+/// burst of load in one half does not. The first try ends early when it is within the limit, after
+/// [`FEW`] turns or when it has taken [`SETTLED`]: linear work costs no more than that. Each early
+/// end is a chance for growth to hide behind a burst in the small half, so the later tries, which
+/// only work over the limit gets to, have none: they go on, but not past [`LONG`].
 const ROUNDS: usize = 12;
 const FEW: usize = 3;
 const SETTLED: Duration = Duration::from_millis(300);
@@ -55,7 +56,7 @@ pub fn assert_linear(
             }
             tries += 1;
             let small = || time(|| (0..STEP).for_each(|_| work(&few)));
-            Some(shortest(small, || time(|| work(&many))))
+            Some(shortest(tries == 1, small, || time(|| work(&many))))
         });
         if let Some((small, big)) = growth {
             panic!(
@@ -86,18 +87,27 @@ fn growth(
 }
 
 /// The shortest time of each half, measured in turns.
-fn shortest(small: impl Fn() -> Duration, big: impl Fn() -> Duration) -> (Duration, Duration) {
+fn shortest(
+    first: bool,
+    small: impl Fn() -> Duration,
+    big: impl Fn() -> Duration,
+) -> (Duration, Duration) {
     let started = Instant::now();
     let mut least = (Duration::MAX, Duration::MAX);
     for round in 1..=ROUNDS {
         least = (least.0.min(small()), least.1.min(big()));
-        let (few, taken) = (round >= FEW, started.elapsed());
-        let within = least.1 <= least.0 * LIMIT;
-        if within && (few || taken > SETTLED) || few && taken > LONG {
+        if enough(first, round, started.elapsed(), least) {
             break;
         }
     }
     least
+}
+
+/// Whether a try (the `first` one or a later one) can end after `round` turns that took `taken`.
+fn enough(first: bool, round: usize, taken: Duration, (small, big): (Duration, Duration)) -> bool {
+    let few = round >= FEW;
+    let settled = first && big <= small * LIMIT && (few || taken > SETTLED);
+    settled || few && taken > LONG
 }
 
 fn time(work: impl FnOnce()) -> Duration {
@@ -140,6 +150,23 @@ mod tests {
         let quadratic = [(50, 400); 2 * TRIES as usize];
         assert_eq!(judged(&quadratic), (true, TRIES as usize));
         assert_eq!(judged(&quadratic[..2]), (true, 2), "no time for more");
+    }
+
+    /// A later try ends early for no result: that would be one more chance for growth to hide.
+    #[test]
+    fn only_the_first_try_ends_early() {
+        let ms = Duration::from_millis;
+        let (within, over) = ((ms(5), ms(5)), (ms(5), ms(40)));
+        let (short, settled, long) = (ms(1), SETTLED + ms(1), LONG + ms(1));
+        assert!(enough(true, FEW, short, within));
+        assert!(enough(true, 1, settled, within));
+        assert!(!enough(true, 1, short, within));
+        assert!(!enough(true, FEW, settled, over));
+        for times in [within, over] {
+            assert!(!enough(false, FEW, settled, times));
+            assert!(!enough(false, 1, long, times));
+            assert!(enough(false, FEW, long, times));
+        }
     }
 
     #[test]
