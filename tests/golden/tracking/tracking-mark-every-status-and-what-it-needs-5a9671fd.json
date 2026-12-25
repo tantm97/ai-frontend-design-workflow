@@ -16,7 +16,7 @@
       "stderr": "",
       "files": {
         ".dfw/cache/.gitignore": "*\n",
-        "design/tracking.json": "{\n  \"schema\": 1,\n  \"screens\": {\n    \"items\": {\n      \"implementation\": {\n        \"status\": \"implemented\",\n        \"route\": \"/items\",\n        \"at\": \"2026-01-02T03:04:05.678Z\",\n        \"version\": \"v1\",\n        \"designHash\": \"b4c7c0349eac830f45061edc61e1b74a7f39a4b0b0a1459e594f69204de45acb\"\n      }\n    }\n  }\n}\n"
+        "design/tracking.json": "{\n  \"schema\": 1,\n  \"screens\": {\n    \"items\": {\n      \"implementation\": {\n        \"status\": \"implemented\",\n        \"route\": \"/items\",\n        \"at\": \"2026-01-02T03:04:05.678Z\",\n        \"version\": \"v1\",\n        \"designHash\": \"c2b731463030a24991163083dd4f36e2a274170d18fa0a548b946ef3a82a9ce6\"\n      }\n    }\n  }\n}\n"
       }
     },
     {
@@ -25,7 +25,7 @@
       "stderr": "",
       "files": {
         ".dfw/cache/.gitignore": "*\n",
-        "design/tracking.json": "{\n  \"schema\": 1,\n  \"screens\": {\n    \"items\": {\n      \"implementation\": {\n        \"status\": \"verified\",\n        \"route\": \"/items\",\n        \"at\": \"2026-01-02T03:04:05.678Z\",\n        \"version\": \"v1\",\n        \"designHash\": \"b4c7c0349eac830f45061edc61e1b74a7f39a4b0b0a1459e594f69204de45acb\"\n      }\n    }\n  }\n}\n"
+        "design/tracking.json": "{\n  \"schema\": 1,\n  \"screens\": {\n    \"items\": {\n      \"implementation\": {\n        \"status\": \"verified\",\n        \"route\": \"/items\",\n        \"at\": \"2026-01-02T03:04:05.678Z\",\n        \"version\": \"v1\",\n        \"designHash\": \"c2b731463030a24991163083dd4f36e2a274170d18fa0a548b946ef3a82a9ce6\"\n      }\n    }\n  }\n}\n"
       }
     },
     {
@@ -47,7 +47,7 @@
     {
       "code": 1,
       "stdout": "",
-      "stderr": "These screens are not as design v1 was approved, so a mark would not say what they were built from:\n  items: design/screens/items/a.html\nApprove the change first (\"dfw approve G2\"), or put the approved files back. Nothing was recorded.\n",
+      "stderr": "These screens are not as design v1 was approved, so a mark would not say what they were built from:\n  items: design/screens/items/a.html\nPut the approved files back (\"git checkout -- <file>\"), or, when the user wants the change, run \"dfw reopen --reason <why>\" and approve it. Nothing was recorded.\n",
       "files": {
         ".dfw/cache/.gitignore": "*\n"
       }

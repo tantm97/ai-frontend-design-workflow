@@ -6,6 +6,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
+use std::io::ErrorKind;
 use std::path::Path;
 use std::sync::LazyLock;
 
@@ -14,8 +15,8 @@ use serde_json::{json, Map, Value};
 use crate::core::error::DfwError;
 use crate::core::js;
 use crate::core::lock;
-use crate::core::paths::{project_paths, rel};
-use crate::core::state::approved_versions;
+use crate::core::paths::{file, project_paths, rel};
+use crate::core::state::{approved_versions, design_lock};
 use crate::core::util::{now_iso, read_json, write_json_inside, RESERVED_KEYS};
 use crate::design::malformed;
 use crate::design::manifest::{key as manifest_key, Screen};
@@ -45,6 +46,8 @@ pub mod field {
     pub const ID: &str = "id";
     pub const STALE: &str = "stale";
 }
+
+mod once;
 
 /// The number of the file's form.
 const SCHEMA: u64 = 1;
@@ -111,6 +114,11 @@ pub struct Row {
 }
 
 impl Row {
+    /// The app was compared with the design as it is.
+    pub fn is_checked(&self) -> bool {
+        self.progress == Some(Progress::Verified) && !self.stale
+    }
+
     pub fn to_json(&self) -> Value {
         let mut links = Map::new();
         for (kind, values) in &self.links {
@@ -158,7 +166,7 @@ pub fn overview(root: &Path) -> Result<Overview, DfwError> {
 pub fn unchecked(root: &Path) -> Result<Vec<(String, String)>, DfwError> {
     let rows = overview(root)?.rows.into_iter();
     Ok(rows
-        .filter(|row| row.stale || row.progress != Some(Progress::Verified))
+        .filter(|row| !row.is_checked())
         .map(|row| {
             let why = standing(&row);
             (row.id, why)
@@ -192,6 +200,13 @@ pub fn edit(root: &Path, ids: &[String], edit: &Edit) -> Result<Vec<Row>, DfwErr
     let screens: BTreeMap<&str, Screen> = design.screens().collect();
     // What is left of a screen that is no longer in the design can still be cleared away.
     let clears = matches!(edit, Edit::Unlink(_) | Edit::Mark { progress: None, .. });
+    let bad = |id: &&String| screens.contains_key(id.as_str()) && !can_be_key(id);
+    if let Some(id) = ids.iter().find(bad) {
+        return Err(DfwError::new(format!(
+            "The screen {id:?} cannot be tracked under this id. Give it a plain one in {} (small letters, digits, \"-\").",
+            rel::MANIFEST
+        )));
+    }
     let known = |id: &String| {
         !RESERVED_KEYS.contains(&id.as_str())
             && (screens.contains_key(id.as_str()) || (clears && before.contains_key(id)))
@@ -261,6 +276,12 @@ fn stamps(
         )));
     };
     let changed = differences(root, &lock)?;
+    let of_all = |d: &&Difference| concerns_all(d, &changed, hashes.design);
+    let of_all: Vec<String> = changed
+        .iter()
+        .filter(of_all)
+        .map(|d| d.file(root))
+        .collect();
     let mut stamps = HashMap::new();
     let mut refused = Vec::new();
     for id in ids {
@@ -269,9 +290,10 @@ fn stamps(
         };
         let files = hashes.design.files_of(*screen)?;
         let touching = changed.iter().filter(|d| concerns(d, &files));
-        let touching: Vec<String> = touching.map(|d| d.file(root)).collect();
+        let mut touching: Vec<String> = touching.map(|d| d.file(root)).collect();
+        touching.extend(of_all.iter().cloned());
         if touching.is_empty() {
-            let design_hash = hashes.of(&files)?;
+            let design_hash = hashes.of(*screen, &files)?;
             let version = version.clone();
             stamps.insert(
                 id.clone(),
@@ -287,10 +309,37 @@ fn stamps(
     if refused.is_empty() {
         return Ok(stamps);
     }
+    let way = if design_lock(&state).is_some() {
+        "Put the approved files back (\"git checkout -- <file>\"), or, when the user wants the change, run \"dfw reopen --reason <why>\" and approve it."
+    } else {
+        "Approve the change first (\"dfw approve G2\"), or put the approved files back."
+    };
     Err(DfwError::new(format!(
-        "These screens are not as design {version} was approved, so a mark would not say what they were built from:\n{}\nApprove the change first (\"dfw approve G2\"), or put the approved files back. Nothing was recorded.",
+        "These screens are not as design {version} was approved, so a mark would not say what they were built from:\n{}\n{way} Nothing was recorded.",
         refused.join("\n")
     )))
+}
+
+/// Whether a difference from the lock can change any screen: the manifest says what each one is,
+/// and a generated file is in every page. One whose sources changed too was written again from
+/// them, and the sources say which screens that touches.
+fn concerns_all(difference: &Difference, changed: &[Difference], design: &Design) -> bool {
+    let path_of = |d: &Difference| match d {
+        Difference::Modified(path) | Difference::Added(path) | Difference::Missing(path) => {
+            Some(path.clone())
+        }
+        Difference::Link(_) | Difference::NoLock(_) => None,
+    };
+    let Some(path) = path_of(difference) else {
+        return false;
+    };
+    if path == file::MANIFEST {
+        return true;
+    }
+    design.source_of(&path).is_some_and(|folder| {
+        let mut others = changed.iter().filter_map(path_of).filter(|p| *p != path);
+        !others.any(|p| rel::under(&folder, &p))
+    })
 }
 
 /// Whether a difference from the lock changes a screen with these files. A link among them is
@@ -383,7 +432,7 @@ fn row(
     let stale = match (text(field::DESIGN_HASH), screen) {
         (Some(then), Some(screen)) => {
             let files = hashes.design.files_of(screen)?;
-            hashes.of(&files)? != then
+            hashes.of(screen, &files)? != then
         }
         (then, _) => then.is_some(),
     };
@@ -421,10 +470,15 @@ impl<'a> Hashes<'a> {
         }
     }
 
-    /// The hash the lock would have over these files alone.
-    fn of(&mut self, screen: &ScreenFiles) -> Result<String, DfwError> {
-        let mut listed = Vec::new();
-        for path in &screen.files {
+    /// The hash the lock would have over these files alone, with what the manifest asks of the
+    /// screen in the place of the manifest.
+    fn of(&mut self, screen: Screen, files: &ScreenFiles) -> Result<String, DfwError> {
+        let mut listed = vec![LockedFile {
+            path: file::MANIFEST.into(),
+            sha256: self.design.entry_hash(screen),
+            blob: None,
+        }];
+        for path in &files.files {
             let sha256 = match self.files.get(path) {
                 Some(known) => known.clone(),
                 None => {
@@ -449,17 +503,36 @@ impl<'a> Hashes<'a> {
 
 /// The screens of the file by id; none when there is no file.
 fn read(root: &Path) -> Result<BTreeMap<String, Value>, DfwError> {
-    let doc = read_json(&root.join(rel::TRACKING), Some(Value::Null)).map_err(|err| {
+    let unread = |why: String, merged: bool| {
+        let way = if merged {
+            "It holds one block per screen: keep the blocks of both sides. When both changed the same screen, make one block of the two with the links of both, and mark the screen again."
+        } else {
+            "Correct it, or bring the last good one back from version control."
+        };
         DfwError::new(format!(
-            "{} cannot be read, and dfw does not write over it: {}. Conflict markers of a merge? It holds one block per screen: keep the blocks of both sides.",
-            rel::TRACKING,
-            err.message()
+            "{} cannot be read, and dfw does not write over it: {why}. {way}",
+            rel::TRACKING
         ))
+    };
+    let text = match fs::read_to_string(root.join(rel::TRACKING)) {
+        Ok(text) => text,
+        Err(err) if err.kind() == ErrorKind::NotFound => return Ok(BTreeMap::new()),
+        Err(err) => return Err(unread(err.to_string(), false)),
+    };
+    let conflict = text.lines().any(|line| line.starts_with("<<<<<<<"));
+    let doc = once::parse(&text).map_err(|err| {
+        let why = err.to_string();
+        let merged = conflict || why.contains(once::TWICE);
+        unread(why, merged)
     })?;
-    if doc.is_null() {
-        return Ok(BTreeMap::new());
+    let schema = doc.get(field::SCHEMA).and_then(Value::as_u64);
+    if let Some(later) = schema.filter(|number| *number > SCHEMA) {
+        return Err(DfwError::new(format!(
+            "{} was written by a newer dfw (schema {later}; this dfw reads {SCHEMA}). Update the dfw plugin in your AI tool, then run \"dfw setup --binary\".",
+            rel::TRACKING
+        )));
     }
-    if doc.get(field::SCHEMA).and_then(Value::as_u64) != Some(SCHEMA) {
+    if schema != Some(SCHEMA) {
         let what = format!("\"{}\" must be {SCHEMA}", field::SCHEMA);
         return Err(malformed(rel::TRACKING, &what));
     }
@@ -528,9 +601,15 @@ fn must_be(at: &str, what: &str) -> DfwError {
     )
 }
 
-/// Text a terminal shows as it is.
+/// Text a terminal shows as it is: no control character, and none that turns the order round.
 fn plain(text: &str) -> bool {
-    !text.contains(char::is_control)
+    let turns = |c: char| matches!(c, '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}');
+    !text.contains(|c: char| c.is_control() || turns(c))
+}
+
+/// Whether the file can hold a screen under this id.
+fn can_be_key(id: &str) -> bool {
+    plain(id) && !RESERVED_KEYS.contains(&id)
 }
 
 fn is_plain_text(value: &Value) -> bool {
