@@ -13,8 +13,8 @@ use crate::core::error::DfwError;
 use crate::core::host::{input, patch, tool};
 use crate::core::js;
 use crate::core::paths::{
-    self, file, global_dir, inside_real, real_path, resolve, to_posix, Place, Walk, FOLD_CASE,
-    LONGEST_PATH,
+    self, file, global_dir, inside_real, real_path, resolve, strip_verbatim, to_posix, Place, Seen,
+    Walk, FOLD_CASE, LONGEST_PATH,
 };
 use crate::core::util::{glob_to_regex, FoldedGlobs};
 
@@ -309,6 +309,8 @@ pub struct RealPaths {
     folders: HashMap<PathBuf, (Option<PathBuf>, bool)>,
     /// The way to each folder that paths are relative to.
     walks: HashMap<PathBuf, Option<Walk>>,
+    /// What the walks found.
+    seen: Seen,
 }
 
 impl RealPaths {
@@ -325,6 +327,8 @@ impl RealPaths {
     /// `p` as the system follows it up to its last `..`; `None` when it is the same as text, or
     /// cannot be followed (a cycle of links).
     fn followed(&mut self, base: &Path, p: &Path) -> Option<PathBuf> {
+        // In a verbatim path only `\` parts names, but a host may take the prefix away.
+        let p = &strip_verbatim(p.to_path_buf());
         let parts: Vec<Component> = p.components().collect();
         let last = parts
             .iter()
@@ -335,9 +339,10 @@ impl RealPaths {
             Walk::default()
         } else {
             let known = self.walks.entry(base.to_path_buf());
-            known.or_insert_with(|| Walk::default().go(base)).clone()?
+            let go = || Walk::default().go(base, &mut self.seen);
+            known.or_insert_with(go).clone()?
         };
-        let real = start.go(&head)?.end()?;
+        let real = start.go(&head, &mut self.seen)?.end()?;
         let as_text = self.folder(&resolve(base.join(&head))).0;
         (as_text.as_ref() != Some(&real)).then(|| real.join(tail.iter().collect::<PathBuf>()))
     }
@@ -1980,10 +1985,10 @@ mod tests {
         assert!(shell(&root, &locked_design(), looped).is_some());
     }
 
-    /// The disk is looked at once for a part of a path, and no more below a part that does not
-    /// exist, so no path makes the hook reach its time limit.
+    /// The disk is looked at once for a place, however often a path comes back to it, and no more
+    /// below one that does not exist, so no path makes the hook reach its time limit.
     #[test]
-    fn a_path_costs_one_look_for_each_part() {
+    fn a_path_costs_one_look_for_each_place() {
         use crate::core::paths::looks;
         let root = shell_project("shell-parts-looks");
         let there = root.components().count();
@@ -1998,7 +2003,7 @@ mod tests {
                 let refused = shell(&root, &locked_design(), &format!("echo x > {path}"));
                 assert_eq!(refused.is_some(), path.ends_with(r#"a.html"#));
             });
-            assert!(spent <= parts + 20 * there, "{spent} for {parts} parts");
+            assert!(spent <= 20 * there, "{spent} for {parts} parts");
         }
         let many: Vec<String> = (0..100)
             .map(|i| format!("p{i}/{}x", missing(150)))

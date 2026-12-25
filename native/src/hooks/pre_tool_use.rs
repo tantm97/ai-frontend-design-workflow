@@ -135,12 +135,17 @@ pub fn pre_tool_use(input: &HookInput, host: &Host) -> Result<Option<HookResult>
     if named.is_empty() {
         return Ok(None);
     }
-    if named.len() > MAX_TARGETS {
+    // What the text alone shows to be too much is refused before any path is worked out.
+    let too_many = named.len() > MAX_TARGETS;
+    if too_many || named.iter().any(|f| too_long_for_a_path(f)) {
         let first = named.iter().take(MAX_TARGETS).map(|f| resolve(cwd.join(f)));
         let first: Vec<PathBuf> = first.collect();
         if locks_a_design(input, first.iter().map(PathBuf::as_path))? {
-            let reason = gate_message::too_many_to_check(MAX_TARGETS);
-            return Ok(Some(HookResult::Deny(reason)));
+            return Ok(Some(HookResult::Deny(if too_many {
+                gate_message::too_many_to_check(MAX_TARGETS)
+            } else {
+                gate_message::too_long_to_check(LONGEST_PATH)
+            })));
         }
     }
     let readings = named.iter().flat_map(|f| reals.readings(&cwd, f));
@@ -289,6 +294,10 @@ fn write_refusal(
     cwd: &Path,
     reading: &Reading,
 ) -> Result<Option<String>, DfwError> {
+    let mut words = reading.targets.iter().map(|target| Path::new(&target.word));
+    if words.any(too_long_for_a_path) && locks_a_design(input, std::iter::empty())? {
+        return Ok(Some(gate_message::too_long_to_check(LONGEST_PATH)));
+    }
     let paths = ShellPaths::new(cwd, reading);
     if let Some(reason) = shell_global_refusal(reading, &paths) {
         return Ok(Some(reason));

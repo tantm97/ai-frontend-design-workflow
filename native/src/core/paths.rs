@@ -1,9 +1,10 @@
 //! Path helpers: plugin root, global and project directories, project root search, real paths,
 //! and the check every path built from an id or a request must pass.
 
+use std::collections::HashMap;
 use std::env;
 use std::ffi::OsString;
-use std::path::{Component, Path, PathBuf, MAIN_SEPARATOR};
+use std::path::{Component, Path, PathBuf, MAIN_SEPARATOR, MAIN_SEPARATOR_STR};
 
 use super::error::DfwError;
 
@@ -40,18 +41,46 @@ pub fn resolve(p: impl AsRef<Path>) -> PathBuf {
     } else {
         env::current_dir().unwrap_or_default().join(p)
     };
-    let mut out = PathBuf::new();
+    let joined = split_verbatim(joined);
+    let mut parts: Vec<Component> = Vec::new();
     for part in joined.components() {
         match part {
             Component::CurDir => {}
             Component::ParentDir => {
-                out.pop();
+                if matches!(parts.last(), Some(Component::Normal(_))) {
+                    parts.pop();
+                }
             }
-            other => out.push(other.as_os_str()),
+            other => parts.push(other),
         }
     }
-    out
+    // Put together in one go: `PathBuf::push` on a verbatim path (`\\?\C:\x`) builds the whole
+    // path again for each part, which takes seconds for a long one.
+    let mut out = OsString::with_capacity(joined.as_os_str().len());
+    let mut after_name = false;
+    for part in parts {
+        if after_name {
+            out.push(MAIN_SEPARATOR_STR);
+        }
+        out.push(part);
+        after_name = matches!(part, Component::Normal(_));
+    }
+    out.into()
 }
+
+/// Only `\` parts the names of a verbatim path, so a `/` in one hides the `..` around it. A host may
+/// take it for a separator all the same: here it is one.
+fn split_verbatim(p: PathBuf) -> PathBuf {
+    match p.to_str() {
+        Some(text) if cfg!(windows) && text.starts_with(VERBATIM) && text.contains('/') => {
+            PathBuf::from(text.replace('/', MAIN_SEPARATOR_STR))
+        }
+        _ => p,
+    }
+}
+
+/// How a verbatim path starts: Windows takes the rest as it is.
+const VERBATIM: &str = r"\\?\";
 
 /// `toPosix`: the platform separator replaced by `/`.
 pub fn to_posix(p: &str) -> String {
@@ -278,7 +307,7 @@ pub fn strip_verbatim(p: PathBuf) -> PathBuf {
     if let Some(rest) = text.strip_prefix(r"\\?\UNC\") {
         return PathBuf::from(format!(r"\\{rest}"));
     }
-    match text.strip_prefix(r"\\?\") {
+    match text.strip_prefix(VERBATIM) {
         Some(rest) if rest.as_bytes().get(1) == Some(&b':') => PathBuf::from(rest),
         _ => p,
     }
@@ -387,7 +416,7 @@ pub fn real_path(p: &Path) -> Option<PathBuf> {
     if let Ok(real) = canonicalize(&absolute) {
         return Some(real);
     }
-    Walk::default().go(&absolute)?.end()
+    Walk::default().go(&absolute, &mut Seen::default())?.end()
 }
 
 /// Most characters the system takes for a path. A longer one is not opened as it is written, but
@@ -403,8 +432,37 @@ pub const LONGEST_PATH: usize = if cfg!(windows) {
 /// Most links followed for one path, as many as the system follows.
 const MAX_LINKS: u32 = 40;
 
+/// What the walks of one call found on the disk, so that no place is looked at twice however often
+/// a path comes back to it (`src/../src/../`).
+#[derive(Default)]
+pub struct Seen(HashMap<PathBuf, Found>);
+
+#[derive(Clone)]
+enum Found {
+    Nothing,
+    /// A file or a folder.
+    There,
+    /// A link and what it leads to; `None` when that cannot be read.
+    Link(Option<PathBuf>),
+}
+
+impl Seen {
+    fn at(&mut self, p: &Path) -> Found {
+        if let Some(found) = self.0.get(p) {
+            return found.clone();
+        }
+        let found = match look(p) {
+            Ok(there) if there.is_symlink() => Found::Link(std::fs::read_link(p).ok()),
+            Ok(_) => Found::There,
+            Err(_) => Found::Nothing,
+        };
+        self.0.insert(p.to_path_buf(), found.clone());
+        found
+    }
+}
+
 /// The way along a path as the system goes: part by part, a link followed before the `..` after
-/// it. It looks at the disk once for each part, and no more after one that does not exist.
+/// it. It looks at the disk once for each place, and no more after one that does not exist.
 #[derive(Clone, Default)]
 pub struct Walk {
     /// Where it is: no links, no `..`; the letter case as written.
@@ -417,7 +475,7 @@ pub struct Walk {
 impl Walk {
     /// On along `p`, from the root when it is absolute. `None` for a cycle of links, or a link that
     /// cannot be read.
-    pub fn go(mut self, p: &Path) -> Option<Walk> {
+    pub fn go(mut self, p: &Path, seen: &mut Seen) -> Option<Walk> {
         // The parts still to go, the next one last.
         let mut steps: Vec<OsString> = Vec::new();
         self.enter(p, &mut steps);
@@ -432,18 +490,18 @@ impl Walk {
                 self.missing += 1;
                 continue;
             }
-            match look(&self.at) {
-                Ok(found) if found.is_symlink() => {
+            match seen.at(&self.at) {
+                Found::Link(target) => {
                     self.links += 1;
                     if self.links > MAX_LINKS {
                         return None;
                     }
-                    let target = std::fs::read_link(&self.at).ok()?;
+                    let target = target?;
                     self.at.pop();
                     self.enter(&target, &mut steps);
                 }
-                Ok(_) => {}
-                Err(_) => self.missing = 1,
+                Found::There => {}
+                Found::Nothing => self.missing = 1,
             }
         }
         Some(self)
@@ -452,6 +510,9 @@ impl Walk {
     /// Puts the parts of `p` before the ones still to go.
     fn enter(&mut self, p: &Path, steps: &mut Vec<OsString>) {
         let first = steps.len();
+        // Without the verbatim prefix, as [`canonicalize`] gives it: a push on a path that has one
+        // builds the whole path again.
+        let p = strip_verbatim(p.to_path_buf());
         for part in p.components() {
             match part {
                 Component::Prefix(_) | Component::RootDir => {
@@ -663,6 +724,51 @@ mod tests {
                 file_url(Path::new(r"\\host\share\a.html")),
                 "file://host/share/a.html"
             );
+        }
+    }
+
+    /// Also for a verbatim path on Windows, where a push for each part would be quadratic.
+    #[test]
+    fn a_path_of_many_parts_is_resolved_in_linear_time() {
+        let root = if cfg!(windows) { r"\\?\C:\r" } else { "/r" };
+        let up = MAIN_SEPARATOR_STR;
+        let long = |n: usize| {
+            let (down, back) = (format!("{up}a").repeat(n), format!("{up}..").repeat(n));
+            format!("{root}{down}{back}{up}x")
+        };
+        let end = PathBuf::from(format!("{root}{up}x"));
+        crate::core::growth::assert_linear("resolve", 20_000, long, |path| {
+            assert_eq!(resolve(path), end);
+        });
+    }
+
+    /// The same path a push for each part gives.
+    #[test]
+    fn resolve_puts_the_parts_together_as_a_push_does() {
+        let paths: &[(&str, &str)] = if cfg!(windows) {
+            &[
+                (r"C:\a\.\b\..\c", r"C:\a\c"),
+                (r"C:\..\a/b", r"C:\a\b"),
+                (r"C:\", r"C:\"),
+                (r"\\?\C:\a\..\b\c", r"\\?\C:\b\c"),
+                (r"\\?\C:\", r"\\?\C:\"),
+                (r"\\?\C:\a/../b\c", r"\\?\C:\b\c"),
+                (r"\\?\C:\a/./b", r"\\?\C:\a\b"),
+                (r"\\?\C:\a\D:/../b", r"\\?\C:\a\b"),
+                (r"\\h\s\a\..\b", r"\\h\s\b"),
+                (r"\\?\UNC\h\s\a\..\b", r"\\?\UNC\h\s\b"),
+            ]
+        } else {
+            &[
+                ("/a/./b/../c", "/a/c"),
+                ("/../a//b/", "/a/b"),
+                ("/", "/"),
+                ("/a/..", "/"),
+            ]
+        };
+        for (path, end) in paths {
+            // As text: two paths can be equal and written in two ways.
+            assert_eq!(resolve(path).as_os_str(), *end, "{path}");
         }
     }
 
