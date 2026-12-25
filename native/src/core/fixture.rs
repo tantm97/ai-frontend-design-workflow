@@ -1,9 +1,9 @@
 //! The file names test fixtures use: the app's own source files (what the write gate calls
 //! implementation code), files outside the project, and the design's files (screens, masters,
 //! themes) as a path helper of `core::paths::rel` takes them. Named once, by role, so a test
-//! says which kind of file it writes. Test code only (`#[cfg(test)]` in
-//! `core`); it uses nothing else, so the binary tests include it too
-//! (`#[path = "../src/core/fixture.rs"] mod fixture;`).
+//! says which kind of file it writes. Test code only: it is compiled into the
+//! library for the binary tests (`dfw::testing::fixture`), and product code may not use it
+//! (`tests/layers.rs`).
 
 /// The folder of the app's source files.
 pub const APP_DIR: &str = "src";

@@ -1,8 +1,8 @@
 //! The one way a test makes a temporary folder (`testing.md` T9): a fresh folder under the
 //! system temporary directory, named `dfw-native-<label>-<pid>-<n>-<nanos>`, removed when the
-//! guard is dropped, so a test run leaves nothing in `$TMPDIR`. Test code only (`#[cfg(test)]`
-//! in `core`, reached through `core::util::test_dir`); it uses nothing else, so the binary tests
-//! include it too (`#[path = "../src/core/test_dir.rs"] mod test_dir;` in `tests/support/product.rs`).
+//! guard is dropped, so a test run leaves nothing in `$TMPDIR`. Test code only: unit
+//! tests reach it through `core::util::test_dir`, the binary tests through `dfw::testing::test_dir`,
+//! for which it is compiled into the library; product code may not use it (`tests/layers.rs`).
 //! A test whose folder must outlive a spawned process keeps the guard until that process is done.
 
 use std::ffi::OsStr;
@@ -34,8 +34,9 @@ impl TestDir {
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)
         ));
-        std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.canonicalize().unwrap();
+        // A folder that cannot be made fails the test at its first write, which names this path.
+        let _ = std::fs::create_dir_all(&dir);
+        let path = dir.canonicalize().unwrap_or(dir);
         Self { path }
     }
 

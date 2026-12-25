@@ -1,6 +1,5 @@
 //! The names of the workflow's phases and modes, as `.dfw/state.json` and the command line
-//! write them. It uses nothing else, so the binary tests include it too
-//! (`#[path = "../src/workflow/names.rs"] mod names;`).
+//! write them. The binary tests use them too (`dfw::testing::names`).
 
 /// The phases, in workflow order ([`ALL`](phase::ALL)).
 pub mod phase {

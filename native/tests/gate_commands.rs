@@ -11,11 +11,9 @@ use std::path::Path;
 
 use serde_json::{json, Value};
 
-#[path = "support/product.rs"]
-mod product;
+use dfw::testing::test_dir::TestDir;
+use dfw::testing::{host_id, layout, mcp_names, names, wire, word};
 use layout::{project_env, rel};
-use product::test_dir::TestDir;
-use product::{host_id, layout, mcp_names, names, wire, word};
 
 use names::mode;
 use wire::{input, reply, tool};
