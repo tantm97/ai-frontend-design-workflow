@@ -105,10 +105,11 @@ fn init(ctx: &Ctx) -> Result<i32, DfwError> {
             p.state.display()
         )));
     }
-    if root.join(rel::LINK).exists() {
+    // The root can be a git repository above the folder that has the link.
+    if let Some(folder) = ctx.linked() {
         return Err(DfwError::new(format!(
             "{} names the design project of this folder, so no other one starts here. Work there with --root, or delete the file first.",
-            root.join(rel::LINK).display()
+            folder.join(rel::LINK).display()
         )));
     }
     let mode =

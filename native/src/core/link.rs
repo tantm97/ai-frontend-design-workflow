@@ -50,7 +50,8 @@ pub fn target(folder: &Path) -> Result<PathBuf, DfwError> {
             folder.display()
         ))
     };
-    let doc = read_json(&folder.join(rel::LINK), None)?;
+    let doc = read_json(&folder.join(rel::LINK), None)
+        .map_err(|err| refused(&format!("cannot be read ({})", err.message())))?;
     match doc.get(key::SCHEMA).and_then(Value::as_u64) {
         Some(SCHEMA) => {}
         Some(later) if later > SCHEMA => {
@@ -174,6 +175,7 @@ mod tests {
         let web = dir.join(CODE);
         for bad in [
             "{",
+            "\u{feff}{}",
             "[]",
             "{}",
             r#"{"design":"../shop-design"}"#,
@@ -182,7 +184,10 @@ mod tests {
             r#"{"schema":2,"design":"../shop-design"}"#,
         ] {
             put(&web, rel::LINK, bad);
-            assert!(target(&web).is_err(), "{bad}");
+            let refusal = target(&web).unwrap_err().to_string();
+            for part in [rel::LINK, "--root"] {
+                assert!(refusal.contains(part), "{bad}: {refusal}");
+            }
         }
     }
 }

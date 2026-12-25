@@ -85,13 +85,19 @@ impl Ctx {
 
     /// The root of [`Self::design_project`].
     pub fn design_root(&self) -> Result<PathBuf, DfwError> {
+        let Some(folder) = self.linked() else {
+            return Ok(self.root());
+        };
+        let root = link::target(&folder)?;
+        eprintln!("design project: {} (from {})", root.display(), rel::LINK);
+        Ok(root)
+    }
+
+    /// The folder with a link that is nearer than any state.
+    pub fn linked(&self) -> Option<PathBuf> {
         match link::nearest(&search_start(self.given())) {
-            Nearest::Link(folder) => {
-                let root = link::target(&folder)?;
-                eprintln!("design project: {} (from {})", root.display(), rel::LINK);
-                Ok(root)
-            }
-            Nearest::State(_) | Nearest::None => Ok(self.root()),
+            Nearest::Link(folder) => Some(folder),
+            Nearest::State(_) | Nearest::None => None,
         }
     }
 
@@ -101,7 +107,7 @@ impl Ctx {
         if !self.without_state.get() {
             return;
         }
-        let Nearest::Link(folder) = link::nearest(&search_start(self.given())) else {
+        let Some(folder) = self.linked() else {
             return;
         };
         let link = folder.join(rel::LINK);
