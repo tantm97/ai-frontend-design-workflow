@@ -79,13 +79,19 @@ impl Ctx {
     /// [`Self::project`] for a command that only reads the design: from a code repository, the
     /// project its `.dfw/link.json` names, which is said on stderr.
     pub fn design_project(&self) -> Result<Project, DfwError> {
+        let Some(folder) = self.linked() else {
+            return self.project();
+        };
+        let root = link::target(&folder)?;
+        eprintln!("design project: {} (from {})", root.display(), rel::LINK);
+        Project::at(root)
+    }
+
+    /// The folder with a link that is nearer than any state.
+    pub fn linked(&self) -> Option<PathBuf> {
         match link::nearest(&search_start(self.given())) {
-            Nearest::Link(folder) => {
-                let root = link::target(&folder)?;
-                eprintln!("design project: {} (from {})", root.display(), rel::LINK);
-                Project::at(root)
-            }
-            Nearest::State(_) | Nearest::None => self.project(),
+            Nearest::Link(folder) => Some(folder),
+            Nearest::State(_) | Nearest::None => None,
         }
     }
 
@@ -95,7 +101,7 @@ impl Ctx {
         if !self.without_state.get() {
             return;
         }
-        let Nearest::Link(folder) = link::nearest(&search_start(self.given())) else {
+        let Some(folder) = self.linked() else {
             return;
         };
         let link = folder.join(rel::LINK);

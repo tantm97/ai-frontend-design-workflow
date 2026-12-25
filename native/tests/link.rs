@@ -131,6 +131,26 @@ fn every_other_command_stays_and_names_the_project() {
     assert_eq!((files(&top.join(CODE)), files(&design)), before);
 }
 
+/// The root of a new project would be the git repository above the folder with the link.
+#[test]
+fn init_starts_no_second_project_above_a_link() {
+    let (top, _, _) = two_repositories("mono");
+    let mono = top.join("mono");
+    let web = mono.join("web");
+    fs::create_dir_all(mono.join(rel::GIT)).unwrap();
+    link(&web, "../../shop-design");
+    let before = files(&mono);
+    let ran = dfw(&top, &web, &[command::INIT]);
+    assert_eq!(
+        (ran.code, ran.stderr.lines().count()),
+        (1, 1),
+        "{}",
+        ran.stderr
+    );
+    assert!(ran.stderr.contains(file::LINK), "{}", ran.stderr);
+    assert_eq!(files(&mono), before);
+}
+
 /// A link below a project: the nearest decides for the commands that follow it, and the others
 /// look past it.
 #[test]

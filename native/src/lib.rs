@@ -93,7 +93,10 @@ fn dispatch(ctx: &Ctx, name: &str) -> Result<i32, DfwError> {
     match handler {
         Some(handler) => {
             let done = handler(ctx);
-            ctx.say_linked();
+            // `init` refuses beside a link and names it.
+            if name != command::INIT {
+                ctx.say_linked();
+            }
             done
         }
         None => Err(DfwError::new(format!(
