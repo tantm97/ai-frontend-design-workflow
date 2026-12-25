@@ -227,3 +227,99 @@ fn pause_resume_mode_and_reopen_are_recorded() {
     }
     assert_eq!(fs::read(web.join(rel::DECISIONS)).unwrap(), before);
 }
+
+/// The decision and the reason of the hook in a session of this permission mode.
+fn hook_in_mode(homes: &Path, cwd: &Path, shell: &str, mode: &str) -> Option<(String, String)> {
+    let payload = json!({
+        (input::CWD): cwd,
+        (input::PERMISSION_MODE): mode,
+        (input::TOOL_NAME): tool::alias::BASH,
+        (input::TOOL_INPUT): { (input::COMMAND): shell },
+    });
+    let args = [command::HOOK, hook_name::PRE_TOOL_USE];
+    let ran = dfw(homes, cwd, &args, &payload.to_string(), &[]);
+    assert_eq!(ran.code, 0, "{}", ran.stderr);
+    let out: Value = serde_json::from_str(&ran.stdout).ok()?;
+    let out = &out[reply::HOOK_SPECIFIC_OUTPUT];
+    let text = |key: &str| out[key].as_str().unwrap().to_string();
+    Some((
+        text(reply::PERMISSION_DECISION),
+        text(reply::PERMISSION_DECISION_REASON),
+    ))
+}
+
+/// The modes of Claude Code this looks at: one that shows a question and one that does not.
+const MODES: [&str; 2] = [r#"default"#, r#"bypassPermissions"#];
+
+/// A project whose state is there and cannot be read must not carry an approval past the user:
+/// not in front of another project in the same call, nor when the call mends it first.
+#[test]
+fn a_gate_command_in_a_broken_project_is_refused() {
+    let (top, web) = workspace(r#"broken"#);
+    let bad = top.join(r#"bad"#);
+    fs::create_dir_all(bad.join(rel::DFW)).unwrap();
+    let approve = r#"dfw approve G2 --note x"#;
+    for state in ["{", r#"{"schema":99,"mode":"design"}"#] {
+        fs::write(bad.join(rel::STATE), state).unwrap();
+        let root = bad.to_string_lossy().replace('\\', "/");
+        for mode in MODES {
+            for shell in [
+                format!("{approve} --root '{root}'; {approve}"),
+                format!("{approve}; {approve} --root '{root}'"),
+            ] {
+                let (decision, reason) = hook_in_mode(&top, &web, &shell, mode).expect(&shell);
+                assert_eq!(decision, reply::DENY, "{shell}");
+                assert!(reason.contains(r#"one per call"#), "{shell}: {reason}");
+            }
+            // The write gate still knows the files of a later dfw, so it refuses the first one there.
+            let mended = format!("git checkout -- {} && {approve}", rel::STATE);
+            for (shell, says) in [
+                (
+                    mended.as_str(),
+                    if state == "{" {
+                        r#"Mend that first"#
+                    } else {
+                        rel::STATE
+                    },
+                ),
+                (approve, r#"Mend that first"#),
+            ] {
+                let (decision, reason) = hook_in_mode(&top, &bad, shell, mode).expect(shell);
+                assert_eq!(decision, reply::DENY, "{shell}");
+                assert!(reason.contains(says), "{shell} ({says}): {reason}");
+            }
+        }
+    }
+}
+
+/// A folder without a workflow is left alone, unless another command of the same call can bring one.
+#[test]
+fn a_workflow_the_same_call_can_bring_does_not_skip_the_question() {
+    let (top, _) = workspace(r#"brought"#);
+    let plain = top.join(r#"plain"#);
+    fs::create_dir_all(&plain).unwrap();
+    let approve = r#"dfw approve G2 --note x"#;
+    for mode in MODES {
+        for before in [
+            r#"git checkout -- .dfw/state.json &&"#,
+            r#"git stash pop;"#,
+            r#"cp -R ../web/.dfw . &&"#,
+            r#"git clone ../web here && cd here &&"#,
+            r#"dfw status --json > .dfw/state.json;"#,
+            r#"$MAKE;"#,
+            r#"X=init; dfw $X --mode design;"#,
+        ] {
+            let shell = format!("{before} {approve}");
+            let (decision, reason) = hook_in_mode(&top, &plain, &shell, mode).expect(&shell);
+            assert_eq!(decision, reply::DENY, "{shell}");
+            assert!(reason.contains(r#"a call of its own"#), "{shell}: {reason}");
+        }
+        for shell in [
+            approve.to_string(),
+            format!("cd . && {approve} 2>/dev/null"),
+            format!("dfw status; {approve}"),
+        ] {
+            assert_eq!(hook_in_mode(&top, &plain, &shell, mode), None, "{shell}");
+        }
+    }
+}

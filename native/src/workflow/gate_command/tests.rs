@@ -52,7 +52,7 @@ fn asked(cwd: &Path, command: &str) -> Answer {
 }
 
 fn in_session(session: &Session, command: &str) -> Answer {
-    answer(&read(command, HOME).calls, session).unwrap()
+    answer(&read(command, HOME).calls, session)
 }
 
 fn ask_reason(answer: Answer) -> String {
@@ -553,16 +553,20 @@ fn a_gate_command_in_a_part_that_is_not_read_is_denied() {
     ask_reason(asked(&web, &format!("{commit} && dfw pause")));
 }
 
+/// Every folder a `cd` may lead to counts: a broken project among them is named.
 #[test]
-fn a_state_that_cannot_be_read_is_an_error() {
+fn a_state_that_cannot_be_read_is_a_refusal() {
     let dir = test_dir("gate-ask-broken");
-    let root = project(&dir);
-    fs::write(crate::core::paths::project_paths(&root).state, r#"{ nope"#).unwrap();
-    let session = Session {
-        cwd: &root,
-        project_dir: None,
-        prompts: true,
-        windows: false,
-    };
-    assert!(answer(&read(r#"dfw pause"#, HOME).calls, &session).is_err());
+    let (good, bad) = (project(&dir.join("good")), project(&dir.join("bad")));
+    fs::write(crate::core::paths::project_paths(&bad).state, r#"{ nope"#).unwrap();
+    for (cwd, command) in [
+        (&bad, r#"dfw pause"#),
+        (&good, r#"cd ../bad; dfw pause"#),
+        (&good, r#"dfw pause --root ../bad"#),
+    ] {
+        let reason = deny_reason(asked(cwd, command));
+        assert!(reason.contains(r#"cannot read the state"#), "{reason}");
+        assert!(reason.contains(&bad.display().to_string()), "{reason}");
+    }
+    assert_eq!(asked(&bad, r#"dfw status"#), Answer::Nothing);
 }

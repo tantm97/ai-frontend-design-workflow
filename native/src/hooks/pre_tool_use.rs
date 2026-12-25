@@ -231,12 +231,10 @@ fn shell_gate(input: &HookInput, host: &Host) -> Result<Option<HookResult>, DfwE
     }
     // A written path that could not be checked must not keep the user from being asked.
     let session = Session::new(&cwd, prompts(input, host));
-    let nothing = |err: Option<DfwError>| err.map_or(Ok(None), Err);
     match gate_command::answer(&reading.calls, &session) {
-        Ok(Answer::Ask(reason)) => Ok(Some(HookResult::Ask(reason))),
-        Ok(Answer::Deny(reason)) => Ok(Some(HookResult::Deny(reason))),
-        Ok(Answer::Nothing) => nothing(trouble),
-        Err(err) => nothing(trouble.or(Some(err))),
+        Answer::Ask(reason) => Ok(Some(HookResult::Ask(reason))),
+        Answer::Deny(reason) => Ok(Some(HookResult::Deny(reason))),
+        Answer::Nothing => trouble.map_or(Ok(None), Err),
     }
 }
 
