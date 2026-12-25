@@ -506,7 +506,7 @@ fn approve_g2(root: &Path, a: &Args, state: &mut Value, note: Value) -> Result<i
     }
     let report = format_report(&results, 30);
     if report.errors > 0 && !a.truthy(Override::Findings.flag()) {
-        return Err(DfwError::new(format!("G2 blocked: {} MUST finding(s) in the design.\n{}\nFix them, or if the user explicitly accepts them, re-run with --accept-findings (it is recorded).", report.errors, report.text)));
+        return Err(DfwError::new(format!("G2 blocked: {} MUST finding(s) in the design.\n{}\nFix them, or if the user explicitly accepts them, re-run with --accept-findings (it is recorded).{}", report.errors, report.text, unchosen.after_a_stop())));
     }
     // A configured check that did not run is not a pass: freezing without it is the user's call.
     let not_verified: Vec<&str> = report

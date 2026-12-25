@@ -1,6 +1,11 @@
 //! The design files the user did not choose: the other variants of a screen whose approved variant is
 //! named, and the direction explorations. `dfw approve G2` lists them; with `--prune` it deletes
-//! them before it locks the design, when the last commit holds every one of them.
+//! them before it locks the design, when the last commit holds every one of them, and the manifest.
+//!
+//! What is deleted is decided twice: before the checks, and again under the lock of the approval,
+//! because the checks take a while and the user may save a file meanwhile. A file goes only when
+//! nothing that stays names it; the text of every kept file is searched for its name, so a file is
+//! rather kept than missed.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -12,9 +17,10 @@ use crate::core::error::DfwError;
 use crate::core::git::Git;
 use crate::core::js;
 use crate::core::level::{finding, result as check};
-use crate::core::paths::{project_paths, rel, resolve_inside};
-use crate::core::util::{read_json, write_json_inside};
+use crate::core::paths::{canonicalize, project_paths, rel, resolve_inside, to_posix};
+use crate::core::util::{design_files, read_json, write_json_inside};
 use crate::design::compose::load_components;
+use crate::design::html::decode_entities;
 use crate::design::links::{links_of, Target};
 use crate::design::manifest::{items, key, Manifest};
 use crate::review::comments::all_comments;
@@ -24,14 +30,16 @@ use crate::workflow::committed::{commit_command, listed, not_in_last_commit};
 /// The end of the name of a screen file, in small letters.
 const PAGE: &str = ".html";
 
+/// The folder of the files that can be deleted, relative to `design/`.
+const SCREENS: &str = "screens/";
+
 /// A variant of the manifest whose file is there.
 struct Entry {
-    /// Its place in the lists of the manifest.
-    screen: usize,
-    variant: usize,
     screen_id: String,
     id: String,
-    /// Relative to `design/`.
+    /// Its file as the manifest writes it.
+    written: String,
+    /// The file on disk, relative to `design/`: two entries can write it in two ways.
     file: String,
     chosen: bool,
 }
@@ -39,10 +47,14 @@ struct Entry {
 /// What the approval leaves out, or would leave out.
 #[derive(Default)]
 pub struct NotChosen {
-    /// Relative to `design/`, each once.
+    /// Relative to `design/`, as they are on disk, each once.
     files: Vec<String>,
-    /// The entries of these files: the index of the screen and of its variant.
-    entries: BTreeSet<(usize, usize)>,
+    /// The same files as the manifest writes them.
+    written: BTreeSet<String>,
+    /// Files that were not chosen and are not there, relative to the project.
+    gone: Vec<String>,
+    /// The manifest this was read from.
+    manifest: Value,
     /// A line per file that stays although it was not chosen.
     stay: Vec<String>,
     /// The screens with several variants of which none is marked as approved.
@@ -54,7 +66,7 @@ pub fn not_chosen(root: &Path) -> Result<NotChosen, DfwError> {
     let p = project_paths(root);
     let manifest = read_json(&p.manifest, Some(Value::Null))?;
     let mut found = NotChosen::default();
-    let mut entries = entries(&p.design, &manifest, &mut found.open);
+    let mut entries = entries(&p.design, &manifest, &mut found);
     let kept = Kept::read(root, &manifest, &entries)?;
     // A file that stays can link to another one, so until nothing changes.
     while let Some((i, why)) = entries
@@ -70,18 +82,20 @@ pub fn not_chosen(root: &Path) -> Result<NotChosen, DfwError> {
         }
     }
     for e in entries.into_iter().filter(|e| !e.chosen) {
-        found.entries.insert((e.screen, e.variant));
+        found.written.insert(e.written);
         if !found.files.contains(&e.file) {
             found.files.push(e.file);
         }
     }
+    found.manifest = manifest;
     Ok(found)
 }
 
-/// Every entry of the manifest with a file; `open` gets the screens where nothing is decided.
-fn entries(design: &Path, manifest: &Value, open: &mut Vec<String>) -> Vec<Entry> {
+/// Every entry of the manifest with a file; `found` gets the screens where nothing is decided, and
+/// the files that are gone.
+fn entries(design: &Path, manifest: &Value, found: &mut NotChosen) -> Vec<Entry> {
     let mut out = Vec::new();
-    for (i, screen) in Manifest(manifest).screens().enumerate() {
+    for screen in Manifest(manifest).screens() {
         let id = |v: &Value| js::to_string(v.get(key::ID));
         let approved = screen.value().get(key::APPROVED_VARIANT);
         let marked = screen
@@ -89,41 +103,170 @@ fn entries(design: &Path, manifest: &Value, open: &mut Vec<String>) -> Vec<Entry
             .any(|v| approved.is_some() && v.value().get(key::ID) == approved);
         let archived = js::truthy(screen.value().get(key::ARCHIVED));
         if !archived && !screen.is_private() && !marked && screen.variants().count() > 1 {
-            open.push(screen.id_text());
+            found.open.push(screen.id_text());
         }
-        for (j, variant) in screen.variants().enumerate() {
-            let Some(file) = variant.file().filter(|f| is_page(design, f)) else {
+        for variant in screen.variants() {
+            let Some(written) = variant.file() else {
                 continue;
             };
             let loses = match screen.is_private() {
                 true => true,
                 false => marked && variant.value().get(key::ID) != approved,
             };
+            let chosen = archived || !loses;
+            let Some(file) = page(design, written) else {
+                if !chosen && resolve_inside(design, written).is_ok_and(|path| !path.exists()) {
+                    found.gone.push(rel::design(written));
+                }
+                continue;
+            };
             out.push(Entry {
-                screen: i,
-                variant: j,
                 screen_id: screen.id_text(),
                 id: id(variant.value()),
-                file: file.to_string(),
-                chosen: archived || !loses,
+                written: written.to_string(),
+                file,
+                chosen,
             });
         }
     }
     out
 }
 
-/// Whether the manifest, which is the user's file, names a page of the design that is there.
-fn is_page(design: &Path, file: &str) -> bool {
+/// The page of the design the manifest, which is the user's file, names, as it is on disk: the
+/// manifest can write it as `./a.html`, or in another letter case.
+fn page(design: &Path, file: &str) -> Option<String> {
+    let path = resolve_inside(design, file).ok()?;
     let page = file.to_lowercase().ends_with(PAGE);
-    page && resolve_inside(design, file)
-        .and_then(|path| Ok(fs::symlink_metadata(path)?.is_file()))
-        .unwrap_or(false)
+    if !page || !fs::symlink_metadata(&path).is_ok_and(|m| m.is_file()) {
+        return None;
+    }
+    let real = canonicalize(&path).ok()?;
+    let inside = real.strip_prefix(canonicalize(design).ok()?).ok()?;
+    Some(to_posix(&inside.to_string_lossy()))
+}
+
+/// The text of a file of the design, or of a document, in which the names of others are looked for.
+struct Text {
+    /// Relative to the project.
+    place: String,
+    /// In small letters, with entities and percent signs decoded: a link can be written so.
+    text: String,
+    /// The folder a bare name is relative to, for a page of a screen; elsewhere it is not known.
+    folder: Option<String>,
+}
+
+impl Text {
+    fn new(place: String, bytes: &[u8]) -> Self {
+        let folder = place
+            .strip_prefix(&rel::design(SCREENS))
+            .filter(|_| place.to_lowercase().ends_with(PAGE))
+            .and_then(|below| {
+                Some(
+                    format!("{SCREENS}{below}")
+                        .rsplit_once('/')?
+                        .0
+                        .to_lowercase(),
+                )
+            });
+        let text = decode_entities(&String::from_utf8_lossy(bytes));
+        Text {
+            place,
+            text: percent_decoded(&text).to_lowercase(),
+            folder,
+        }
+    }
+
+    /// Whether it may name `file` of the design: with its folder, or alone where that can mean it.
+    fn names(&self, file: &str) -> bool {
+        const ENDS: &[char] = &[
+            '"', '\'', '`', '(', ')', '<', '>', '=', ',', ';', '|', '{', '}', '[', ']',
+        ];
+        let file = file.to_lowercase();
+        let (folder, name) = file.rsplit_once('/').unwrap_or(("", &file));
+        self.text.match_indices(name).any(|(at, _)| {
+            let before = &self.text[..at];
+            let start = before.rfind(|c: char| c.is_whitespace() || ENDS.contains(&c));
+            let path = &before[start.map_or(0, |i| i + 1)..];
+            let path = path.replace('\\', "/");
+            let Some((path, "")) = path
+                .rsplit_once('/')
+                .or(path.is_empty().then_some(("", "")))
+            else {
+                // The end of a longer name.
+                return false;
+            };
+            let named: Vec<&str> = path
+                .split('/')
+                .filter(|part| !["", ".", ".."].contains(part))
+                .collect();
+            if !named.is_empty() {
+                let named = named.join("/");
+                return format!("/{}/{folder}", rel::DESIGN).ends_with(&format!("/{named}"));
+            }
+            match &self.folder {
+                Some(own) if !self.text.contains("<base") => {
+                    let up = path.split('/').filter(|part| *part == "..").count();
+                    let parts: Vec<&str> = own.split('/').collect();
+                    parts[..parts.len().saturating_sub(up)].join("/") == folder
+                }
+                _ => true,
+            }
+        })
+    }
+
+    /// Whether it may go to the screen `e` as `data-dfw-goto` and the flows write it.
+    fn goes_to(&self, e: &Entry) -> bool {
+        let part = |c: char| c.is_alphanumeric() || "-_/.".contains(c);
+        let whole = |needle: &str| {
+            self.text.match_indices(needle).any(|(at, _)| {
+                let after = &self.text[at + needle.len()..];
+                !self.text[..at].ends_with(part) && !after.starts_with(part)
+            })
+        };
+        let screen = e.screen_id.to_lowercase();
+        let quotes = ["\"", "'", ""];
+        whole(&format!("{screen}/{}", e.id.to_lowercase()))
+            || (e.is_exploration() && quotes.iter().any(|q| whole(&format!("goto={q}{screen}"))))
+    }
+}
+
+/// `text` with `%62` as `b`; what is no such pair stays.
+fn percent_decoded(text: &str) -> String {
+    let mut bytes = Vec::with_capacity(text.len());
+    let mut rest = text.as_bytes();
+    while let [first, after @ ..] = rest {
+        let pair = after.get(..2).filter(|_| *first == b'%');
+        let code = pair
+            .and_then(|pair| std::str::from_utf8(pair).ok())
+            .and_then(|pair| u8::from_str_radix(pair, 16).ok());
+        bytes.push(code.unwrap_or(*first));
+        rest = if code.is_some() { &after[2..] } else { after };
+    }
+    String::from_utf8_lossy(&bytes).into_owned()
+}
+
+/// What the manifest says beside the lists of its files, for [`Text`].
+fn rest_of(manifest: &Value) -> Value {
+    let mut rest = manifest.clone();
+    if let Value::Object(all) = &mut rest {
+        all.remove(key::PAGES);
+    }
+    if let Some(Value::Array(screens)) = rest.get_mut(key::SCREENS) {
+        for screen in screens.iter_mut().filter_map(Value::as_object_mut) {
+            for own in [key::ID, key::VARIANTS, key::APPROVED_VARIANT] {
+                screen.remove(own);
+            }
+        }
+    }
+    rest
 }
 
 /// What can keep a file that was not chosen.
 struct Kept {
     /// The links of each file, by its path relative to `design/`.
     links: BTreeMap<String, Vec<Target>>,
+    /// Every text of the design, the two documents and the rest of the manifest.
+    texts: Vec<Text>,
     comments: Vec<Value>,
     /// The screens the flows of the manifest name.
     flows: BTreeSet<String>,
@@ -133,16 +276,34 @@ impl Kept {
     fn read(root: &Path, manifest: &Value, entries: &[Entry]) -> Result<Kept, DfwError> {
         let mut kept = Kept {
             links: BTreeMap::new(),
+            texts: Vec::new(),
             comments: Vec::new(),
             flows: BTreeSet::new(),
         };
         if entries.iter().all(|e| e.chosen) {
             return Ok(kept);
         }
+        let p = project_paths(root);
+        let design = design_files(&p.design)?;
+        let docs = [rel::PRODUCT_DOC, rel::DESIGN_DOC].map(str::to_string);
+        for place in design.iter().map(|f| rel::design(f)).chain(docs) {
+            let path = root.join(&place);
+            if place == rel::MANIFEST || !path.is_file() {
+                continue;
+            }
+            let bytes = fs::read(path)?;
+            // A picture or a font names nothing.
+            if !bytes.contains(&0) {
+                kept.texts.push(Text::new(place, &bytes));
+            }
+        }
+        let rest = rest_of(manifest).to_string();
+        kept.texts
+            .push(Text::new(rel::MANIFEST.into(), rest.as_bytes()));
         let lib = load_components(root)?;
         for e in entries {
             if !kept.links.contains_key(&e.file) {
-                let text = js::read_text(&project_paths(root).design.join(&e.file))?;
+                let text = js::read_text(&p.design.join(&e.file))?;
                 let links = links_of(root, &lib, &e.file, &text)?;
                 let targets = links.into_iter().map(|link| link.target).collect();
                 kept.links.insert(e.file.clone(), targets);
@@ -163,11 +324,16 @@ impl Kept {
         if chosen.clone().any(|other| other.file == e.file) {
             return Some("a variant that stays has the same file".into());
         }
+        if !e.file.starts_with(SCREENS) {
+            return Some(format!("it is not in {}", rel::design(SCREENS)));
+        }
         let place = rel::design(&e.file);
         let is =
             |c: &Value, key: &str, value: &str| c.get(key).and_then(Value::as_str) == Some(value);
+        let written = rel::design(&e.written);
         let on_it = |c: &Value| {
-            is(c, comment::FILE, &place)
+            let file = c.get(comment::FILE).and_then(Value::as_str);
+            file.is_some_and(|f| f.eq_ignore_ascii_case(&place) || f == written)
                 || (is(c, comment::SCREEN, &e.screen_id) && is(c, comment::VARIANT, &e.id))
         };
         if let Some(c) = self.comments.iter().find(|c| on_it(c)) {
@@ -177,8 +343,21 @@ impl Kept {
         if e.is_exploration() && self.flows.contains(&e.screen_id) {
             return Some(format!("a flow in {} names its screen", rel::MANIFEST));
         }
-        let from = chosen.find(|other| self.links[&other.file].iter().any(|t| e.is_target(t)))?;
-        Some(format!("{} links to it", rel::design(&from.file)))
+        if let Some(from) =
+            chosen.find(|other| self.links[&other.file].iter().any(|t| e.is_target(t)))
+        {
+            return Some(format!("{} links to it", rel::design(&from.file)));
+        }
+        let leaves = |text: &Text| {
+            let mut out = entries.iter().filter(|other| !other.chosen);
+            out.any(|other| rel::design(&other.file) == text.place)
+        };
+        let named = |text: &&Text| {
+            let prose = text.place.ends_with(".md");
+            text.names(&e.file) || (!prose && text.goes_to(e))
+        };
+        let from = self.texts.iter().filter(|t| !leaves(t)).find(named)?;
+        Some(format!("{} may link to it", from.place))
     }
 }
 
@@ -189,7 +368,7 @@ impl Entry {
 
     fn is_target(&self, target: &Target) -> bool {
         match target {
-            Target::Href { file, .. } => *file == self.file,
+            Target::Href { file, .. } => file.eq_ignore_ascii_case(&self.file),
             Target::Goto { screen, written } => {
                 let variant = written.split('/').nth(1);
                 // A link to the screen alone goes to the variant that is left.
@@ -203,7 +382,21 @@ impl Entry {
 impl NotChosen {
     /// Refuse to delete what the last commit does not hold as it is on disk.
     pub fn require_committed(&self, root: &Path) -> Result<(), DfwError> {
-        let missing = not_in_last_commit(root, &self.places())?;
+        if !self.gone.is_empty() {
+            return Err(DfwError::new(format!(
+                "Nothing was deleted or approved: these files are in {} and not on disk:\n{}\n{}",
+                rel::MANIFEST,
+                listed(&self.gone),
+                self.get_back()
+            )));
+        }
+        if self.files.is_empty() {
+            return Ok(());
+        }
+        // Entries of the manifest go, too.
+        let mut places = self.places();
+        places.push(rel::MANIFEST.to_string());
+        let missing = not_in_last_commit(root, &places)?;
         if missing.is_empty() {
             return Ok(());
         }
@@ -221,7 +414,8 @@ impl NotChosen {
 
     /// Take the findings of these files out of the results of the checks.
     pub fn leave_out(&self, results: &mut [Value]) {
-        let places = self.places();
+        let mut places = self.places();
+        places.extend(self.written.iter().map(|f| rel::design(f)));
         for result in results {
             if let Some(Value::Array(findings)) = result.get_mut(check::FINDINGS) {
                 findings.retain(|f| {
@@ -232,40 +426,81 @@ impl NotChosen {
         }
     }
 
+    /// What a blocked approval adds when files that were not chosen are gone.
+    pub fn after_a_stop(&self) -> String {
+        match self.gone.is_empty() {
+            true => String::new(),
+            false => format!("\n{}", self.get_back()),
+        }
+    }
+
+    fn get_back(&self) -> String {
+        format!("A run with --prune that was stopped half way leaves this. If the last commit has the files, \"git checkout -- {}\" brings them back; else take their entries out of {}.", self.gone.join(" "), rel::MANIFEST)
+    }
+
     /// Delete the files and their entries in the manifest, and a screen that has none left. Gives
-    /// the paths, relative to `design/`.
+    /// the paths, relative to `design/`. Everything is looked at again first, with the lock of the
+    /// approval held: the design may have changed since `self` was read.
     pub fn delete(&self, root: &Path) -> Result<Vec<String>, DfwError> {
+        let now = not_chosen(root)?;
+        if now.manifest != self.manifest || now.files != self.files {
+            let changed = match now.manifest == self.manifest {
+                true => "other files may link to the ones that were not chosen",
+                false => "it is not the one that was checked",
+            };
+            return Err(DfwError::new(format!(
+                "Nothing was deleted or approved: the design changed while the approval ran ({}: {changed}). Run the command again.",
+                rel::MANIFEST
+            )));
+        }
+        now.require_committed(root)?;
+        now.delete_all(root)
+    }
+
+    fn delete_all(mut self, root: &Path) -> Result<Vec<String>, DfwError> {
         if self.files.is_empty() {
             return Ok(Vec::new());
         }
         let p = project_paths(root);
-        let mut manifest = read_json(&p.manifest, Some(Value::Null))?;
-        for file in &self.files {
+        for (at, file) in self.files.iter().enumerate() {
             let path = resolve_inside(&p.design, file)?;
-            fs::remove_file(&path)?;
+            fs::remove_file(&path).map_err(|err| {
+                let back = match self.places()[..at].join(" ") {
+                    gone if gone.is_empty() => String::new(),
+                    gone => {
+                        format!(" Deleted before it: \"git checkout -- {gone}\" brings that back.")
+                    }
+                };
+                DfwError::new(format!(
+                    "{} cannot be deleted ({err}), so the design was not approved.{back}",
+                    rel::design(file)
+                ))
+            })?;
             // The folder of the screen, when it has nothing else.
             if let Some(dir) = path.parent().filter(|dir| *dir != p.design) {
                 let _ = fs::remove_dir(dir);
             }
         }
+        let mut manifest = std::mem::take(&mut self.manifest);
         self.drop_entries(&mut manifest);
         write_json_inside(root, &p.manifest, &manifest)?;
-        Ok(self.files.clone())
+        Ok(self.files)
     }
 
     fn drop_entries(&self, manifest: &mut Value) {
         let mut gone = Vec::new();
         if let Some(Value::Array(screens)) = manifest.get_mut(key::SCREENS) {
-            let mut index = 0..;
             screens.retain_mut(|screen| {
-                let i = index.next().unwrap_or_default();
                 let id = screen.get(key::ID).cloned();
                 let Some(Value::Array(variants)) = screen.get_mut(key::VARIANTS) else {
                     return true;
                 };
                 let before = variants.len();
-                let mut at = 0..;
-                variants.retain(|_| !self.entries.contains(&(i, at.next().unwrap_or_default())));
+                // No entry that stays has one of these files.
+                variants.retain(|v| {
+                    let file = v.get(key::FILE).and_then(Value::as_str);
+                    !file.is_some_and(|f| self.written.contains(f))
+                });
                 let stays = before == variants.len() || !variants.is_empty();
                 if !stays {
                     gone.extend(id);
@@ -369,7 +604,8 @@ mod tests {
         assert_eq!(found.files, [OTHER, THIRD, TRIAL]);
         assert!(found.stay.is_empty() && found.open.is_empty());
 
-        assert_eq!(found.delete(&root).unwrap(), found.files);
+        let files = found.files.clone();
+        assert_eq!(found.delete_all(&root).unwrap(), files);
         let p = project_paths(&root);
         let m = read_json(&p.manifest, Some(Value::Null)).unwrap();
         assert_eq!(m[key::SCREENS].as_array().unwrap().len(), 2);
@@ -437,7 +673,8 @@ mod tests {
         let found = not_chosen(&root).unwrap();
         assert!(found.files.is_empty(), "{:?}", found.files);
         assert_eq!(found.stay.len(), 1);
-        assert_eq!(found.delete(&root).unwrap(), found.files);
+        let files = found.files.clone();
+        assert_eq!(found.delete_all(&root).unwrap(), files);
         assert!(tokens.exists() && root.join(OUT).exists());
     }
 

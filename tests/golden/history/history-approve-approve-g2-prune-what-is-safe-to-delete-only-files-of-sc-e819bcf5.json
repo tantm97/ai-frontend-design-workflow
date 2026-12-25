@@ -1,0 +1,4 @@
+{
+  "test": "history: approve > approve G2 --prune: what is safe to delete > only files of screens are deleted: not a component master",
+  "results": []
+}

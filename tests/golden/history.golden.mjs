@@ -3,8 +3,9 @@
 // Run: node --test tests/golden/history.golden.mjs
 import { describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import {
   run,
@@ -214,6 +215,47 @@ describe('history: reopen', { skip: skipReason() }, () => {
       commitAll(root);
     };
     refused(forged, { says: [/No commit holds design v1/, /design\/screens\/items\/a\.html/], flag: true, why: 'in-no-commit' });
+  });
+
+  test('held: the filter rule of the approved files is gone', () => {
+    const ruled = (root) => {
+      write(root, '.gitattributes', '*.html filter=up\n');
+      git(root, 'init', '-q', '-b', 'main');
+      git(root, 'config', 'filter.up.clean', "tr 'a-z' 'A-Z'");
+      git(root, 'config', 'filter.up.smudge', "tr 'A-Z' 'a-z'");
+      lockDesign(root, 'v1', (files) =>
+        files.map((f) => ({
+          ...f,
+          blob: git(root, 'hash-object', f.path.startsWith('docs/') ? f.path.slice(5) : `design/${f.path}`).trim(),
+        })),
+      );
+      commitAll(root);
+      fs.rmSync(path.join(root, '.gitattributes'));
+      commitAll(root);
+    };
+    if (process.platform !== 'win32') held(ruled);
+  });
+
+  test('the history of the whole repository is not searched for a version whose files are here', () => {
+    const trace = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'dfw-golden-trace-')), 'git.log');
+    const asked = (args, opts) => {
+      fs.rmSync(trace, { force: true });
+      const r = runWith(nativeBinary(), [], args, { env: { GIT_TRACE: trace }, ...opts });
+      return { r, log: fs.readFileSync(trace, 'utf8') };
+    };
+    const whole = /\*\*\//;
+    try {
+      const gates = { ...MINIMAL_STATE.gates, G1: GATE, DS: GATE };
+      const approve = ['approve', 'G2', '--note', 'ok', '--accept-findings', '--accept-unverified'];
+      const first = asked(approve, { state: { ...MINIMAL_STATE, phase: 'concepts', gates }, setup: commitAll });
+      assert.equal(first.r.code, 0, first.r.stderr);
+      assert.doesNotMatch(first.log, whole);
+      const again = asked(REOPEN, { state, setup: (root) => (commitAll(root), lockDesign(root, 'v1')) });
+      assert.match(again.r.stderr, /is not committed.*git add design/s);
+      assert.doesNotMatch(again.log, whole);
+    } finally {
+      fs.rmSync(path.dirname(trace), { recursive: true, force: true });
+    }
   });
 
   test('refused: not committed, only staged, ignored', () => {
@@ -569,6 +611,170 @@ describe('history: approve', { skip: skipReason() }, () => {
       assert.equal(next.code, 0, next.stderr);
       assert.deepEqual(lockOf(next).changes.removed.length, 3);
       assert.equal(next.files['design/CHANGELOG.md'].split('screens/items/b.html').length, 2);
+    });
+  });
+
+  describe('approve G2 --prune: what is safe to delete', () => {
+    const page = (screen, name) => `design/screens/${screen}/${name}.html`;
+    const [B, C, TRIAL] = [page('orders', 'b'), page('orders', 'c'), page('_dir', 'a')];
+    const variant = (screen, id) => ({ id, label: id, file: `screens/${screen}/${id}.html` });
+    /** `home`, `orders` with a chosen `a` and two others, `_dir`; `change` gets the manifest and the project before the commit. */
+    const design =
+      (change = () => {}) =>
+      (root) => {
+        const m = JSON.parse(read(root, 'design/design.json'));
+        m.screens = [
+          { id: 'home', title: 'Home', page: m.screens[0].page, variants: [variant('home', 'a')] },
+          {
+            id: 'orders',
+            title: 'Orders',
+            page: m.screens[0].page,
+            approvedVariant: 'a',
+            variants: ['a', 'b', 'c'].map((id) => variant('orders', id)),
+          },
+          { id: '_dir', title: 'Dir', variants: [variant('_dir', 'a')] },
+        ];
+        fs.rmSync(path.join(root, 'design/screens'), { recursive: true });
+        for (const s of m.screens) for (const v of s.variants) write(root, `design/${v.file}`, `<p>${s.id} ${v.id}</p>\n`);
+        change(m, root);
+        write(root, 'design/design.json', JSON.stringify(m, null, 2));
+        commitAll(root);
+      };
+    /** The run on a project that is looked at afterwards: its result, and which files are left. */
+    const prune = (setup, flags = []) => {
+      let at;
+      const kept = (r) => new Set(r.files['design/approval.lock.json'] ? lockOf(r).files.map((f) => `design/${f.path}`) : []);
+      const r = runWith(nativeBinary(), [], [...APPROVE, '--prune', ...flags], {
+        state: draft,
+        setup: (root) => ((at = root), setup(root)),
+      });
+      return { ...r, at, kept: kept(r) };
+    };
+    const untouched = (r, says) => {
+      assert.equal(r.code, 1, r.stdout);
+      assert.match(r.stderr, /Nothing was deleted or approved/);
+      assert.match(r.stderr, says);
+      assert.ok(!(LOCK in r.files), 'not approved');
+    };
+
+    /** Another dfw approves for some seconds, and `change` happens in that time, after the checks. */
+    const meanwhile = (change) => (root) => {
+      const lock = path.join(root, '.dfw/cache/approval.lock');
+      fs.mkdirSync(lock, { recursive: true });
+      const code = `const fs = require('fs'); const [root, lock] = process.argv.slice(1);
+        fs.writeFileSync(lock + '/owner', 'other\\n' + process.pid + '\\n');
+        setTimeout(() => { process.chdir(root); (${change})(fs); fs.rmSync(lock, { recursive: true }); }, 4000);`;
+      spawn(process.execPath, ['-e', code, root, lock], { detached: true, stdio: 'ignore' }).unref();
+      while (!fs.existsSync(path.join(lock, 'owner'))) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+    };
+
+    test('work saved in a file while the approval runs is not deleted', () => {
+      const saved = "(fs) => fs.writeFileSync('design/screens/orders/b.html', 'an hour of work')";
+      const r = prune((root) => (design()(root), meanwhile(saved)(root)));
+      untouched(r, /design\/screens\/orders\/b\.html/);
+      assert.ok(!Object.keys(r.files).some((f) => f === C || f === TRIAL), 'nothing else went either');
+    });
+
+    test('a screen that came into the manifest while the approval runs', () => {
+      const added = `(fs) => {
+        const m = JSON.parse(fs.readFileSync('design/design.json', 'utf8'));
+        m.screens.unshift({ id: 'new', title: 'New', variants: [] });
+        fs.writeFileSync('design/design.json', JSON.stringify(m, null, 2));
+      }`;
+      const r = prune((root) => (design()(root), meanwhile(added)(root)));
+      untouched(r, /design\/design\.json/);
+      const m = JSON.parse(r.files['design/design.json']);
+      assert.deepEqual(
+        m.screens.map((s) => [s.id, s.variants.length]),
+        [
+          ['new', 0],
+          ['home', 1],
+          ['orders', 3],
+          ['_dir', 1],
+        ],
+      );
+    });
+
+    test('the chosen file under another spelling stays', () => {
+      const spellings = ['./screens/orders/a.html', 'screens//orders/a.html', 'screens/home/../orders/a.html'];
+      if (process.platform !== 'linux') spellings.push('screens/orders/A.html', 'screens/Orders/a.html');
+      for (const file of spellings) {
+        const r = prune(design((m) => (m.screens[1].variants[1].file = file)));
+        assert.equal(r.code, 0, `${file}: ${r.stderr}`);
+        assert.ok(r.kept.has(page('orders', 'a')), file);
+        // A path with `..` is no file of the design at all.
+        if (!file.includes('..')) assert.match(r.stdout, /orders\/a\.html stays: a variant that stays has the same file/);
+      }
+    });
+
+    test('a file that a kept file of the design may need stays, and the output says so', () => {
+      const says = (r, from) => {
+        assert.equal(r.code, 0, `${from}: ${r.stderr}`);
+        assert.ok(r.kept.has(B), from);
+        assert.match(r.stdout, new RegExp(`^design/screens/orders/b\\.html stays: ${from.replace(/[.]/g, '\\.')} `, 'm'));
+        assert.ok(!r.kept.has(C), 'what nothing names goes');
+      };
+      const home = (text) => design((_, root) => write(root, page('home', 'a'), text));
+      for (const text of [
+        '<iframe src="../orders/b.html"></iframe>',
+        '<object data="../orders/b.html"></object>',
+        '<a href="../orders/B.html">x</a>',
+        '<a href="../orders/%62.html">x</a>',
+        '<script>open("{{base}}screens/orders/b.html")</script>',
+      ])
+        says(prune(home(text), ['--accept-findings']), page('home', 'a'));
+      for (const [file, text] of [
+        ['design/screens/overview.html', '<a href="orders/b.html">x</a>'],
+        ['design/screens/overview.html', '<a data-dfw-goto="orders/b">x</a>'],
+        ['design/screens/orders/note.html', '<iframe src="b.html"></iframe>'],
+        ['design/flow.js', 'const next = "b.html";'],
+        ['PRODUCT.md', 'See design/screens/orders/b.html.'],
+      ])
+        says(
+          prune(
+            design((_, root) => write(root, file, text)),
+            ['--accept-findings'],
+          ),
+          file,
+        );
+      const flow = design((m) => (m.flows = [{ id: 'f', from: 'home', to: 'orders/b' }]));
+      says(prune(flow, ['--accept-findings']), 'design/design.json');
+      // The same name in another folder is another file.
+      const other = prune(home('<a href="b.html">x</a>'), ['--accept-findings']);
+      assert.ok(!other.kept.has(B), other.stdout);
+    });
+
+    test('only files of screens are deleted: not a component master', () => {
+      const master = 'design/system/components/spare.html';
+      const r = prune(
+        design((m, root) => {
+          write(root, master, '<dfw-component name="spare"><p>x</p></dfw-component>\n');
+          m.screens[1].variants[1].file = 'system/components/spare.html';
+        }),
+        ['--accept-findings'],
+      );
+      assert.equal(r.code, 0, r.stderr);
+      assert.ok(r.kept.has(master));
+      assert.match(r.stdout, /spare\.html stays: it is not in design\/screens\//);
+    });
+
+    test('refused: the manifest is not committed as it is', () => {
+      const noted = (root) => {
+        design()(root);
+        const m = JSON.parse(read(root, 'design/design.json'));
+        m.screens[1].variants[1].note = 'only here';
+        write(root, 'design/design.json', JSON.stringify(m, null, 2));
+      };
+      untouched(prune(noted), /design\/design\.json/);
+    });
+
+    test('after a run that was stopped half way: what is gone, and how to get it back', () => {
+      const half = (root) => (design()(root), fs.rmSync(path.join(root, B)));
+      untouched(prune(half, ['--accept-findings']), /orders\/b\.html\n.*git checkout -- design\/screens\/orders\/b\.html/s);
+      const back = (root) => (half(root), git(root, 'checkout', '--', B));
+      const r = prune(back);
+      assert.equal(r.code, 0, r.stderr);
+      assert.ok(!r.kept.has(B));
     });
   });
 
@@ -1082,6 +1288,18 @@ describe('history: the copies of 0.6', { skip: skipReason() }, () => {
     const both = migrate(copied('v1'), edit, copied('v2'), commitAll);
     assert.match(both, /^ {2}git rm -r -q design\/approved\/v1 && git commit/m);
     assert.match(both, /^design\/approved\/v2 stays: it has the only lock/m);
+  });
+
+  test('the lock beside the design is of another version: the copy of the approved one stays', () => {
+    // 0.7 approved v1, then somebody approved v2 with 0.6, which leaves the lock of v1 where it is.
+    const mixed = (root) => {
+      lockDesign(root, 'v1');
+      const lock = fs.readFileSync(path.join(root, LOCK));
+      edit(root);
+      copyDesign(root, 'v2');
+      fs.writeFileSync(path.join(root, LOCK), lock);
+    };
+    assert.match(migrate(mixed, commitAll), /^design\/approved\/v2 stays: it has the only lock/);
   });
 
   test('what no commit has stays', () => {

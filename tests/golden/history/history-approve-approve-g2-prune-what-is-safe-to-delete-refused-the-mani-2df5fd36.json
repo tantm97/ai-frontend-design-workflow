@@ -1,0 +1,4 @@
+{
+  "test": "history: approve > approve G2 --prune: what is safe to delete > refused: the manifest is not committed as it is",
+  "results": []
+}
