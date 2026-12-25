@@ -386,6 +386,32 @@ fn a_place_is_set_for_everyone_and_only_when_it_can_be_one() {
     assert!(!said.contains(NEEDED), "{said}");
 }
 
+/// `null` takes the document of requirements away again: no command names it any more, and the
+/// document stays.
+#[test]
+fn the_document_of_requirements_can_be_taken_away() {
+    const KEY: &str = "requirements.file";
+    const REQUIREMENTS: &str = "requirements";
+    const PRD: &str = "prd.md";
+    let shop = Shop::empty("no-document");
+    shop.write(PRD, "# Requirements\n");
+    shop.runs(&[command::INIT, "--from", PRD]);
+    let status = || {
+        let text = shop.runs(&[command::STATUS]);
+        let all = shop.runs(&[command::STATUS, flag::JSON]);
+        let all: Value = serde_json::from_str(&all).unwrap();
+        (text.contains(PRD), all.get(REQUIREMENTS).is_some())
+    };
+    assert_eq!(status(), (true, true));
+    shop.runs(&[command::CONFIG, sub::SET, KEY, "null"]);
+    assert_eq!(status(), (false, false));
+    assert!(shop.root.join(PRD).is_file());
+    // A value that is no document is refused as before.
+    shop.refuses(&[command::CONFIG, sub::SET, KEY, "7"], &[KEY, "no text"]);
+    shop.runs(&[command::CONFIG, sub::SET, KEY, PRD]);
+    assert_eq!(status(), (true, true));
+}
+
 /// The files move first, by the user's hand; then the config says so. v1 is read back from its own
 /// place, v2 from the new one.
 #[test]
