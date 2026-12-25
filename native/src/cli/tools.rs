@@ -268,7 +268,7 @@ fn handoff_of_screens(ctx: &Ctx) -> Result<i32, DfwError> {
             "Usage: dfw handoff --screens <id>[,<id>...] [--json]",
         ));
     }
-    let slices = write_slices(&ctx.project()?, &ids)?;
+    let slices = write_slices(&ctx.design_project()?, &ids)?;
     if ctx.args.truthy(flag_key::JSON) {
         let slices: Vec<Value> = slices.iter().map(Slice::to_json).collect();
         out(&to_json_pretty(&json!({ (flag_key::SCREENS): slices })));
@@ -288,6 +288,6 @@ fn handoff(ctx: &Ctx) -> Result<i32, DfwError> {
         return handoff_of_screens(ctx);
     }
     let named = ctx.args.pos(1).filter(|v| !v.is_empty());
-    out(&write_handoff(&ctx.project()?, named)?);
+    out(&write_handoff(&ctx.design_project()?, named)?);
     Ok(0)
 }

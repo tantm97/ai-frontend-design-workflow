@@ -178,6 +178,16 @@ design/                      design.json manifest (pages, sections, screens), to
                              contract), shots/ (screenshots), penpot/ (exports)
 ```
 
+**What of `.dfw/` goes into git.** `dfw init` writes `.dfw/.gitignore` with the files that belong to one machine: the local config, records and logs of running servers, screenshots, checks, built pages, the undo journal, the layout cache and lock files. Commit the rest: the state, `config.json`, the decisions, the stack, the comments and `written.json` (it tells dfw which generated files you edited, also in a clone). A project that already has a `.dfw/.gitignore` keeps its own; these are the lines of today, to add by hand (and `git rm --cached <file>` for one that git already tracks): `config.local.json`, `studio.json`, `studio.log`, `review.json`, `review.log`, `presence.json`, `shots/`, `checks/`, `layout-cache.json`, `layout-cache.lock`, `build/`, `edits/`, `reviews/.lock`, `reviews/.listening.json`, `reviews/.delivered.json`, `penpot/.lock`, `penpot/.export.lock`. `history` in `state.json` holds the last 10 events and those dfw still needs, so that branches conflict less; the whole story is in `design/CHANGELOG.md` and `dfw decisions`.
+
+**Code in another repository.** Put a `.dfw/link.json` in the code repository, with the path to the design project relative to the folder that holds `.dfw`, written with `/`:
+
+```json
+{ "schema": 1, "design": "../shop-design" }
+```
+
+`dfw status`, `dfw handoff` and `dfw verify` then work on that design project, from any folder of the code repository, and name it on stderr. They write nothing into the code repository. Every other command, and every hook, leaves the link alone: to work on the design, run the command in its project or with `--root`.
+
 ### Approved versions and git
 
 `dfw approve G2` writes the lock and the change log and copies nothing, so commit `design/`, `.dfw/` and the product docs after each approval; the command prints the line to run. `dfw reopen` checks that the approved version is in a commit of the branch and refuses otherwise. `--accept-lost` opens it anyway and records that the version was given up. `dfw reopen --screens <id>[,<id>] --reason <why>` opens only the files that belong to these screens alone: the rest stays locked, the phase stays, and `dfw approve G2` refuses when anything else changed since the last approval. `--shared` also opens tokens, styles, components, PRODUCT.md and DESIGN.md and names the other screens that use the components, but not `design/assets/`: a new picture goes into the folder of the opened screen, and changing one that others may show needs the whole design. Run it again to open more; without `--screens` and `--shared` it opens everything. An older dfw treats such a design as locked.

@@ -29,6 +29,7 @@ use super::names::{old, removed, word_kind};
 
 /// The keys of `.dfw/state.json` and the two gate facts read from it live in `core::state`, so
 /// `design` (Studio edits, layer 1) asks the same function as the write gate.
+use super::short_history::shorten;
 pub use crate::core::state::{
     approved_versions, design_lock, field, is_approved, shared_lock, OpenPart,
 };
@@ -155,11 +156,12 @@ fn object_mut<'a>(state: &'a mut Value, key: &str) -> Result<&'a mut Map<String,
     }
 }
 
-/// `state.history.push(entry)`.
+/// `state.history.push(entry)`, and the older events nothing reads are dropped ([`shorten`]).
 pub fn push_history(state: &mut Value, entry: Value) -> Result<(), DfwError> {
     match state.get_mut(field::HISTORY) {
         Some(Value::Array(history)) => {
             history.push(entry);
+            shorten(state);
             Ok(())
         }
         _ => Err(state_field_error(field::HISTORY, "a list")),

@@ -59,7 +59,7 @@ pub fn run(argv: Vec<String>) -> i32 {
     let started = std::time::Instant::now();
     let args = parse_args(&argv);
     let name = command_name(&argv, &args);
-    let ctx = Ctx { argv, args };
+    let ctx = Ctx::new(argv, args);
     let code = match dispatch(&ctx, &name) {
         Ok(code) => code,
         Err(err) => {
@@ -91,7 +91,11 @@ fn dispatch(ctx: &Ctx, name: &str) -> Result<i32, DfwError> {
         .find(|(n, _)| *n == name && !misplaced)
         .map(|(_, h)| h);
     match handler {
-        Some(handler) => handler(ctx),
+        Some(handler) => {
+            let done = handler(ctx);
+            ctx.say_linked();
+            done
+        }
         None => Err(DfwError::new(format!(
             "Unknown command \"{name}\". Run \"dfw help\"."
         ))),

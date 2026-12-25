@@ -240,7 +240,7 @@ fn verify(ctx: &Ctx) -> Result<i32, DfwError> {
         url,
         route: a.text("route").map(|route| route.trim().to_string()),
     };
-    let all = verify_screens(&ctx.project()?, &request, &|jobs| {
+    let all = verify_screens(&ctx.design_project()?, &request, &|jobs| {
         screenshot(jobs, CONCURRENCY)
     })?;
     if a.truthy(flag_key::JSON) {

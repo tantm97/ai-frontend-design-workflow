@@ -13,6 +13,7 @@ pub mod host_settings;
 pub mod http;
 pub mod js;
 pub mod level;
+pub mod link;
 pub mod lock;
 pub mod marketplace;
 pub mod paths;

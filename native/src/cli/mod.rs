@@ -19,10 +19,12 @@ mod tracking;
 pub use crate::core::word;
 mod workflow;
 
-use std::path::PathBuf;
+use std::cell::Cell;
+use std::path::{Path, PathBuf};
 
 use crate::core::error::DfwError;
-use crate::core::paths::{find_project_root, Project};
+use crate::core::link::{self, Nearest};
+use crate::core::paths::{find_project_root, rel, search_start, Project};
 use crate::core::platform::dfw_version;
 use crate::core::util::{out, Args};
 use word::{command, sub};
@@ -45,18 +47,63 @@ pub struct Ctx {
     pub argv: Vec<String>,
     /// The same, parsed (`args.pos(0)` is the command).
     pub args: Args,
+    /// The command asked for a project that has no state of its own.
+    without_state: Cell<bool>,
 }
 
 impl Ctx {
+    pub fn new(argv: Vec<String>, args: Args) -> Self {
+        Ctx {
+            argv,
+            args,
+            without_state: Cell::new(false),
+        }
+    }
+
+    /// The folder of `--root`.
+    fn given(&self) -> Option<&Path> {
+        let root = self.args.text("root").filter(|r| !r.is_empty());
+        root.map(Path::new)
+    }
+
     /// The project the command works on: `--root`, else the search of `find_project_root`.
     pub fn root(&self) -> PathBuf {
-        find_project_root(
-            self.args
-                .text("root")
-                .filter(|r| !r.is_empty())
-                .map(PathBuf::from)
-                .as_deref(),
-        )
+        let root = find_project_root(self.given());
+        self.without_state.set(!root.join(rel::STATE).exists());
+        root
+    }
+
+    /// [`Self::project`] for a command that only reads the design: from a code repository, the
+    /// project its `.dfw/link.json` names, which is said on stderr.
+    pub fn design_project(&self) -> Result<Project, DfwError> {
+        match link::nearest(&search_start(self.given())) {
+            Nearest::Link(folder) => {
+                let root = link::target(&folder)?;
+                eprintln!("design project: {} (from {})", root.display(), rel::LINK);
+                Project::at(root)
+            }
+            Nearest::State(_) | Nearest::None => self.project(),
+        }
+    }
+
+    /// After a command that looked for a project and found none: the design project a link here
+    /// names. The command does not follow it.
+    pub fn say_linked(&self) {
+        if !self.without_state.get() {
+            return;
+        }
+        let Nearest::Link(folder) = link::nearest(&search_start(self.given())) else {
+            return;
+        };
+        let link = folder.join(rel::LINK);
+        match link::target(&folder) {
+            Ok(root) => eprintln!(
+                "dfw: no workflow is here. {} names the design project {}; this command does not follow it, so run it with --root.",
+                link.display(),
+                root.display()
+            ),
+            Err(err) => eprintln!("dfw: no workflow is here. {}", err.message()),
+        }
     }
 
     /// The same with its places.
@@ -325,7 +372,7 @@ mod tests {
     fn ctx(argv: &[&str]) -> Ctx {
         let argv: Vec<String> = argv.iter().map(|s| s.to_string()).collect();
         let args = crate::core::util::parse_args(&argv);
-        Ctx { argv, args }
+        Ctx::new(argv, args)
     }
 
     #[test]

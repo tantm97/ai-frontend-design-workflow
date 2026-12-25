@@ -14,5 +14,6 @@ pub mod names;
 pub mod old_copies;
 pub mod server;
 pub mod shell;
+mod short_history;
 pub mod stack;
 pub mod state;
