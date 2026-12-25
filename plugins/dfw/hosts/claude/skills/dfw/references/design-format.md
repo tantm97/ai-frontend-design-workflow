@@ -23,7 +23,7 @@ design/
   assets/                     user-supplied brand assets (unaltered) and placeholders
   approval.lock.json          the approved version: every file with its sha256 (dfw writes it)
   CHANGELOG.md                an entry per approval and reopening (dfw writes it)
-  tracking.json               tickets and implementation status per screen, no part of the approval (dfw screen link, mark)
+  tracking.json               tickets, implementation status and last comparison per screen, no part of the approval (dfw screen link, mark; dfw verify)
   approved/vN/                copies made by dfw 0.6 and earlier (immutable); newer versions are in git; `dfw migrate` says which can go
   handoff/vN.md               design-to-implementation contract
 ```

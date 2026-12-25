@@ -115,6 +115,11 @@ impl Design {
         &self.folder
     }
 
+    /// `design/design.json` as it was read.
+    pub fn manifest(&self) -> &Value {
+        &self.manifest
+    }
+
     /// The screens of the manifest that have an id.
     pub fn screens(&self) -> impl Iterator<Item = (&str, Screen<'_>)> {
         Manifest(&self.manifest)

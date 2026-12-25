@@ -53,6 +53,7 @@ pub mod command {
     pub const SHOOT: &str = "shoot";
     pub const LAYOUT: &str = "layout";
     pub const DIFF: &str = "diff";
+    pub const VERIFY: &str = "verify";
 
     // penpot
     pub const PENPOT: &str = "penpot";

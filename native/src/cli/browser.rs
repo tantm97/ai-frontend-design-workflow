@@ -5,8 +5,9 @@ use std::path::Path;
 
 use serde_json::{json, Value};
 
+use super::tracking::{check_flags, listed, percent};
 use super::word::{command, sub};
-use super::{Ctx, Handler};
+use super::{flag_key, Ctx, Handler};
 use crate::browser::a11y::{a11y_check, A11yOptions};
 use crate::browser::layout_check::{layout_check, LayoutOptions, LayoutResult};
 use crate::browser::pixeldiff::{decode_rgba, diff_images, diff_pairs, format_line, THRESHOLD};
@@ -20,6 +21,8 @@ use crate::core::paths::resolve;
 use crate::core::util::{out, sha256, to_json_pretty, Args};
 use crate::design::layout_cache::{changed_screens, record_checked};
 use crate::design::tokens::relative_path as relative;
+use crate::tools::tracking::field as tracking_key;
+use crate::tools::verify::{verify_screens, Compared, Request};
 
 /// The keys of what `dfw layout --json` prints, besides the check result's.
 mod layout_key {
@@ -41,6 +44,7 @@ pub fn commands() -> Vec<(&'static str, Handler)> {
         (command::SHOOT, shoot as Handler),
         (command::LAYOUT, layout as Handler),
         (command::DIFF, diff as Handler),
+        (command::VERIFY, verify as Handler),
     ]
 }
 
@@ -216,6 +220,78 @@ fn diff(ctx: &Ctx) -> Result<i32, DfwError> {
         .collect();
     out(&lines.join("\n"));
     Ok(0)
+}
+
+const VERIFY_USAGE: &str = "Usage: dfw verify --screens <id>[,<id>...] --url <address the app starts at> [--route <path>] [--json]\nIt compares screens of the running app with the approved design. \"dfw verify-snapshot\" checks the files of an approved version, \"dfw phase verify\" moves to the phase.";
+
+/// The flags of `dfw verify`, for the strict check of the command line.
+pub const FLAGS_OF_VERIFY: [&str; 5] = ["screens", "url", "route", "json", "root"];
+
+/// `dfw verify`: screens of the app against the approved design (`tools::verify`).
+fn verify(ctx: &Ctx) -> Result<i32, DfwError> {
+    check_flags(ctx, &[flag_key::JSON])?;
+    let a = &ctx.args;
+    let screens = listed(a.text("screens").unwrap_or_default());
+    let (false, Some(url)) = (screens.is_empty(), flag(a, "url")) else {
+        return Err(DfwError::new(VERIFY_USAGE));
+    };
+    let request = Request {
+        screens,
+        url,
+        route: a.text("route").map(|route| route.trim().to_string()),
+    };
+    let all = verify_screens(&ctx.root(), &request, &|jobs| screenshot(jobs, CONCURRENCY))?;
+    if a.truthy(flag_key::JSON) {
+        let all: Vec<Value> = all.iter().map(Compared::to_json).collect();
+        out(&to_json_pretty(&json!({ (tracking_key::SCREENS): all })));
+    } else {
+        out(&verify_report(&all).join("\n"));
+    }
+    Ok(if all.iter().all(|screen| screen.outcome.is_ok()) {
+        exit::OK
+    } else {
+        exit::PROBLEMS
+    })
+}
+
+/// The lines of `dfw verify`.
+fn verify_report(all: &[Compared]) -> Vec<String> {
+    let mut lines = Vec::new();
+    for screen in all {
+        let (id, page) = (&screen.id, &screen.page);
+        let shots = match &screen.outcome {
+            Ok(shots) => shots,
+            Err(why) => {
+                lines.push(format!("{id}: NOT COMPARED at {page}: {why}"));
+                continue;
+            }
+        };
+        lines.push(format!("{id}: design {} and {page}", screen.version));
+        for shot in shots {
+            let size = shot.size_changed.as_ref();
+            let size = size.map_or(String::new(), |size| format!(" ({size})"));
+            lines.push(format!(
+                "  {}: {} different{size}",
+                shot.breakpoint,
+                percent(shot.differs)
+            ));
+            for file in [&shot.design, &shot.app, &shot.diff] {
+                lines.push(format!("    {file}"));
+            }
+        }
+        let rest: Vec<String> = [("states", &screen.states), ("themes", &screen.themes)]
+            .iter()
+            .filter(|(_, names)| !names.is_empty())
+            .map(|(what, names)| format!("{what} {}", names.join(", ")))
+            .collect();
+        if !rest.is_empty() {
+            lines.push(format!("  not compared: {}", rest.join("; ")));
+        }
+    }
+    if all.iter().any(|screen| screen.outcome.is_ok()) {
+        lines.push("Nothing is marked. Look at the images: real data always differs. Then: dfw screen mark <id> --status verified".into());
+    }
+    lines
 }
 
 /// `__debug png-info <file>`: size and a hash of the decoded pixels of a PNG, so the golden

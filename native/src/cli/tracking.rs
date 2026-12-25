@@ -8,7 +8,7 @@ use super::{flag_key, typed_flags, Ctx};
 use crate::core::error::DfwError;
 use crate::core::paths::rel;
 use crate::core::util::{out, to_json_pretty};
-use crate::tools::tracking::{edit, field, standing, Edit, Overview, Progress, Row};
+use crate::tools::tracking::{edit, field, standing, Check, Edit, Overview, Progress, Row};
 
 /// The flags of a link by key, each with the kind it stands for.
 const LINK_FLAGS: [(&str, &str); 3] = [
@@ -27,7 +27,7 @@ pub const FLAGS_OF_LINK: [&str; 5] = ["requirement", "ticket", "change", "json",
 pub const FLAGS_OF_MARK: [&str; 4] = ["status", "route", "json", "root"];
 
 /// The words of a list written with commas.
-fn listed(text: &str) -> Vec<String> {
+pub fn listed(text: &str) -> Vec<String> {
     let words = text.split(',').map(str::trim);
     words
         .filter(|w| !w.is_empty())
@@ -119,7 +119,26 @@ fn mark(ctx: &Ctx) -> Result<Edit, DfwError> {
     Ok(Edit::Mark { progress, route })
 }
 
-/// One line per screen: id, where it stands, route, links.
+/// A share as a percentage; one that is not nothing never reads as nothing.
+pub fn percent(share: f64) -> String {
+    if share > 0.0 && share < 0.0001 {
+        return "<0.01%".into();
+    }
+    format!("{:.2}%", share * 100.0)
+}
+
+/// The last comparison in words: `compared at v1: 2.13% different`.
+fn comparison(check: &Check) -> String {
+    let stale = if check.stale {
+        ", before its design changed"
+    } else {
+        ""
+    };
+    let share = percent(check.differs);
+    format!("compared at {}: {share} different{stale}", check.version)
+}
+
+/// One line per screen: id, where it stands, route, links, the last comparison.
 fn table(rows: &[Row]) -> Vec<String> {
     let cells: Vec<[String; 2]> = rows.iter().map(|r| [r.id.clone(), standing(r)]).collect();
     let width = |i: usize| {
@@ -137,6 +156,7 @@ fn table(rows: &[Row]) -> Vec<String> {
                 rest.push(format!("{kind}: {}", values.join(", ")));
             }
         }
+        rest.extend(row.check.as_ref().map(comparison));
         let line = format!("  {id:ids$}  {state:states$}  {}", rest.join("; "));
         line.trim_end().to_string()
     };

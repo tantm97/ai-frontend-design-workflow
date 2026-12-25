@@ -63,6 +63,9 @@ Design workspace
         [--selector <css>] [--viewport]
                                                 Screenshots in one browser run (your Chrome/Edge, headless); --url <u> --out <file> for any URL; --selector: one element; --viewport: the visible part only, not the whole page
   dfw diff <a.png|dirA> <b.png|dirB> [--out] [--threshold 0.1] [--json]   Pixel diff (pixelmatch): % changed + a diff image (red = changed)
+  dfw verify --screens <id>[,...] --url <app> [--route <path>] [--json]
+                                                Compare screens of the running app with the approved design at every breakpoint (Studio running): share that differs, three
+                                                images each, kept in design/tracking.json. Marks nothing: look, then dfw screen mark. --route: the page of one screen; exit 2: a page was not seen
   dfw verify-snapshot [<version>]               Check an approved design (the last one without a version) and print the folder with its files; exit 2: the
                                                 design was changed; exit 3: an earlier version that git cannot give back
   dfw migrate                                   For a project of dfw 0.6: print the git command that removes the old copies in design/approved/ (deletes nothing)

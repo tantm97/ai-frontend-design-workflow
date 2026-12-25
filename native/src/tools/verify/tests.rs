@@ -1,0 +1,368 @@
+use std::cell::RefCell;
+use std::fs;
+
+use super::*;
+use crate::core::fixture::{screen_page, variant_page, SCREEN};
+use crate::core::test_dir::TestDir;
+use crate::core::util::{design_files, test_dir, write_atomic, write_json};
+use crate::workflow::lock::{content_hash, field as lock_key, hash_of, LockedFile};
+use crate::workflow::state::{field as state_key, mode_name, new_state, save_state};
+
+const CART: &str = "cart";
+const FIRST: &str = "v1";
+const APP: &str = "http://localhost:3000";
+const STUDIO: &str = "http://127.0.0.1:4600/";
+const NARROW: &str = "mobile";
+const WIDE: &str = "desktop";
+
+/// A design of two screens with routes and two breakpoints, approved, and a Studio that runs.
+fn project(label: &str) -> TestDir {
+    let root = test_dir(label);
+    let screen = |id: &str| json!({ "id": id, "route": format!("/{id}"), "variants": [{ "id": "a", "file": rel::join(file::SCREENS, &screen_page(id)) }] });
+    let size = |id: &str, width: u32| json!({ "id": id, "width": width, "height": 10 });
+    let manifest = json!({ "screens": [screen(SCREEN), screen(CART)], "breakpoints": [size(NARROW, 4), size(WIDE, 8)] });
+    write_json(&root.join(rel::MANIFEST), &manifest).unwrap();
+    for id in [SCREEN, CART] {
+        write_atomic(&root.join(rel::screen(&screen_page(id))), id).unwrap();
+    }
+    let studio = json!({ "pid": std::process::id(), "url": STUDIO });
+    write_json(&project_paths(&root).studio, &studio).unwrap();
+    approve(&root, FIRST);
+    root
+}
+
+fn approve(root: &Path, version: &str) {
+    let design = project_paths(root).design;
+    let files: Vec<LockedFile> = design_files(&design)
+        .unwrap()
+        .into_iter()
+        .map(|path| LockedFile {
+            sha256: content_hash(&fs::read(design.join(&path)).unwrap()),
+            path,
+            blob: None,
+        })
+        .collect();
+    let hash = hash_of(&files);
+    let listed: Vec<Value> = files
+        .iter()
+        .map(|f| json!({ (lock_key::PATH): f.path, (lock_key::SHA256): f.sha256 }))
+        .collect();
+    let lock =
+        json!({ (lock_key::VERSION): version, (lock_key::HASH): hash, (lock_key::FILES): listed });
+    write_json(&root.join(rel::APPROVAL_LOCK), &lock).unwrap();
+    let mut state = new_state(mode_name::DESIGN, "".into()).unwrap();
+    state[state_key::DESIGN][state_key::APPROVED] =
+        json!([{ (state_key::VERSION): version, (state_key::HASH): hash }]);
+    save_state(root, &mut state).unwrap();
+}
+
+/// Change `design/design.json` and approve it.
+fn redesign(root: &Path, change: impl FnOnce(&mut Value)) {
+    let file = root.join(rel::MANIFEST);
+    let mut manifest = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+    change(&mut manifest);
+    write_json(&file, &manifest).unwrap();
+    approve(root, FIRST);
+}
+
+/// Write one row of `width` pixels of which the first `dark` are black.
+fn picture(job: &Job, dark: u32) -> ShotResult {
+    let mut bytes = Vec::new();
+    let mut encoder = png::Encoder::new(&mut bytes, job.width, 1);
+    encoder.set_color(png::ColorType::Grayscale);
+    let row: Vec<u8> = (0..job.width)
+        .map(|x| if x < dark { 0 } else { 255 })
+        .collect();
+    let mut writer = encoder.write_header().unwrap();
+    writer.write_image_data(&row).unwrap();
+    writer.finish().unwrap();
+    write_atomic(&job.out, bytes).unwrap();
+    ShotResult {
+        out: job.out.clone(),
+        ok: true,
+        error: None,
+    }
+}
+
+fn failure(job: &Job, why: &str) -> ShotResult {
+    ShotResult {
+        out: job.out.clone(),
+        ok: false,
+        error: Some(why.to_string()),
+    }
+}
+
+/// Set a value of the second screen.
+fn set_cart(root: &Path, name: &str, value: impl Into<Value>) {
+    redesign(root, |m| m[key::SCREENS][1][name] = value.into());
+}
+
+/// Where an image of a screen is, from the project's folder.
+fn image_of(screen: &str, name: &str) -> String {
+    [rel::SHOTS, file::SHOTS_VERIFY, screen, name].join("/")
+}
+
+fn is_app(job: &Job) -> bool {
+    job.url.starts_with(APP)
+}
+
+/// The design is white, and the app has two dark pixels.
+fn draw(job: &Job) -> ShotResult {
+    picture(job, if is_app(job) { 2 } else { 0 })
+}
+
+fn ask(screens: &[&str]) -> Request {
+    Request {
+        screens: screens.iter().map(|id| id.to_string()).collect(),
+        url: APP.into(),
+        route: None,
+    }
+}
+
+/// Run with `one` for each shot.
+fn run(
+    root: &Path,
+    request: &Request,
+    one: impl Fn(&Job) -> ShotResult,
+) -> Result<Vec<Compared>, String> {
+    verify_screens(root, request, &|jobs| Ok(jobs.iter().map(&one).collect()))
+        .map_err(|err| err.message().to_string())
+}
+
+/// The refusal of a request; the browser must not have started.
+fn refused(root: &Path, request: &Request) -> String {
+    let why = run(root, request, |_| panic!("the browser started")).unwrap_err();
+    assert!(!root.join(rel::TRACKING).exists(), "{why}");
+    why
+}
+
+fn recorded(root: &Path) -> String {
+    fs::read_to_string(root.join(rel::TRACKING)).unwrap_or_default()
+}
+
+#[test]
+fn every_breakpoint_is_compared_and_the_largest_share_is_kept() {
+    let root = project("verify-all");
+    let urls = RefCell::new(Vec::new());
+    let all = run(&root, &ask(&[CART, SCREEN, CART]), |job| {
+        assert!(job.stays && job.inside.is_some());
+        urls.borrow_mut().push(job.url.clone());
+        draw(job)
+    })
+    .unwrap();
+    assert_eq!(all.len(), 2, "a screen named twice counts once");
+    let cart = format!("{STUDIO}{}", rel::screen(&screen_page(CART)));
+    assert_eq!(urls.borrow()[..2], [cart, format!("{APP}/cart")]);
+    let shots = all[0].outcome.as_ref().unwrap();
+    let shares: Vec<_> = shots
+        .iter()
+        .map(|shot| (shot.breakpoint.as_str(), shot.differs))
+        .collect();
+    assert_eq!(shares, [(NARROW, 0.5), (WIDE, 0.25)]);
+    assert_eq!(shots[0].diff, image_of(CART, "mobile-diff.png"));
+    for file in [&shots[1].design, &shots[1].app, &shots[1].diff] {
+        assert!(root.join(file).is_file(), "{file}");
+    }
+    let rows = tracking::overview(&root).unwrap().rows;
+    for row in rows {
+        let check = row.check.unwrap();
+        assert_eq!((check.version.as_str(), check.differs), (FIRST, 0.5));
+        assert_eq!(check.route, format!("/{}", row.id));
+        assert_eq!(row.progress, None, "it marks nothing");
+    }
+    let printed = all[0].to_json();
+    assert_eq!(printed[tracking::field::DIFFERS], 0.5);
+    assert_eq!(printed[field::BREAKPOINTS].as_array().unwrap().len(), 2);
+}
+
+#[test]
+fn a_page_that_was_not_seen_records_nothing_and_stops_no_other() {
+    let root = project("verify-failed");
+    let request = Request {
+        route: Some("/cart?key=s3cret#top".into()),
+        ..ask(&[CART])
+    };
+    run(&root, &request, draw).unwrap();
+    let before = recorded(&root);
+    assert!(before.contains(r#""/cart""#), "{before}");
+    for part in ["s3cret", "top", "localhost"] {
+        assert!(!before.contains(part), "{before}");
+    }
+    let all = run(&root, &request, |job| {
+        if is_app(job) {
+            failure(job, &format!("cannot open {}: refused", job.url))
+        } else {
+            draw(job)
+        }
+    })
+    .unwrap();
+    let why = all[0].outcome.as_ref().unwrap_err();
+    let want = "the app: cannot open http://localhost:3000/cart: refused (mobile, desktop)";
+    assert_eq!(why, want);
+    assert_eq!(recorded(&root), before, "the check it had stays");
+    // The design alone, at one breakpoint, is enough; the other screen is recorded.
+    let all = run(&root, &ask(&[CART, SCREEN]), |job| {
+        let design = job.url.ends_with(&screen_page(CART));
+        if design && job.width == 8 {
+            failure(job, "answered 500")
+        } else {
+            draw(job)
+        }
+    })
+    .unwrap();
+    let why = all[0].outcome.as_ref().unwrap_err();
+    assert_eq!(why, "the design: answered 500 (desktop)");
+    assert!(all[0].to_json()[tracking::field::DIFFERS].is_null());
+    assert!(all[1].outcome.is_ok() && recorded(&root).contains(SCREEN));
+}
+
+#[test]
+fn a_design_that_changes_during_the_run_is_not_recorded() {
+    let root = project("verify-moved");
+    let page = root.join(rel::screen(&screen_page(CART)));
+    let all = run(&root, &ask(&[CART, SCREEN]), |job| {
+        fs::write(&page, "other").unwrap();
+        draw(job)
+    })
+    .unwrap();
+    let why = all[0].outcome.as_ref().unwrap_err();
+    assert!(why.contains("changed while"), "{why}");
+    assert!(all[1].outcome.is_ok());
+    assert!(!recorded(&root).contains(CART));
+}
+
+#[test]
+fn a_wrong_request_starts_no_browser() {
+    let root = project("verify-wrong");
+    let with = |screens: &[&str], route: &str| Request {
+        route: Some(route.into()),
+        ..ask(screens)
+    };
+    let gone = "gone";
+    assert!(refused(&root, &ask(&[CART, gone])).contains(gone));
+    assert!(refused(&root, &with(&[CART, SCREEN], "/x")).contains("one screen"));
+    let evil = "//evil.example";
+    assert!(refused(&root, &with(&[CART], evil)).contains(evil));
+    let url = "http://user:s3cret@localhost".into();
+    let why = refused(
+        &root,
+        &Request {
+            url,
+            ..ask(&[CART])
+        },
+    );
+    assert!(!why.contains("s3cret"), "{why}");
+    let many = "/orders/:id";
+    set_cart(&root, key::ROUTE, many);
+    assert!(refused(&root, &ask(&[SCREEN, CART])).contains(many));
+    set_cart(&root, key::ROUTE, Value::Null);
+    assert!(refused(&root, &ask(&[CART])).contains("no route"));
+    let rename = |id: &str| redesign(&root, |m| m[key::BREAKPOINTS][1][key::ID] = id.into());
+    for bad in ["../x", "Mobile"] {
+        rename(bad);
+        let why = refused(&root, &with(&[CART], "/"));
+        assert!(why.contains(key::BREAKPOINTS), "{bad}: {why}");
+    }
+    fs::remove_file(project_paths(&root).studio).unwrap();
+    rename(WIDE);
+    assert!(refused(&root, &with(&[CART], "/")).contains("dfw studio start"));
+}
+
+#[test]
+fn a_screen_that_is_being_changed_stops_only_itself() {
+    let root = project("verify-changed");
+    let page = rel::screen(&screen_page(CART));
+    fs::write(root.join(&page), "other").unwrap();
+    let why = refused(&root, &ask(&[CART, SCREEN]));
+    assert!(why.contains(&page) && why.ends_with(REFUSAL.end), "{why}");
+    assert!(run(&root, &ask(&[SCREEN]), draw).unwrap()[0]
+        .outcome
+        .is_ok());
+}
+
+#[test]
+fn the_route_of_the_mark_comes_before_the_one_of_the_design() {
+    let root = project("verify-route");
+    let ids = [CART.to_string()];
+    let basket = "/basket";
+    let mark = tracking::Edit::Mark {
+        progress: Some(tracking::Progress::Implemented),
+        route: Some(basket.into()),
+    };
+    tracking::edit(&root, &ids, &mark).unwrap();
+    let page = |request: &Request| run(&root, request, draw).unwrap()[0].page.clone();
+    assert_eq!(page(&ask(&[CART])), "http://localhost:3000/basket");
+    let route = Some("/other".into());
+    let asked = Request {
+        route,
+        ..ask(&[CART])
+    };
+    assert_eq!(page(&asked), "http://localhost:3000/other");
+    let row = &tracking::overview(&root).unwrap().rows[1];
+    assert_eq!(row.route.as_deref(), Some(basket), "the mark keeps its");
+}
+
+#[test]
+fn the_approved_variant_is_the_one_to_look_like() {
+    let root = project("verify-variant");
+    let second = rel::join(file::SCREENS, &variant_page(CART, "b"));
+    write_atomic(&root.join(rel::design(&second)), "b").unwrap();
+    redesign(&root, |m| {
+        let variants = m[key::SCREENS][1][key::VARIANTS].as_array_mut().unwrap();
+        variants.push(json!({ "id": "b", "file": second }));
+    });
+    assert!(refused(&root, &ask(&[CART])).contains(key::APPROVED_VARIANT));
+    set_cart(&root, key::APPROVED_VARIANT, "z");
+    refused(&root, &ask(&[CART]));
+    set_cart(&root, key::APPROVED_VARIANT, "b");
+    let urls = RefCell::new(Vec::new());
+    run(&root, &ask(&[CART]), |job| {
+        urls.borrow_mut().push(job.url.clone());
+        draw(job)
+    })
+    .unwrap();
+    assert!(urls.borrow()[0].ends_with(&variant_page(CART, "b")));
+}
+
+#[test]
+fn what_was_not_shot_is_named() {
+    let root = project("verify-rest");
+    let (shared, own, themes) = (["empty"], ["error", "loading"], ["dark"]);
+    redesign(&root, |m| {
+        m[key::STATES] = json!(shared);
+        m[key::THEMES] = json!(themes);
+        m[key::SCREENS][1][key::STATES] = json!(own);
+    });
+    let all = run(&root, &ask(&[SCREEN, CART]), draw).unwrap();
+    assert_eq!(all[0].states, shared);
+    assert_eq!(all[1].states, own);
+    assert_eq!(all[1].themes, themes);
+}
+
+#[test]
+fn an_id_becomes_a_folder_only_when_it_is_a_plain_name() {
+    let root = project("verify-id");
+    let [out, home, nested] = ["../out", "Home", "orders/list"];
+    set_cart(&root, key::ID, out);
+    assert!(refused(&root, &ask(&[out])).contains("name of a file"));
+    set_cart(&root, key::ID, home);
+    assert!(refused(&root, &ask(&[SCREEN, home])).contains("letter case"));
+    set_cart(&root, key::ID, nested);
+    let all = run(&root, &ask(&[nested]), draw).unwrap();
+    let shots = all[0].outcome.as_ref().unwrap();
+    assert_eq!(shots[0].app, image_of(nested, "mobile-app.png"));
+}
+
+/// The images of a project never leave it, and nothing is recorded without them.
+#[cfg(unix)]
+#[test]
+fn a_folder_that_leads_out_of_the_project_gets_no_image() {
+    let root = project("verify-link");
+    let outside = test_dir("verify-link-outside");
+    std::os::unix::fs::symlink(&*outside, project_paths(&root).shots).unwrap();
+    // The screenshots of the real browser refuse the link themselves; here they are there.
+    let all = run(&root, &ask(&[CART]), draw).unwrap();
+    assert!(all[0].outcome.is_err());
+    let diff = outside.join("verify/cart/mobile-diff.png");
+    assert!(!diff.exists() && !root.join(rel::TRACKING).exists());
+}

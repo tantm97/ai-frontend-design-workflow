@@ -75,7 +75,7 @@ and the shared helpers `core/lock`, `core/http`, `core/platform` and `core/encod
 | `cli/screen.rs` | screen (`add`, in `design/screen_add`) | native; the Node CLI has no such command |
 | `cli/edit.rs` | none (hidden: `__debug edit`, `undo`, `system-page`, `changed-screens`, `mark-checked`) | native |
 | `cli/studio.rs` | studio, review, __studio-server, __review-server | native |
-| `cli/browser.rs` | shoot (job list in `browser/shoot`), diff, layout (hidden: `__debug a11y`, `__debug png-info`) | native |
+| `cli/browser.rs` | shoot (job list in `browser/shoot`), diff, layout, verify (`tools/verify`) (hidden: `__debug a11y`, `__debug png-info`) | native |
 | `cli/penpot.rs` | penpot (export, plugin, import); `tokens export\|import`, called from `cli/design.rs` (hidden: `__debug penpot-build-export`, `__debug penpot-sync`) | native |
 | `cli/tools.rs` | inspector, install, uninstall, setup, doctor, mcp, stack, handoff (`cmdHandoff` of cli.mjs is `tools/handoff`, `cmdDoctor` is `tools/doctor`; hidden: `__debug insp-path`) | native |
 | `cli/telemetry.rs` | telemetry (new: status, on, off, endpoint, show, flush; hidden: `__debug telemetry-build`) | native; the Node CLI has no such command |

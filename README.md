@@ -47,7 +47,8 @@ The workflow is called **dfw** (design-first workflow): `/dfw` in Claude Code, `
   - a rendered layout check (overlaps, parts sticking out of their component, clipped text, voids), including 320px with text at 125%;
   - axe-core for rendered accessibility;
   - Impeccable and Hallmark sloplint, each finding at the screen, stylesheet or master line it comes from, once;
-  - `dfw diff` for a pixel diff of design vs. implementation screenshots (pixelmatch: % changed plus a diff image).
+  - `dfw verify --screens checkout --url http://localhost:3000` compares single screens of the running app with the approved design at every breakpoint: how much differs, and three images each. It keeps the last comparison in `design/tracking.json` (never the host or the query) and marks nothing; somebody looks at the images first. It does not sign in, and it names the states and themes it did not compare.
+  - `dfw diff` for a pixel diff of any two images or folders (pixelmatch: % changed plus a diff image).
 
   A check that could not run is reported as NOT VERIFIED, never as passing. `npm run bench` measures the checks on seeded defects.
 - **Hard gates.** Direction (G1), design system (DS), design (G2) and the check of the app (G4) are yours to approve. A PreToolUse hook refuses writes to a locked design, to its lock and change log, to dfw's own records, to the project's Claude Code settings (they can switch the hook off) and to git's store, and every write in `review-only`; it does not refuse app code. An approval locks the design where it is: `design/approval.lock.json` holds a sha256 of every file, `design/CHANGELOG.md` says what each version changed, and git holds the versions (see "Approved versions and git"). G2 also needs every configured check to have run; `dfw approve G2 --accept-unverified` freezes without them only when the user accepts that. Every override of a gate check (`--accept-findings` at DS and G2, `--accept-unverified` and `--accept-open-comments` at G2, `approve DS --force` with option themes left, `phase --force`) is recorded in `.dfw/decisions.jsonl` with the flag, what it let through and the note; `dfw decisions` lists them.
@@ -129,7 +130,7 @@ Useful commands (`dfw help` for all, with every flag; `-h`, `--help` or `dfw hel
 |---|---|
 | Workflow | `dfw init [--mode <m>] [--canvas studio\|penpot]`, `dfw status [--screens]`, `dfw mode <m> --reason`, `dfw phase`, `dfw approve <gate> --note`, `dfw reopen`, `dfw decide`, `dfw decisions`, `dfw pause`, `dfw resume`, `dfw version` |
 | Design system | `dfw style match\|list\|show\|apply`, `dfw system init\|inventory\|ref\|options\|choose\|audit\|list`, `dfw palette build`, `dfw type scale`, `dfw icons search\|add`, `dfw fonts check`, `dfw build`, `dfw tokens build\|extract` |
-| Screens | `dfw blueprint`, `dfw screen add <id> --page <p> [--after <s>]`, `dfw screen link <id> --ticket <t>`, `dfw screen mark <id> --status <s>`, `dfw layout check`, `dfw lint`, `dfw check`, `dfw shoot --page <id> --states`, `dfw diff`, `dfw verify-snapshot`, `dfw handoff` |
+| Screens | `dfw blueprint`, `dfw screen add <id> --page <p> [--after <s>]`, `dfw screen link <id> --ticket <t>`, `dfw screen mark <id> --status <s>`, `dfw layout check`, `dfw lint`, `dfw check`, `dfw shoot --page <id> --states`, `dfw verify --screens <id> --url <app>`, `dfw diff`, `dfw verify-snapshot`, `dfw handoff` |
 | Review | `dfw studio start\|stop\|status`, `dfw comments list\|wait\|ack\|fixed\|reply`, `dfw review start --url <u>`, `dfw inspector setup` |
 | Stack and setup | `dfw stack detect\|set`, `dfw lang`, `dfw config get\|set`, `dfw doctor`, `dfw setup --browser\|--a11y\|--binary`, `dfw telemetry`, `dfw mcp` |
 

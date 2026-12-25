@@ -174,6 +174,7 @@ fn strict_form(args: &Args) -> Option<(&'static [&'static str], usize)> {
         (command::STATUS, _) if args.get(flag_key::SCREENS).is_some() => {
             (&["screens", "json", "root"], 0)
         }
+        (command::VERIFY, _) => (&browser::FLAGS_OF_VERIFY, 0),
         _ => return None,
     };
     Some(form)
@@ -288,6 +289,7 @@ mod tests {
             DOCTOR,
             SETUP,
             SCREEN,
+            VERIFY,
         ] {
             assert!(
                 unique.contains(cmd),
@@ -297,7 +299,7 @@ mod tests {
         // Besides those: `__debug` (hidden; see cli/debug.rs) and `telemetry`.
         assert!(unique.contains(DEBUG) && !include_str!("help.txt").contains(DEBUG));
         assert!(unique.contains(TELEMETRY));
-        assert_eq!(names.len(), 48, "a command missing from the list above");
+        assert_eq!(names.len(), 49, "a command missing from the list above");
         for name in INTERNAL.iter().chain([MCP, INSTALL, UNINSTALL].iter()) {
             assert!(unique.contains(name));
         }

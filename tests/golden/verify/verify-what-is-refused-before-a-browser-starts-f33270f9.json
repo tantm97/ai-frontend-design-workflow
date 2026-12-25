@@ -1,0 +1,125 @@
+{
+  "test": "verify > what is refused before a browser starts",
+  "results": [
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "Usage: dfw verify --screens <id>[,<id>...] --url <address the app starts at> [--route <path>] [--json]\nIt compares screens of the running app with the approved design. \"dfw verify-snapshot\" checks the files of an approved version, \"dfw phase verify\" moves to the phase.\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "Usage: dfw verify --screens <id>[,<id>...] --url <address the app starts at> [--route <path>] [--json]\nIt compares screens of the running app with the approved design. \"dfw verify-snapshot\" checks the files of an approved version, \"dfw phase verify\" moves to the phase.\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "Usage: dfw verify --screens <id>[,<id>...] --url <address the app starts at> [--route <path>] [--json]\nIt compares screens of the running app with the approved design. \"dfw verify-snapshot\" checks the files of an approved version, \"dfw phase verify\" moves to the phase.\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "Unexpected word \"v1\" for \"dfw verify\".\n  dfw verify --screens <id>[,...] --url <app> [--route <path>] [--json]\n                                                Compare screens of the running app with the approved design at every breakpoint (Studio running): share that differs, three\n                                                images each, kept in design/tracking.json. Marks nothing: look, then dfw screen mark. --route: the page of one screen; exit 2: a page was not seen\n\nRun \"dfw help\" for every command.\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "Unknown option --bp for \"dfw verify\".\n  dfw verify --screens <id>[,...] --url <app> [--route <path>] [--json]\n                                                Compare screens of the running app with the approved design at every breakpoint (Studio running): share that differs, three\n                                                images each, kept in design/tracking.json. Marks nothing: look, then dfw screen mark. --route: the page of one screen; exit 2: a page was not seen\n\nRun \"dfw help\" for every command.\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "--url is given twice. Give it once, several values separated by commas.\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "No screen \"gone\" in design/design.json. Screens: items.\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "These screens are not as design v1 was approved, so the page in the Studio is not the approved one:\n  items: design/screens/items/a.html\nPut the approved files back (\"git checkout -- <file>\"), or, when the user wants the change, run \"dfw reopen --reason <why>\" and approve it. Nothing was compared.\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "Start the Studio first (dfw studio start): it shows the approved design.\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "The screen \"items\" has no route. Give the page to compare with --route <path>, one screen at a time.\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "The route \"/items/:id\" of the screen \"items\" has a placeholder. Give the page to compare with --route <path>, one screen at a time.\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "The route \"//evil.example/x\" of the screen \"items\" starts with \"//\", which names another host. Give the page to compare with --route <path>, one screen at a time.\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "The route \"https://evil.example/\" of the screen \"items\" does not start with \"/\". Give the page to compare with --route <path>, one screen at a time.\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "The route \"/\\\\evil.example\" of the screen \"items\" has a backslash or a control character. Give the page to compare with --route <path>, one screen at a time.\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "The route \"/../admin\" of the screen \"items\" has a part \"..\", which leads out of the app. Give the page to compare with --route <path>, one screen at a time.\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "--url must be the address the app starts at, like http://localhost:3000: it starts with http:// or https://.\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "--url must be the address the app starts at, like http://localhost:3000: it starts with http:// or https://.\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "--url must be the address the app starts at, like http://localhost:3000: it has no user and no password.\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "--url must be the address the app starts at, like http://localhost:3000: it has no query and no fragment (give them with --route).\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "No design is approved yet (G2), so there is nothing to compare the app with.\n",
+      "files": {}
+    }
+  ]
+}
