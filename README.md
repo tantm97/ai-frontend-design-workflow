@@ -39,6 +39,7 @@ The workflow is called **dfw** (design-first workflow): `/dfw` in Claude Code, `
 
 - **Design system first, like Figma.** Tokens (W3C DTCG) and component masters with every variant and state come first; screens are composed from component instances (`<dfw-use>`), so changing a master updates every screen. Each product gets only the components it needs: `dfw system init` starts with an empty inventory, and a read-only starter kit (24 reference components with their states and accessibility checklist, `dfw system ref`; 3 neutral presets) is a checklist, never copied. 12 curated style guides (concept, named palette with usage rules, display type, motifs) and a curated icon set (Lucide) make the first version fast.
 - **Pages and a canvas.** Screens are grouped in pages per module. The local **Design Studio** shows the Design System page and every page as an infinite canvas of frames (screen × variant × breakpoint × state/theme): pan/zoom, layers, an inspector that shows which tokens and component an element uses, direct edits written back to the source (with undo), a full-window **Present** mode and an **Interact** tool for clickable prototypes, and click-to-comment review. Pages are laid out like a pencil.dev file: a section per module with rows per breakpoint, variants, states and annotation notes. `dfw screen add` puts a new screen next to its siblings in a page and says which screens should link to it.
+- **Which screens the app has.** `dfw screen link checkout --ticket SHOP-41` and `dfw screen mark checkout --status implemented` keep the tickets and the state of each screen in `design/tracking.json`, beside the locked design. `dfw status --screens` lists them and says which were built from a design that has changed since: its page, the components it uses, the tokens, its entry in `design.json`. `dfw approve G4` names the screens that are not `verified`, and refuses only when the design on disk is not the approved one.
 - **Live review.** Comments you leave in the Studio are drafts until you press **Send to AI**, which wakes the agent at once: it keeps a background `dfw comments wait` running while you review, and hooks on your next message and before it stops are the safety net. The Studio shows whether the agent is **Listening**, **working on your comments** or **Not listening** (then **Copy request** gives you a line to paste in the chat), each comment's live status (sent → received → working → fixed, please verify), and you answer the agent's questions with **Reply**, without the terminal. You can review in [Penpot](#penpot) instead of the Studio.
 - **Senior design reasoning, not taste by accident.** A design brief (use context + 7 personality axes) ranks 12 curated style guides (`dfw style match`). Palettes are generated as perceptual OKLCH ramps with roles picked by contrast targets (`dfw palette build`), type follows a modular scale (`dfw type scale`), and `dfw system audit` reviews the system like a senior designer: contrast, accent vs error/success hues, neutral temperature, hue budget, type rhythm, usage rules per colour, and a written rationale for every decision (required at the DS gate).
 - **Quality loop.** Two self-critique rounds against a rubric before you see anything, 2-3 options where a real choice exists, and automated checks on the composed HTML:
@@ -126,9 +127,9 @@ Useful commands (`dfw help` for all, with every flag; `-h`, `--help` or `dfw hel
 
 | Area | Commands |
 |---|---|
-| Workflow | `dfw init [--mode <m>] [--canvas studio\|penpot]`, `dfw status`, `dfw mode <m> --reason`, `dfw phase`, `dfw approve <gate> --note`, `dfw reopen`, `dfw decide`, `dfw decisions`, `dfw pause`, `dfw resume`, `dfw version` |
+| Workflow | `dfw init [--mode <m>] [--canvas studio\|penpot]`, `dfw status [--screens]`, `dfw mode <m> --reason`, `dfw phase`, `dfw approve <gate> --note`, `dfw reopen`, `dfw decide`, `dfw decisions`, `dfw pause`, `dfw resume`, `dfw version` |
 | Design system | `dfw style match\|list\|show\|apply`, `dfw system init\|inventory\|ref\|options\|choose\|audit\|list`, `dfw palette build`, `dfw type scale`, `dfw icons search\|add`, `dfw fonts check`, `dfw build`, `dfw tokens build\|extract` |
-| Screens | `dfw blueprint`, `dfw screen add <id> --page <p> [--after <s>]`, `dfw layout check`, `dfw lint`, `dfw check`, `dfw shoot --page <id> --states`, `dfw diff`, `dfw verify-snapshot`, `dfw handoff` |
+| Screens | `dfw blueprint`, `dfw screen add <id> --page <p> [--after <s>]`, `dfw screen link <id> --ticket <t>`, `dfw screen mark <id> --status <s>`, `dfw layout check`, `dfw lint`, `dfw check`, `dfw shoot --page <id> --states`, `dfw diff`, `dfw verify-snapshot`, `dfw handoff [--screens <ids>]` |
 | Review | `dfw studio start\|stop\|status`, `dfw comments list\|wait\|ack\|fixed\|reply`, `dfw review start --url <u>`, `dfw inspector setup` |
 | Stack and setup | `dfw stack detect\|set`, `dfw lang`, `dfw config get\|set`, `dfw doctor`, `dfw setup --browser\|--a11y\|--binary`, `dfw telemetry`, `dfw mcp` |
 
@@ -169,7 +170,7 @@ Designs are framework-neutral HTML/CSS composed from design-system components, n
 PRODUCT.md, DESIGN.md        canonical product and design docs (also read by Impeccable and Hallmark)
 design/                      design.json manifest (pages, sections, screens), tokens/ (DTCG), system/ (brief.json,
                              style.json, component masters, icons, head.html), screens/, assets/,
-                             approval.lock.json, CHANGELOG.md, handoff/vN.md
+                             approval.lock.json, CHANGELOG.md, handoff/vN.md, handoff/screens/<id>.md
 .dfw/                        state.json, config.json, decisions.jsonl, stack.json, reviews/rv_*.json (feedback
                              contract), shots/ (screenshots), penpot/ (exports)
 ```
@@ -188,13 +189,15 @@ design/                      design.json manifest (pages, sections, screens), to
 
 Configuration layers: plugin defaults < `~/.config/dfw/config.json` < `.dfw/config.json` < `.dfw/config.local.json`; explicit decisions in `.dfw/decisions.jsonl` take precedence when the orchestrator applies rules. The write gate also refuses the agent's writes to `config.json`, `engine-verified.json` and `bin/` in dfw's global folder (`~/.config/dfw`): that layer can widen `gate.allow`, so only `dfw config set ... --global` changes it. By default the write gate keeps `design/approval.lock.json`, `design/CHANGELOG.md`, `design/approved/**`, `.dfw/state.json`, `.dfw/config.json`, `.dfw/config.local.json`, `.dfw/decisions.jsonl`, `.dfw/stack.json` and `.dfw/reviews/**` immutable for the agent's own tools (`gate.immutable`, a union across layers that a project cannot shrink): dfw commands change them. Schemas: `plugins/dfw/schemas/`.
 
+**For other tools:** `dfw status --json` says where a design stands: `phase`, `mode`, `active`, `gates`, `design` (the version in work, the last approved one, what is open for changes) and `next`; with `--screens` also every screen with its links and marks. `schemas/status.schema.json` says which keys stay as they are; build on these, not on `.dfw/state.json`.
+
 ## Repository layout
 
 ```
 core/                     agent-agnostic workflow core (files the binary embeds, and the plugin launcher)
   bin/dfw, bin/dfw.cmd    plugin launchers: run the installed native binary
   studio/                 local Design Studio browser code (plain HTML/CSS/JS; overlay/ and live/ are bundled by esbuild) and the Penpot plugin
-  schemas/                JSON Schemas: state, config, design manifest, feedback contract
+  schemas/                JSON Schemas: state, status output, config, design manifest, feedback contract
   templates/              PRODUCT.md, DESIGN.md, design/ workspace, handoff, screen skeleton
   kits/base/              starter kit: 24 read-only reference components + presets (crisp, soft, industrial)
   kits/styles/            12 generated style guides (OKLCH palettes, rationale, personality axes)

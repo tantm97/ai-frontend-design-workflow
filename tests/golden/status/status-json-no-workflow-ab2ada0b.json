@@ -1,0 +1,11 @@
+{
+  "test": "status --json > no workflow",
+  "results": [
+    {
+      "code": 0,
+      "stdout": "{\n  \"schema\": 1,\n  \"phase\": null,\n  \"mode\": null,\n  \"active\": null,\n  \"gates\": {\n    \"G1\": \"open\",\n    \"DS\": \"open\",\n    \"G2\": \"open\",\n    \"G4\": \"open\"\n  },\n  \"design\": null,\n  \"next\": null,\n  \"root\": \"<root>\",\n  \"state\": null,\n  \"approved\": null,\n  \"comments\": {\n    \"active\": 0,\n    \"fixed\": 0,\n    \"resolved\": 0\n  },\n  \"studio\": null,\n  \"stack\": null,\n  \"canvas\": \"studio\"\n}\n",
+      "stderr": "",
+      "files": {}
+    }
+  ]
+}

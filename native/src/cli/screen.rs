@@ -1,8 +1,8 @@
 //! `dfw screen add`: one more screen in an existing design, next to its siblings
-//! (`design::screen_add`).
+//! (`design::screen_add`). `link`, `unlink` and `mark` are in `cli::tracking`.
 
 use super::word::{command, sub};
-use super::{flag_key, Ctx, Handler};
+use super::{flag_key, tracking, Ctx, Handler};
 use crate::core::error::DfwError;
 use crate::core::paths::rel;
 use crate::core::util::{out, to_json_pretty};
@@ -34,9 +34,16 @@ fn text(ctx: &Ctx, key: &str) -> Option<String> {
 }
 
 fn screen(ctx: &Ctx) -> Result<i32, DfwError> {
-    if ctx.args.pos(1) != Some(sub::ADD) {
-        return Err(DfwError::new(USAGE));
+    match ctx.args.pos(1) {
+        Some(sub::ADD) => add(ctx),
+        Some(sub::LINK | sub::UNLINK | sub::MARK) => tracking::run(ctx),
+        _ => Err(DfwError::new(format!(
+            "{USAGE}\n   or: dfw screen link|unlink|mark <id>[,<id>...] (\"dfw help screen\")"
+        ))),
     }
+}
+
+fn add(ctx: &Ctx) -> Result<i32, DfwError> {
     let (Some(id), Some(page)) = (ctx.args.pos(2), text(ctx, key::PAGE)) else {
         return Err(DfwError::new(USAGE));
     };

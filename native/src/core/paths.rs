@@ -283,6 +283,21 @@ pub fn strip_verbatim(p: PathBuf) -> PathBuf {
     }
 }
 
+/// `text` with `%62` as `b`; what is no such pair stays.
+pub fn percent_decoded(text: &str) -> String {
+    let mut bytes = Vec::with_capacity(text.len());
+    let mut rest = text.as_bytes();
+    while let [first, after @ ..] = rest {
+        let pair = after.get(..2).filter(|_| *first == b'%');
+        let code = pair
+            .and_then(|pair| std::str::from_utf8(pair).ok())
+            .and_then(|pair| u8::from_str_radix(pair, 16).ok());
+        bytes.push(code.unwrap_or(*first));
+        rest = if code.is_some() { &after[2..] } else { after };
+    }
+    String::from_utf8_lossy(&bytes).into_owned()
+}
+
 /// `pathToFileURL(path).href`: the absolute path percent-encoded as Node does it. A Windows
 /// drive path is `file:///C:/x` and a UNC path `file://host/share/x`.
 pub fn file_url(path: &Path) -> String {

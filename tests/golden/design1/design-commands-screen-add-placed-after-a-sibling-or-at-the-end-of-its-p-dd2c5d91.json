@@ -31,7 +31,7 @@
     {
       "code": 1,
       "stdout": "",
-      "stderr": "Usage: dfw screen add <id> --page <page> [--after <screen>] [--from <screen>[,<screen>...]] [--title <text>] [--route <path>] [--json]\n",
+      "stderr": "Usage: dfw screen add <id> --page <page> [--after <screen>] [--from <screen>[,<screen>...]] [--title <text>] [--route <path>] [--json]\n   or: dfw screen link|unlink|mark <id>[,<id>...] (\"dfw help screen\")\n",
       "files": {}
     },
     {

@@ -9,6 +9,8 @@
 //! - the plain accessors skip it (the Studio, Penpot, caches): a half-written file never breaks
 //!   a canvas.
 
+use std::path::PathBuf;
+
 use serde_json::Value;
 
 use crate::core::error::DfwError;
@@ -289,6 +291,10 @@ impl<'a> Screen<'a> {
     pub fn is_private(self) -> bool {
         self.id_text().starts_with('_')
     }
+    /// An exploration or an archived screen: nobody builds it, so it has no status and no handoff.
+    pub fn is_left_out(self) -> bool {
+        self.is_private() || js::truthy(self.0.get(key::ARCHIVED))
+    }
     pub fn variants(self) -> impl Iterator<Item = Variant<'a>> {
         items(self.0.get(key::VARIANTS)).iter().map(Variant)
     }
@@ -322,6 +328,47 @@ impl<'a> Variant<'a> {
     pub fn file(self) -> Option<&'a str> {
         self.0.get(key::FILE).and_then(Value::as_str)
     }
+}
+
+/// The longest id that becomes a file name.
+const MAX_FILE_NAME: usize = 100;
+
+/// The path a screen's own file has below a folder of dfw, without an extension: `orders/list` for
+/// the screen `orders/list`. An id is free text, so it is a path only when each part between `/` is
+/// a plain name on every system: letters and digits of ASCII, `-`, `_` and `.`, no `.` at either
+/// end, and no device of Windows. Ids that differ only in letter case still share one file on macOS
+/// and Windows: a caller with several ids looks for that.
+pub fn file_name_of(id: &str) -> Result<PathBuf, DfwError> {
+    let good = id.len() <= MAX_FILE_NAME && id.split('/').all(is_plain_name);
+    if good {
+        return Ok(id.split('/').collect());
+    }
+    Err(DfwError::new(format!(
+        "The id {:?} cannot be the name of a file. Give it a plain one in {} (letters, digits, \"-\", \"_\", \".\"; at most {MAX_FILE_NAME} characters).",
+        id.chars().take(MAX_FILE_NAME).collect::<String>(),
+        rel::MANIFEST
+    )))
+}
+
+fn is_plain_name(name: &str) -> bool {
+    let plain = |c: char| c.is_ascii_alphanumeric() || "-_.".contains(c);
+    // Windows takes `con.png` for the device, too.
+    let stem = name
+        .split('.')
+        .next()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    let numbered = |device: &str| {
+        let number = stem.strip_prefix(device).unwrap_or_default();
+        matches!(number.as_bytes(), [b'0'..=b'9'])
+    };
+    let device =
+        ["con", "prn", "aux", "nul"].contains(&stem.as_str()) || numbered("com") || numbered("lpt");
+    !name.is_empty()
+        && name.chars().all(plain)
+        && !name.starts_with('.')
+        && !name.ends_with('.')
+        && !device
 }
 
 #[cfg(test)]
@@ -459,5 +506,32 @@ mod tests {
         let v = json!({ "screens": [{ "id": SCREEN }, { "id": 2 }] });
         let err = Manifest(&v).shape_checked().unwrap_err();
         assert!(err.message().contains("\"screens.1.id\" must be text"));
+    }
+
+    #[test]
+    fn an_id_is_a_file_name_only_when_every_system_takes_it() {
+        for id in [
+            CART,
+            "orders/list",
+            "a.b_c-1",
+            "_dir",
+            "company",
+            "com",
+            "com10",
+            "v3",
+        ] {
+            let file = file_name_of(id).unwrap();
+            assert_eq!(file, id.split('/').collect::<PathBuf>(), "{id}");
+        }
+        let long = "a".repeat(MAX_FILE_NAME);
+        assert!(file_name_of(&long).is_ok());
+        let longer = format!("{long}a");
+        for id in [
+            "", "/", "/a", "a/", "a//b", "..", "../x", "a/../b", ".x", "x.", "a b", "a\\b", "c:x",
+            "é", "a\nb", "con", "CON", "nul.png", "a/aux", "Com1", "lpt9.x", &longer,
+        ] {
+            let err = file_name_of(id).unwrap_err();
+            assert!(err.message().contains(rel::MANIFEST), "{id}");
+        }
     }
 }

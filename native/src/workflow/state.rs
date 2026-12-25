@@ -605,6 +605,22 @@ pub fn set_phase(
     )
 }
 
+/// G4 belongs to the verify phase of an approved design; else why it cannot be approved now.
+pub fn g4_can_be_approved(state: &Value) -> Result<(), DfwError> {
+    if state.get(field::PHASE).and_then(Value::as_str) != Some(VERIFY) {
+        return Err(DfwError::new(
+            "G4 is approved at the end of the verify phase.",
+        ));
+    }
+    // `dfw phase verify --force` gets here with a draft: there is nothing to compare an app with.
+    if current_approval(state)?.is_none() {
+        return Err(DfwError::new(
+            "G4 says that the app matches the approved design, and no design is approved (G2). Approve the design first: \"dfw phase concepts\", then \"dfw approve G2 --note ...\".",
+        ));
+    }
+    Ok(())
+}
+
 /// `approveGate(root, state, gate, { note, extra })`: records the approval in the state, the
 /// history and the decision log. The caller has the user's word for it (rule 1 of AGENTS.md).
 pub fn approve_gate(
@@ -627,16 +643,8 @@ pub fn approve_gate(
     if gate == gate::G1 && phase == Some(DISCOVERY) && note.is_none() {
         return Err(DfwError::new("G1 is normally approved during the direction phase. Pass --note to record what was approved."));
     }
-    if gate == gate::G4 && phase != Some(VERIFY) {
-        return Err(DfwError::new(
-            "G4 is approved at the end of the verify phase.",
-        ));
-    }
-    // `dfw phase verify --force` gets here with a draft: there is nothing to compare an app with.
-    if gate == gate::G4 && current_approval(state)?.is_none() {
-        return Err(DfwError::new(
-            "G4 says that the app matches the approved design, and no design is approved (G2). Approve the design first: \"dfw phase concepts\", then \"dfw approve G2 --note ...\".",
-        ));
+    if gate == gate::G4 {
+        g4_can_be_approved(state)?;
     }
     let at = now_iso();
     let mut record = Map::new();
@@ -708,21 +716,44 @@ pub fn set_mode(
     )
 }
 
+/// Where a gate stands, as `dfw status` prints it.
+pub mod gate_word {
+    pub const APPROVED: &str = "approved";
+    /// The mode does not ask for this gate.
+    pub const WAIVED: &str = "waived";
+    pub const OPEN: &str = "open";
+}
+
+/// Where each gate stands, the same words for the text and the JSON of `dfw status`. G2 is
+/// approved only while the latest version is (`approved`, from [`current_approval`]).
+pub fn gate_words(state: Option<&Value>, approved: bool) -> [(&'static str, &'static str); 4] {
+    let holds = |list: &str, gate: &str| {
+        let value = state.and_then(|s| s.get(list)?.get(gate));
+        js::truthy_value(value).is_some()
+    };
+    GATES.map(|(gate, _)| {
+        let approved = if gate == gate::G2 {
+            approved
+        } else {
+            holds(field::GATES, gate)
+        };
+        let word = if approved {
+            gate_word::APPROVED
+        } else if gate != gate::G2 && holds(field::WAIVED, gate) {
+            gate_word::WAIVED
+        } else {
+            gate_word::OPEN
+        };
+        (gate, word)
+    })
+}
+
 /// `summarize(state)`: the three status lines every command and the SessionStart hook print.
 pub fn summarize(state: Option<&Value>) -> Result<String, DfwError> {
     let Some(state) = state else {
         return Ok("dfw: no workflow in this project (run /dfw to start).".into());
     };
-    let gates = required(state, field::GATES)?;
-    let g = |k: &str| {
-        if js::truthy_value(gates.get(k)).is_some() {
-            "approved"
-        } else if js::truthy_value(state.get(field::WAIVED).and_then(|w| w.get(k))).is_some() {
-            "waived"
-        } else {
-            "open"
-        }
-    };
+    required(state, field::GATES)?;
     let design = required(state, field::DESIGN)?;
     let appr = current_approval(state)?;
     let product = js::truthy_value(state.get(field::PRODUCT))
@@ -748,11 +779,10 @@ pub fn summarize(state: Option<&Value>) -> Result<String, DfwError> {
             )),
         ),
         format!(
-            "gates: G1={} DS={} G2={} G4={}",
-            g(gate::G1),
-            g(gate::DS),
-            if appr.is_some() { "approved" } else { "open" },
-            g(gate::G4)
+            "gates: {}",
+            gate_words(Some(state), appr.is_some())
+                .map(|(gate, word)| format!("{gate}={word}"))
+                .join(" ")
         ),
     ]
     .join("\n"))
@@ -948,6 +978,37 @@ mod tests {
             .keys()
             .collect();
         assert_eq!(gates, GATES.map(|(g, _)| g));
+    }
+
+    /// Text and JSON of the status take the words from here.
+    #[test]
+    fn the_words_of_the_gates() {
+        use gate_word::{APPROVED, OPEN, WAIVED};
+        const WHY: &str = "waived by a mode";
+        let words = |state: Value, approved| gate_words(Some(&state), approved).map(|(_, w)| w);
+        let both = json!({
+            (field::GATES): { "G1": { (field::APPROVED_AT): "x" }, "DS": null, "G4": 0 },
+            (field::WAIVED): { "G1": WHY, "DS": WHY, "G2": WHY, "G4": "" },
+        });
+        assert_eq!(
+            words(both.clone(), true),
+            [APPROVED, WAIVED, APPROVED, OPEN]
+        );
+        assert_eq!(words(both, false), [APPROVED, WAIVED, OPEN, OPEN]);
+        // The record of G2 stays in the state when the next version is a draft.
+        let reopened = json!({ (field::GATES): { "G2": { (field::APPROVED_AT): "x" } } });
+        assert_eq!(words(reopened, false), [OPEN; 4]);
+        for odd in [
+            json!({}),
+            json!([]),
+            json!({ (field::GATES): 3, (field::WAIVED): "DS" }),
+        ] {
+            assert_eq!(words(odd, false), [OPEN; 4]);
+        }
+        assert_eq!(
+            gate_words(None, false).map(|(g, _)| g),
+            GATES.map(|(g, _)| g)
+        );
     }
 
     #[test]

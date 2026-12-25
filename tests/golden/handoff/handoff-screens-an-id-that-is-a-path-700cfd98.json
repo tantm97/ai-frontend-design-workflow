@@ -1,0 +1,35 @@
+{
+  "test": "handoff --screens > an id that is a path",
+  "results": [
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "The id \"../../README\" cannot be the name of a file. Give it a plain one in design/design.json (letters, digits, \"-\", \"_\", \".\"; at most 100 characters).\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "The id \"/tmp/x\" cannot be the name of a file. Give it a plain one in design/design.json (letters, digits, \"-\", \"_\", \".\"; at most 100 characters).\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "The id \"a\\\\b\" cannot be the name of a file. Give it a plain one in design/design.json (letters, digits, \"-\", \"_\", \".\"; at most 100 characters).\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "The id \"con\" cannot be the name of a file. Give it a plain one in design/design.json (letters, digits, \"-\", \"_\", \".\"; at most 100 characters).\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "The id \".x\" cannot be the name of a file. Give it a plain one in design/design.json (letters, digits, \"-\", \"_\", \".\"; at most 100 characters).\n",
+      "files": {}
+    }
+  ]
+}
