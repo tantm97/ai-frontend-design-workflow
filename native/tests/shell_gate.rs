@@ -14,7 +14,7 @@ use serde_json::{json, Value};
 
 use dfw::testing::fixture;
 use dfw::testing::test_dir::TestDir;
-use dfw::testing::{host_id, layout, wire, word};
+use dfw::testing::{host_id, layout, mcp_names, wire, word};
 use layout::{file, rel};
 
 use wire::{reply, tool};
@@ -491,6 +491,51 @@ fn a_locked_design_that_is_a_link_is_refused_by_both_names() {
         if look.exists() {
             fs::remove_dir_all(&look).unwrap();
         }
+    }
+}
+
+/// The file tools and `dfw_can_write` follow a link before the `..` after it, as the system does.
+#[test]
+fn a_file_tool_reaches_no_locked_design_by_a_parent_after_a_link() {
+    let root = locked_project(r#"parts"#);
+    fs::create_dir_all(root.join(r#"src/deep"#)).unwrap();
+    link_folder(&root.join(r#"src/deep"#), &root.join(r#"l"#));
+    let up = |path: &str| format!("l/../../{path}");
+    let page = rel::join(rel::DESIGN, fixture::HTML_FILE);
+    let edit = |name: &str, path: &str| json!({ r#"cwd"#: root.as_path(), r#"tool_name"#: name, r#"tool_input"#: { r#"file_path"#: path } });
+    let patch = |path: &str| {
+        let body = wire::patch::body(&[(wire::patch::UPDATE, path)]);
+        json!({ r#"cwd"#: root.as_path(), r#"toolName"#: tool::alias::APPLY_PATCH, r#"toolArgs"#: body })
+    };
+    let can_write = |path: &str| {
+        let call = json!({
+            (mcp_names::key::JSONRPC): "2.0",
+            (mcp_names::key::ID): 1,
+            (mcp_names::key::METHOD): r#"tools/call"#,
+            (mcp_names::key::PARAMS): {
+                (mcp_names::key::NAME): mcp_names::tool::CAN_WRITE,
+                r#"arguments"#: { r#"files"#: [path], r#"cwd"#: root.as_path() },
+            },
+        });
+        dfw(&root, &[command::MCP], &format!("{call}\n")).stdout
+    };
+    for path in [&page, rel::STATE] {
+        let path = up(path);
+        for call in [
+            edit(tool::WRITE, &path),
+            edit(tool::EDIT, &path),
+            edit(tool::WRITE, &root.join(&path).to_string_lossy()),
+            patch(&path),
+        ] {
+            let out = from_folder(&root, &call).stdout;
+            assert!(out.contains(reply::DENY), "{call}: {out}");
+        }
+        assert!(can_write(&path).contains(r#"DENIED"#), "{path}");
+    }
+    for path in [r#"l/../a.ts"#, r#"l/../../src/a.ts"#] {
+        assert_eq!(from_folder(&root, &edit(tool::WRITE, path)).stdout, "");
+        assert_eq!(from_folder(&root, &patch(path)).stdout, "");
+        assert!(can_write(path).contains(r#"ALLOWED"#), "{path}");
     }
 }
 

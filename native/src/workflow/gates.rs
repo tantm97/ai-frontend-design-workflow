@@ -13,7 +13,7 @@ use crate::core::error::DfwError;
 use crate::core::host::{input, patch, tool};
 use crate::core::js;
 use crate::core::paths::{
-    self, file, global_dir, inside_real, real_path, resolve, to_posix, Place, FOLD_CASE,
+    self, file, global_dir, has_parent, inside_real, real_path, resolve, to_posix, Place, FOLD_CASE,
 };
 use crate::core::util::{glob_to_regex, FoldedGlobs};
 
@@ -266,26 +266,60 @@ fn glob_head(glob: &str) -> Option<String> {
 /// Real paths for one call: each folder is resolved once, so many paths in a few folders cost a
 /// few resolutions.
 #[derive(Default)]
-struct RealPaths {
+pub struct RealPaths {
     /// Each folder's real path (`None`: a cycle of links) and whether it exists.
     folders: HashMap<PathBuf, (Option<PathBuf>, bool)>,
 }
 
 impl RealPaths {
+    /// What a write of `p` (absolute) may reach: `p` with its `..` taken away as text, and, when a
+    /// link before a `..` leads elsewhere, `p` as the system follows it. A shell's own `cd` goes by
+    /// the text, a program by the system, so a write is decided by both.
+    pub fn readings(&mut self, p: &Path) -> Vec<PathBuf> {
+        let text = resolve(p);
+        let followed = has_parent(p).then(|| self.follow(p)).flatten();
+        let other = followed.filter(|real| *real != text);
+        std::iter::once(text).chain(other).collect()
+    }
+
+    /// `p` without its `..`: each is taken away as text, but for one after a link, which is applied
+    /// where the link leads. `None` for a cycle of links.
+    fn follow(&mut self, p: &Path) -> Option<PathBuf> {
+        let mut out = PathBuf::new();
+        for part in p.components() {
+            match part {
+                Component::CurDir => {}
+                Component::ParentDir => {
+                    let mut real = self.of(&out)?;
+                    real.pop();
+                    out.pop();
+                    if self.folder(&out).0? != real {
+                        out = real;
+                    }
+                }
+                other => out.push(other),
+            }
+        }
+        Some(out)
+    }
+
+    /// The real path of a folder, and whether it exists.
+    fn folder(&mut self, folder: &Path) -> (Option<PathBuf>, bool) {
+        if let Some(known) = self.folders.get(folder) {
+            return known.clone();
+        }
+        let known = (real_path(folder), folder.is_dir());
+        self.folders.insert(folder.to_path_buf(), known.clone());
+        known
+    }
+
     /// [`real_path`] of `p`, its folder taken from the cache. `None` for a cycle of links.
     fn of(&mut self, p: &Path) -> Option<PathBuf> {
         let p = resolve(p);
         let (Some(folder), Some(name)) = (p.parent(), p.file_name()) else {
             return real_path(&p);
         };
-        let (up, exists) = match self.folders.get(folder) {
-            Some(known) => known.clone(),
-            None => {
-                let known = (real_path(folder), folder.is_dir());
-                self.folders.insert(folder.to_path_buf(), known.clone());
-                known
-            }
-        };
+        let (up, exists) = self.folder(folder);
         let here = up?.join(name);
         // Nothing is in a folder that does not exist, so no link either. The name keeps the case
         // it was written in (`shell_refusal` looks up the stored case for a refused target).
@@ -637,17 +671,37 @@ fn shell_paths(
     cwd: &Path,
     target: &Target,
     cache: &mut GlobCache,
+    reals: &mut RealPaths,
     room: usize,
     full: &mut bool,
 ) -> Vec<ShellPath> {
     let mut out = Vec::new();
     let several = target.dirs.len() > 1;
+    let mut bases: Vec<PathBuf> = Vec::new();
     for dir in &target.dirs {
+        bases.extend(reals.readings(&cwd.join(dir)));
+    }
+    let parts: Vec<&str> = target.word.split('/').collect();
+    // A glob's folder is what is before its first part with a wildcard.
+    let glob = parts.iter().position(|p| p.contains(['*', '?', '[', '{']));
+    let word = match glob.filter(|_| target.glob) {
+        Some(at) => parts[..at].join("/"),
+        None if target.glob => return out,
+        None => target.word.clone(),
+    };
+    let mut places: Vec<(PathBuf, PathBuf)> = Vec::new();
+    for base in bases {
+        for abs in reals.readings(&base.join(&word)) {
+            if !places.iter().any(|(_, known)| *known == abs) {
+                places.push((base.clone(), abs));
+            }
+        }
+    }
+    for (base, abs) in places {
         if out.len() >= room {
             *full = true;
             break;
         }
-        let base = resolve(cwd.join(dir));
         let assumed = several.then(|| base.clone());
         let mut push = |abs: PathBuf, kind: Kind| {
             if out.len() >= room {
@@ -661,11 +715,10 @@ fn shell_paths(
             })
         };
         if target.glob {
-            let parts: Vec<&str> = target.word.split('/').collect();
-            let Some(at) = parts.iter().position(|p| p.contains(['*', '?', '[', '{'])) else {
+            let Some(at) = glob else {
                 continue;
             };
-            let folder = resolve(base.join(parts[..at].join("/")));
+            let folder = abs;
             let last = parts[at];
             // A glob in the last part matches the folder's entries, each written as the command
             // writes it (a whole folder for `rm -r`); any other glob is its literal folder.
@@ -691,7 +744,6 @@ fn shell_paths(
             }
             continue;
         }
-        let abs = resolve(base.join(&target.word));
         if !target.sources.is_empty() || target.contents {
             // A copy or move: into a folder it writes `<folder>/<name>` (a whole folder for a
             // recursive copy); a contents copy or `-T` writes the folder itself.
@@ -809,11 +861,12 @@ pub struct ShellPaths {
 impl ShellPaths {
     pub fn new(cwd: &Path, reading: &Reading) -> Self {
         let mut cache = GlobCache::default();
+        let mut reals = RealPaths::default();
         let mut paths = Vec::new();
         let mut capped = false;
         for (i, target) in reading.targets.iter().enumerate() {
             let room = MAX_TARGETS - paths.len();
-            let found = shell_paths(cwd, target, &mut cache, room, &mut capped);
+            let found = shell_paths(cwd, target, &mut cache, &mut reals, room, &mut capped);
             paths.extend(found.into_iter().map(|p| (i, p)));
             if capped {
                 break;
@@ -1556,6 +1609,148 @@ mod tests {
         let reading = crate::workflow::shell::read(cmd, HOME);
         let paths = ShellPaths::new(root, &reading);
         shell_refusal(root, state, &defaults(), &reading, &paths, TOOLS)
+    }
+
+    /// Shell commands that write `{}`, a folder, in some way, and some that only read it.
+    const FOLDER_COMMANDS: [&str; 44] = [
+        r#"echo x > {}/a.html"#,
+        r#"echo x >> {}/a.html"#,
+        r#"echo x >| {}/a.html"#,
+        r#"echo x > {}/new.html"#,
+        r#"echo x | tee {}/a.html"#,
+        r#"echo x | tee -a {}/a.html"#,
+        r#"cp run.sh {}/a.html"#,
+        r#"cp run.sh {}/"#,
+        r#"cp run.sh {}"#,
+        r#"cp -r src {}/screens"#,
+        r#"cp -t {} run.sh"#,
+        r#"mv run.sh {}/a.html"#,
+        r#"mv {}/a.html src/"#,
+        r#"mv {} old"#,
+        r#"rm {}/a.html"#,
+        r#"rm -f {}/*.html"#,
+        r#"rm -rf {}"#,
+        r#"rm -rf {}/screens"#,
+        r#"rmdir {}/screens"#,
+        r#"unlink {}/a.html"#,
+        r#"rsync -a src/ {}/"#,
+        r#"ln -sf run.sh {}/a.html"#,
+        r#"ln -sfn src {}/screens"#,
+        r#"dd if=run.sh of={}/a.html"#,
+        r#"sed -i s/a/b/ {}/a.html"#,
+        r#"sed -i.bak s/a/b/ {}/a.html"#,
+        r#"perl -pi -e s/a/b/ {}/a.html"#,
+        r#"install run.sh {}/a.html"#,
+        r#"touch {}/a.html"#,
+        r#"truncate -s 0 {}/a.html"#,
+        r#"shred {}/a.html"#,
+        r#"chmod 000 {}/a.html"#,
+        r#"cd {} && echo x > a.html"#,
+        r#"cd {}; echo x > a.html"#,
+        r#"pushd {} && rm a.html"#,
+        r#"(cd {} && rm -rf screens)"#,
+        r#"sh -c 'echo x > {}/a.html'"#,
+        r#"git -C {} checkout -- a.html"#,
+        r#"env -C {} touch a.html"#,
+        r#"echo x > {}/handoff/v1.md"#,
+        r#"cat {}/a.html"#,
+        r#"cp {}/a.html src/"#,
+        r#"ls {} > src/list.txt"#,
+        r#"grep -r x {}"#,
+    ];
+
+    /// A link before a `..` is followed first, as the system does it: a protected folder gets the
+    /// answer its plain name gets, whatever the name goes through.
+    #[cfg(unix)]
+    #[test]
+    fn a_parent_after_a_link_is_the_parent_of_what_it_leads_to() {
+        use std::os::unix::fs::symlink;
+        let root = shell_project("shell-parts");
+        fs::create_dir_all(root.join(r#"src/deep/er"#)).unwrap();
+        fs::write(root.join(rel::design(HTML_FILE)), "x").unwrap();
+        symlink(r#"src/deep"#, root.join(r#"l"#)).unwrap();
+        symlink(r#"l/er"#, root.join(r#"chain"#)).unwrap();
+        let state = locked_design();
+        let ask = |command: &str, name: &str| {
+            shell(&root, &state, &command.replace("{}", name)).is_some()
+        };
+        let at = |name: &str| root.join(name).to_string_lossy().into_owned();
+        let mut refused = 0;
+        for command in FOLDER_COMMANDS {
+            let plain = ask(command, rel::DESIGN);
+            refused += usize::from(plain);
+            for name in [
+                r#"l/../../design"#.to_string(),
+                r#"l/er/../../../design"#.to_string(),
+                r#"l/../deep/../../design"#.to_string(),
+                r#"chain/../../../design"#.to_string(),
+                r#"src/../l/../../design"#.to_string(),
+                r#"src/../design"#.to_string(),
+                r#"missing/../design"#.to_string(),
+                at(r#"l/../../design"#),
+            ] {
+                assert_eq!(ask(command, &name), plain, "{command}, {name}");
+            }
+        }
+        assert!(refused > 30, "{refused}");
+        for command in [
+            r#"echo x > l/../../.dfw/state.json"#,
+            r#"cp run.sh l/../../.dfw/config.json"#,
+            r#"rm -rf l/../../.dfw"#,
+            r#"rm -rf l/../.."#,
+            r#"cd l/../.. && rm design/a.html"#,
+            r#"cd l && echo x > ../../design/a.html"#,
+            // A shell's own `cd` takes the `..` away as text.
+            r#"cd l/.. && echo x > design/a.html"#,
+            r#"cd l/.. && echo x > l/../../design/a.html"#,
+        ] {
+            assert!(shell(&root, &state, command).is_some(), "{command}");
+        }
+    }
+
+    /// What stays open: app files by any name, and a design that is not locked.
+    #[cfg(unix)]
+    #[test]
+    fn a_parent_after_a_link_refuses_no_app_file() {
+        use std::os::unix::fs::symlink;
+        let root = shell_project("shell-parts-open");
+        fs::create_dir_all(root.join(r#"store/kit/lib"#)).unwrap();
+        fs::create_dir_all(root.join(r#"node_modules"#)).unwrap();
+        symlink(r#"../store/kit"#, root.join(r#"node_modules/kit"#)).unwrap();
+        symlink(r#"loop"#, root.join(r#"loop"#)).unwrap();
+        for command in [
+            r#"echo x > node_modules/kit/../other/a.ts"#,
+            r#"rm -rf node_modules/kit/lib/../dist"#,
+            r#"cd node_modules/kit && echo x > ../a.ts"#,
+            r#"cp run.sh src/../src/a.ts"#,
+            r#"echo x > loop/../src/a.ts"#,
+        ] {
+            assert_eq!(shell(&root, &locked_design(), command), None, "{command}");
+        }
+        let draft_write = r#"echo x > node_modules/kit/../../design/a.html"#;
+        assert_eq!(shell(&root, &draft(), draft_write), None);
+        assert!(shell(&root, &locked_design(), draft_write).is_some());
+        // What cannot be followed is decided by its text.
+        let looped = r#"echo x > loop/../design/a.html"#;
+        assert!(shell(&root, &locked_design(), looped).is_some());
+    }
+
+    /// Following the parts costs no more than the length of the command.
+    #[test]
+    fn many_parents_are_followed_in_linear_time() {
+        let root = shell_project("shell-parts-long");
+        let state = locked_design();
+        for part in [r#"src/../"#, r#"q/w/../../"#] {
+            assert_linear(
+                part,
+                80_000,
+                |n| {
+                    let word = format!("{}a.ts ", part.repeat(400 / part.len()));
+                    format!("touch {}", word.repeat(n / word.len()))
+                },
+                |command| assert_eq!(shell(&root, &state, command), None),
+            );
+        }
     }
 
     /// A shell command may not remove, move or replace the folder the snapshots really are in,

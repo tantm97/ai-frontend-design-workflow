@@ -20,7 +20,7 @@ use crate::design::html::{Attr, Quote, Token, Tokenizer};
 use crate::workflow::gate_command::{self, Answer, Session};
 use crate::workflow::gates::{
     files_from_tool_input, message as gate_message, relative, shell_global_refusal, shell_refusal,
-    GlobalFiles, ShellPaths, WriteGate,
+    GlobalFiles, RealPaths, ShellPaths, WriteGate,
 };
 use crate::workflow::guards::{guards, Guard};
 use crate::workflow::shell::{read as read_shell, Reading, MAX_TARGETS};
@@ -110,12 +110,17 @@ pub fn root_from(input: &HookInput) -> Result<PathBuf, DfwError> {
 /// `toolFiles(input)`: absolute paths of the files the tool call writes. Relative paths
 /// (apply_patch bodies) are relative to the session's cwd, not the project root.
 pub fn tool_files(input: &HookInput) -> Result<Vec<PathBuf>, DfwError> {
+    Ok(named_files(input)?.iter().map(resolve).collect())
+}
+
+/// The files the tool call names, from its working directory and with their `..` as written.
+fn named_files(input: &HookInput) -> Result<Vec<PathBuf>, DfwError> {
     let files = files_from_tool_input(input.tool_name.as_deref(), &input.tool_input)?;
     if files.is_empty() {
         return Ok(Vec::new());
     }
     let cwd = session_cwd(input)?;
-    Ok(files.iter().map(|f| resolve(cwd.join(f))).collect())
+    Ok(files.iter().map(|f| cwd.join(f)).collect())
 }
 
 /// `preToolUse(input)`: refuse a write the gate protects a file from; otherwise note what is edited.
@@ -123,7 +128,10 @@ pub fn pre_tool_use(input: &HookInput, host: &Host) -> Result<Option<HookResult>
     if input.tool_name.as_deref() == Some(tool::SHELL) {
         return shell_gate(input, host);
     }
-    let files = tool_files(input)?;
+    // By every place each may be: a host may take a `..` away before it writes, or not.
+    let mut reals = RealPaths::default();
+    let named = named_files(input)?;
+    let files: Vec<PathBuf> = named.iter().flat_map(|f| reals.readings(f)).collect();
     if files.is_empty() {
         return Ok(None);
     }

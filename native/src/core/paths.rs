@@ -359,15 +359,47 @@ pub const FOLD_CASE: bool = cfg!(any(target_os = "macos", target_os = "windows")
 /// The real path of `p`: symbolic links and letter case as the file system has them. It also
 /// works for a path that does not exist yet (its existing part is resolved, the rest is kept)
 /// and for a link whose target is missing (the target is followed as written), so a dangling
-/// link that points outside is seen as outside. `None` when the path cannot be resolved: a
-/// cycle of links, or an entry that exists but cannot be read.
+/// link that points outside is seen as outside. A `..` is applied where the system applies it:
+/// after the link before it is followed (on Windows as text, as that system does). `None` when the
+/// path cannot be resolved: a cycle of links, or an entry that exists but cannot be read.
 pub fn real_path(p: &Path) -> Option<PathBuf> {
-    real_path_hops(&resolve(p), 40)
+    let absolute = if cfg!(windows) || !has_parent(p) {
+        resolve(p)
+    } else {
+        env::current_dir().unwrap_or_default().join(p)
+    };
+    let mut hops = MAX_LINKS;
+    real_path_hops(&absolute, &mut hops)
 }
 
-fn real_path_hops(p: &Path, hops: u32) -> Option<PathBuf> {
+/// Most links with a missing target that are followed for one path, all in all.
+const MAX_LINKS: u32 = 40;
+
+/// Whether `p` has a `..` in it.
+pub fn has_parent(p: &Path) -> bool {
+    p.components().any(|part| part == Component::ParentDir)
+}
+
+/// `p` without its `..`, each applied to the real path of what is before it.
+fn without_parents(p: &Path, hops: &mut u32) -> Option<PathBuf> {
+    let mut out = PathBuf::new();
+    for part in p.components() {
+        if part == Component::ParentDir {
+            out = real_path_hops(&out, hops)?;
+            out.pop();
+        } else {
+            out.push(part);
+        }
+    }
+    Some(out)
+}
+
+fn real_path_hops(p: &Path, hops: &mut u32) -> Option<PathBuf> {
     if let Ok(real) = canonicalize(p) {
         return Some(real);
+    }
+    if has_parent(p) {
+        return real_path_hops(&without_parents(p, hops)?, hops);
     }
     let (Some(up), Some(name)) = (p.parent(), p.file_name()) else {
         return Some(p.to_path_buf());
@@ -376,7 +408,15 @@ fn real_path_hops(p: &Path, hops: u32) -> Option<PathBuf> {
     let here = up.join(name);
     match std::fs::read_link(&here) {
         // A link whose target does not resolve: follow what it names.
-        Ok(target) if hops > 0 => real_path_hops(&resolve(up.join(target)), hops - 1),
+        Ok(target) if *hops > 0 => {
+            *hops -= 1;
+            let target = up.join(target);
+            if cfg!(windows) {
+                real_path_hops(&resolve(target), hops)
+            } else {
+                real_path_hops(&target, hops)
+            }
+        }
         // A cycle.
         Ok(_) => None,
         Err(_) if std::fs::symlink_metadata(&here).is_ok() => None,
@@ -667,6 +707,37 @@ mod tests {
         assert_eq!(rel::screen(NESTED_PAGE), "design/screens/a/b.html");
         assert_eq!(rel::design(OTHER_CSS_FILE), "design/x.css");
         assert_eq!(rel::approved("v1"), "design/approved/v1");
+    }
+
+    /// `..` is applied after the link before it, also in a link's own target and also when the
+    /// last part does not exist yet; behind a part that does not exist it is text.
+    #[cfg(unix)]
+    #[test]
+    fn a_real_path_follows_its_parts_in_order() {
+        use std::os::unix::fs::symlink;
+        const TO_NEW: &str = "to-new";
+        const ROUND: &str = "round";
+        /// A name next to what the link leads to.
+        const BESIDE: &str = "a/x";
+        let root = test_dir("parts");
+        let real = real_path(&root).unwrap();
+        fs::create_dir_all(root.join("a/b/c")).unwrap();
+        symlink("a/b", root.join("l")).unwrap();
+        symlink("l/../new", root.join(TO_NEW)).unwrap();
+        symlink(ROUND, root.join(ROUND)).unwrap();
+        for (path, want) in [
+            ("l/../x", Some(BESIDE)),
+            ("l/../b/c/../../x", Some(BESIDE)),
+            ("l/..", Some("a")),
+            (TO_NEW, Some("a/new")),
+            ("to-new/../x", Some(BESIDE)),
+            ("gone/../x", Some("x")),
+            ("gone/l/../../x", Some("x")),
+            ("round/../x", None),
+        ] {
+            let want = want.map(|want| real.join(want));
+            assert_eq!(real_path(&root.join(path)), want, "{path}");
+        }
     }
 
     #[test]
