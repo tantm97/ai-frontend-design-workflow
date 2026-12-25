@@ -218,7 +218,8 @@ pub fn screen_names(ids: &[String]) -> String {
 
 /// The screens whose design follows the app in the draft in work (`dfw reopen --catch-up`), from
 /// the history: it keeps them when more or all of the design is opened later. A merge can leave
-/// two reopenings of one version, so the first of them starts the draft.
+/// two reopenings of one version, so the first of them starts the draft; without any, every event
+/// counts.
 pub fn catching_up(state: &Value) -> Vec<String> {
     let history = state.get(field::HISTORY).and_then(Value::as_array);
     let Some(history) = history.filter(|_| !is_approved(state)) else {
@@ -231,9 +232,10 @@ pub fn catching_up(state: &Value) -> Vec<String> {
     let first = history
         .iter()
         .position(|event| reopens(event) && text(event, field::TO) == version)
-        .or_else(|| history.iter().rposition(reopens));
+        .or_else(|| history.iter().rposition(reopens))
+        .unwrap_or(0);
     let mut screens = Vec::new();
-    for event in first.map_or(&[][..], |first| &history[first..]) {
+    for event in &history[first..] {
         let named = event.get(field::CATCH_UP).and_then(Value::as_array);
         for id in named.into_iter().flatten().filter_map(Value::as_str) {
             if !screens.iter().any(|known| known == id) {
@@ -424,6 +426,8 @@ mod tests {
         let merged = json!([reopened("v2", &[SCREEN]), reopened("v2", &[HOME])]);
         assert_eq!(of(2, merged.clone()), [SCREEN, HOME]);
         assert_eq!(of(7, merged), [HOME], "no event fits: the last one");
+        let lost = json!([{ (field::EVENT): "widen", (field::CATCH_UP): [SCREEN] }]);
+        assert_eq!(of(2, lost), [SCREEN], "the reopening is not there");
         // A long draft.
         let mut long = vec![reopened("v2", &[SCREEN])];
         long.extend((0..30).map(|_| other(field::PHASE)));

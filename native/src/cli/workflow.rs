@@ -38,7 +38,7 @@ use crate::review::inbox::{is_listening, WAIT_COMMAND};
 use crate::review::status::{self, field as comment, Status};
 use crate::tools::check::{format_report, run_checks, CheckOptions};
 use crate::tools::handoff::{handoff_state, Handoff};
-use crate::tools::prune::{deleted_so_far, forget_deleted, not_chosen};
+use crate::tools::prune::{deleted_so_far, forget_deleted, not_chosen, NotChosen};
 use crate::tools::tracking::{overview, standing, Row};
 use crate::workflow::approved_tree::{approved_tree, ApprovedTree};
 use crate::workflow::changelog::caught_up as caught_up_line;
@@ -639,14 +639,49 @@ fn approve_g4(root: &Path, state: &Value) -> Result<Option<String>, DfwError> {
 /// Gate G2: git can hold the design; every check, the rendered accessibility check with states included, must pass (or
 /// the user accepts the findings, which is recorded); no review comment may be left open; then
 /// the design is frozen.
+/// The hash of the manifest as it is, without the entries of the screens that are open.
+fn manifest_now(root: &Path, open: &OpenPart) -> Result<String, DfwError> {
+    Ok(Design::read(root)?.manifest_without(&open.screens))
+}
+
+/// Record G2 for a design whose checks are done. `prune`: the files to delete with it.
+fn freeze(
+    root: &Path,
+    state: &mut Value,
+    note: &Value,
+    prune: Option<&NotChosen>,
+) -> Result<Frozen, DfwError> {
+    let before = state.clone();
+    let follow = match catching_up(state) {
+        ids if ids.is_empty() => Vec::new(),
+        ids => Design::read(root)?.looks(&ids)?,
+    };
+    approve_design(root, state, Some(note.clone()), &follow, || {
+        // Again: the checks took their time.
+        refuse_outside_changes(root, &before, |open| manifest_now(root, open))?;
+        if let Some(unchosen) = prune {
+            unchosen.delete(root)?;
+        }
+        Ok(deleted_so_far(root))
+    })
+}
+
+/// What `dfw approve G2` says of the version it made.
+fn frozen_lines(frozen: Frozen) -> Vec<String> {
+    let (version, hash) = (frozen.version, short_hash(&frozen.hash));
+    let mut lines = vec![format!("Design frozen as {version} (sha256 {hash}).")];
+    lines.extend(frozen.said);
+    lines.extend(caught_up_line(&frozen.caught_up));
+    lines
+}
+
 fn approve_g2(root: &Path, a: &Args, state: &mut Value, note: Value) -> Result<i32, DfwError> {
     require_git_takes_design(root)?;
     let prune = prunes(a);
     if prune && OpenPart::of(state).is_some() {
         return Err(DfwError::new("--prune deletes files of every screen, and the design is open only for some. Approve without it, or open the whole design first: \"dfw reopen --reason <why>\"."));
     }
-    let manifest_now = |open: &OpenPart| Ok(Design::read(root)?.manifest_without(&open.screens));
-    refuse_outside_changes(root, state, manifest_now)?;
+    refuse_outside_changes(root, state, |open| manifest_now(root, open))?;
     let unchosen = not_chosen(root)?;
     if prune {
         drafted(root, state)?;
@@ -689,24 +724,7 @@ fn approve_g2(root: &Path, a: &Args, state: &mut Value, note: Value) -> Result<i
     if !open.is_empty() && !a.truthy(Override::OpenComments.flag()) {
         return Err(DfwError::new(format!("G2 blocked: {} review comment(s) are not resolved or dismissed ({}). Resolve them with the user, or pass --accept-open-comments if the user says so (it is recorded).", open.len(), open.join(", "))));
     }
-    let before = state.clone();
-    let follow = match catching_up(state) {
-        ids if ids.is_empty() => Vec::new(),
-        ids => Design::read(root)?.looks(&ids)?,
-    };
-    let Frozen {
-        version,
-        hash,
-        said,
-        caught_up,
-    } = approve_design(root, state, Some(note.clone()), &follow, || {
-        // Again: the checks took their time.
-        refuse_outside_changes(root, &before, manifest_now)?;
-        if prune {
-            unchosen.delete(root)?;
-        }
-        Ok(deleted_so_far(root))
-    })?;
+    let frozen = freeze(root, state, &note, prune.then_some(&unchosen))?;
     forget_deleted(root);
     // Recorded only once the design is frozen: a refusal after the checks records nothing.
     let unverified: Vec<Value> = report
@@ -737,12 +755,7 @@ fn approve_g2(root: &Path, a: &Args, state: &mut Value, note: Value) -> Result<i
             },
         ],
     )?;
-    let mut lines = vec![format!(
-        "Design frozen as {version} (sha256 {}).",
-        short_hash(&hash)
-    )];
-    lines.extend(said);
-    lines.extend(caught_up_line(&caught_up));
+    let mut lines = frozen_lines(frozen);
     lines.extend(not_verified.iter().map(|l| l.to_string()));
     lines.extend(unchosen.lines(prune));
     lines.extend(commit_reminder(root, state)?);
@@ -1182,6 +1195,51 @@ mod tests {
         state[field::DESIGN][field::LOCKED] = false.into();
         state[field::PHASE] = "concepts".into();
         assert_eq!(told_to_follow(&state, &[SCREEN]).0, Some(json!([SCREEN])));
+    }
+
+    /// From the typed flag to the line at G2, without the checks in between.
+    #[test]
+    fn a_screen_that_follows_the_app_is_recorded_and_named_at_g2() {
+        const REASON: [&str; 2] = ["--reason", "x"];
+        const CATCH_UP: &str = "--catch-up";
+        let (root, opened) = open_for_one("reopen-catch-up");
+        let mut state = new_state(mode_name::DESIGN, "".into()).unwrap();
+        state[field::DESIGN] = opened[field::DESIGN].clone();
+        state[field::DESIGN][field::APPROVED] = json!([]);
+        save_state(&root, &mut state).unwrap();
+        let place = root.display().to_string();
+        let run = |flags: &[&str]| {
+            let argv = [&[command::REOPEN, "--root", &place], flags, &REASON].concat();
+            reopen(&typed(&argv))
+        };
+        let follows = || catching_up(&load_state(&root).unwrap().unwrap());
+        let err = run(&[CATCH_UP]).unwrap_err();
+        assert!(
+            err.message().contains("needs the screens"),
+            "{}",
+            err.message()
+        );
+        assert!(OpenPart::of(&load_state(&root).unwrap().unwrap()).is_some());
+        run(&["--screens", SCREEN]).unwrap();
+        assert!(follows().is_empty());
+        run(&["--screens", SCREEN, CATCH_UP]).unwrap();
+        assert_eq!(follows(), [SCREEN]);
+        // A lock to compare with: the design as it is, approved as v1.
+        let mut first = new_state(mode_name::DESIGN, "".into()).unwrap();
+        let state_file = root.join(rel::STATE);
+        let draft = fs::read(&state_file).unwrap();
+        save_state(&root, &mut first).unwrap();
+        freeze(&root, &mut first, &"ok".into(), None).unwrap();
+        let approved = first[field::DESIGN][field::APPROVED].clone();
+        fs::write(&state_file, draft).unwrap();
+        let mut state = load_state(&root).unwrap().unwrap();
+        state[field::DESIGN][field::APPROVED] = approved;
+        save_state(&root, &mut state).unwrap();
+        fs::write(root.join(rel::screen(&screen_page(SCREEN))), "<b>").unwrap();
+        let said = frozen_lines(freeze(&root, &mut state, &"ok".into(), None).unwrap());
+        assert!(said[0].starts_with("Design frozen as v2"), "{said:?}");
+        let line = format!("Caught up with the implementation: {SCREEN}.");
+        assert_eq!(said.last(), Some(&line));
     }
 
     /// The files that were not chosen are those of every screen.
