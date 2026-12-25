@@ -14,7 +14,9 @@ use super::lock::{
 };
 use super::state::{approved_versions, current_approval, field as state_key, state_field_error};
 use crate::core::error::{exit, DfwError};
-use crate::core::git::{Commits, Git, GitError, LockElsewhere, TreeFile, SEARCH_TIMEOUT};
+use crate::core::git::{
+    Commits, Git, GitError, LockElsewhere, TreeFile, INCOMPLETE, SEARCH_TIMEOUT,
+};
 use crate::core::js;
 use crate::core::paths::{file, is_content, project_paths, rel};
 use crate::core::util::design_files;
@@ -28,6 +30,8 @@ pub enum Why {
     OtherBranch,
     NoGit,
     OutOfTime,
+    /// Objects of the history are not in this clone.
+    Incomplete,
 }
 
 impl Why {
@@ -39,6 +43,7 @@ impl Why {
             Why::OtherBranch => "other-branch",
             Why::NoGit => "no-git",
             Why::OutOfTime => "out-of-time",
+            Why::Incomplete => "incomplete",
         }
     }
 }
@@ -314,23 +319,29 @@ impl<'a> Approval<'a> {
         let version = &self.version;
         let place = lock_place(git, self.root)?;
         let mut nearest = None;
+        let (mut late, mut incomplete) = (false, false);
         for commits in [Commits::Branch, Commits::Everywhere] {
-            match self.find(git, &place, &commits)? {
-                Search::Held(at, lock) => return Ok(Ok((at, *lock))),
-                Search::Nearest(near) => nearest = nearest.or(near),
+            match self.find(git, &place, &commits) {
+                Ok(Search::Held(at, lock)) => return Ok(Ok((at, *lock))),
+                Ok(Search::Nearest(near)) => nearest = nearest.or(near),
+                Err(GitError::Incomplete) => incomplete = true,
+                Err(err) => return Err(err),
             }
         }
         let given_up = self.given_up();
-        let mut late = false;
         if given_up.is_none() {
             for commits in [Commits::Branch, Commits::Everywhere] {
                 match self.in_other_folders(git, elsewhere, &commits) {
                     Ok(Some((at, lock))) => return Ok(Ok((at, lock))),
                     Ok(None) => {}
                     Err(GitError::OutOfTime) => late = true,
+                    Err(GitError::Incomplete) => incomplete = true,
                     Err(err) => return Err(err),
                 }
             }
+        }
+        if incomplete {
+            return Err(GitError::Incomplete);
         }
         Ok(Err(if let Some(at) = given_up {
             format!("Design {version} is in no commit: it was given up at {at} (\"dfw reopen --accept-lost\").")
@@ -364,7 +375,8 @@ impl<'a> Approval<'a> {
             GitError::OutOfTime => format!("The search for design {version} in the git history ran out of time after {} seconds, so it is not known whether a commit holds it. The history is too long, and another run gives the same. {BY_HAND}", SEARCH_TIMEOUT.as_secs()),
             GitError::NotInstalled => format!("Reading design {version} back needs git, which was not found on PATH. Install git and run the command again."),
             GitError::NoRepository => format!("Reading design {version} back needs git, and this project is in no git repository."),
-            GitError::Refused(words) => format!("git refused, so it is not known whether a commit holds design {version}.\n{}", with_next_step(words)),
+            GitError::Incomplete => format!("It is not known whether a commit holds design {version}. {INCOMPLETE}"),
+            GitError::Refused(words) => format!("git refused, so it is not known whether a commit holds design {version}.\n{words}"),
         }
     }
 
@@ -429,9 +441,13 @@ impl<'a> Approval<'a> {
                 Why::NoGit,
                 format!("This project is in no git repository, so no commit holds design {version}, and these files are not the approved ones any more:\n{}\n{}", listed(&changed), self.give_up()),
             ),
+            GitError::Incomplete => (
+                Why::Incomplete,
+                format!("It is not known whether a commit holds design {version}. Nothing was changed. {INCOMPLETE}"),
+            ),
             GitError::Refused(words) => (
                 Why::NoGit,
-                format!("git refused, so it is not known whether a commit holds design {version}. Nothing was changed.\n{}", with_next_step(words)),
+                format!("git refused, so it is not known whether a commit holds design {version}. Nothing was changed.\n{words}"),
             ),
         };
         self.loss(why, changed, message)
@@ -459,7 +475,7 @@ impl<'a> Approval<'a> {
         let mut late = false;
         match self.find(search, &place, &Commits::Branch) {
             Ok(Search::Held(..)) => return Ok(Standing::Held),
-            Err(GitError::OutOfTime) if approved => late = true,
+            Err(GitError::OutOfTime | GitError::Incomplete) if approved => late = true,
             other => drop(other?),
         }
         if let Some(what) = git.unfinished()? {
@@ -575,6 +591,10 @@ impl<'a> Approval<'a> {
 
     /// The newest commit of `commits` that holds the lock of this approval and every file it lists;
     /// else the one with the lock that comes nearest to it.
+    ///
+    /// # Errors
+    /// With [`GitError::Incomplete`] when none does, and one of them has a lock or a file that is not
+    /// in this clone.
     fn find(&self, git: &Git, place: &str, commits: &Commits) -> Result<Search, GitError> {
         let copy = rel::join(&rel::approved(&self.version), file::APPROVAL_LOCK);
         let commits = git.commits(commits)?;
@@ -583,6 +603,7 @@ impl<'a> Approval<'a> {
             .flat_map(|commit| [place, &copy].map(|path| git.at(commit, path)))
             .collect();
         let ids = git.ids_of(&asked)?;
+        let mut incomplete = false;
         let mut locks: BTreeMap<&String, Option<Lock>> = BTreeMap::new();
         for id in ids.iter().flatten() {
             if !locks.contains_key(id) {
@@ -615,7 +636,14 @@ impl<'a> Approval<'a> {
         // An attribute, a filter or a name that changed since: file by file.
         let mut nearest: Option<(String, Vec<String>)> = None;
         for (commit, lock) in with_lock {
-            let files = missing(git, commit, &git.tree(commit)?, lock, &mut read)?;
+            let tree = git.tree(commit)?;
+            let files = match missing(git, commit, &tree, lock, &mut read) {
+                Err(GitError::Incomplete) => {
+                    incomplete = true;
+                    continue;
+                }
+                files => files?,
+            };
             if files.is_empty() {
                 return Ok(held(commit, lock));
             }
@@ -625,6 +653,10 @@ impl<'a> Approval<'a> {
             {
                 nearest = Some((commit.clone(), files));
             }
+        }
+        let not_found = asked.iter().zip(&ids).filter(|(_, id)| id.is_none());
+        if incomplete || git.lacks_any(not_found.map(|(name, _)| name.as_str()))? {
+            return Err(GitError::Incomplete);
         }
         Ok(Search::Nearest(nearest))
     }
@@ -640,10 +672,15 @@ impl<'a> Approval<'a> {
             return Ok(false);
         };
         let ids = git.ids(&names)?;
-        Ok(names
-            .iter()
-            .zip(&ids)
-            .all(|(name, id)| head.tree.iter().any(|f| f.path == *name && f.id == *id)))
+        let in_head = |(name, id): (&String, &String)| {
+            let mut tree = head.tree.iter();
+            tree.any(|f| f.path == *name && f.id == *id)
+        };
+        if !names.iter().zip(&ids).all(in_head) {
+            return Ok(false);
+        }
+        all_here(git, &ids)?;
+        Ok(true)
     }
 
     /// The files of the approved version the last commit does not have as approved.
@@ -811,14 +848,6 @@ fn holds_what_it_names(
     Ok(true)
 }
 
-/// What git said, and the way out when the clone was made without the contents.
-fn with_next_step(words: String) -> String {
-    if !words.contains("promisor remote") {
-        return words;
-    }
-    format!("{words}\nThis clone was made without the contents of the files, and dfw fetches nothing. Run \"git fetch --refetch --filter=blob:limit=1g\", then run the command again.")
-}
-
 /// Whether one of the files with these ids can be the locked one: by the id the lock names, else
 /// by its content.
 fn has(git: &Git, f: &LockedFile, ids: &[String], read: &mut Read) -> Result<bool, GitError> {
@@ -984,8 +1013,19 @@ pub fn commit_reminder(root: &Path, state: &Value) -> Result<Option<String>, Dfw
     )))
 }
 
+/// The last commit names these contents; a clone need not have them.
+fn all_here(git: &Git, ids: &[String]) -> Result<(), GitError> {
+    match git.has_all(ids)? {
+        true => Ok(()),
+        false => Err(GitError::Incomplete),
+    }
+}
+
 /// Those of `files`, relative to the project, that the last commit does not hold with the content
 /// they have on disk.
+///
+/// # Errors
+/// Also when it holds one whose content is not in this clone: git could not give it back.
 pub fn not_in_last_commit(root: &Path, files: &[String]) -> Result<Vec<String>, DfwError> {
     if files.is_empty() {
         return Ok(Vec::new());
@@ -998,17 +1038,20 @@ pub fn not_in_last_commit(root: &Path, files: &[String]) -> Result<Vec<String>, 
     let names = git.names(files)?;
     let known: Vec<String> = names.iter().flatten().cloned().collect();
     let mut ids = git.ids(&known)?.into_iter();
-    let mut missing = Vec::new();
+    let (mut missing, mut there) = (Vec::new(), Vec::new());
     for (file, name) in files.iter().zip(&names) {
-        let held = name.as_ref().is_some_and(|name| {
-            let id = ids.next();
-            tree.iter()
-                .any(|f| f.path == *name && Some(&f.id) == id.as_ref())
+        // Every id is taken, so the next file has its own.
+        let id = name.as_ref().and_then(|_| ids.next());
+        let held = id.filter(|id| {
+            let mut tree = tree.iter();
+            tree.any(|f| Some(&f.path) == name.as_ref() && f.id == *id)
         });
-        if !held {
-            missing.push(file.clone());
+        match held {
+            Some(id) => there.push(id),
+            None => missing.push(file.clone()),
         }
     }
+    all_here(&git, &there)?;
     Ok(missing)
 }
 

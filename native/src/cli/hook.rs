@@ -94,15 +94,71 @@ fn say(line: String) {
     thread::sleep(Duration::from_millis(200));
 }
 
-/// All of stdin as it arrived; nothing when stdin is a terminal.
+/// The payload on stdin; nothing when stdin is a terminal.
 fn read_stdin_bytes() -> Vec<u8> {
+    let stdin = io::stdin();
+    if stdin.is_terminal() {
+        return Vec::new();
+    }
+    read_payload(&mut stdin.lock())
+}
+
+/// The bytes of `input` up to the end of one whole JSON object, or up to the end of the input. A
+/// host sends one object and closes stdin, but a process it started at the same moment can have
+/// inherited the pipe and keep it open: waiting for the end would then turn a refusal into the
+/// silence of [`Limit`]. Anything else is read to its end: it may still go on.
+fn read_payload(input: &mut impl Read) -> Vec<u8> {
     let mut bytes = Vec::new();
-    let mut stdin = io::stdin();
-    if !stdin.is_terminal() {
-        // A stdin that cannot be read is an empty payload.
-        let _ = stdin.read_to_end(&mut bytes);
+    let mut chunk = vec![0; 64 * 1024];
+    let mut place = Place::Before;
+    while place != Place::After {
+        match input.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(n) => {
+                let read = chunk.get(..n).unwrap_or_default();
+                place = read.iter().fold(place, |place, byte| place.next(*byte));
+                bytes.extend_from_slice(read);
+            }
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+            // A stdin that cannot be read ends here; what is missing makes the payload empty.
+            Err(_) => break,
+        }
     }
     bytes
+}
+
+/// Where a payload is after the bytes read so far. Only the brackets and the strings count: whether
+/// the object is valid JSON is the parser's to say.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Place {
+    /// White space only.
+    Before,
+    /// In the object, this many brackets deep.
+    Inside(usize),
+    /// In a string of the object; the flag: after a backslash.
+    Text(usize, bool),
+    /// After the object, with nothing but white space.
+    After,
+    /// No object, or something after it.
+    Other,
+}
+
+impl Place {
+    fn next(self, byte: u8) -> Place {
+        match (self, byte) {
+            (Place::Before | Place::After, b' ' | b'\t' | b'\r' | b'\n') => self,
+            (Place::Before, b'{') => Place::Inside(1),
+            (Place::Inside(depth), b'"') => Place::Text(depth, false),
+            (Place::Inside(depth), b'{' | b'[') => Place::Inside(depth + 1),
+            (Place::Inside(1), b'}' | b']') => Place::After,
+            (Place::Inside(depth), b'}' | b']') => Place::Inside(depth - 1),
+            (Place::Inside(_), _) => self,
+            (Place::Text(depth, false), b'"') => Place::Inside(depth),
+            (Place::Text(depth, false), b'\\') => Place::Text(depth, true),
+            (Place::Text(depth, _), _) => Place::Text(depth, false),
+            (Place::Before | Place::After | Place::Other, _) => Place::Other,
+        }
+    }
 }
 
 fn hook(ctx: &Ctx) -> Result<i32, DfwError> {
@@ -170,4 +226,70 @@ fn run(
     let neutral = result.map_or(Value::Null, |r| r.to_value());
     let output = format_hook_output(host.id, event, &neutral)?;
     Ok((kind, output))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Gives its parts one read at a time and fails at a read after the last: a host that keeps
+    /// stdin open would let the hook wait there.
+    struct Open(Vec<Vec<u8>>);
+
+    impl Read for Open {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            assert!(!self.0.is_empty(), "waits for more after the payload");
+            let part = self.0.remove(0);
+            buf[..part.len()].copy_from_slice(&part);
+            Ok(part.len())
+        }
+    }
+
+    const PAYLOAD: &str =
+        "\r\n {\"a\": [{\"b\": \"}] \\\" \\\\\"}, [1]], \"c\": \"{\", \"é\": null}";
+
+    #[test]
+    fn a_whole_object_is_the_end_of_the_payload_wherever_the_reads_part_it() {
+        assert!(serde_json::from_str::<Value>(PAYLOAD).is_ok());
+        let bytes = PAYLOAD.as_bytes();
+        for at in 1..bytes.len() {
+            let (a, b) = bytes.split_at(at);
+            let mut open = Open(vec![a.to_vec(), b.to_vec()]);
+            assert_eq!(read_payload(&mut open), bytes, "parted at {at}");
+            assert!(open.0.is_empty());
+        }
+        let line = format!("{PAYLOAD}\n");
+        assert_eq!(
+            read_payload(&mut Open(vec![line.clone().into_bytes()])),
+            line.as_bytes()
+        );
+    }
+
+    #[test]
+    fn anything_but_one_object_is_read_to_its_end() {
+        for text in [
+            "",
+            "  \n",
+            "{\"a\": 1",
+            "{\"a\": \"}",
+            "{\"a\": 1} x",
+            "{} {}",
+            "[1] ",
+            "null",
+            "not json {}",
+            "\u{feff}{}",
+        ] {
+            // An empty read is the end of the input.
+            let mut closed = Open(vec![text.as_bytes().to_vec(), Vec::new()]);
+            assert_eq!(read_payload(&mut closed), text.as_bytes());
+            let left = usize::from(text.is_empty());
+            assert_eq!(closed.0.len(), left, "{text:?} was not read to its end");
+        }
+    }
+
+    #[test]
+    fn a_large_payload_arrives_whole() {
+        let text = json!({ "content": "}\\\"{".repeat(200_000) }).to_string();
+        assert_eq!(read_payload(&mut text.as_bytes()), text.as_bytes());
+    }
 }

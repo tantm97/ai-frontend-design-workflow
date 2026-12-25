@@ -8,9 +8,7 @@
 )]
 
 use std::fs;
-use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
 use std::time::Instant;
 
 use serde_json::Value;
@@ -25,6 +23,8 @@ use word::{command, flag, hook_name, sub};
 
 #[path = "support/home.rs"]
 mod home;
+#[path = "support/run.rs"]
+mod run;
 
 const DFW: &str = env!("CARGO_BIN_EXE_dfw");
 /// A name JavaScript objects already have: never a mode, a hook, a tool or a config key.
@@ -57,14 +57,7 @@ fn dfw(root: &Path, args: &[&str], stdin: &str) -> Ran {
     cmd.args(args)
         .env("CLAUDE_PROJECT_DIR", root)
         .env("DFW_PLUGIN_ROOT", repo().join("core"));
-    let mut child = cmd
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let _ = child.stdin.take().unwrap().write_all(stdin.as_bytes());
-    let out = child.wait_with_output().unwrap();
+    let out = run::run(cmd, stdin);
     Ran {
         code: out.status.code().unwrap_or(-1),
         stdout: String::from_utf8_lossy(&out.stdout).into_owned(),

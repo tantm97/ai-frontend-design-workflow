@@ -130,8 +130,9 @@ pub fn acquire_within(
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir).map_err(|err| DfwError::at(dir, &err))?;
     }
+    // Made before any token of this process, also when two threads take their first lock at once.
+    FIRST.get_or_init(unique_suffix);
     let token = unique_suffix();
-    FIRST.get_or_init(|| token.clone());
     let start = Instant::now();
     // The holder this waiter is waiting for and since when; a new holder starts a new wait.
     let mut waiting: Option<(Option<String>, Instant)> = None;
@@ -300,7 +301,8 @@ fn try_claim(path: &Path, token: &str) -> bool {
     true
 }
 
-/// The first token of this process, to tell its own locks from those of one that had its id.
+/// A token older than each one this process uses, to tell its own locks from those of one that had
+/// its id.
 static FIRST: OnceLock<String> = OnceLock::new();
 
 /// This process's id.
@@ -630,19 +632,19 @@ mod tests {
     /// renamed away the live lock of the next holder (a ".stale.tmp" folder was left behind).
     #[test]
     fn a_live_claim_is_never_removed_and_a_dead_ones_is() {
-        /// The token of the waiter that claims, and of the one that finds the claim.
-        const CLAIMANT: &str = "waiter";
-        const LATER: &str = "other";
         let dir = test_dir("lock-claim");
         let lock = dir.join(".lock");
         let held = acquire(&lock, &FAST).unwrap();
+        // Tokens as a waiter has them: where the system does not say when a process started, the time
+        // in the token tells this process from one that had its id before.
+        let (claimant, later) = (unique_suffix(), unique_suffix());
         let claim = lock.join(TAKEOVER);
-        assert!(try_claim(&lock, CLAIMANT));
-        take_over(&lock, &Some(held.token.clone()), LATER, &STALE_AT_ONCE);
+        assert!(try_claim(&lock, &claimant));
+        take_over(&lock, &Some(held.token.clone()), &later, &STALE_AT_ONCE);
         assert!(claim.exists(), "a live waiter's claim stays");
         assert!(lock.exists(), "and so does the lock it claimed");
-        write_owner_of_gone(&claim, CLAIMANT);
-        take_over(&lock, &Some(held.token.clone()), LATER, &STALE_AT_ONCE);
+        write_owner_of_gone(&claim, &claimant);
+        take_over(&lock, &Some(held.token.clone()), &later, &STALE_AT_ONCE);
         assert!(!claim.exists(), "a dead waiter's stale claim is removed");
         assert!(lock.exists(), "removing it takes nothing over yet");
         drop(held);

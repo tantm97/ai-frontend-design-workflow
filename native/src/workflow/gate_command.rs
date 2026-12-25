@@ -8,7 +8,6 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::core::error::DfwError;
 use crate::core::js;
 use crate::core::paths::{env_nonempty, find_project_root, project_env, real_path, resolve};
 use crate::core::util::{parse_args, require_flag_values, wants_help, Args};
@@ -124,6 +123,9 @@ pub struct Calls {
     pub internal: bool,
     /// A part of the call that was not read names one of these commands ([`mentions`]).
     pub unread: bool,
+    /// The call holds a command that is neither dfw nor a change of folder, or writes a file: it
+    /// can make the workflow a folder does not have yet.
+    pub others: bool,
 }
 
 /// The program is dfw (also by a Windows path in quotes).
@@ -327,45 +329,59 @@ enum Target {
     NoWorkflow,
     One(Project),
     Several(Vec<Project>),
+    /// The folder cannot be told from the text.
     Unreadable,
+    /// The state of this project is there and cannot be read. It is no reason to let the call
+    /// pass: another part of the call can mend it, or approve in another project.
+    Broken(PathBuf, String),
 }
 
 /// The answer for the dfw calls of one shell command. Every refusal comes before the question.
-/// An error (a `state.json` that cannot be read) makes the hook fail open.
-pub fn answer(calls: &Calls, session: &Session) -> Result<Answer, DfwError> {
+pub fn answer(calls: &Calls, session: &Session) -> Answer {
     if calls.internal {
-        return Ok(Answer::Deny(message::internal()));
+        return Answer::Deny(message::internal());
     }
     if calls.unread {
-        return Ok(Answer::Deny(message::unread()));
+        return Answer::Deny(message::unread());
     }
     if calls.list.is_empty() {
-        return Ok(Answer::Nothing);
+        return Answer::Nothing;
     }
     if calls.init {
-        return Ok(Answer::Deny(message::init_first()));
+        return Answer::Deny(message::init_first());
     }
     if calls.more {
-        return Ok(Answer::Deny(message::one_per_call()));
+        return Answer::Deny(message::one_per_call());
     }
     if let [call] = calls.list.as_slice() {
-        return answer_one(call, target(call, session)?, session.prompts);
+        return match target(call, session) {
+            Target::NoWorkflow if calls.others => Answer::Deny(message::no_workflow_yet()),
+            target => answer_one(call, target, session.prompts),
+        };
     }
-    for call in &calls.list {
-        if target(call, session)? != Target::NoWorkflow {
-            return Ok(Answer::Deny(message::one_per_call()));
-        }
+    let outside = |call| matches!(target(call, session), Target::NoWorkflow);
+    if !calls.list.iter().all(outside) {
+        return Answer::Deny(message::one_per_call());
     }
-    Ok(Answer::Nothing)
+    // A hidden word of one of them can be `init`.
+    let hidden = calls.list.iter().flat_map(|c| &c.args).any(|a| !a.literal);
+    if calls.others || hidden {
+        return Answer::Deny(message::no_workflow_yet());
+    }
+    Answer::Nothing
 }
 
-fn answer_one(call: &DfwCall, target: Target, prompts: bool) -> Result<Answer, DfwError> {
+fn answer_one(call: &DfwCall, target: Target, prompts: bool) -> Answer {
     let project = match target {
-        Target::NoWorkflow => return Ok(Answer::Nothing),
-        Target::Unreadable => return Ok(Answer::Deny(message::folder_unreadable())),
+        Target::NoWorkflow => return Answer::Nothing,
+        Target::Unreadable => return Answer::Deny(message::folder_unreadable()),
+        Target::Broken(root, why) => {
+            let folder = root.display().to_string();
+            return Answer::Deny(message::state_unreadable(&folder, &why));
+        }
         Target::Several(found) => {
             let roots: Vec<String> = found.iter().map(|p| p.root.display().to_string()).collect();
-            return Ok(Answer::Deny(message::several_projects(&roots)));
+            return Answer::Deny(message::several_projects(&roots));
         }
         Target::One(project) => project,
     };
@@ -375,47 +391,50 @@ fn answer_one(call: &DfwCall, target: Target, prompts: bool) -> Result<Answer, D
     // A hidden word first: it may hold the flag that looks missing.
     let literal = call.args.iter().all(|a| a.literal);
     let Some(gate) = classify(&words, &parsed).filter(|_| literal) else {
-        return Ok(Answer::Deny(message::write_out(&folder)));
+        return Answer::Deny(message::write_out(&folder));
     };
     if let Some(flag) = missing_flag(&gate, &parsed) {
-        return Ok(Answer::Deny(message::missing(&gate, flag, &folder)));
+        return Answer::Deny(message::missing(&gate, flag, &folder));
     }
     if let Some(why) = incomplete(&gate, &parsed) {
-        return Ok(Answer::Deny(message::incomplete(&why)));
+        return Answer::Deny(message::incomplete(&why));
     }
-    Ok(if prompts {
+    if prompts {
         Answer::Ask(message::ask(&shown(&words), &folder, &gate))
     } else {
         let pasted = shown(&with_root(&words, &project.start));
         Answer::Deny(message::in_a_terminal(&pasted, &folder, &gate))
-    })
+    }
 }
 
 /// The project the command will work on, found as the command finds it in the agent's shell:
 /// `--root`, the project variables, then the folder it runs in.
-fn target(call: &DfwCall, session: &Session) -> Result<Target, DfwError> {
+fn target(call: &DfwCall, session: &Session) -> Target {
     let Some(starts) = starts(call, session) else {
-        return Ok(Target::Unreadable);
+        return Target::Unreadable;
     };
     let mut found: Vec<Project> = Vec::new();
     for start in starts {
         let root = find_project_root(Some(&start));
-        if load_state(&root)?.is_none() {
-            continue;
-        }
+        let state = load_state(&root);
         let root = real_path(&root).unwrap_or(root);
+        match state {
+            Ok(None) => continue,
+            Ok(Some(_)) => {}
+            Err(why) => return Target::Broken(root, why.message().into()),
+        }
         if found.iter().all(|p| p.root != root) {
             found.push(Project { start, root });
         }
     }
-    Ok(match (found.pop(), found.is_empty()) {
+    match (found.pop(), found.is_empty()) {
         (None, _) => Target::NoWorkflow,
         (Some(one), true) => Target::One(one),
         (Some(last), false) => {
             found.push(last);
             Target::Several(found)
         }
-    })
+    }
 }
 
 /// The folders the command may search its project from; `None` when one cannot be read.
@@ -514,17 +533,20 @@ fn with_root(words: &[String], start: &Path) -> Vec<String> {
     out
 }
 
+/// `word` as a POSIX shell reads it back: one argument, and nothing in it runs.
+pub fn quoted(word: &str) -> String {
+    let plain = |c: char| c.is_ascii_alphanumeric() || "_-./:=,@%+".contains(c);
+    if !word.is_empty() && word.chars().all(plain) {
+        word.to_string()
+    } else {
+        format!("'{}'", word.replace('\'', r"'\''"))
+    }
+}
+
 /// The command line as a POSIX shell reads it back: pasting it runs the same arguments.
 fn shown(words: &[String]) -> String {
-    let plain = |c: char| c.is_ascii_alphanumeric() || "_-./:=,@%+".contains(c);
     std::iter::once("dfw".to_string())
-        .chain(words.iter().map(|word| {
-            if !word.is_empty() && word.chars().all(plain) {
-                word.clone()
-            } else {
-                format!("'{}'", word.replace('\'', r"'\''"))
-            }
-        }))
+        .chain(words.iter().map(|word| quoted(word)))
         .collect::<Vec<_>>()
         .join(" ")
 }
@@ -532,6 +554,7 @@ fn shown(words: &[String]) -> String {
 /// What the hook says. Each refusal names the next step.
 mod message {
     use super::{command, GateCommand};
+    use crate::core::paths::rel;
     use crate::workflow::state::gate;
 
     /// The question, in the host's own prompt.
@@ -634,6 +657,16 @@ mod message {
 
     pub fn folder_unreadable() -> String {
         "dfw: this command records the user's decision, and dfw cannot tell which project it is for. Run it from the project's folder, in a call of its own, with no cd or --root.".into()
+    }
+
+    /// `why` ends with a full stop or not, as the error was written.
+    pub fn state_unreadable(folder: &str, why: &str) -> String {
+        let why = why.trim_end_matches('.');
+        format!("dfw: this command records the user's decision, and dfw cannot read the state of the project {folder}: {why}. Mend that first, in a call of its own (bring a damaged {} back from version control); then run the command again.", rel::STATE)
+    }
+
+    pub fn no_workflow_yet() -> String {
+        "dfw: this command records the user's decision, and the folder it is for has no dfw workflow yet; another part of this call may bring one. Run the dfw command in a call of its own, after the rest.".into()
     }
 
     pub fn several_projects(roots: &[String]) -> String {
