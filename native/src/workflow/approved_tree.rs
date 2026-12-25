@@ -36,7 +36,6 @@ pub fn approved_tree(
     }
     check_snapshot_name(&lock.version)?;
     let name = format!("{}-{}", lock.version, short_hash(&lock.hash));
-    let cache = root.join(rel::CACHE);
     let folder = root.join(rel::APPROVED_CACHE).join(&name);
     ensure_inside(root, &folder)?;
     if is_intact(&folder, lock)? {
@@ -51,7 +50,7 @@ pub fn approved_tree(
     if let (Source::Commit(at), false) = (source, filtered.is_empty()) {
         return Ok(ApprovedTree::Filtered(format!("dfw starts no filter of git, and git keeps these files of design {} through one:\n{}\nTo get them, let git write the commit into a folder of its own: git worktree add <folder> {}", lock.version, listed(&filtered), at.commit)));
     }
-    write_atomic_inside(root, &cache.join(file::GITIGNORE), IGNORE_ALL)?;
+    ignore_cache(root)?;
     let temporary = folder.with_file_name(format!("{name}.{}.tmp", unique_suffix()));
     let written = write_all(root, &temporary, &files)
         .and_then(|()| is_intact(&temporary, lock))
@@ -72,6 +71,12 @@ pub fn approved_tree(
         }
     }
     Ok(ApprovedTree::At(folder))
+}
+
+/// Keep the folder of the cache, and a lock in it that a dfw left behind, out of git.
+pub fn ignore_cache(root: &Path) -> Result<(), DfwError> {
+    let file = root.join(rel::CACHE).join(file::GITIGNORE);
+    write_atomic_inside(root, &file, IGNORE_ALL)
 }
 
 fn write_all(root: &Path, folder: &Path, files: &[Stored]) -> Result<(), DfwError> {

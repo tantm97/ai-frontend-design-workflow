@@ -71,7 +71,7 @@ pub fn try_locked<T>(
     give_up: Duration,
     f: impl FnOnce(&Held) -> Result<T, DfwError>,
 ) -> Result<Option<T>, DfwError> {
-    match lock::acquire_within(&lock_path(root), &lock::STANDARD, Some(give_up))? {
+    match lock::acquire_within(&lock_path(root), &lock::STANDARD, give_up)? {
         Some(lock) => f(&Held { _lock: lock }).map(Some),
         None => Ok(None),
     }

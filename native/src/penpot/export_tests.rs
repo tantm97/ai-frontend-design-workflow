@@ -258,7 +258,7 @@ fn an_export_waits_for_the_export_lock() {
     let held = export_lock(&root).unwrap();
     let path = penpot_dir(&root).join(file::PENPOT_EXPORT_LOCK);
     assert!(path.is_dir());
-    let waited = lock::acquire_within(&path, &EXPORT_LOCK, Some(Duration::from_millis(200)));
+    let waited = lock::acquire_within(&path, &EXPORT_LOCK, Duration::from_millis(200));
     assert!(waited.unwrap().is_none(), "a second export must wait");
     drop(held);
     assert!(!path.exists(), "released when the export ends");

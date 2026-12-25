@@ -376,7 +376,7 @@ pub fn record_checked(root: &Path, run: &Covered) -> Result<(), DfwError> {
     }
     let p = project_paths(root);
     let lock = cache_file(&p).with_file_name(file::LAYOUT_CACHE_LOCK);
-    let Some(_lock) = lock::acquire_within(&lock, &lock::STANDARD, Some(LOCK_WAIT))? else {
+    let Some(_lock) = lock::acquire_within(&lock, &lock::STANDARD, LOCK_WAIT)? else {
         return Ok(());
     };
     let old = read_cache(&p);

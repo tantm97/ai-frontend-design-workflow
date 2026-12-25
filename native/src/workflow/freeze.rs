@@ -12,6 +12,7 @@ use crate::core::lock::{self, Lock as Alone};
 use crate::core::paths::{file, project_paths, rel};
 use crate::core::util::{design_files, design_links, now_iso, write_json_inside};
 
+use super::approved_tree::ignore_cache;
 use super::changelog::{
     add_approval, add_reopening, approved_in, catch_up, refuse_foreign, REOPEN_EVENT,
 };
@@ -256,6 +257,7 @@ pub fn approve_design(
     note: Option<Value>,
     prune: impl FnOnce() -> Result<Vec<String>, DfwError>,
 ) -> Result<Frozen, DfwError> {
+    ignore_cache(root)?;
     let _held = alone(root, state)?;
     drafted(root, state)?;
     freeze_design(root, state, note, &prune()?)

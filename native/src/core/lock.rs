@@ -7,11 +7,11 @@
 //! - **take**: make `<lock>.<token>.new.tmp` with the owner file (`<token>` and, on the next
 //!   line, this process's id), then rename it to `<lock>`. The
 //!   rename fails while `<lock>` exists, so the lock never exists without its owner.
-//! - **wait**: retry every `retry`. A lock older than `stale` was left by a process that died
-//!   or hangs. A lock held by the same owner for `wait` is taken over only when the owner file's
-//!   process id names a process that is gone: a live holder that is merely slow (a slow disk, an
-//!   antivirus scan) keeps its lock, so two writers never work at once. An owner file without a
-//!   process id (dfw 0.6.3 and earlier) is judged by `wait` alone, as before. The one waiter that
+//! - **wait**: retry every `retry`. A lock older than `stale`, or held by the same owner for
+//!   `wait`, is taken over only when the owner file's process id names a process that is gone: a
+//!   live holder that is merely slow (a slow disk, a long search) keeps its lock however old it
+//!   is, so two writers never work at once; [`acquire`] gives up in the end and names it. An owner
+//!   file without a process id (dfw 0.6.3 and earlier) is judged by time alone, as before. The one waiter that
 //!   makes the claim folder `<lock>/takeover` (atomic, one winner) renames the lock to
 //!   `<lock>.<token>.stale.tmp` and removes it; every waiter starts its wait again for the next
 //!   holder.
@@ -37,16 +37,19 @@ use super::util::{unique_suffix, write_atomic};
 /// The timings of a lock.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LockTimes {
-    /// A holder seen this long by one waiter is taken over.
+    /// A holder seen this long by one waiter is taken over when its process is gone.
     pub wait: Duration,
-    /// A lock older than this is taken over at once.
+    /// A lock older than this is taken over at once when the process of its holder is gone.
     pub stale: Duration,
     /// Pause between two tries.
     pub retry: Duration,
 }
 
-/// The timings of every lock but the Penpot export's: retry every 15 ms, take over after 5 s of
-/// waiting for one holder or when the lock is older than 10 s.
+/// How long [`acquire`] waits for holders that live, at least.
+const PATIENCE: Duration = Duration::from_secs(120);
+
+/// The timings of every lock but the Penpot export's: retry every 15 ms, take over from a holder
+/// that is gone after 5 s of waiting for it or when the lock is older than 10 s.
 pub const STANDARD: LockTimes = LockTimes {
     wait: Duration::from_millis(5000),
     stale: Duration::from_millis(10_000),
@@ -95,18 +98,30 @@ impl Drop for Lock {
     }
 }
 
-/// Take the lock at `path`, waiting (and taking over a dead holder's lock) as long as it takes.
+/// Take the lock at `path`, waiting for a live holder (and taking over a dead one's lock).
+///
+/// # Errors
+/// When live processes held it for [`PATIENCE`] or `stale`, whichever is longer.
 pub fn acquire(path: &Path, times: &LockTimes) -> Result<Lock, DfwError> {
-    acquire_within(path, times, None)?
-        .ok_or_else(|| DfwError::internal(format!("Could not take the lock {}.", path.display())))
+    acquire_patiently(path, times, PATIENCE.max(times.stale))
+}
+
+fn acquire_patiently(path: &Path, times: &LockTimes, patience: Duration) -> Result<Lock, DfwError> {
+    acquire_within(path, times, patience)?.ok_or_else(|| {
+        let holder = holder_id(path).map_or("another process".into(), |id| format!("process {id}"));
+        DfwError::new(format!(
+            "{} is held by {holder} for a long time, so nothing was changed. When that is a dfw, let it finish or end it; when no dfw runs, remove that folder. Then run the command again.",
+            path.display()
+        ))
+    })
 }
 
 /// Take the lock at `path`, or give up after `give_up` and return `None` (a hook on a hot path,
-/// `process-and-io.md` P8). `None` for `give_up` waits as [`acquire`] does.
+/// `process-and-io.md` P8).
 pub fn acquire_within(
     path: &Path,
     times: &LockTimes,
-    give_up: Option<Duration>,
+    give_up: Duration,
 ) -> Result<Option<Lock>, DfwError> {
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir)?;
@@ -115,6 +130,8 @@ pub fn acquire_within(
     let start = Instant::now();
     // The holder this waiter is waiting for and since when; a new holder starts a new wait.
     let mut waiting: Option<(Option<String>, Instant)> = None;
+    // When that holder was last found alive: the check runs a process, so not at every try.
+    let mut alive: Option<Instant> = None;
     loop {
         if try_take(path, &token)? {
             return Ok(Some(Lock {
@@ -128,15 +145,21 @@ pub fn acquire_within(
             if fs::symlink_metadata(path).is_ok_and(|m| m.is_symlink()) {
                 return Err(DfwError::new(format!("{} is a symbolic link that leads nowhere, and dfw needs a lock folder there. Remove the link and run the command again.", path.display())));
             }
-            if give_up.is_some_and(|limit| start.elapsed() >= limit) {
+            if start.elapsed() >= give_up {
                 return Ok(None);
             }
             continue;
         };
+        if path.is_file() {
+            return Err(DfwError::new(format!("{} is a file, and dfw needs a lock folder there. Remove the file and run the command again.", path.display())));
+        }
         let holder = owner(path);
         match &waiting {
             Some((seen, _)) if *seen == holder => {}
-            _ => waiting = Some((holder.clone(), Instant::now())),
+            _ => {
+                waiting = Some((holder.clone(), Instant::now()));
+                alive = None;
+            }
         }
         let waited = waiting
             .as_ref()
@@ -144,17 +167,19 @@ pub fn acquire_within(
         let age = SystemTime::now()
             .duration_since(modified)
             .unwrap_or_default();
-        if age > times.stale || (waited > times.wait && owner_gone(path)) {
-            take_over(path, &holder, &token, times);
-            waiting = None;
-            continue;
+        let ask = match alive {
+            Some(at) => at.elapsed() > times.wait,
+            None => age > times.stale || waited > times.wait,
+        };
+        if ask {
+            if owner_gone(path) {
+                take_over(path, &holder, &token, times);
+                (waiting, alive) = (None, None);
+                continue;
+            }
+            alive = Some(Instant::now());
         }
-        if waited > times.wait {
-            // A live holder that is slow: wait for it another `wait` before asking again (the
-            // check runs a process).
-            waiting = Some((holder, Instant::now()));
-        }
-        if give_up.is_some_and(|limit| start.elapsed() >= limit) {
+        if start.elapsed() >= give_up {
             return Ok(None);
         }
         thread::sleep(times.retry);
@@ -312,15 +337,16 @@ fn owner(path: &Path) -> Option<String> {
         .map(|text| token_of(&text).to_string())
 }
 
+/// The process id in the owner file.
+fn holder_id(path: &Path) -> Option<u64> {
+    let text = fs::read_to_string(path.join(OWNER)).ok()?;
+    text.lines().nth(1)?.trim().parse().ok()
+}
+
 /// Whether the owner file names a process that is gone. `false` when it names a live process,
 /// and `true` for an owner file without a process id (dfw 0.6.3 and earlier: judged by time).
 fn owner_gone(path: &Path) -> bool {
-    let pid = fs::read_to_string(path.join(OWNER)).ok().and_then(|text| {
-        text.lines()
-            .nth(1)
-            .and_then(|l| l.trim().parse::<u64>().ok())
-    });
-    match pid {
+    match holder_id(path) {
         Some(pid) => !super::process::Pid::from_value(&serde_json::json!(pid))
             .is_some_and(super::process::is_alive),
         None => true,
@@ -450,6 +476,33 @@ mod tests {
         fs::remove_dir_all(&dir).unwrap();
     }
 
+    /// However old its lock is: it searches a long history. The waiter says who it is in the end.
+    #[test]
+    fn a_live_holder_keeps_a_lock_older_than_stale() {
+        let dir = test_dir("lock-live-old");
+        let lock = dir.join(".lock");
+        let held = acquire(&lock, &STALE_AT_ONCE).unwrap();
+        // T12: older than `stale`.
+        thread::sleep(Duration::from_millis(20));
+        let err = acquire_patiently(&lock, &STALE_AT_ONCE, Duration::from_millis(100)).unwrap_err();
+        let holder = format!("process {}", std::process::id());
+        assert!(err.message().contains(&holder), "{}", err.message());
+        assert_eq!(owner(&lock).as_deref(), Some(held.token.as_str()));
+        mark_dead(&held);
+        drop(acquire(&lock, &STALE_AT_ONCE).unwrap());
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_file_in_the_place_of_the_lock_is_refused_and_not_waited_for() {
+        let dir = test_dir("lock-file");
+        let lock = dir.join(".lock");
+        fs::write(&lock, "").unwrap();
+        let err = acquire(&lock, &FAST).unwrap_err();
+        assert!(err.message().contains("is a file"), "{}", err.message());
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
     /// An owner-less lock folder (dfw 0.6.0) older than `stale` is taken over; a fresh one is
     /// waited for, and `acquire_within` gives up in time.
     #[test]
@@ -463,17 +516,15 @@ mod tests {
             retry: Duration::from_millis(2),
         };
         let started = Instant::now();
-        assert!(
-            acquire_within(&lock, &quick, Some(Duration::from_millis(30)))
-                .unwrap()
-                .is_none()
-        );
+        assert!(acquire_within(&lock, &quick, Duration::from_millis(30))
+            .unwrap()
+            .is_none());
         assert!(started.elapsed() < Duration::from_secs(1));
         let old = LockTimes {
             stale: Duration::ZERO,
             ..quick
         };
-        let held = acquire_within(&lock, &old, Some(Duration::from_millis(30)))
+        let held = acquire_within(&lock, &old, Duration::from_millis(30))
             .unwrap()
             .expect("an old lock is taken over");
         assert_eq!(owner(&lock).as_deref(), Some(held.token.as_str()));
