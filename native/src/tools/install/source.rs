@@ -96,6 +96,20 @@ fn described(source: &Source) -> String {
     format!("{}{gone}", shown(&source.written()))
 }
 
+/// The old source as text when `now` is it again. A host may write the commit it was pinned to as a
+/// branch or tag; beside one, `marketplace add` cannot name a commit, and that is said.
+fn back(old: &Source, now: Option<&Source>) -> Option<String> {
+    let now = now.filter(|now| now.is_folder == old.is_folder && now.written() == old.written())?;
+    let lost = old
+        .sha
+        .as_ref()
+        .filter(|_| old.pin.is_some() && now.sha != old.sha);
+    let note = lost.map_or(String::new(), |sha| {
+        format!(" (not pinned to the commit {} any more)", shown(sha))
+    });
+    Some(format!("comes from {} again{note}", described(old)))
+}
+
 /// The settings files that declare the marketplace, with their scopes.
 fn declared_in(claude: &Path, here: &Path) -> Vec<(&'static str, PathBuf)> {
     let declares = |file: &PathBuf| {
@@ -292,8 +306,8 @@ pub fn after_copilot(
                 // Whether it is back, the settings say.
                 let _ = run.run(id::COPILOT, &args, true);
             }
-            let end = if now().as_ref() == Some(&change.old) {
-                format!("It comes from {} again.", described(&change.old))
+            let end = if let Some(back) = back(&change.old, now().as_ref()) {
+                format!("It {back}.")
             } else if is_gone(&change.old) {
                 format!(
                     "It came from {}, so there is nothing to go back to.",
@@ -314,7 +328,8 @@ pub fn after_copilot(
         (None, _) => {
             // Without settings there is nothing that could say it.
             if copilot::user_settings().is_some() {
-                out(&warn(&cannot_tell(h.name, asked)));
+                let said = refusal.map_or(String::new(), |why| format!(" It said: {why}"));
+                out(&warn(&format!("{}{said}", cannot_tell(h.name, asked))));
             }
             Ok(())
         }
@@ -448,7 +463,7 @@ impl Change {
     /// What is back and what is not, from the host's files.
     fn after(&self, claude: &Path, asked: &Asked) -> String {
         let now = marketplace_source(claude, MARKET);
-        let is_back = now.as_ref() == Some(&self.old);
+        let back = back(&self.old, now.as_ref());
         let declared = declared_in(claude, asked.here);
         let is_declared =
             |scope: &str| self.declared.is_empty() || declared.iter().any(|(s, _)| *s == scope);
@@ -456,12 +471,12 @@ impl Change {
         let (source, plugins) = self.way_back(asked);
         let commands: Vec<String> = source
             .iter()
-            .filter(|c| !is_back || !is_declared(&c.what))
+            .filter(|c| back.is_none() || !is_declared(&c.what))
             .chain(plugins.iter().filter(|c| missing.contains(&&c.what)))
             .map(|c| format!("  claude {}", shown(&c.args.join(" "))))
             .collect();
-        let from = if is_back {
-            format!("{MARKET} comes from {} again", described(&self.old))
+        let from = if let Some(back) = &back {
+            format!("{MARKET} {back}")
         } else {
             let now = now.map_or("nowhere".to_string(), |now| described(&now));
             format!(
@@ -639,6 +654,28 @@ mod tests {
         }
         known(branch, "v1");
         assert!(matches!(s.claude(Some(&address)), Ok(Plan::Same)));
+    }
+
+    #[test]
+    fn a_source_is_back_as_the_host_can_write_it() {
+        let source = |pin: Option<&str>, sha: Option<&str>| Source {
+            place: RELEASE_REPO.to_string(),
+            is_folder: false,
+            pin: pin.map(String::from),
+            sha: sha.map(String::from),
+        };
+        let (tag, commit) = (Some("v1"), Some("c0ffee"));
+        let is_back = |old: &Source, now: Source| back(old, Some(&now)).expect("back");
+        let by_commit = source(None, commit);
+        let said = is_back(&by_commit, source(commit, None));
+        assert!(said.ends_with("#c0ffee again"), "{said}");
+        assert!(back(&by_commit, Some(&source(None, None))).is_none());
+        let by_both = source(tag, commit);
+        let said = is_back(&by_both, source(tag, None));
+        assert!(said.contains("not pinned to the commit c0ffee"), "{said}");
+        let said = is_back(&by_both, source(tag, commit));
+        assert!(said.ends_with("#v1 again"), "{said}");
+        assert!(back(&by_both, None).is_none());
     }
 
     #[test]

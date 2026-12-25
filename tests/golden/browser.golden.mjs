@@ -1518,9 +1518,12 @@ describe('tools: install, uninstall, doctor (fake host CLIs)', { skip: skipReaso
     assert.match(lost.stderr, /not back either\. By hand:\n {2}copilot plugin marketplace add <tmp>\/old/);
     const taken = move(['--host', 'copilot', ...NEW], from, env);
     assert.equal(taken.code, 0, taken.stderr);
-    // Settings that name no source.
-    const silent = move(['--host', 'copilot', ...NEW], both(places([]), claudeFrom('old'), copilotHas('dfw-marketplace')));
+    // Settings that name no source: what Copilot said is passed on.
+    const unnamed = both(places([]), claudeFrom('old'), copilotHas('dfw-marketplace'));
+    const silent = move(['--host', 'copilot', ...NEW], unnamed);
     assert.match(silent.stdout, /GitHub Copilot: dfw cannot tell whether dfw-marketplace comes from \.\/new now/);
+    const refused = move(['--host', 'copilot', ...NEW], unnamed, { FAKE_FAIL: 'marketplace add' });
+    assert.match(refused.stdout, /cannot tell whether .* It said: boom: plugin marketplace add \.\/new/);
   });
 
   plain('install --source: the same source, and Copilot that keeps the old one', () => {
