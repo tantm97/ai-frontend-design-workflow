@@ -476,6 +476,12 @@ impl<'a> Approval<'a> {
         let mut uncommitted = None;
         if approved {
             let files = self.not_in(git, &head)?;
+            if head.has_lock && self.only_filtered(&head, &files) {
+                let again =
+                    self.commit_command(Some(git))
+                        .replacen("git add", "git add --renormalize", 1);
+                return lost(Why::NotCommitted, files.clone(), format!("The last commit holds these files of design {version} as a filter of git wrote them, and no rule in .gitattributes names them where they are now, so git cannot give them back as they were approved. Nothing was changed.\n{}\nWrite them to a commit again with\n  {again}\nand run the command again.", listed(&files)));
+            }
             let message = format!("Design {version} is not committed, and opening it again would lose it. Nothing was changed. Missing or different in the last commit:\n{}\nCommit the design with\n  {}\nand run the command again.", listed(&files), self.commit_command(Some(git)));
             // Committed, but with other files: a hook changed them on the way, and would again.
             if !head.has_lock || late {
@@ -515,6 +521,23 @@ impl<'a> Approval<'a> {
         }
         let message = format!("No commit holds design {version} (sha256 {}), and these files are not the approved ones any more:\n{}\nNothing was changed. {}", short_hash(&self.hash), listed(&files), self.give_up());
         lost(Why::InNoCommit, files, message)
+    }
+
+    /// Whether the last commit has all of these `files` by the id git gave them through a filter,
+    /// which no rule names any more.
+    fn only_filtered(&self, head: &Head, files: &[String]) -> bool {
+        let Ok(Found::Lock(lock)) = lock_of(&project_paths(self.root), &self.entry()) else {
+            return false;
+        };
+        let held: BTreeSet<String> = content_of(&lock)
+            .filter(|f| {
+                let place = &places_of(&f.path)[0];
+                let mut tree = head.tree.iter();
+                tree.any(|t| t.path == *place && f.blob.as_deref() == Some(t.id.as_str()))
+            })
+            .map(|f| places_of(&f.path)[0].clone())
+            .collect();
+        !files.is_empty() && files.iter().all(|f| held.contains(f))
     }
 
     fn give_up(&self) -> String {
