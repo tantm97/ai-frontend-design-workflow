@@ -870,6 +870,34 @@ pub fn commit_reminder(root: &Path, state: &Value) -> Result<Option<String>, Dfw
     )))
 }
 
+/// Those of `files`, relative to the project, that the last commit does not hold with the content
+/// they have on disk.
+pub fn not_in_last_commit(root: &Path, files: &[String]) -> Result<Vec<String>, DfwError> {
+    if files.is_empty() {
+        return Ok(Vec::new());
+    }
+    let git = Git::open(root)?;
+    let tree = match git.has_commit()? {
+        true => git.tree(Git::HEAD)?,
+        false => Vec::new(),
+    };
+    let names = git.names(files)?;
+    let known: Vec<String> = names.iter().flatten().cloned().collect();
+    let mut ids = git.ids(&known)?.into_iter();
+    let mut missing = Vec::new();
+    for (file, name) in files.iter().zip(&names) {
+        let held = name.as_ref().is_some_and(|name| {
+            let id = ids.next();
+            tree.iter()
+                .any(|f| f.path == *name && Some(&f.id) == id.as_ref())
+        });
+        if !held {
+            missing.push(file.clone());
+        }
+    }
+    Ok(missing)
+}
+
 /// The first files of a list, one per line, and how many more there are.
 pub fn listed(files: &[String]) -> String {
     let mut lines: Vec<String> = files.iter().take(SHOWN).map(|f| format!("  {f}")).collect();

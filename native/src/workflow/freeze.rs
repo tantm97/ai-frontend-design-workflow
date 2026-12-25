@@ -248,25 +248,22 @@ fn alone(root: &Path, state: &mut Value) -> Result<Alone, DfwError> {
     Ok(held)
 }
 
-/// [`freeze_design`] for `dfw approve G2`, one at a time.
+/// [`freeze_design`] for `dfw approve G2`, one at a time. `prune` deletes files for this approval
+/// and gives their paths; it runs only when the design is still a draft.
 pub fn approve_design(
     root: &Path,
     state: &mut Value,
     note: Option<Value>,
+    prune: impl FnOnce() -> Result<Vec<String>, DfwError>,
 ) -> Result<Frozen, DfwError> {
     let _held = alone(root, state)?;
-    freeze_design(root, state, note)
+    drafted(root, state)?;
+    freeze_design(root, state, note, &prune()?)
 }
 
-/// `freezeDesign(root, state, { note })`: write the lock of the design, lock it and record G2.
-///
-/// The lock is written first, so a stop in between leaves a draft whose lock is there: the next
-/// approval then records it, or takes the next number when the design is another one by now. No
-/// number is ever given to two designs.
-fn freeze_design(root: &Path, state: &mut Value, note: Option<Value>) -> Result<Frozen, DfwError> {
-    let p = project_paths(root);
-    let note = note.filter(|v| js::truthy(v));
-    if !p.manifest.exists() {
+/// The version number of the draft that is approved, or why the design cannot be.
+pub fn drafted(root: &Path, state: &mut Value) -> Result<u64, DfwError> {
+    if !project_paths(root).manifest.exists() {
         return Err(DfwError::new(format!(
             "Cannot freeze: {} does not exist.",
             rel::MANIFEST
@@ -286,6 +283,23 @@ fn freeze_design(root: &Path, state: &mut Value, note: Option<Value>) -> Result<
             "Version {version} is already approved. Use \"dfw reopen\" to start a new version."
         )));
     }
+    Ok(drafted)
+}
+
+/// `freezeDesign(root, state, { note })`: write the lock of the design, lock it and record G2.
+///
+/// The lock is written first, so a stop in between leaves a draft whose lock is there: the next
+/// approval then records it, or takes the next number when the design is another one by now. No
+/// number is ever given to two designs. `pruned`: the files that were deleted for this approval.
+fn freeze_design(
+    root: &Path,
+    state: &mut Value,
+    note: Option<Value>,
+    pruned: &[String],
+) -> Result<Frozen, DfwError> {
+    let p = project_paths(root);
+    let note = note.filter(|v| js::truthy(v));
+    let drafted = drafted(root, state)?;
     catch_up(root, state)?;
     let taken = highest_taken(root, state)?;
     let latest = format!("v{taken}");
@@ -308,7 +322,10 @@ fn freeze_design(root: &Path, state: &mut Value, note: Option<Value>) -> Result<
         }
     }
     let files = measured(root)?;
-    let changes = changes(root, &files, &before)?;
+    let mut changes = changes(root, &files, &before)?;
+    if !pruned.is_empty() {
+        changes[field::PRUNED] = json!(pruned);
+    }
     let hash = hash_of(&files);
     let number = drafted.max(taken + 1);
     let version = format!("v{number}");
@@ -529,6 +546,7 @@ mod tests {
     use crate::workflow::lock::{approved_differences, verify_snapshot};
     use crate::workflow::state::mode_name::DESIGN;
     use crate::workflow::state::new_state;
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
     /// e: a comment file or snapshot version from input never leaves design/
     /// (tests/unit/node-stable.test.mjs; the snapshot part)
@@ -575,7 +593,7 @@ mod tests {
     fn a_version_from_the_state_is_a_whole_number() {
         let (root, mut state) = draft("freeze-escape");
         state[state_key::DESIGN][state_key::VERSION] = "1/../../../outside".into();
-        let err = freeze_design(&root, &mut state, None).err().unwrap();
+        let err = freeze_design(&root, &mut state, None, &[]).err().unwrap();
         assert!(
             err.message().contains("not a whole number"),
             "{}",
@@ -591,7 +609,7 @@ mod tests {
         const HASH_0_6: &str = "e01a967a2a329ce5f591e9f41b873bc03aa5e800e94f285e273ab4bcc26819d1";
         let (root, mut state) = draft("freeze-lock");
         fs::write(root.join(rel::design(crate::core::paths::OS_FILES[0])), "x").unwrap();
-        let frozen = freeze_design(&root, &mut state, Some("ok".into())).unwrap();
+        let frozen = freeze_design(&root, &mut state, Some("ok".into()), &[]).unwrap();
         assert_eq!((frozen.version.as_str(), frozen.said), ("v1", None));
         assert_eq!(frozen.hash, HASH_0_6);
         assert!(!root.join(rel::APPROVED).exists());
@@ -610,7 +628,7 @@ mod tests {
         assert!(told(&root, &state).is_empty());
         fs::write(root.join(rel::screen(SCREEN_PAGE)), "<b>\n").unwrap();
         assert_eq!(told(&root, &state), [format!("modified: {page}")]);
-        let err = freeze_design(&root, &mut state, None).err().unwrap();
+        let err = freeze_design(&root, &mut state, None, &[]).err().unwrap();
         assert!(err.message().contains("already approved"));
     }
 
@@ -618,19 +636,27 @@ mod tests {
     #[test]
     fn a_second_approval_at_the_same_moment_is_refused() {
         let (root, state) = draft("freeze-twice");
+        let pruned = AtomicUsize::new(0);
         let results: Vec<_> = std::thread::scope(|all| {
             let runs: Vec<_> = (0..4)
                 .map(|_| {
                     let mut old = state.clone();
-                    let root = &root;
+                    let (root, pruned) = (&root, &pruned);
                     std::thread::Builder::new()
-                        .spawn_scoped(all, move || approve_design(root, &mut old, None).is_ok())
+                        .spawn_scoped(all, move || {
+                            let prune = || {
+                                pruned.fetch_add(1, Ordering::SeqCst);
+                                Ok(Vec::new())
+                            };
+                            approve_design(root, &mut old, None, prune).is_ok()
+                        })
                         .unwrap()
                 })
                 .collect();
             runs.into_iter().map(|run| run.join().unwrap()).collect()
         });
         assert_eq!(results.iter().filter(|ok| **ok).count(), 1);
+        assert_eq!(pruned.into_inner(), 1, "a refused approval deletes nothing");
         assert_eq!(approved_in(&root).unwrap(), ["v1"]);
         // A reopening that read the state before another one does not open the next version.
         let mut state = load_state(&root).unwrap().unwrap();
@@ -653,7 +679,7 @@ mod tests {
         const NO_REASON: &str = "needs --reason";
         refused(&mut state, None, NO_REASON);
         refused(&mut state, Some(REASON.into()), "nothing to re-open");
-        freeze_design(&root, &mut state, None).unwrap();
+        freeze_design(&root, &mut state, None, &[]).unwrap();
         state[state_key::PHASE] = VERIFY.into();
         let before = log().len();
         refused(&mut state, None, NO_REASON);
@@ -683,7 +709,7 @@ mod tests {
         // The next approval says what changed since.
         fs::write(root.join(rel::DESIGN_DOC), "x").unwrap();
         fs::remove_file(root.join(rel::PRODUCT_DOC)).unwrap();
-        freeze_design(&root, &mut state, None).unwrap();
+        freeze_design(&root, &mut state, None, &[]).unwrap();
         let lock = read_json(&root.join(rel::APPROVAL_LOCK), None).unwrap();
         assert_eq!(
             to_json_compact(&lock[field::CHANGES]),
@@ -711,7 +737,7 @@ mod tests {
         .unwrap();
         assert_eq!(highest_taken(&state), 4);
         // None of the locks is this design: it gets the next number.
-        let frozen = freeze_design(&root, &mut state, None).unwrap();
+        let frozen = freeze_design(&root, &mut state, None, &[]).unwrap();
         assert_eq!(frozen.version, "v5");
         assert!(frozen.said.unwrap().contains("v4 is taken"));
     }

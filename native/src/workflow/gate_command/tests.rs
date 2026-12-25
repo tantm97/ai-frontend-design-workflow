@@ -76,11 +76,23 @@ fn names(reason: &str, root: &Path) -> bool {
 
 #[test]
 fn every_row_of_the_list_and_every_form_outside_it() {
-    let approve = |g: &str| Some(GateCommand::Approve(g.into()));
+    let approve = |g: &str| {
+        Some(GateCommand::Approve {
+            gate: g.into(),
+            prune: false,
+        })
+    };
     for (line, want) in [
         (
             r#"approve G2 --note v1 --accept-unverified --accept-findings"#,
             approve("G2"),
+        ),
+        (
+            r#"approve G2 --prune --note a"#,
+            Some(GateCommand::Approve {
+                gate: "G2".into(),
+                prune: true,
+            }),
         ),
         (r#"approve ds --note a"#, approve("DS")),
         (r#"--root web approve G1"#, approve("G1")),

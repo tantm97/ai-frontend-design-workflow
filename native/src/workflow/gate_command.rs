@@ -25,12 +25,19 @@ mod key {
     pub const VERSION: &str = "version";
     pub const TEXT: &str = "text";
     pub const ACCEPT_LOST: &str = "accept-lost";
+    pub const PRUNE: &str = "prune";
 }
 
 /// Whether a `dfw reopen` with these arguments gives the approved version up when git does not
 /// hold it (`--accept-lost`).
 pub fn accepts_loss(args: &Args) -> bool {
     args.truthy(key::ACCEPT_LOST)
+}
+
+/// Whether a `dfw approve G2` with these arguments deletes the files that were not chosen
+/// (`--prune`).
+pub fn prunes(args: &Args) -> bool {
+    args.truthy(key::PRUNE)
 }
 
 /// `--root`, as the command line writes it.
@@ -52,7 +59,11 @@ const MAX_CALLS: usize = 3;
 /// A gate command, with the word its sentence names.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GateCommand {
-    Approve(String),
+    Approve {
+        gate: String,
+        /// With `--prune`: it also deletes the design files that were not chosen.
+        prune: bool,
+    },
     Reopen {
         /// With `--accept-lost`: also when git does not hold the approved version.
         accept_lost: bool,
@@ -194,7 +205,10 @@ fn internal(words: &[String], args: &Args) -> bool {
 fn classify(words: &[String], args: &Args) -> Option<GateCommand> {
     let named = || args.pos(1).unwrap_or_default().to_string();
     Some(match runs(words, args)? {
-        command::APPROVE => GateCommand::Approve(named().to_uppercase()),
+        command::APPROVE => GateCommand::Approve {
+            gate: named().to_uppercase(),
+            prune: prunes(args),
+        },
         command::REOPEN => GateCommand::Reopen {
             accept_lost: accepts_loss(args),
         },
@@ -224,7 +238,7 @@ fn incomplete(gate: &GateCommand, args: &Args) -> Option<String> {
         return Some(err.message().into());
     }
     let gone = match gate {
-        GateCommand::Approve(name) => removed(word_kind::GATE, name),
+        GateCommand::Approve { gate, .. } => removed(word_kind::GATE, gate),
         GateCommand::Phase(name) => removed(word_kind::PHASE, name),
         GateCommand::Mode(name) => removed(word_kind::MODE, name),
         _ => None,
@@ -233,7 +247,7 @@ fn incomplete(gate: &GateCommand, args: &Args) -> Option<String> {
         return gone;
     }
     let (what, known) = match gate {
-        GateCommand::Approve(name) => ("a gate", gate_title(name).is_some()),
+        GateCommand::Approve { gate, .. } => ("a gate", gate_title(gate).is_some()),
         GateCommand::Phase(name) => ("a phase", PHASES.contains(&name.as_str())),
         GateCommand::Mode(name) => ("a mode", mode_info(normalize_mode(name)).is_some()),
         GateCommand::Decide => (
@@ -249,7 +263,7 @@ fn incomplete(gate: &GateCommand, args: &Args) -> Option<String> {
 /// The flag dfw would refuse the command for, when it is missing or empty.
 fn missing_flag(gate: &GateCommand, args: &Args) -> Option<&'static str> {
     let flag = match gate {
-        GateCommand::Approve(_) => key::NOTE,
+        GateCommand::Approve { .. } => key::NOTE,
         GateCommand::Reopen { .. } | GateCommand::Mode(_) => key::REASON,
         _ => return None,
     };
@@ -513,11 +527,11 @@ mod message {
     /// The question, in the host's own prompt.
     pub fn ask(shown: &str, folder: &str, gate: &GateCommand) -> String {
         let (does, only_if) = match gate {
-            GateCommand::Approve(name) if name == gate::G2 => (
+            GateCommand::Approve { gate: name, .. } if name == gate::G2 => (
                 format!("records your approval of gate {name} and freezes the design"),
                 "you approve this",
             ),
-            GateCommand::Approve(name) => (
+            GateCommand::Approve { gate: name, .. } => (
                 format!("records your approval of gate {name}"),
                 "you approve this",
             ),
@@ -548,11 +562,14 @@ mod message {
         )
     }
 
-    /// The sentence for a command that can lose the approved version, else nothing.
+    /// The sentence for a command that can lose the approved version or deletes files, else nothing.
     fn loss(gate: &GateCommand) -> &'static str {
         match gate {
             GateCommand::Reopen { accept_lost: true } => {
                 "The approved version may be lost for good: with --accept-lost the design is opened also when git cannot give that version back. "
+            }
+            GateCommand::Approve { prune: true, .. } => {
+                "With --prune it also deletes the design files of the variants that were not chosen; it does so only when the last commit holds them. "
             }
             _ => "",
         }
@@ -566,7 +583,7 @@ mod message {
 
     pub fn missing(gate: &GateCommand, flag: &str, folder: &str) -> String {
         let (form, says) = match gate {
-            GateCommand::Approve(_) => ("dfw approve <gate>", "what the user approved"),
+            GateCommand::Approve { .. } => ("dfw approve <gate>", "what the user approved"),
             GateCommand::Mode(_) => ("dfw mode <mode>", "why the mode changes"),
             _ => ("dfw reopen", "why the design changes"),
         };

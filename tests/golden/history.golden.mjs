@@ -488,6 +488,90 @@ describe('history: approve', { skip: skipReason() }, () => {
     assert.equal(r.code, 0, r.stderr);
   });
 
+  describe('the files that were not chosen', () => {
+    const MANIFEST = 'design/design.json';
+    const TRIAL = 'design/screens/_dir/a.html';
+    const variants = (id, ...names) => names.map((name) => ({ id: name, file: `screens/${id}/${name}.html` }));
+    /** `items` with the approved variant `a` and two others, and an exploration; `then` before the commit. */
+    const choice =
+      (then = () => {}) =>
+      (root) => {
+        const m = JSON.parse(read(root, MANIFEST));
+        Object.assign(m.screens[0], { approvedVariant: 'a', variants: variants('items', 'a', 'b', 'c') });
+        m.screens.push({ id: '_dir', variants: variants('_dir', 'a') });
+        write(root, MANIFEST, JSON.stringify(m, null, 2));
+        for (const f of [other('b'), other('c'), TRIAL]) write(root, f, '<p>x</p>\n');
+        then(root);
+        commitAll(root);
+      };
+    const other = (name) => `design/screens/items/${name}.html`;
+    const prunes = (setup, flags = []) => same([...APPROVE, '--prune', ...flags], { state: draft, setup });
+
+    test('without the flag they are named and stay', () => {
+      const r = same(APPROVE, { state: draft, setup: choice() });
+      assert.equal(r.code, 0, r.stderr);
+      assert.match(r.stdout, /^Not chosen, and part of this version:\n( {2}design\/screens\/.*\n){3}With --prune/m);
+      assert.deepEqual(lockOf(r).files.filter((f) => f.path.startsWith('screens/')).length, 4);
+    });
+
+    test('with it they are deleted before the design is locked, and the log names them', () => {
+      const r = prunes(choice());
+      assert.equal(r.code, 0, r.stderr);
+      const lock = lockOf(r);
+      const gone = ['screens/items/b.html', 'screens/items/c.html', 'screens/_dir/a.html'];
+      assert.deepEqual(lock.changes, { since: null, pruned: gone });
+      assert.deepEqual(
+        lock.files.map((f) => f.path).filter((f) => f.startsWith('screens/')),
+        ['screens/items/a.html'],
+      );
+      const m = JSON.parse(r.files[MANIFEST]);
+      assert.deepEqual(
+        m.screens.map((s) => [s.id, s.variants.length]),
+        [['items', 1]],
+      );
+      for (const f of gone) assert.match(r.files['design/CHANGELOG.md'], new RegExp(`^- \`${f}\`$`, 'm'));
+      // The version matches its lock, a commit holds it, and it can be opened again.
+      const round = (root) => [choice(), (at) => dfw(at, ...APPROVE, '--prune'), commitAll].forEach((step) => step(root));
+      assert.equal(same(['verify-snapshot'], { state: draft, setup: round }).code, 0);
+      assert.equal(same(REOPEN, { state: draft, setup: round }).code, 0);
+    });
+
+    test('refused, and nothing changed: not committed, changed since, already approved, another gate', () => {
+      const refuses = (r, says) => {
+        assert.equal(r.code, 1, r.stdout);
+        assert.match(r.stderr, says);
+        assert.deepEqual(r.files, {});
+      };
+      const twice = (after) => (root) => [choice(), after].forEach((step) => step(root));
+      const added = (root) => git(root, 'rm', '-q', '--cached', TRIAL);
+      refuses(
+        prunes(twice((root) => write(root, other('b'), 'new'))),
+        /^Nothing was deleted or approved: .*\n {2}design\/screens\/items\/b\.html\n.*git add design/m,
+      );
+      refuses(prunes(twice((root) => (added(root), git(root, 'commit', '-q', '-m', 'x')))), /^ {2}design\/screens\/_dir\/a\.html$/m);
+      refuses(prunes(twice((root) => (approve(root), commitAll(root)))), /already approved/);
+      refuses(same(['approve', 'G1', '--note', 'ok', '--prune'], { state: draft }), /--prune is for "dfw approve G2"/);
+    });
+
+    test('a file with an open comment stays, one that git kept is named once in the log', () => {
+      const c = { id: 'fb_001', screen: 'items', variant: 'b', file: other('b'), comment: 'x', status: 'open', target: {}, thread: [] };
+      const session = JSON.stringify({ id: 'rv_1', createdAt: NOW, comments: [c] });
+      const r = prunes(
+        choice((root) => write(root, '.dfw/reviews/rv_1.json', session)),
+        ['--accept-open-comments'],
+      );
+      assert.equal(r.code, 0, r.stderr);
+      assert.match(r.stdout, /^design\/screens\/items\/b\.html stays: comment fb_001 on it is not closed\.$/m);
+      assert.deepEqual(lockOf(r).changes.pruned, ['screens/items/c.html', 'screens/_dir/a.html']);
+
+      const before = (root) => [choice(), approve, commitAll, reopen].forEach((step) => step(root));
+      const next = prunes(before);
+      assert.equal(next.code, 0, next.stderr);
+      assert.deepEqual(lockOf(next).changes.removed.length, 3);
+      assert.equal(next.files['design/CHANGELOG.md'].split('screens/items/b.html').length, 2);
+    });
+  });
+
   const LOG = 'design/CHANGELOG.md';
   const headings = (text) =>
     text

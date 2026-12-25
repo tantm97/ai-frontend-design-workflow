@@ -93,6 +93,7 @@ fn approval_entry(lock: &Lock) -> (String, Vec<String>) {
                 .collect(),
         )
     };
+    let pruned = files(field::PRUNED).unwrap_or_default();
     let kinds = [field::ADDED, field::CHANGED, field::REMOVED];
     let lists: Option<Vec<Vec<String>>> = kinds.iter().map(|key| files(key)).collect();
     match (since, lists) {
@@ -107,9 +108,14 @@ fn approval_entry(lock: &Lock) -> (String, Vec<String>) {
             lines.push(format!("sha256 `{hash}`, changed since {since}:"));
             lines.push(String::new());
             for (kind, files) in kinds.iter().zip(lists) {
-                lines.extend(files.iter().map(|f| format!("- {kind}: `{f}`")));
+                let files = files.iter().filter(|f| !pruned.contains(f));
+                lines.extend(files.map(|f| format!("- {kind}: `{f}`")));
             }
         }
+    }
+    if !pruned.is_empty() {
+        lines.extend(["", "Deleted, because they were not chosen:", ""].map(String::from));
+        lines.extend(pruned.iter().map(|f| format!("- `{f}`")));
     }
     (heading(&lock.version, APPROVED, at), lines)
 }

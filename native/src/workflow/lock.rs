@@ -39,6 +39,8 @@ pub mod field {
     pub const ADDED: &str = "added";
     pub const CHANGED: &str = "changed";
     pub const REMOVED: &str = "removed";
+    /// The files the approval deleted because they were not chosen, relative to `design/`.
+    pub const PRUNED: &str = "pruned";
 }
 
 /// The number of the lock's form.

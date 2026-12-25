@@ -34,7 +34,12 @@
         "since": { "type": ["string", "null"] },
         "added": { "type": "array", "items": { "type": "string" } },
         "changed": { "type": "array", "items": { "type": "string" } },
-        "removed": { "type": "array", "items": { "type": "string" } }
+        "removed": { "type": "array", "items": { "type": "string" } },
+        "pruned": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Files that were not chosen and that the approval deleted (dfw approve G2 --prune)"
+        }
       }
     }
   }

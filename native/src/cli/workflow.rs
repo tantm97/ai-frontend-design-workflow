@@ -36,14 +36,17 @@ use crate::review::inbox::{is_listening, WAIT_COMMAND};
 use crate::review::status::{self, field as comment, Status};
 use crate::tools::check::{format_report, run_checks, CheckOptions};
 use crate::tools::handoff::{handoff_state, Handoff};
+use crate::tools::prune::not_chosen;
 use crate::workflow::approved_tree::{approved_tree, ApprovedTree};
 use crate::workflow::committed::{commit_reminder, listed, History};
 use crate::workflow::decisions::{
     decide, format_decisions, read_decisions, record_change, record_override, topic, Accepted,
     Change, Override, Place, MAX_FINDINGS,
 };
-use crate::workflow::freeze::{approve_design, reopen_approved, require_git_takes_design, Frozen};
-use crate::workflow::gate_command::accepts_loss;
+use crate::workflow::freeze::{
+    approve_design, drafted, reopen_approved, require_git_takes_design, Frozen,
+};
+use crate::workflow::gate_command::{accepts_loss, prunes};
 use crate::workflow::lang::{language_status, set_language};
 use crate::workflow::lock::{approved_differences, short_hash};
 use crate::workflow::names::word_kind;
@@ -477,6 +480,12 @@ fn approve_ds(root: &Path, a: &Args) -> Result<Vec<Overridden>, DfwError> {
 /// the design is frozen.
 fn approve_g2(root: &Path, a: &Args, state: &mut Value, note: Value) -> Result<i32, DfwError> {
     require_git_takes_design(root)?;
+    let prune = prunes(a);
+    let unchosen = not_chosen(root)?;
+    if prune {
+        drafted(root, state)?;
+        unchosen.require_committed(root)?;
+    }
     let config = load_config(Some(root))?;
     let opts = CheckOptions {
         timeout_ms: Some(60000),
@@ -490,6 +499,9 @@ fn approve_g2(root: &Path, a: &Args, state: &mut Value, note: Value) -> Result<i
         themes: false,
     };
     results.push(a11y_check(root, &a11y)?.to_json());
+    if prune {
+        unchosen.leave_out(&mut results);
+    }
     let report = format_report(&results, 30);
     if report.errors > 0 && !a.truthy(Override::Findings.flag()) {
         return Err(DfwError::new(format!("G2 blocked: {} MUST finding(s) in the design.\n{}\nFix them, or if the user explicitly accepts them, re-run with --accept-findings (it is recorded).", report.errors, report.text)));
@@ -505,19 +517,23 @@ fn approve_g2(root: &Path, a: &Args, state: &mut Value, note: Value) -> Result<i
     }
     let open: Vec<String> = all_comments(root)?
         .iter()
-        // A comment whose status is not one of the statuses (or that is not an object) is not
-        // known to be closed: it blocks the freeze like an open one (`errors.md` E7).
-        .filter(|c| status::of(c).is_none_or(|s| s.is_active() || s == Status::Fixed))
+        .filter(|c| !status::is_closed(c))
         .map(|c| js::to_string(c.get(comment::ID)))
         .collect();
     if !open.is_empty() && !a.truthy(Override::OpenComments.flag()) {
         return Err(DfwError::new(format!("G2 blocked: {} review comment(s) are not resolved or dismissed ({}). Resolve them with the user, or pass --accept-open-comments if the user says so (it is recorded).", open.len(), open.join(", "))));
     }
+    let mut pruned = Vec::new();
     let Frozen {
         version,
         hash,
         said,
-    } = approve_design(root, state, Some(note.clone()))?;
+    } = approve_design(root, state, Some(note.clone()), || {
+        if prune {
+            pruned = unchosen.delete(root)?;
+        }
+        Ok(pruned.clone())
+    })?;
     // Recorded only once the design is frozen: a refusal after the checks records nothing.
     let unverified: Vec<Value> = report
         .unverified
@@ -553,6 +569,7 @@ fn approve_g2(root: &Path, a: &Args, state: &mut Value, note: Value) -> Result<i
     )];
     lines.extend(said);
     lines.extend(not_verified.iter().map(|l| l.to_string()));
+    lines.extend(unchosen.lines(prune));
     lines.extend(commit_reminder(root, state)?);
     lines.push(summarize(Some(state))?);
     out(&lines.join("\n"));
@@ -568,6 +585,11 @@ fn approve(ctx: &Ctx) -> Result<i32, DfwError> {
     let Some(note) = arg_truthy(a, "note") else {
         return Err(DfwError::new("Approvals record what the user approved: pass --note \"<summary of what was approved>\"."));
     };
+    if prunes(a) && gate != gate::G2 {
+        return Err(DfwError::new(
+            "--prune is for \"dfw approve G2\", which locks the design.",
+        ));
+    }
     let overridden = if gate == gate::DS {
         approve_ds(&root, a)?
     } else {
