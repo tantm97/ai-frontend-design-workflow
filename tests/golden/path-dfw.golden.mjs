@@ -124,6 +124,8 @@ describe('the dfw on PATH against the hooks', { skip: skipReason() || posix }, (
     for (const [script, says] of [
       ['exit 1', ''],
       ['echo hello', 'hello'],
+      // Nothing of it reaches the terminal as a control character.
+      ["printf 'he\\033[31mllo\\n'", 'he[31mllo'],
       ['echo "dfw 0.8.0-rc.1"', 'dfw 0.8.0-rc.1'],
     ])
       assert.ok(row({ script })?.startsWith(`${FILE} gave no version (it printed "${says}") to "dfw version"`), script);

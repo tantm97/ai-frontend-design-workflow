@@ -26,6 +26,15 @@ const PLUGIN: &str = "dfw";
 const SCRIPT_MARK: &str = "# dfw: written by install.sh, replaced by the next install";
 /// How long a `dfw` that files say nothing about has to give its version.
 const PATIENCE: Duration = Duration::from_secs(5);
+/// The keys read from Claude Code's settings and from its `installed_plugins.json`.
+mod key {
+    pub const ENABLED_PLUGINS: &str = "enabledPlugins";
+    pub const PLUGINS: &str = "plugins";
+    /// The folder of an install for one project.
+    pub const PROJECT_PATH: &str = "projectPath";
+    pub const INSTALL_PATH: &str = "installPath";
+}
+
 /// The script is a few lines; anything longer is not it.
 const SCRIPT_LIMIT: u64 = 4096;
 
@@ -213,11 +222,11 @@ fn claude_plugins(claude: &Path, project: &Path) -> Vec<PathBuf> {
     let off = |id: &str| {
         let named = settings
             .iter()
-            .find_map(|s| s.get("enabledPlugins")?.get(id));
+            .find_map(|s| s.get(key::ENABLED_PLUGINS)?.get(id));
         named == Some(&Value::Bool(false))
     };
     let list = json(claude.join("plugins").join("installed_plugins.json"));
-    let installs = list.get("plugins").and_then(Value::as_object);
+    let installs = list.get(key::PLUGINS).and_then(Value::as_object);
     installs
         .into_iter()
         .flatten()
@@ -225,13 +234,13 @@ fn claude_plugins(claude: &Path, project: &Path) -> Vec<PathBuf> {
         .filter_map(|(_, entries)| entries.as_array())
         .flatten()
         .filter(|entry| {
-            let place = entry.get("projectPath").filter(|p| js::truthy(p));
+            let place = entry.get(key::PROJECT_PATH).filter(|p| js::truthy(p));
             place.is_none_or(|p| {
                 p.as_str()
                     .is_some_and(|p| same_place(Path::new(p), project))
             })
         })
-        .filter_map(|entry| Some(PathBuf::from(entry.get("installPath")?.as_str()?)))
+        .filter_map(|entry| Some(PathBuf::from(entry.get(key::INSTALL_PATH)?.as_str()?)))
         .filter(|dir| dir.join("dfw.json").is_file())
         .collect()
 }
@@ -264,6 +273,7 @@ impl PathDfw {
                         .next()
                         .unwrap_or("")
                         .chars()
+                        .filter(|c| !c.is_control())
                         .take(60)
                         .collect();
                     format!("gave no version (it printed \"{}\")", line.trim())
@@ -324,6 +334,8 @@ mod tests {
 
     const OLD: &str = "0.6.11";
     const PLUGIN_VERSION: &str = "0.6.12";
+    const TENTH: &str = "0.6.10";
+    const NINTH: &str = "0.6.9";
 
     /// A file the user may run.
     fn program(file: &Path) {
@@ -367,9 +379,9 @@ mod tests {
             Some(OLD),
             "its binary is not there"
         );
-        program(&bins.join("0.6.10").join(PLUGIN));
+        program(&bins.join(TENTH).join(PLUGIN));
         let launcher = version(&own);
-        assert_eq!(launcher.version.as_deref(), Some("0.6.10"));
+        assert_eq!(launcher.version.as_deref(), Some(TENTH));
         assert!(launcher
             .differs_from(PLUGIN_VERSION)
             .unwrap()
@@ -380,7 +392,7 @@ mod tests {
             format!("#!/bin/sh\n{SCRIPT_MARK}\nexec '/c/Users/a b/.config/dfw/bin/0.6.9/dfw.exe' \"$@\"\n"),
         )
         .unwrap();
-        assert_eq!(version(&script).version.as_deref(), Some("0.6.9"));
+        assert_eq!(version(&script).version.as_deref(), Some(NINTH));
         // Another program called dfw: unknown until it is asked, and never called dfw's own.
         fs::write(&script, "#!/bin/sh\necho hi\n").unwrap();
         assert_eq!(version(&script).version, None);
@@ -419,19 +431,20 @@ mod tests {
     fn a_launcher_runs_its_own_version_else_the_newest() {
         let bins = test_dir("path-dfw-runs");
         assert_eq!(runs(OLD.into(), &bins), OLD, "nothing installed");
-        let put = |v: &str| {
+        // The last is no version.
+        let folders = [NINTH, TENTH, "notes"];
+        for v in folders {
             fs::create_dir_all(bins.join(v)).unwrap();
             fs::write(bins.join(v).join(PLUGIN), "").unwrap();
-        };
-        ["0.6.9", "0.6.10", "notes"].map(put);
+        }
         #[cfg(unix)]
         assert_eq!(runs(OLD.into(), &bins), OLD, "none of them can be run");
-        for v in ["0.6.9", "0.6.10", "notes"] {
+        for v in folders {
             program(&bins.join(v).join(PLUGIN));
         }
         fs::create_dir_all(bins.join("0.7.0")).unwrap();
-        assert_eq!(runs(PLUGIN_VERSION.into(), &bins), "0.6.10");
-        assert_eq!(runs("0.6.9".into(), &bins), "0.6.9");
+        assert_eq!(runs(PLUGIN_VERSION.into(), &bins), TENTH);
+        assert_eq!(runs(NINTH.into(), &bins), NINTH);
     }
 
     #[test]
@@ -449,6 +462,7 @@ mod tests {
             fs::create_dir_all(&dir).unwrap();
             dir
         };
+        const ID: &str = "dfw@acme";
         let ours = dir("ours");
         fs::write(ours.join("dfw.json"), "{}").unwrap();
         let list = |id: &str, project: Option<&Path>, dir: &Path| {
@@ -459,15 +473,15 @@ mod tests {
         };
         let found = || claude_plugins(&claude, &here);
         assert!(found().is_empty());
-        list("dfw@acme", None, &ours);
+        list(ID, None, &ours);
         assert_eq!(found(), std::slice::from_ref(&ours));
-        list("dfw@acme", Some(&here), &ours);
+        list(ID, Some(&here), &ours);
         assert_eq!(found().len(), 1);
-        list("dfw@acme", Some(&tmp), &ours);
+        list(ID, Some(&tmp), &ours);
         assert!(found().is_empty(), "another project's");
         list("dfw@tools", None, &dir("theirs"));
         assert!(found().is_empty(), "another author's");
-        list("dfw@acme", None, &ours);
+        list(ID, None, &ours);
         fs::create_dir_all(here.join(".claude")).unwrap();
         let off = r#"{"enabledPlugins":{"dfw@acme":false}}"#;
         fs::write(here.join(".claude/settings.json"), off).unwrap();
