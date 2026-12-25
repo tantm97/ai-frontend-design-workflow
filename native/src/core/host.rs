@@ -21,7 +21,7 @@ use super::error::DfwError;
 use super::paths::env_nonempty;
 use super::util::ArgValue;
 
-mod wire;
+pub mod wire;
 pub use self::wire::{event, input, mode, patch, reply, result, tool};
 
 pub mod id;

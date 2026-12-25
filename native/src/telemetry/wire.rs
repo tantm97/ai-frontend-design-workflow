@@ -1,7 +1,6 @@
 //! What the telemetry sends and keeps, named once: the keys of the OTLP/HTTP JSON encoding,
-//! dfw's event and attribute names, and the files of the telemetry folder. It uses nothing
-//! else, so the binary tests include it too (`#[path = "../src/telemetry/wire.rs"] mod
-//! telemetry_wire;`) and read the requests with it.
+//! dfw's event and attribute names, and the files of the telemetry folder. The binary
+//! tests read the requests with it too (`dfw::testing::telemetry_wire`).
 
 /// The keys of the OTLP/HTTP JSON encoding of logs.
 pub mod otlp {
@@ -62,8 +61,6 @@ pub mod file {
     pub const SPOOL: &str = "spool.jsonl";
     /// The install id.
     pub const ID: &str = "id";
-    /// Marks that the one-time notice was printed.
-    pub const NOTICE: &str = "notice";
     /// Its modification time is the last time a flush was started.
     pub const LAST_FLUSH: &str = "last-flush";
 }

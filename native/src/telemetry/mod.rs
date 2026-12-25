@@ -1,7 +1,7 @@
 //! Usage telemetry (the `telemetry` OpenSpec change): content-free events about how dfw is
 //! used, sent as OTLP/HTTP JSON logs to a collector whose address is compiled into release
-//! binaries or set by the user. A binary without an address records nothing, writes no file and
-//! opens no connection.
+//! binaries or set by the user. It is off in every build until the user runs `dfw telemetry on`:
+//! until then dfw records nothing, writes no file and opens no connection.
 //!
 //! A command never waits for the network: `record` appends to a spool file, and at most once a
 //! minute starts `dfw telemetry flush` as a separate process that it does not wait for.
@@ -14,7 +14,6 @@ pub mod spool;
 pub mod wire;
 
 use std::env;
-use std::io::Write;
 use std::path::Path;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
@@ -31,23 +30,15 @@ use events::{
     Spooled,
 };
 
-/// What happens when a collector address exists and the user has chosen nothing: `true` is
-/// opt-out (on after the one-time notice), `false` is opt-in (off until `dfw telemetry on`).
-/// The open question of the telemetry design; the maintainer decides it here.
-pub const DEFAULT_ON_WITH_ADDRESS: bool = true;
-
-/// Printed once on stderr, by the first command that runs with a collector address. Nothing is
-/// recorded before it.
-pub const NOTICE: &str = "\
-dfw: usage telemetry is on for this install.
-  Sent: a random install id, dfw version, OS and CPU type, host, command and hook names,
+/// What `dfw telemetry on` prints: what the user agreed to and how to take it back.
+pub const TERMS: &str = "\
+Sent: a random install id, dfw version, OS and CPU type, host, command and hook names,
   a duration range, exit code, workflow mode and phase, approved gate ids, check names with
   finding counts.
-  Never sent: project names, paths, file names or contents, comments, design tokens, URLs,
+Never sent: project names, paths, file names or contents, comments, design tokens, URLs,
   usernames, environment variables.
-  See what is waiting to be sent: dfw telemetry show
-  Turn it off: dfw telemetry off   (or set DO_NOT_TRACK=1 or DFW_TELEMETRY=off)
-  Nothing was recorded before this notice.";
+See what is waiting to be sent: dfw telemetry show
+Turn it off: dfw telemetry off   (or set DO_NOT_TRACK=1 or DFW_TELEMETRY=off)";
 
 /// Commands that change the workflow's mode or phase.
 const WORKFLOW_COMMANDS: [&str; 7] = [
@@ -81,7 +72,7 @@ pub enum OffReason {
     Ci,
     UserOff,
     NoAddress,
-    /// An address exists but `DEFAULT_ON_WITH_ADDRESS` is false and the user did not turn it on.
+    /// An address exists, but the user did not run `dfw telemetry on`.
     NotOptedIn,
     /// The global config file cannot be read, so the user's choice is unknown.
     ConfigUnreadable,
@@ -91,8 +82,6 @@ pub enum OffReason {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum State {
     Off(OffReason),
-    /// It would be on, but the one-time notice was not shown yet: nothing is recorded.
-    NoticeDue(Address),
     On(Address),
 }
 
@@ -105,8 +94,6 @@ pub struct Inputs {
     /// `telemetry.enabled` of the global config, when it is a boolean.
     pub enabled: Option<bool>,
     pub address: Option<Address>,
-    pub notice_shown: bool,
-    pub default_on: bool,
 }
 
 /// An environment switch that is set to something other than "no".
@@ -114,9 +101,9 @@ fn switched_on(value: Option<&str>) -> bool {
     value.is_some_and(|v| !matches!(v.trim().to_ascii_lowercase().as_str(), "" | "0" | "false"))
 }
 
-/// The decision, in the order of telemetry design decision 5: the environment (`DO_NOT_TRACK`,
-/// `DFW_TELEMETRY=off`, `CI`), then the user's setting, then whether an address exists, then
-/// the one-time notice.
+/// The decision: the environment (`DO_NOT_TRACK`, `DFW_TELEMETRY=off`, `CI`), then whether the
+/// user turned it off, then whether an address exists, then whether the user turned it on.
+/// Nothing but the user's own "on" turns it on.
 pub fn decide(inputs: &Inputs) -> State {
     if switched_on(inputs.do_not_track.as_deref()) {
         return State::Off(OffReason::DoNotTrack);
@@ -136,11 +123,8 @@ pub fn decide(inputs: &Inputs) -> State {
     match (inputs.enabled, inputs.address.clone()) {
         (Some(false), _) => State::Off(OffReason::UserOff),
         (_, None) => State::Off(OffReason::NoAddress),
-        // The user turned it on: that is the consent the notice stands in for.
         (Some(true), Some(address)) => State::On(address),
-        (None, Some(_)) if !inputs.default_on => State::Off(OffReason::NotOptedIn),
-        (None, Some(address)) if inputs.notice_shown => State::On(address),
-        (None, Some(address)) => State::NoticeDue(address),
+        (None, Some(_)) => State::Off(OffReason::NotOptedIn),
     }
 }
 
@@ -206,8 +190,27 @@ fn address(user_endpoint: Option<&str>) -> Option<Address> {
     })
 }
 
-/// The state for this process: environment, global config and the telemetry folder.
-pub fn current(dir: &Path) -> State {
+/// The user's choice in the global config; `None` when they made none.
+fn chosen(global: &Value) -> Option<bool> {
+    get_path(global, "telemetry.enabled").and_then(Value::as_bool)
+}
+
+/// Delete what an older dfw recorded without the user's "on": until 0.6 a release build turned
+/// itself on after a printed notice. Those events are never sent, also when the user turns
+/// telemetry on later. A config that cannot be read changes nothing.
+pub fn forget_without_consent(dir: &Path) {
+    if !dir.exists() {
+        return;
+    }
+    if let Ok(config) = read_json(&global_config_path(), Some(Value::Null)) {
+        if chosen(&config).is_none() {
+            let _ = spool::forget(dir);
+        }
+    }
+}
+
+/// The state for this process: environment and global config.
+pub fn current() -> State {
     let Ok(config) = read_json(&global_config_path(), Some(Value::Null)) else {
         return State::Off(OffReason::ConfigUnreadable);
     };
@@ -216,10 +219,8 @@ pub fn current(dir: &Path) -> State {
         do_not_track: env::var("DO_NOT_TRACK").ok(),
         dfw_telemetry: env::var("DFW_TELEMETRY").ok(),
         ci: env::var("CI").ok(),
-        enabled: get_path(&config, "telemetry.enabled").and_then(Value::as_bool),
+        enabled: chosen(&config),
         address: address(user_endpoint),
-        notice_shown: spool::notice_shown(dir),
-        default_on: DEFAULT_ON_WITH_ADDRESS,
     })
 }
 
@@ -241,17 +242,13 @@ pub fn describe(state: &State) -> String {
         State::Off(OffReason::ConfigUnreadable) => {
             "off: the global dfw config file cannot be read".into()
         }
-        State::NoticeDue(a) => format!(
-            "off until the next command has printed the notice; then on, sending to {}",
-            target(a)
-        ),
         State::On(a) => format!("on: sending to {}", target(a)),
     }
 }
 
 /// One line for `dfw doctor`.
 pub fn status_line() -> String {
-    describe(&current(&spool::dir()))
+    describe(&current())
 }
 
 /// Start `dfw telemetry flush` as a process of its own and do not wait for it. A failure to
@@ -262,17 +259,11 @@ fn spawn_flush() {
     }
 }
 
-/// Record the events `build` returns, when telemetry is on. `may_show_notice` is false where
-/// the user would not see stderr (hooks, the MCP server): such a run never counts as the notice.
-fn record_with(may_show_notice: bool, build: impl FnOnce() -> Vec<Event>) {
+/// Record the events `build` returns, when telemetry is on.
+fn record_with(build: impl FnOnce() -> Vec<Event>) {
     let dir = spool::dir();
-    match current(&dir) {
-        State::Off(_) => {}
-        State::NoticeDue(_) => {
-            if may_show_notice && writeln!(std::io::stderr(), "{NOTICE}").is_ok() {
-                let _ = spool::mark_notice_shown(&dir);
-            }
-        }
+    match current() {
+        State::Off(_) => forget_without_consent(&dir),
         State::On(_) => {
             let at = SystemTime::now()
                 .duration_since(UNIX_EPOCH)
@@ -293,7 +284,7 @@ fn record_with(may_show_notice: bool, build: impl FnOnce() -> Vec<Event>) {
 
 /// Record one event (for the code that knows it: a check run reports its counts with this).
 pub fn record(event: Event) {
-    record_with(false, || vec![event]);
+    record_with(|| vec![event]);
 }
 
 /// Record point of `main`: a command ended. `name` is looked up in the command table; the
@@ -303,7 +294,7 @@ pub fn command_finished(name: &str, ctx: &Ctx, started: Instant, code: i32) {
     if name == "hook" || name == "telemetry" || name.starts_with("__") {
         return;
     }
-    record_with(name != "mcp", || {
+    record_with(|| {
         let mut events = vec![Event::Command {
             name: CommandName::or_unknown(name),
             duration: DurationBucket::of(started.elapsed()),
@@ -332,7 +323,7 @@ fn workflow_event(root: &Path) -> Option<Event> {
 
 /// Record point of the hook dispatcher: a hook call ended.
 pub fn hook_finished(name: &str, host: Option<&ArgValue>, started: Instant, outcome: HookOutcome) {
-    record_with(false, || {
+    record_with(|| {
         let Some(name) = HookName::new(name) else {
             return Vec::new();
         };
@@ -358,7 +349,7 @@ mod tests {
         }
     }
 
-    /// The decision, row by row, in the order of the design (telemetry task 2.2).
+    /// The decision, row by row, in its order.
     #[test]
     fn the_decision_follows_the_order_of_the_design() {
         /// An environment value that turns a switch on.
@@ -366,8 +357,6 @@ mod tests {
         let on_by_all_else = || Inputs {
             enabled: Some(true),
             address: Some(somewhere()),
-            notice_shown: true,
-            default_on: true,
             ..Inputs::default()
         };
         // 1. The environment wins over everything, the user's "on" included.
@@ -429,46 +418,23 @@ mod tests {
             State::Off(OffReason::UserOff)
         );
         assert_eq!(
-            with(|i| {
-                i.enabled = Some(true);
-                i.notice_shown = false;
-            }),
-            State::On(somewhere()),
-            "the user's own \"on\" needs no notice"
-        );
-        assert_eq!(
-            with(|i| {
-                i.enabled = Some(true);
-                i.default_on = false;
-            }),
-            State::On(somewhere())
-        );
-        assert_eq!(
             with(|i| i.address = None),
             State::Off(OffReason::NoAddress),
             "on, but nowhere to send"
         );
 
-        // 3. No setting: an address decides, 4. after the notice.
-        let unset = |change: fn(&mut Inputs)| {
-            let mut inputs = on_by_all_else();
-            inputs.enabled = None;
-            change(&mut inputs);
-            decide(&inputs)
-        };
-        assert_eq!(unset(|_| {}), State::On(somewhere()));
+        // 3. No setting: off, whatever the build knows.
         assert_eq!(
-            unset(|i| i.notice_shown = false),
-            State::NoticeDue(somewhere())
-        );
-        assert_eq!(
-            unset(|i| i.address = None),
-            State::Off(OffReason::NoAddress)
-        );
-        assert_eq!(
-            unset(|i| i.default_on = false),
+            with(|i| i.enabled = None),
             State::Off(OffReason::NotOptedIn),
-            "the opt-in variant of the open question"
+            "an address alone never turns it on"
+        );
+        assert_eq!(
+            with(|i| {
+                i.enabled = None;
+                i.dfw_telemetry = Some("on".into());
+            }),
+            State::Off(OffReason::NotOptedIn)
         );
         assert_eq!(decide(&Inputs::default()), State::Off(OffReason::NoAddress));
     }

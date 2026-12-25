@@ -44,6 +44,17 @@ jobs:
         run: |
           rustup toolchain install
           rustc --version
+      - name: Crates (known vulnerabilities, licences, sources; the rules are native/deny.toml)
+        working-directory: native
+        env:
+          CARGO_DENY: 0.22.3
+          CARGO_DENY_SHA256: f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c
+        run: |
+          name="cargo-deny-$CARGO_DENY-x86_64-unknown-linux-musl"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/$name.tar.gz" "https://github.com/EmbarkStudios/cargo-deny/releases/download/$CARGO_DENY/$name.tar.gz"
+          echo "$CARGO_DENY_SHA256  $RUNNER_TEMP/$name.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/$name.tar.gz" -C "$RUNNER_TEMP"
+          "$RUNNER_TEMP/$name/cargo-deny" check
       - name: Rust formatting, build, tests and lints
         working-directory: native
         run: |
@@ -215,6 +226,9 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+      # Provenance: a signing certificate for this run, and the place the attestation is kept.
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
@@ -225,6 +239,12 @@ jobs:
         run: |
           sha256sum dfw-* > SHA256SUMS
           cat SHA256SUMS
+      # Signed: these files come from this workflow at this commit. A user checks it with
+      # `gh attestation verify` (README, Known limitations). Before publishing: without it no release.
+      - name: Provenance of every published file
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: dist/*
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}

@@ -8,17 +8,14 @@
 )]
 
 use std::fs;
-use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Command;
 
 use serde_json::{json, Value};
 
-#[path = "support/product.rs"]
-mod product;
+use dfw::testing::test_dir::TestDir;
+use dfw::testing::{fixture, layout, mcp_names, names, word};
 use layout::rel;
-use product::test_dir::TestDir;
-use product::{fixture, layout, mcp_names, names, word};
 
 use fixture::HTML_FILE;
 
@@ -28,6 +25,8 @@ use mcp_names::{key, tool as mcp_tool, SERVER};
 
 #[path = "support/home.rs"]
 mod home;
+#[path = "support/run.rs"]
+mod run;
 
 const DFW: &str = env!("CARGO_BIN_EXE_dfw");
 
@@ -51,15 +50,8 @@ fn dfw_command(dir: &Path, args: &[&str]) -> Command {
 }
 
 /// Run to the end with `stdin`; stdout of a run that must have succeeded.
-fn run(mut cmd: Command, stdin: &str) -> String {
-    let mut child = cmd
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let _ = child.stdin.take().unwrap().write_all(stdin.as_bytes());
-    let out = child.wait_with_output().unwrap();
+fn run(cmd: Command, stdin: &str) -> String {
+    let out = run::run(cmd, stdin);
     assert!(
         out.status.success(),
         "stderr: {}",

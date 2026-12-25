@@ -7,6 +7,7 @@ pub mod decisions;
 pub mod freeze;
 pub mod gate_command;
 pub mod gates;
+pub mod guards;
 pub mod lang;
 pub mod lock;
 pub mod names;
