@@ -329,7 +329,14 @@ fn approved_globs(places: &Protected) -> Vec<String> {
         let folder = paths::rel::all_under(places.folder());
         std::iter::once(folder).chain(places.docs())
     };
-    places.each().flat_map(of).collect()
+    let mut globs: Vec<String> = Vec::new();
+    // Two places can share the folder of the documents.
+    for glob in places.each().flat_map(of) {
+        if !globs.contains(&glob) {
+            globs.push(glob);
+        }
+    }
+    globs
 }
 
 /// The globs of the design while it is locked: `gate.designPaths` can add to what an approval

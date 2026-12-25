@@ -638,6 +638,8 @@ impl Twins {
     }
 }
 
+/// The master of a component.
+const BUTTON: &str = "<dfw-component name=\"button\" variants=\"primary\">\n<style>.btn{color:var(--color-text-primary)}</style>\n<template><button class=\"btn\"><dfw-slot></dfw-slot></button></template>\n</dfw-component>\n";
 const OF_THE_APP: &str = "export const app = true;";
 
 #[test]
@@ -664,8 +666,7 @@ fn every_command_does_the_same_at_other_places() {
         "system inventory",
         "style match",
     ]);
-    let master = "<dfw-component name=\"button\" variants=\"primary\">\n<style>.btn{color:var(--color-text-primary)}</style>\n<template><button class=\"btn\"><dfw-slot></dfw-slot></button></template>\n</dfw-component>\n";
-    twins.write(&at(file::SYSTEM, "components/button.html"), master);
+    twins.write(&at(file::SYSTEM, "components/button.html"), BUTTON);
     for (shop, folder) in twins.0.iter().zip([file::DESIGN, THERE]) {
         let file = at(folder, file::MANIFEST);
         let mut manifest = shop.json(&file);
@@ -747,8 +748,7 @@ fn every_command_does_the_same_at_other_places() {
     run(&["reopen --screens home --reason x"]);
     files.into_iter().for_each(writes);
     hook("session-start", "", json!({}));
-    let page = "<main data-dfw-id=\"m\">two</main>";
-    twins.write(PAGE, page);
+    twins.write(PAGE, "<main data-dfw-id=\"m\">two</main>");
     run(&[approve]);
     commit();
     run(&[
