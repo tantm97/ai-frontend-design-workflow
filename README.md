@@ -91,11 +91,13 @@ Vendored plugins are built from pinned commits (`registry/skills.lock.json`) wit
 
 If you already installed any of these skills from their original marketplaces, disable those copies (`dfw doctor` warns about duplicates), otherwise both load.
 
-Per project you can turn plugins off in `.claude/settings.json`:
+Per project you can turn dfw off in `.claude/settings.json`:
 
 ```json
-{ "enabledPlugins": { "hallmark@dfw-marketplace": false } }
+{ "enabledPlugins": { "dfw@dfw-marketplace": false } }
 ```
+
+Do not turn off one of the seven design plugins while dfw is on. dfw depends on them, and Claude Code then loads nothing of dfw: no command, no hook, so no approval gate, and it says so only on its plugin screen (`/plugin`). `dfw doctor` does not report this yet.
 
 ## Use
 
