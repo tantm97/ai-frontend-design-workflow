@@ -24,6 +24,14 @@
       "files": {
         ".dfw/stack.json": "{\n  \"framework\": {\n    \"name\": \"Vue\"\n  }\n}\n"
       }
+    },
+    {
+      "code": 0,
+      "stdout": "Stack written to .dfw/stack.json.\nReplaced a .dfw/stack.json that could not be read (\"git diff .dfw/stack.json\" shows what was in it, when it was committed).\nGuide the handoff names: stacks/vue.md in the dfw skill.\n",
+      "stderr": "",
+      "files": {
+        ".dfw/stack.json": "{\n  \"framework\": {\n    \"name\": \"Vue\"\n  }\n}\n"
+      }
     }
   ]
 }

@@ -129,7 +129,11 @@ const GUIDES: [(&str, &str); 9] = [
 /// line of the handoff, so it is one line itself.
 pub fn named(name: &str) -> Result<Value, DfwError> {
     let name = name.trim();
-    if name.is_empty() || name.chars().any(char::is_control) {
+    if name.is_empty()
+        || name
+            .chars()
+            .any(|c| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}'))
+    {
         return Err(DfwError::new(
             "The stack was not written: the name must be one line of text, for example dfw stack set Vue",
         ));
@@ -380,7 +384,7 @@ mod tests {
         let stack = named(&format!("  {NEXT} ")).unwrap();
         check_stack(&stack).unwrap();
         assert_eq!(framework_name(&stack), Some(NEXT));
-        for bad in ["", "  ", "React\n- Stack: x", "a\u{7}b"] {
+        for bad in ["", "  ", "React\n- Stack: x", "a\u{7}b", "a\u{2028}b"] {
             assert!(named(bad).is_err(), "{bad:?}");
         }
         assert!(guide_note(NEXT).contains("stacks/react.md"));

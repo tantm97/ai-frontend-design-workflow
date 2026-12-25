@@ -235,9 +235,11 @@ fn given_stack(a: &Args) -> Result<Value, DfwError> {
 /// The stack `dfw stack set <name>` was given. Any other word or flag would be lost, so it is
 /// refused.
 fn named_stack(ctx: &Ctx, name: &str) -> Result<Value, DfwError> {
-    if let Some(word) = ctx.args.pos(3) {
+    let words = ctx.args.positionals.get(2..).unwrap_or_default();
+    if words.len() > 1 {
         return Err(DfwError::new(format!(
-            "The stack was not written: \"{word}\" is a second word. Put a name with a space in quotes: dfw stack set \"{name} {word}\""
+            "The stack was not written: a name is one word. Put one with a space in quotes: dfw stack set \"{}\"",
+            words.join(" ")
         )));
     }
     let flags = typed_flags(&ctx.argv);
@@ -249,6 +251,19 @@ fn named_stack(ctx: &Ctx, name: &str) -> Result<Value, DfwError> {
     named(name)
 }
 
+/// What `dfw stack set <name>` says of the record that was there, so that nothing is lost without a
+/// word: a merge can leave one that cannot be read.
+fn replaced(before: Result<Value, DfwError>, now: &Value) -> Option<String> {
+    match before {
+        Ok(before) if !js::truthy(&before) || before == *now => None,
+        Ok(before) => Some(format!("Replaced: {}", to_json_compact(&before))),
+        Err(_) => Some(format!(
+            "Replaced a {0} that could not be read (\"git diff {0}\" shows what was in it, when it was committed).",
+            rel::STACK
+        )),
+    }
+}
+
 /// `dfw stack set`: write the stack, and say what a reader of the handoff has to know.
 fn stack_set(ctx: &Ctx, root: &Path, file: &Path) -> Result<(), DfwError> {
     let name = ctx.args.pos(2);
@@ -256,13 +271,12 @@ fn stack_set(ctx: &Ctx, root: &Path, file: &Path) -> Result<(), DfwError> {
         Some(name) => named_stack(ctx, name)?,
         None => given_stack(&ctx.args)?,
     };
-    // A file that cannot be read is replaced, as `--json` does.
-    let before = read_json(file, Some(Value::Null)).unwrap_or(Value::Null);
+    let before = read_json(file, Some(Value::Null));
     write_json_inside(root, file, &data)?;
     out(&format!("Stack written to {}.", rel::STACK));
     if name.is_some() {
-        if js::truthy(&before) && before != data {
-            out(&format!("Replaced: {}", to_json_compact(&before)));
+        if let Some(line) = replaced(before, &data) {
+            out(&line);
         }
         out(&guide_note(framework_name(&data).unwrap_or_default()));
     }
@@ -358,7 +372,7 @@ mod tests {
         let read = || read_json(&file, None).unwrap();
         write_json(
             &file,
-            &json!({ "framework": { "name": "React" }, "styling": ["less"] }),
+            &json!({ "framework": { "name": "Qwik" }, "styling": ["less"] }),
         )
         .unwrap();
         let before = read();
@@ -375,5 +389,17 @@ mod tests {
         }
         assert_eq!(set(&root, &[VUE]).unwrap(), 0);
         assert_eq!(read(), named(VUE).unwrap());
+        // Nothing goes without a word, also what a merge left behind.
+        std::fs::write(&file, "<<<<<<< HEAD").unwrap();
+        let broken = read_json(&file, Some(Value::Null));
+        assert!(replaced(broken, &before)
+            .unwrap()
+            .contains("could not be read"));
+        assert_eq!(set(&root, &[VUE]).unwrap(), 0);
+        assert!(replaced(Ok(before), &read())
+            .unwrap()
+            .starts_with("Replaced: {"));
+        assert_eq!(replaced(Ok(read()), &read()), None);
+        assert_eq!(replaced(Ok(Value::Null), &read()), None);
     }
 }

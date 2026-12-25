@@ -135,11 +135,13 @@ describe('stack', { skip: skipReason() }, () => {
     const vue = same(['stack', 'set', 'Vue'], { setup: (root) => write(root, FILE, before) });
     assert.ok(vue.stdout.includes(`Replaced: ${JSON.stringify(before)}\n`), vue.stdout);
     assert.deepEqual(JSON.parse(vue.files[FILE]), { framework: { name: 'Vue' } });
+    const merged = same(['stack', 'set', 'Vue'], { setup: (root) => write(root, FILE, '<<<<<<< HEAD\n{"notes":"mine"}') });
+    assert.match(merged.stdout, /^Replaced a \.dfw\/stack\.json that could not be read/m);
   });
 
   test('set <name> refuses what it would lose, and writes nothing', () => {
     for (const [args, named] of [
-      [['Plain', 'HTML'], 'in quotes: dfw stack set "Plain HTML"'],
+      [['Plain', 'HTML', 'CSS'], 'in quotes: dfw stack set "Plain HTML CSS"'],
       [['Vue', '--json', '{"framework":{"name":"React"}}'], '--json do not go together'],
       [['Vue', '--file', 'x.json'], '--file do not go together'],
       [['Vue', '--styling', 'css'], '--styling'],

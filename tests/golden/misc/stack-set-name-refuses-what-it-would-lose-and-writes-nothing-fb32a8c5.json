@@ -4,7 +4,7 @@
     {
       "code": 1,
       "stdout": "",
-      "stderr": "The stack was not written: \"HTML\" is a second word. Put a name with a space in quotes: dfw stack set \"Plain HTML\"\n",
+      "stderr": "The stack was not written: a name is one word. Put one with a space in quotes: dfw stack set \"Plain HTML CSS\"\n",
       "files": {}
     },
     {
