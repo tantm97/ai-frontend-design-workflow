@@ -6,9 +6,10 @@
 
 use crate::core::error::DfwError;
 use crate::core::js;
+use crate::core::paths::rel;
 use crate::design::compose::Library;
 use crate::design::links;
-use crate::design::manifest::{self, key};
+use crate::design::manifest::{self, key, Manifest};
 use std::collections::HashMap;
 use std::path::Path;
 
@@ -140,6 +141,12 @@ impl Pages<'_> {
 /// own `page`), page by page in canvas order: what the Studio places before its fallback
 /// "Screens" and "Explorations" pages.
 pub fn declared_pages(manifest: &Value) -> Vec<Vec<Value>> {
+    let pages = placed_pages(manifest).into_iter();
+    pages.map(|p| p.screens).collect()
+}
+
+/// [`declared_pages`] with what each page is.
+fn placed_pages(manifest: &Value) -> Vec<Page> {
     let screens = screens_of(manifest);
     let by_id: Vec<Value> = screens.iter().map(|s| id_of(s)).collect();
     let mut pages = Pages {
@@ -149,7 +156,99 @@ pub fn declared_pages(manifest: &Value) -> Vec<Vec<Value>> {
     };
     place_declared_pages(manifest, &mut pages);
     place_by_screen_page(&screens, &mut pages);
-    pages.pages.into_iter().map(|p| p.screens).collect()
+    pages.pages
+}
+
+/// The apps the pages are labelled with ([`key::APP`]), each with the ids of its screens: placed as
+/// on the canvas, in the order of the manifest, without the screens nobody builds.
+pub struct Apps {
+    /// In the order of the pages.
+    apps: Vec<(String, Vec<String>)>,
+    /// The screens on no page with a label.
+    pub without: Vec<String>,
+}
+
+impl Apps {
+    /// A label that is no text, or blank, is an error: its screens would be missing without a word.
+    pub fn read(manifest: &Value) -> Result<Apps, DfwError> {
+        let mut labels: Vec<(&Value, String)> = Vec::new();
+        for (i, p) in manifest::items(manifest.get(key::PAGES)).iter().enumerate() {
+            let (Some(id), Some(app)) = (p.get(key::ID), p.get(key::APP)) else {
+                continue;
+            };
+            let name = app.as_str().map(str::trim).unwrap_or_default();
+            if name.is_empty() {
+                return Err(manifest::malformed(&format!(
+                    "\"{}.{i}.{}\" must be the name of an app",
+                    key::PAGES,
+                    key::APP
+                )));
+            }
+            labels.push((id, name.to_string()));
+        }
+        let placed = placed_pages(manifest);
+        let built: Vec<Value> = Manifest(manifest)
+            .screens()
+            .filter(|s| !s.is_left_out())
+            .map(|s| id_of(s.value()))
+            .collect();
+        let on = |screen: &Value, wanted: &dyn Fn(&str) -> bool| {
+            labels.iter().any(|(page, app)| {
+                let holds = |p: &Page| p.map.get(key::ID) == Some(*page);
+                wanted(app)
+                    && placed
+                        .iter()
+                        .any(|p| holds(p) && p.screens.contains(screen))
+            })
+        };
+        let of = |wanted: &dyn Fn(&str) -> bool| -> Vec<String> {
+            let ids = built.iter().filter(|screen| on(screen, wanted));
+            ids.map(|id| js::to_string(Some(id))).collect()
+        };
+        let mut apps: Vec<(String, Vec<String>)> = Vec::new();
+        for (_, name) in &labels {
+            if !apps.iter().any(|(known, _)| known == name) {
+                apps.push((name.clone(), of(&|app| app == name)));
+            }
+        }
+        let labelled = of(&|_| true);
+        let all = built.iter().map(|id| js::to_string(Some(id)));
+        Ok(Apps {
+            apps,
+            without: all.filter(|id| !labelled.contains(id)).collect(),
+        })
+    }
+
+    /// The screens of the app `name`; an error when no page names it, or none of its screens is built.
+    pub fn screens_of(&self, name: &str) -> Result<&[String], DfwError> {
+        let name = name.trim();
+        if let Some((_, screens)) = self.apps.iter().find(|(app, _)| app == name) {
+            if screens.is_empty() {
+                return Err(DfwError::new(format!(
+                    "The app {name:?} has no screen: its pages in {} hold none that is built.",
+                    rel::MANIFEST
+                )));
+            }
+            return Ok(screens);
+        }
+        let known: Vec<String> = self
+            .apps
+            .iter()
+            .map(|(app, _)| format!("{app:?}"))
+            .collect();
+        let known = if known.is_empty() {
+            format!(
+                "No page names an app; a page in {} gets one with \"{}\": \"<name>\"",
+                rel::MANIFEST,
+                key::APP
+            )
+        } else {
+            format!("Apps: {}", known.join(", "))
+        };
+        Err(DfwError::new(format!(
+            "No app {name:?} in the design. {known}."
+        )))
+    }
 }
 
 /// `studioPages(manifest)`: the canvas pages, Design System first.
@@ -312,7 +411,7 @@ fn page_list(
 mod tests {
     use super::*;
     use crate::core::fixture::{screen_page, HTML_FILE};
-    use crate::core::paths::{file, rel};
+    use crate::core::paths::file;
     use crate::core::util::test_dir;
     use crate::design::compose::load_components;
 
@@ -321,6 +420,55 @@ mod tests {
 
     fn ids(pages: &[Value]) -> Vec<&str> {
         pages.iter().map(|p| p[key::ID].as_str().unwrap()).collect()
+    }
+
+    /// The screens of an app are those the Studio places on its pages.
+    #[test]
+    fn the_screens_of_an_app() {
+        const LOGIN: &str = "login";
+        const USERS: &str = "users";
+        const USER: &str = "users/one";
+        const ADMIN: &str = "admin";
+        const PHONE: &str = "Phone app";
+        const ABOUT: &str = "about";
+        const OWN: &str = "own";
+        const OLD: &str = "old";
+        let mut manifest = json!({
+            "screens": [
+                { "id": USER, "page": OWN }, { "id": LOGIN }, { "id": USERS }, { "id": ABOUT },
+                { "id": OLD, "archived": true }, { "id": EXPLORATION },
+            ],
+            "pages": [
+                { "id": OWN, "app": format!(" {ADMIN} "), "screens": [USERS, OLD, EXPLORATION] },
+                { "id": "p", "app": PHONE, "sections": [{ "screens": [format!("{LOGIN}/b")] }] },
+                { "id": "start", "app": ADMIN, "screens": [LOGIN, "gone"] },
+                { "id": "info", "screens": [ABOUT] },
+                { "id": "later", "app": "tv" },
+            ],
+        });
+        let apps = Apps::read(&manifest).unwrap();
+        assert_eq!(apps.screens_of(ADMIN).unwrap(), [USER, LOGIN, USERS]);
+        assert_eq!(apps.screens_of(&format!("{PHONE} ")).unwrap(), [LOGIN]);
+        assert_eq!(apps.without, [ABOUT]);
+        let refused = |name: &str| apps.screens_of(name).unwrap_err().message().to_string();
+        assert!(refused("tv").contains("no screen"));
+        assert!(refused("Admin").ends_with(r#"Apps: "admin", "Phone app", "tv"."#));
+        for bad in [json!(1), json!(null), json!("  "), json!([ADMIN])] {
+            manifest[key::PAGES][3][key::APP] = bad;
+            let err = Apps::read(&manifest).err().unwrap();
+            assert!(
+                err.message().contains(r#""pages.3.app""#),
+                "{}",
+                err.message()
+            );
+        }
+        let none = Apps::read(&json!({ "screens": [{ "id": ABOUT }] })).unwrap();
+        assert_eq!(none.without, [ABOUT]);
+        assert!(none
+            .screens_of(ADMIN)
+            .unwrap_err()
+            .message()
+            .contains("No page names an app"));
     }
 
     /// studio pages: system first, declared pages, Screens + Explorations fallback

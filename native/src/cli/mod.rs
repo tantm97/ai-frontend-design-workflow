@@ -32,6 +32,7 @@ pub(crate) mod flag_key {
     pub const HOST: &str = "host";
     pub const GLOBAL: &str = "global";
     pub const JSON: &str = "json";
+    pub const APP: &str = "app";
     pub const SCREENS: &str = "screens";
     pub const SHARED: &str = "shared";
     pub const STRICT: &str = "strict";
@@ -136,6 +137,13 @@ pub fn command_help(cmd: &str) -> Option<String> {
     })
 }
 
+/// The command is about screens: named with `--screens`, or by their app.
+pub(crate) fn of_screens(args: &Args) -> bool {
+    [flag_key::SCREENS, flag_key::APP]
+        .iter()
+        .any(|flag| args.get(flag).is_some())
+}
+
 /// The flags and the number of words after the command name that a command takes which has effects
 /// outside the project, or is newer than 0.7.0; `None` for every other command.
 fn strict_form(args: &Args) -> Option<(&'static [&'static str], usize)> {
@@ -173,9 +181,7 @@ fn strict_form(args: &Args) -> Option<(&'static [&'static str], usize)> {
         }
         (command::SCREEN, Some(sub::LINK | sub::UNLINK)) => (&tracking::FLAGS_OF_LINK, 2),
         (command::SCREEN, Some(sub::MARK)) => (&tracking::FLAGS_OF_MARK, 2),
-        (command::STATUS, _) if args.get(flag_key::SCREENS).is_some() => {
-            (&["screens", "json", "root"], 0)
-        }
+        (command::STATUS, _) if of_screens(args) => (&["screens", "app", "json", "root"], 0),
         (command::VERIFY, _) => (&browser::FLAGS_OF_VERIFY, 0),
         (command::REOPEN, _)
             if [flag_key::SCREENS, flag_key::SHARED]
@@ -184,9 +190,7 @@ fn strict_form(args: &Args) -> Option<(&'static [&'static str], usize)> {
         {
             (&["screens", "shared", "reason", "accept-lost", "root"], 0)
         }
-        (command::HANDOFF, _) if args.get(flag_key::SCREENS).is_some() => {
-            (&["screens", "json", "root"], 0)
-        }
+        (command::HANDOFF, _) if of_screens(args) => (&["screens", "app", "json", "root"], 0),
         _ => return None,
     };
     Some(form)
@@ -413,6 +417,8 @@ mod tests {
             &[SCREEN, sub::LINK, "a,b", "--ticket", "x"],
             &[SCREEN, sub::MARK, "a", "--status=verified", flag::JSON],
             &[command::STATUS, flag::SCREENS, flag::JSON],
+            &[command::STATUS, "--app", "a", flag::JSON],
+            &[command::HANDOFF, "--app=a"],
             // Inside the project: not checked here.
             &[CONFIG, SET, "a", "1", "2", TYPO],
             &[command::STATUS, "--whatever", "x", "y"],

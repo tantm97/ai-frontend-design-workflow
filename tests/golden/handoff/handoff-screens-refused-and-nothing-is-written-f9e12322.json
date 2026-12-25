@@ -52,25 +52,25 @@
     {
       "code": 1,
       "stdout": "",
-      "stderr": "Usage: dfw handoff --screens <id>[,<id>...] [--json]\n",
+      "stderr": "Usage: dfw handoff --screens <id>[,<id>...]|--app <name> [--json]\n",
       "files": {}
     },
     {
       "code": 1,
       "stdout": "",
-      "stderr": "Usage: dfw handoff --screens <id>[,<id>...] [--json]\n",
+      "stderr": "Usage: dfw handoff --screens <id>[,<id>...]|--app <name> [--json]\n",
       "files": {}
     },
     {
       "code": 1,
       "stdout": "",
-      "stderr": "Unexpected word \"v1\" for \"dfw handoff\".\n  dfw handoff [<version>]                       Generate design/handoff/v<N>.md skeleton of an approved version (the last one without a version)\n  dfw handoff --screens <id>[,...] [--json]     Write design/handoff/screens/<id>.md again: what a ticket needs of a screen, only as it was approved\n\nRun \"dfw help\" for every command.\n",
+      "stderr": "Unexpected word \"v1\" for \"dfw handoff\".\n  dfw handoff [<version>]                       Generate design/handoff/v<N>.md skeleton of an approved version (the last one without a version)\n  dfw handoff --screens <id>[,...]|--app <name> [--json]   Write design/handoff/screens/<id>.md again: what a ticket needs of a screen, only as it was approved\n\nRun \"dfw help\" for every command.\n",
       "files": {}
     },
     {
       "code": 1,
       "stdout": "",
-      "stderr": "Unknown option --label for \"dfw handoff\".\n  dfw handoff [<version>]                       Generate design/handoff/v<N>.md skeleton of an approved version (the last one without a version)\n  dfw handoff --screens <id>[,...] [--json]     Write design/handoff/screens/<id>.md again: what a ticket needs of a screen, only as it was approved\n\nRun \"dfw help\" for every command.\n",
+      "stderr": "Unknown option --label for \"dfw handoff\".\n  dfw handoff [<version>]                       Generate design/handoff/v<N>.md skeleton of an approved version (the last one without a version)\n  dfw handoff --screens <id>[,...]|--app <name> [--json]   Write design/handoff/screens/<id>.md again: what a ticket needs of a screen, only as it was approved\n\nRun \"dfw help\" for every command.\n",
       "files": {}
     },
     {

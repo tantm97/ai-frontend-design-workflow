@@ -20,6 +20,7 @@ use crate::core::state::{approved_versions, design_lock, OpenPart};
 use crate::core::util::{now_iso, read_json, write_json_inside, RESERVED_KEYS};
 use crate::design::malformed;
 use crate::design::manifest::Screen;
+use crate::design::pages::Apps;
 use crate::design::screen_files::{Design, ScreenFiles};
 use crate::workflow::approved_tree::ignore_cache;
 use crate::workflow::lock::{
@@ -175,16 +176,44 @@ impl Row {
 pub struct Overview {
     pub rows: Vec<Row>,
     pub unknown: Vec<String>,
+    /// Set when `rows` are the screens of one app only.
+    pub app: Option<OfApp>,
+}
+
+/// The app an [`Overview`] is of.
+pub struct OfApp {
+    pub name: String,
+    /// The screens on no page that names an app: they are in no app's overview.
+    pub without: Vec<String>,
 }
 
 /// Read the design and the tracking file of the project `root`; nothing is written.
 pub fn overview(root: &Path) -> Result<Overview, DfwError> {
+    overview_of(root, None)
+}
+
+/// [`overview`] of the screens of the app `app`, or of all of them.
+pub fn overview_of(root: &Path, app: Option<&str>) -> Result<Overview, DfwError> {
     let design = Design::read(root)?;
+    let (of_app, app) = match app {
+        Some(name) => {
+            let apps = Apps::read(design.manifest())?;
+            let screens = apps.screens_of(name)?.to_vec();
+            let name = name.trim().to_string();
+            let without = apps.without;
+            (Some(screens), Some(OfApp { name, without }))
+        }
+        None => (None, None),
+    };
+    let wanted = |id: &str| {
+        let ids = of_app.as_ref();
+        ids.is_none_or(|ids| ids.iter().any(|of| of == id))
+    };
     let tracked = read(root)?;
     let mut hashes = Hashes::new(&design);
     let mut rows = Vec::new();
     for (id, screen) in design.screens() {
-        if !screen.is_left_out() {
+        if !screen.is_left_out() && wanted(id) {
             rows.push(row(&mut hashes, id, Some(screen), tracked.get(id))?);
         }
     }
@@ -193,6 +222,7 @@ pub fn overview(root: &Path) -> Result<Overview, DfwError> {
     Ok(Overview {
         rows,
         unknown: unknown.cloned().collect(),
+        app,
     })
 }
 

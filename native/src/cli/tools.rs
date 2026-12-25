@@ -4,7 +4,7 @@
 use serde_json::{json, Value};
 
 use super::word::{self, command};
-use super::{flag_key, tracking, Ctx, Handler};
+use super::{flag_key, of_screens, tracking, Ctx, Handler};
 use crate::browser::download::install_browser;
 use crate::core::config::{set_config_value, Scope};
 use crate::core::error::DfwError;
@@ -257,10 +257,10 @@ fn stack(ctx: &Ctx) -> Result<i32, DfwError> {
 
 fn handoff_of_screens(ctx: &Ctx) -> Result<i32, DfwError> {
     tracking::check_flags(ctx, &[flag_key::JSON])?;
-    let ids = tracking::listed(ctx.args.text(flag_key::SCREENS).unwrap_or_default());
+    let ids = tracking::named_screens(ctx)?;
     if ids.is_empty() {
         return Err(DfwError::new(
-            "Usage: dfw handoff --screens <id>[,<id>...] [--json]",
+            "Usage: dfw handoff --screens <id>[,<id>...]|--app <name> [--json]",
         ));
     }
     let slices = write_slices(&ctx.root(), &ids)?;
@@ -277,9 +277,9 @@ fn handoff_of_screens(ctx: &Ctx) -> Result<i32, DfwError> {
     Ok(0)
 }
 
-/// `dfw handoff [<version>]` (`cmdHandoff`), `dfw handoff --screens <id>[,<id>...] [--json]`.
+/// `dfw handoff [<version>]` (`cmdHandoff`), `dfw handoff --screens <id>[,<id>...]|--app <name> [--json]`.
 fn handoff(ctx: &Ctx) -> Result<i32, DfwError> {
-    if ctx.args.get(flag_key::SCREENS).is_some() {
+    if of_screens(&ctx.args) {
         return handoff_of_screens(ctx);
     }
     let named = ctx.args.pos(1).filter(|v| !v.is_empty());

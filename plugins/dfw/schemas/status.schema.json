@@ -34,12 +34,14 @@
       "properties": { "active": { "type": "integer" }, "fixed": { "type": "integer" }, "resolved": { "type": "integer" } }
     },
     "canvas": { "enum": ["studio", "penpot"], "description": "Where the user reviews" },
-    "screens": { "type": "array", "description": "Only with --screens, in the order of the design. An archived screen and an exploration (its id starts with _) are in neither list, also with a mark", "items": { "$ref": "#/$defs/screen" } },
+    "screens": { "type": "array", "description": "Only with --screens or --app (then of that app), in the order of the design. An archived screen and an exploration (its id starts with _) are in neither list, also with a mark", "items": { "$ref": "#/$defs/screen" } },
     "screensNotInDesign": {
       "type": "array",
-      "description": "Only with --screens: ids in design/tracking.json the design does not have",
+      "description": "Only with --screens or --app: ids in design/tracking.json the design does not have",
       "items": { "type": "string" }
-    }
+    },
+    "app": { "type": "string", "description": "Only with --app: the app the screens are of" },
+    "screensWithoutApp": { "type": "array", "description": "Only with --app: the screens on no page that names an app", "items": { "type": "string" } }
   },
   "$defs": {
     "gate": { "enum": ["approved", "waived", "open"] },

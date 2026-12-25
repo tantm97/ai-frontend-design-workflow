@@ -588,3 +588,26 @@ fn a_comparison_of_another_shape_is_refused_and_stays() {
     store(&json!([]));
     assert!(overview(&root).is_err());
 }
+
+/// The overview of one app; the labels come with a new approval and make no mark stale.
+#[test]
+fn an_app_has_its_own_overview() {
+    const SHOP: &str = "shop";
+    let root = project("track-app");
+    approve(&root, FIRST);
+    mark(&root, &[CART], Some(Progress::Verified)).unwrap();
+    assert!(overview_of(&root, Some(SHOP)).is_err());
+    let file = root.join(rel::MANIFEST);
+    let mut manifest = read_json(&file, None).unwrap();
+    manifest["pages"] = json!([{ "id": "p", "app": SHOP, "screens": [CART, "old"] }]);
+    write_json(&file, &manifest).unwrap();
+    approve(&root, "v2");
+    let shop = overview_of(&root, Some(SHOP)).unwrap();
+    let rows: Vec<&str> = shop.rows.iter().map(|row| row.id.as_str()).collect();
+    assert_eq!(rows, [CART]);
+    assert!(shop.rows[0].is_checked(), "not stale");
+    let app = shop.app.unwrap();
+    assert_eq!((app.name.as_str(), app.without), (SHOP, ids(&[SCREEN])));
+    let all = overview(&root).unwrap();
+    assert!(all.rows.len() == 2 && all.app.is_none());
+}
