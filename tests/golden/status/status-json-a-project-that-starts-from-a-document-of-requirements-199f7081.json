@@ -1,0 +1,123 @@
+{
+  "test": "status --json > a project that starts from a document of requirements",
+  "results": [
+    {
+      "code": 0,
+      "stdout": "Initialized dfw (design) in <root>\nCreated: PRODUCT.md, DESIGN.md\ndfw: product=\"Shop\" mode=design phase=discovery\ndesign: v1 draft\ngates: G1=open DS=open G2=open G4=open\nrequirements: docs/prd.md\n",
+      "stderr": "",
+      "files": {
+        ".dfw/.gitignore": "config.local.json\nstudio.json\nstudio.log\nreview.json\nreview.log\npresence.json\nshots/\nchecks/\n",
+        ".dfw/config.json": "{\n  \"schema\": 1,\n  \"requirements\": {\n    \"file\": \"docs/prd.md\"\n  }\n}\n",
+        ".dfw/decisions.jsonl": "",
+        ".dfw/state.json": "{\n  \"schema\": 2,\n  \"product\": \"Shop\",\n  \"mode\": \"design\",\n  \"phase\": \"discovery\",\n  \"active\": true,\n  \"createdAt\": \"2026-01-02T03:04:05.678Z\",\n  \"updatedAt\": \"2026-01-02T03:04:05.678Z\",\n  \"design\": {\n    \"version\": 1,\n    \"status\": \"draft\",\n    \"locked\": false,\n    \"approved\": []\n  },\n  \"gates\": {\n    \"G1\": null,\n    \"DS\": null,\n    \"G2\": null,\n    \"G4\": null\n  },\n  \"waived\": {},\n  \"history\": [\n    {\n      \"at\": \"2026-01-02T03:04:05.678Z\",\n      \"event\": \"init\",\n      \"mode\": \"design\"\n    }\n  ]\n}\n"
+      }
+    },
+    {
+      "code": 0,
+      "stdout": "Initialized dfw (existing-project) in <root>\nCreated: PRODUCT.md, DESIGN.md\ndfw: product=\"(unnamed)\" mode=existing-project phase=discovery\ndesign: v1 draft\ngates: G1=open DS=open G2=open G4=open\nrequirements: ../beside/prd.md (outside the project)\n",
+      "stderr": "",
+      "files": {
+        ".dfw/.gitignore": "config.local.json\nstudio.json\nstudio.log\nreview.json\nreview.log\npresence.json\nshots/\nchecks/\n",
+        ".dfw/config.json": "{\n  \"schema\": 1,\n  \"requirements\": {\n    \"file\": \"../beside/prd.md\"\n  }\n}\n",
+        ".dfw/decisions.jsonl": "",
+        ".dfw/state.json": "{\n  \"schema\": 2,\n  \"product\": \"\",\n  \"mode\": \"existing-project\",\n  \"phase\": \"discovery\",\n  \"active\": true,\n  \"createdAt\": \"2026-01-02T03:04:05.678Z\",\n  \"updatedAt\": \"2026-01-02T03:04:05.678Z\",\n  \"design\": {\n    \"version\": 1,\n    \"status\": \"draft\",\n    \"locked\": false,\n    \"approved\": []\n  },\n  \"gates\": {\n    \"G1\": null,\n    \"DS\": null,\n    \"G2\": null,\n    \"G4\": null\n  },\n  \"waived\": {},\n  \"history\": [\n    {\n      \"at\": \"2026-01-02T03:04:05.678Z\",\n      \"event\": \"init\",\n      \"mode\": \"existing-project\"\n    }\n  ]\n}\n"
+      }
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "No file docs/none.md. Give --from the document with the requirements.\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "docs is not a file. Give --from one document; it can link to the others.\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "empty.md is empty. Give --from the document with the requirements.\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "--from needs a value.\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "--from is given twice. Give it one document; it can link to the others.\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "Unknown option --mod for \"dfw init\".\n  dfw init [--mode <mode>] [--product <name>] [--canvas studio|penpot]   Start the workflow; review in the Studio (default) or Penpot\n           [--from <file>]                      (--from: the requirements are in this document already; dfw records where it is, copies nothing and changes nothing in it)\n\nRun \"dfw help\" for every command.\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "Unexpected word \"more.md\" for \"dfw init\".\n  dfw init [--mode <mode>] [--product <name>] [--canvas studio|penpot]   Start the workflow; review in the Studio (default) or Penpot\n           [--from <file>]                      (--from: the requirements are in this document already; dfw records where it is, copies nothing and changes nothing in it)\n\nRun \"dfw help\" for every command.\n",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\n  \"schema\": 1,\n  \"phase\": \"discovery\",\n  \"mode\": \"design\",\n  \"active\": true,\n  \"gates\": {\n    \"G1\": \"open\",\n    \"DS\": \"open\",\n    \"G2\": \"open\",\n    \"G4\": \"open\"\n  },\n  \"design\": {\n    \"version\": 1,\n    \"status\": \"draft\",\n    \"locked\": false,\n    \"approved\": null,\n    \"open\": []\n  },\n  \"next\": \"read docs/prd.md, ask the user for what it does not say and finish discovery (PRODUCT.md says where to find what, DESIGN.md has the rest), then \\\"dfw phase direction\\\"\",\n  \"root\": \"<root>\",\n  \"state\": {\n    \"schema\": 2,\n    \"product\": \"Fixture\",\n    \"mode\": \"design\",\n    \"phase\": \"discovery\",\n    \"active\": true,\n    \"createdAt\": \"2026-01-02T03:04:05.678Z\",\n    \"updatedAt\": \"2026-01-02T03:04:05.678Z\",\n    \"design\": {\n      \"version\": 1,\n      \"status\": \"draft\",\n      \"locked\": false,\n      \"approved\": []\n    },\n    \"gates\": {\n      \"G1\": null,\n      \"DS\": null,\n      \"G2\": null,\n      \"G4\": null\n    },\n    \"waived\": {},\n    \"history\": [\n      {\n        \"at\": \"2026-01-02T03:04:05.678Z\",\n        \"event\": \"init\",\n        \"mode\": \"design\"\n      }\n    ]\n  },\n  \"approved\": null,\n  \"comments\": {\n    \"active\": 0,\n    \"fixed\": 0,\n    \"resolved\": 0\n  },\n  \"studio\": null,\n  \"stack\": null,\n  \"canvas\": \"studio\",\n  \"requirements\": {\n    \"file\": \"docs/prd.md\",\n    \"found\": true\n  }\n}\n",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "dfw: product=\"Fixture\" mode=design phase=discovery\ndesign: v1 draft\ngates: G1=open DS=open G2=open G4=open\ncomments: 0 active, 0 awaiting user verification, 0 resolved\nstudio: not running\ncanvas: studio\nstack: not set\nrequirements: docs/prd.md\nnext: read docs/prd.md, ask the user for what it does not say and finish discovery (PRODUCT.md says where to find what, DESIGN.md has the rest), then \"dfw phase direction\"\n",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\n  \"schema\": 1,\n  \"phase\": \"discovery\",\n  \"mode\": \"design\",\n  \"active\": true,\n  \"gates\": {\n    \"G1\": \"open\",\n    \"DS\": \"open\",\n    \"G2\": \"open\",\n    \"G4\": \"open\"\n  },\n  \"design\": {\n    \"version\": 1,\n    \"status\": \"draft\",\n    \"locked\": false,\n    \"approved\": null,\n    \"open\": []\n  },\n  \"next\": \"read ../beside/prd.md, ask the user for what it does not say and finish discovery (PRODUCT.md says where to find what, DESIGN.md has the rest), then \\\"dfw phase direction\\\"\",\n  \"root\": \"<root>\",\n  \"state\": {\n    \"schema\": 2,\n    \"product\": \"Fixture\",\n    \"mode\": \"design\",\n    \"phase\": \"discovery\",\n    \"active\": true,\n    \"createdAt\": \"2026-01-02T03:04:05.678Z\",\n    \"updatedAt\": \"2026-01-02T03:04:05.678Z\",\n    \"design\": {\n      \"version\": 1,\n      \"status\": \"draft\",\n      \"locked\": false,\n      \"approved\": []\n    },\n    \"gates\": {\n      \"G1\": null,\n      \"DS\": null,\n      \"G2\": null,\n      \"G4\": null\n    },\n    \"waived\": {},\n    \"history\": [\n      {\n        \"at\": \"2026-01-02T03:04:05.678Z\",\n        \"event\": \"init\",\n        \"mode\": \"design\"\n      }\n    ]\n  },\n  \"approved\": null,\n  \"comments\": {\n    \"active\": 0,\n    \"fixed\": 0,\n    \"resolved\": 0\n  },\n  \"studio\": null,\n  \"stack\": null,\n  \"canvas\": \"studio\",\n  \"requirements\": {\n    \"file\": \"../beside/prd.md\",\n    \"found\": true\n  }\n}\n",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "dfw: product=\"Fixture\" mode=design phase=discovery\ndesign: v1 draft\ngates: G1=open DS=open G2=open G4=open\ncomments: 0 active, 0 awaiting user verification, 0 resolved\nstudio: not running\ncanvas: studio\nstack: not set\nrequirements: ../beside/prd.md (outside the project)\nnext: read ../beside/prd.md, ask the user for what it does not say and finish discovery (PRODUCT.md says where to find what, DESIGN.md has the rest), then \"dfw phase direction\"\n",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\n  \"schema\": 1,\n  \"phase\": \"discovery\",\n  \"mode\": \"design\",\n  \"active\": true,\n  \"gates\": {\n    \"G1\": \"open\",\n    \"DS\": \"open\",\n    \"G2\": \"open\",\n    \"G4\": \"open\"\n  },\n  \"design\": {\n    \"version\": 1,\n    \"status\": \"draft\",\n    \"locked\": false,\n    \"approved\": null,\n    \"open\": []\n  },\n  \"next\": \"ask the user where docs/moved.md is now, then \\\"dfw config set requirements.file <file>\\\"\",\n  \"root\": \"<root>\",\n  \"state\": {\n    \"schema\": 2,\n    \"product\": \"Fixture\",\n    \"mode\": \"design\",\n    \"phase\": \"discovery\",\n    \"active\": true,\n    \"createdAt\": \"2026-01-02T03:04:05.678Z\",\n    \"updatedAt\": \"2026-01-02T03:04:05.678Z\",\n    \"design\": {\n      \"version\": 1,\n      \"status\": \"draft\",\n      \"locked\": false,\n      \"approved\": []\n    },\n    \"gates\": {\n      \"G1\": null,\n      \"DS\": null,\n      \"G2\": null,\n      \"G4\": null\n    },\n    \"waived\": {},\n    \"history\": [\n      {\n        \"at\": \"2026-01-02T03:04:05.678Z\",\n        \"event\": \"init\",\n        \"mode\": \"design\"\n      }\n    ]\n  },\n  \"approved\": null,\n  \"comments\": {\n    \"active\": 0,\n    \"fixed\": 0,\n    \"resolved\": 0\n  },\n  \"studio\": null,\n  \"stack\": null,\n  \"canvas\": \"studio\",\n  \"requirements\": {\n    \"file\": \"docs/moved.md\",\n    \"found\": false\n  }\n}\n",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "dfw: product=\"Fixture\" mode=design phase=discovery\ndesign: v1 draft\ngates: G1=open DS=open G2=open G4=open\ncomments: 0 active, 0 awaiting user verification, 0 resolved\nstudio: not running\ncanvas: studio\nstack: not set\nrequirements: docs/moved.md (not found)\nnext: ask the user where docs/moved.md is now, then \"dfw config set requirements.file <file>\"\n",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\n  \"schema\": 1,\n  \"phase\": \"discovery\",\n  \"mode\": \"design\",\n  \"active\": true,\n  \"gates\": {\n    \"G1\": \"open\",\n    \"DS\": \"open\",\n    \"G2\": \"open\",\n    \"G4\": \"open\"\n  },\n  \"design\": {\n    \"version\": 1,\n    \"status\": \"draft\",\n    \"locked\": false,\n    \"approved\": null,\n    \"open\": []\n  },\n  \"next\": \"finish discovery (PRODUCT.md), then \\\"dfw phase direction\\\"\",\n  \"root\": \"<root>\",\n  \"state\": {\n    \"schema\": 2,\n    \"product\": \"Fixture\",\n    \"mode\": \"design\",\n    \"phase\": \"discovery\",\n    \"active\": true,\n    \"createdAt\": \"2026-01-02T03:04:05.678Z\",\n    \"updatedAt\": \"2026-01-02T03:04:05.678Z\",\n    \"design\": {\n      \"version\": 1,\n      \"status\": \"draft\",\n      \"locked\": false,\n      \"approved\": []\n    },\n    \"gates\": {\n      \"G1\": null,\n      \"DS\": null,\n      \"G2\": null,\n      \"G4\": null\n    },\n    \"waived\": {},\n    \"history\": [\n      {\n        \"at\": \"2026-01-02T03:04:05.678Z\",\n        \"event\": \"init\",\n        \"mode\": \"design\"\n      }\n    ]\n  },\n  \"approved\": null,\n  \"comments\": {\n    \"active\": 0,\n    \"fixed\": 0,\n    \"resolved\": 0\n  },\n  \"studio\": null,\n  \"stack\": null,\n  \"canvas\": \"studio\"\n}\n",
+      "stderr": "dfw: ignored requirements.file in <root>/.dfw/config.json: no path from the project leads to it. It is the path of the document from the project, such as docs/prd.md.\n",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\n  \"schema\": 1,\n  \"phase\": \"discovery\",\n  \"mode\": \"design\",\n  \"active\": true,\n  \"gates\": {\n    \"G1\": \"open\",\n    \"DS\": \"open\",\n    \"G2\": \"open\",\n    \"G4\": \"open\"\n  },\n  \"design\": {\n    \"version\": 1,\n    \"status\": \"draft\",\n    \"locked\": false,\n    \"approved\": null,\n    \"open\": []\n  },\n  \"next\": \"finish discovery (PRODUCT.md), then \\\"dfw phase direction\\\"\",\n  \"root\": \"<root>\",\n  \"state\": {\n    \"schema\": 2,\n    \"product\": \"Fixture\",\n    \"mode\": \"design\",\n    \"phase\": \"discovery\",\n    \"active\": true,\n    \"createdAt\": \"2026-01-02T03:04:05.678Z\",\n    \"updatedAt\": \"2026-01-02T03:04:05.678Z\",\n    \"design\": {\n      \"version\": 1,\n      \"status\": \"draft\",\n      \"locked\": false,\n      \"approved\": []\n    },\n    \"gates\": {\n      \"G1\": null,\n      \"DS\": null,\n      \"G2\": null,\n      \"G4\": null\n    },\n    \"waived\": {},\n    \"history\": [\n      {\n        \"at\": \"2026-01-02T03:04:05.678Z\",\n        \"event\": \"init\",\n        \"mode\": \"design\"\n      }\n    ]\n  },\n  \"approved\": null,\n  \"comments\": {\n    \"active\": 0,\n    \"fixed\": 0,\n    \"resolved\": 0\n  },\n  \"studio\": null,\n  \"stack\": null,\n  \"canvas\": \"studio\"\n}\n",
+      "stderr": "dfw: ignored requirements.file in <root>/.dfw/config.json: it is no text. It is the path of the document from the project, such as docs/prd.md.\n",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\n  \"schema\": 1,\n  \"phase\": \"discovery\",\n  \"mode\": \"design\",\n  \"active\": true,\n  \"gates\": {\n    \"G1\": \"open\",\n    \"DS\": \"open\",\n    \"G2\": \"open\",\n    \"G4\": \"open\"\n  },\n  \"design\": {\n    \"version\": 1,\n    \"status\": \"draft\",\n    \"locked\": false,\n    \"approved\": null,\n    \"open\": []\n  },\n  \"next\": \"finish discovery (PRODUCT.md), then \\\"dfw phase direction\\\"\",\n  \"root\": \"<root>\",\n  \"state\": {\n    \"schema\": 2,\n    \"product\": \"Fixture\",\n    \"mode\": \"design\",\n    \"phase\": \"discovery\",\n    \"active\": true,\n    \"createdAt\": \"2026-01-02T03:04:05.678Z\",\n    \"updatedAt\": \"2026-01-02T03:04:05.678Z\",\n    \"design\": {\n      \"version\": 1,\n      \"status\": \"draft\",\n      \"locked\": false,\n      \"approved\": []\n    },\n    \"gates\": {\n      \"G1\": null,\n      \"DS\": null,\n      \"G2\": null,\n      \"G4\": null\n    },\n    \"waived\": {},\n    \"history\": [\n      {\n        \"at\": \"2026-01-02T03:04:05.678Z\",\n        \"event\": \"init\",\n        \"mode\": \"design\"\n      }\n    ]\n  },\n  \"approved\": null,\n  \"comments\": {\n    \"active\": 0,\n    \"fixed\": 0,\n    \"resolved\": 0\n  },\n  \"studio\": null,\n  \"stack\": null,\n  \"canvas\": \"studio\"\n}\n",
+      "stderr": "dfw: ignored requirements.file in <root>/.dfw/config.local.json (only the committed config of the project sets it)\n",
+      "files": {}
+    }
+  ]
+}

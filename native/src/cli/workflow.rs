@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use serde_json::{json, Map, Value};
 
 use super::word::{command, sub};
-use super::{flag_key, of_screens, tracking, Ctx, Handler};
+use super::{flag_key, of_screens, tracking, typed_flags, Ctx, Handler};
 use crate::browser::a11y::{a11y_check, A11yOptions};
 use crate::core::config::{
     get_config_value, key as config_key, load_config, project_canvas, set_config_value, Canvas,
@@ -38,6 +38,7 @@ use crate::review::status::{self, field as comment, Status};
 use crate::tools::check::{format_report, run_checks, CheckOptions};
 use crate::tools::handoff::{handoff_state, Handoff};
 use crate::tools::prune::{deleted_so_far, forget_deleted, not_chosen};
+use crate::tools::requirements::{self, Document};
 use crate::tools::tracking::{overview, overview_of, standing, Overview, Row};
 use crate::workflow::approved_tree::{approved_tree, ApprovedTree};
 use crate::workflow::committed::{commit_reminder, listed, History};
@@ -88,6 +89,30 @@ fn print_json(value: &Value) -> Result<i32, DfwError> {
     Ok(0)
 }
 
+/// The document `--from` names, as the config records it.
+fn requirements_named(ctx: &Ctx, root: &Path) -> Result<Option<String>, DfwError> {
+    let Some(file) = ctx.args.text(flag_key::FROM) else {
+        return Ok(None);
+    };
+    let typed = typed_flags(&ctx.argv);
+    if typed.iter().filter(|flag| **flag == flag_key::FROM).count() > 1 {
+        return Err(DfwError::new(
+            "--from is given twice. Give it one document; it can link to the others.",
+        ));
+    }
+    requirements::recorded(root, Path::new(file)).map(Some)
+}
+
+/// What a new `PRODUCT.md` or `DESIGN.md` says, with the document of requirements the project
+/// starts from.
+fn first_text(doc: &str, requirements: Option<&str>) -> Result<String, DfwError> {
+    match requirements {
+        Some(file) if doc == rel::PRODUCT_DOC => requirements::product_page(file),
+        Some(file) => requirements::design_page(&crate::assets::template_text(doc)?, file),
+        None => crate::assets::template_text(doc),
+    }
+}
+
 fn init(ctx: &Ctx) -> Result<i32, DfwError> {
     let a = &ctx.args;
     let root = ctx.root();
@@ -112,6 +137,7 @@ fn init(ctx: &Ctx) -> Result<i32, DfwError> {
             ))
         })?),
     };
+    let requirements = requirements_named(ctx, &root)?;
     let mut state = new_state(&mode, product)?;
     let mode = js::to_string(state.get(field::MODE));
     save_state(&root, &mut state)?;
@@ -125,6 +151,14 @@ fn init(ctx: &Ctx) -> Result<i32, DfwError> {
             &root,
             config_key::REVIEW_CANVAS,
             canvas.name().into(),
+        )?;
+    }
+    if let Some(file) = &requirements {
+        set_config_value(
+            Scope::Project,
+            &root,
+            config_key::REQUIREMENTS_FILE,
+            file.as_str().into(),
         )?;
     }
     if !p.decisions.exists() {
@@ -148,7 +182,11 @@ fn init(ctx: &Ctx) -> Result<i32, DfwError> {
     let mut created = Vec::new();
     for doc in [rel::PRODUCT_DOC, rel::DESIGN_DOC] {
         if !root.join(doc).exists() {
-            write_atomic_inside(&root, &root.join(doc), crate::assets::template_text(doc)?)?;
+            write_atomic_inside(
+                &root,
+                &root.join(doc),
+                first_text(doc, requirements.as_deref())?,
+            )?;
             created.push(doc.to_string());
         }
     }
@@ -178,8 +216,12 @@ fn init(ctx: &Ctx) -> Result<i32, DfwError> {
         format!("Created: {}\n", created.join(", "))
     };
     let canvas = canvas.map_or(String::new(), |c| format!("\n{CANVAS_LINE}{}", c.name()));
+    let requirements = match requirements::document(&root, &mut |_| ()) {
+        Some(document) if requirements.is_some() => format!("\n{}", requirements_line(&document)),
+        _ => String::new(),
+    };
     out(&format!(
-        "Initialized dfw ({mode}) in {}\n{created}{}{canvas}",
+        "Initialized dfw ({mode}) in {}\n{created}{}{canvas}{requirements}",
         root.display(),
         summarize(Some(&state))?
     ));
@@ -219,6 +261,47 @@ mod status_key {
     pub const APP: &str = "app";
     /// With `--app`: the screens on no page that names an app.
     pub const WITHOUT_APP: &str = "screensWithoutApp";
+    /// With `requirements.file` in the config: `{ file, found }`.
+    pub const REQUIREMENTS: &str = "requirements";
+    pub const FILE: &str = "file";
+    pub const FOUND: &str = "found";
+}
+
+/// What `next:` says in the discovery of a project that starts from a document of requirements.
+fn discovery_from(state: &Value, document: &Document) -> Option<String> {
+    let phase = state.get(field::PHASE).and_then(Value::as_str);
+    let file = &document.file;
+    if phase != Some("discovery") {
+        return None;
+    }
+    Some(if document.found {
+        format!("read {file}, ask the user for what it does not say and finish discovery (PRODUCT.md says where to find what, DESIGN.md has the rest), then \"dfw phase direction\"")
+    } else {
+        format!(
+            "ask the user where {file} is now, then \"dfw config set {} <file>\"",
+            config_key::REQUIREMENTS_FILE
+        )
+    })
+}
+
+/// The line of `dfw status` about the running Studio, `null` when it does not run.
+fn studio_line(studio: &Value) -> String {
+    let at = match studio {
+        Value::Null => "not running".to_string(),
+        _ => js::to_string(studio.get(record::URL)),
+    };
+    format!("studio: {at}")
+}
+
+/// The line of `dfw status` about the document.
+fn requirements_line(document: &Document) -> String {
+    let file = &document.file;
+    let note = match (document.found, document.is_outside()) {
+        (false, _) => " (not found)",
+        (true, true) => " (outside the project)",
+        (true, false) => "",
+    };
+    format!("requirements: {file}{note}")
 }
 
 /// The keys of `dfw status --json` other tools may build on, from the state, whether the version
@@ -322,7 +405,11 @@ fn status(ctx: &Ctx) -> Result<i32, DfwError> {
         None => None,
     };
     let canvas = project_canvas(&root, &mut |m| eprintln!("{m}"));
+    let document = requirements::document(&root, &mut |m| eprintln!("{m}"));
     let next = |state: &Value| -> Result<Option<String>, DfwError> {
+        if let Some(step) = document.as_ref().and_then(|d| discovery_from(state, d)) {
+            return Ok(Some(step));
+        }
         let gate = |g: &str| {
             let record = state.get(field::GATES).and_then(|gates| gates.get(g));
             js::truthy_value(record).is_some()
@@ -366,6 +453,10 @@ fn status(ctx: &Ctx) -> Result<i32, DfwError> {
             (status_key::CANVAS): canvas.name(),
         });
         all.extend(own.as_object().cloned().unwrap_or_default());
+        if let Some(Document { file, found }) = &document {
+            let document = json!({ (status_key::FILE): file, (status_key::FOUND): found });
+            all.insert(status_key::REQUIREMENTS.into(), document);
+        }
         if let Some(screens) = &screens {
             add_screens(&mut all, screens);
         }
@@ -376,14 +467,7 @@ fn status(ctx: &Ctx) -> Result<i32, DfwError> {
         lines.push(format!(
             "comments: {active} active, {fixed} awaiting user verification, {resolved} resolved"
         ));
-        lines.push(format!(
-            "studio: {}",
-            if studio.is_null() {
-                "not running".to_string()
-            } else {
-                js::to_string(studio.get(record::URL))
-            }
-        ));
+        lines.push(studio_line(&studio));
         if !studio.is_null() {
             let yes = if is_listening(&root) { "yes" } else { "no" };
             lines.push(format!("listening: {yes}"));
@@ -393,6 +477,7 @@ fn status(ctx: &Ctx) -> Result<i32, DfwError> {
             "stack: {}",
             framework_name(&stack).unwrap_or("not set")
         ));
+        lines.extend(document.as_ref().map(requirements_line));
         if let Some(next) = next(state)? {
             lines.push(format!("next: {next}"));
         }
@@ -1036,7 +1121,7 @@ mod tests {
     use crate::core::fixture::{screen_page, SCREEN};
     use crate::core::git::tests::repository;
     use crate::core::test_dir::TestDir;
-    use crate::core::util::{parse_args, write_json};
+    use crate::core::util::{parse_args, test_dir, write_json};
 
     fn in_phase(phase: &str) -> Value {
         json!({ (field::PHASE): phase })
@@ -1171,5 +1256,33 @@ mod tests {
         let system = in_phase("system");
         let ds = |canvas| next_step(&system, NO_GATES, 3, (0, 0), None, canvas);
         assert_eq!(ds(Canvas::Penpot), ds(Canvas::Studio));
+    }
+
+    /// The project starts from the document: it is named, not copied, and stays as it was.
+    #[test]
+    fn a_workflow_starts_from_a_document() {
+        const TEXT: &str = "# Requirements\n\nThe clerk lends a laptop.\n";
+        let root = test_dir("init-from");
+        let document = root.join("prd.md");
+        fs::write(&document, TEXT).unwrap();
+        let started = |file: &Path| {
+            let (file, project) = (file.to_str().unwrap(), root.to_str().unwrap());
+            init(&typed(&[command::INIT, "--from", file, "--root", project]))
+        };
+        let refused = started(&root.join("none.md")).unwrap_err();
+        assert!(refused.message().starts_with("No file"));
+        let left = fs::read_dir(&*root).unwrap().count();
+        assert_eq!(left, 1, "a refused start leaves nothing");
+        assert_eq!(started(&document).unwrap(), 0);
+        assert_eq!(fs::read_to_string(&document).unwrap(), TEXT);
+        let read = |doc: &str| fs::read_to_string(root.join(doc)).unwrap();
+        let (product, design) = (read(rel::PRODUCT_DOC), read(rel::DESIGN_DOC));
+        assert!(product.contains("`prd.md`") && !product.contains("laptop"));
+        assert!(design.contains("## Inputs the requirements do not give"));
+        let found = requirements::document(&root, &mut |why| panic!("{why}")).unwrap();
+        assert_eq!(requirements_line(&found), "requirements: prd.md");
+        let step = |phase: &str| discovery_from(&in_phase(phase), &found);
+        assert!(step("discovery").unwrap().starts_with("read prd.md"));
+        assert_eq!(step("concepts"), None);
     }
 }

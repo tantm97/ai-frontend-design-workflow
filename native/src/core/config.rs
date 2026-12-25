@@ -43,6 +43,11 @@ pub mod key {
     pub const REVIEW_SHORTCUT: &str = "review.shortcut";
     /// Where the user reviews the designs: `studio` (the default) or `penpot`.
     pub const REVIEW_CANVAS: &str = "review.canvas";
+    /// The document of requirements the project started from (`dfw init --from`).
+    pub const REQUIREMENTS: &str = "requirements";
+    /// Its path from the project (committed project config only).
+    pub const REQUIREMENTS_FILE: &str = "requirements.file";
+    pub const FILE: &str = "file";
     /// The marketplace clone `dfw install --repo` recorded (global config only).
     pub const MARKETPLACE_REPO: &str = "marketplaceRepo";
 
