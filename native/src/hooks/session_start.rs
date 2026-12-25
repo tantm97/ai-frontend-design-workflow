@@ -15,6 +15,7 @@ use crate::design::pages::system_link;
 use crate::review::comments::all_comments;
 use crate::review::inbox::{in_background, is_listening, WAIT_COMMAND};
 use crate::review::status::{self, Status};
+use crate::tools::path_dfw::{on_path, relative_first, LABEL};
 use crate::workflow::lang::prune_sessions;
 use crate::workflow::server::running_studio;
 use crate::workflow::state::{field, load_state, summarize};
@@ -60,6 +61,7 @@ pub fn session_start(input: &HookInput, host: &Host) -> Result<Option<HookResult
         ),
     ];
     lines.extend(studio_lines(&root, host)?);
+    lines.extend(path_dfw_line());
     lines.extend([
         format!(
             "Session id for \"dfw lang\": {}.",
@@ -68,6 +70,13 @@ pub fn session_start(input: &HookInput, host: &Host) -> Result<Option<HookResult
         "This project uses the dfw design-first workflow. Before working on its UI, invoke the dfw skill (it asks the communication language once per session and enforces approval gates).".to_string(),
     ]);
     Ok(Some(HookResult::Context(lines.join("\n"))))
+}
+
+/// One line when the `dfw` a shell finds has another version than this one, which runs the hooks.
+/// Read from files only: a hook pays for every process it starts.
+fn path_dfw_line() -> Option<String> {
+    let line = relative_first().or_else(|| on_path()?.differs_from(env!("CARGO_PKG_VERSION")))?;
+    Some(format!("{LABEL}: {line}"))
 }
 
 /// With a running Studio: its links and whether a wait listens, and, when none does, how to
