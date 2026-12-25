@@ -17,7 +17,7 @@ use crate::core::error::exit;
 use crate::core::error::DfwError;
 use crate::core::level::result as result_key;
 use crate::core::level::Level;
-use crate::core::paths::{rel, resolve};
+use crate::core::paths::{in_design, resolve, Places};
 use crate::core::util::{out, sha256, to_json_pretty, Args};
 use crate::design::layout_cache::{changed_screens, record_checked};
 use crate::design::tokens::relative_path as relative;
@@ -250,14 +250,13 @@ fn verify(ctx: &Ctx) -> Result<i32, DfwError> {
         url,
         route: a.text("route").map(|route| route.trim().to_string()),
     };
-    let all = verify_screens(&ctx.project()?, &request, &|jobs| {
-        screenshot(jobs, CONCURRENCY)
-    })?;
+    let root = ctx.project()?;
+    let all = verify_screens(&root, &request, &|jobs| screenshot(jobs, CONCURRENCY))?;
     if a.truthy(flag_key::JSON) {
         let all: Vec<Value> = all.iter().map(Compared::to_json).collect();
         out(&to_json_pretty(&json!({ (tracking_key::SCREENS): all })));
     } else {
-        out(&verify_report(&all).join("\n"));
+        out(&verify_report(&root.places, &all).join("\n"));
     }
     let kept = |screen: &Compared| screen.outcome.is_ok() && screen.not_recorded().is_none();
     Ok(if all.iter().all(kept) {
@@ -268,7 +267,7 @@ fn verify(ctx: &Ctx) -> Result<i32, DfwError> {
 }
 
 /// The lines of `dfw verify`.
-fn verify_report(all: &[Compared]) -> Vec<String> {
+fn verify_report(places: &Places, all: &[Compared]) -> Vec<String> {
     let mut lines = Vec::new();
     for screen in all {
         let id = &screen.id;
@@ -305,7 +304,7 @@ fn verify_report(all: &[Compared]) -> Vec<String> {
         if let Some(why) = screen.not_recorded() {
             lines.push(format!(
                 "  NOT RECORDED in {}: {why}. Find out what does not answer, or look at the images and mark the screen.",
-                rel::TRACKING
+                places.design(in_design::TRACKING)
             ));
         }
         let rest: Vec<String> = [("states", &screen.states), ("themes", &screen.themes)]
