@@ -1,0 +1,11 @@
+{
+  "test": "history: the copies of 0.6 > the lock beside the design is of another version: the copy of the approved one stays",
+  "results": [
+    {
+      "code": 0,
+      "stdout": "design/approved/v2 stays: it has the only lock of the version that was approved last; the next \"dfw approve G2\" writes a new one.\n",
+      "stderr": "",
+      "files": {}
+    }
+  ]
+}

@@ -6,7 +6,7 @@ import { describe } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { run, assertSame, skipReason, MINIMAL_STATE, NOW, suite } from './harness.mjs';
+import { run, assertSame, skipReason, MINIMAL_STATE, STATE_0_6, NOW, suite } from './harness.mjs';
 
 const test = suite('align');
 
@@ -28,9 +28,9 @@ const write = (root, rel, data) => {
 const st = (over = {}) => structuredClone({ ...MINIMAL_STATE, ...over });
 const GATE = { approvedAt: NOW, note: 'ok' };
 const FROZEN = st({
-  phase: 'stack',
+  phase: 'done',
   design: { version: 1, status: 'approved', locked: true, approved: [{ version: 'v1', hash: 'abc', at: NOW }] },
-  gates: { G1: GATE, DS: GATE, G2: { ...GATE, version: 'v1', hash: 'abc' }, G3: null, G4: null },
+  gates: { G1: GATE, DS: GATE, G2: { ...GATE, version: 'v1', hash: 'abc' }, G4: null },
 });
 const session = (comments) => (root) =>
   write(root, '.dfw/reviews/rv_1.json', { schema: 1, id: 'rv_1', startedAt: NOW, designVersion: 'v1', comments });
@@ -98,7 +98,7 @@ describe('align: node 0.5.2 behaviour', { skip: skipReason() }, () => {
     for (const stdin of ['null', '[]', '"text"', '5']) assert.match(same(['hook', 'session-start'], { stdin }).stdout, /phase=discovery/);
     for (const tool of [['Write'], { name: 'Write' }, 5, true]) {
       for (const key of ['tool_name', 'toolName']) {
-        same(['hook', 'pre-tool-use'], { stdin: JSON.stringify({ [key]: tool, tool_input: { file_path: 'src/a.ts' } }) });
+        same(['hook', 'pre-tool-use'], { stdin: JSON.stringify({ [key]: tool, tool_input: { file_path: '.dfw/state.json' } }) });
       }
     }
   });
@@ -118,10 +118,12 @@ describe('align: node 0.5.2 behaviour', { skip: skipReason() }, () => {
   });
 
   test('d: the write gate applies to a file whose name starts with two dots', () => {
-    for (const file of ['..x.ts', '..x/y.ts', '...', '../x.ts', '..']) {
-      same(['hook', 'pre-tool-use'], { stdin: JSON.stringify({ tool_name: 'Write', tool_input: { file_path: file } }) });
-    }
-    const denied = same(['hook', 'pre-tool-use'], { stdin: JSON.stringify({ tool_name: 'Write', tool_input: { file_path: '..x.ts' } }) });
+    // In a review every path of the project is refused, and no path outside it.
+    const state = st({ mode: 'review-only', phase: 'audit' });
+    const write = (file) =>
+      same(['hook', 'pre-tool-use'], { state, stdin: JSON.stringify({ tool_name: 'Write', tool_input: { file_path: file } }) });
+    for (const file of ['..x.ts', '..x/y.ts', '...', '../x.ts', '..']) write(file);
+    const denied = write('..x.ts');
     assert.match(denied.stdout, /"permissionDecision":"deny"/);
   });
 
@@ -144,7 +146,7 @@ describe('align: node 0.5.2 behaviour', { skip: skipReason() }, () => {
     for (const v of ['../../snap', 'v', '1', 'v1/../x']) {
       const r = same(['verify-snapshot', v], { setup: snap });
       assert.equal(r.code, 1);
-      assert.match(r.stderr, /^Unknown snapshot ".*"\. A snapshot is named v<number>, for example v1\.\n$/);
+      assert.equal(r.stderr, 'No approved design.\n');
     }
   });
 
@@ -216,19 +218,17 @@ describe('align: node 0.5.2 behaviour', { skip: skipReason() }, () => {
     });
   });
 
-  test('h: approve G3 refuses a stack.json that is not an object', () => {
+  test('h: a stack.json that is not an object: nothing approves it any more', () => {
     for (const content of ['[1,2]', '"next"', '5', 'null']) {
-      const r = same(['approve', 'G3', '--note', 'ok'], { state: FROZEN, setup: (root) => write(root, '.dfw/stack.json', content) });
-      assert.equal(r.code, 1);
+      const setup = (root) => write(root, '.dfw/stack.json', content);
+      const r = same(['status'], { state: FROZEN, setup });
+      assert.equal(r.code, 0);
       assert.deepEqual(r.files, {});
     }
-    assert.equal(
-      same(['approve', 'G3', '--note', 'ok'], {
-        state: FROZEN,
-        setup: (root) => write(root, '.dfw/stack.json', { framework: { name: 'x' } }),
-      }).code,
-      0,
-    );
+  });
+
+  test('a project of 0.6 is read as one of this version', () => {
+    assert.match(same(['status'], { state: { ...STATE_0_6, phase: 'stack' } }).stdout, /mode=design phase=discovery/);
   });
 
   test('i: setting the status a comment already has is refused', () => {

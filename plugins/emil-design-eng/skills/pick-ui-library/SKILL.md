@@ -1,6 +1,6 @@
 ---
 name: pick-ui-library
-description: "Use ONLY when the user asks which library to use, or when the dfw stack gate delegates a library suggestion. Recommends libraries for a frontend task from a curated list; recommendations still need the user's approval at the dfw stack gate (G3)."
+description: "Use ONLY when the user asks which library to use, or when the dfw workflow delegates a library suggestion. Recommends libraries for a frontend task from a curated list; the user decides, and `dfw stack set` records the choice."
 ---
 
 # Picking The Right Library

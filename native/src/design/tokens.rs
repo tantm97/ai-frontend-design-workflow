@@ -8,6 +8,7 @@ use serde_json::Value;
 use crate::core::error::DfwError;
 use crate::core::js;
 use crate::core::paths::{file, project_paths, rel, resolve};
+use crate::core::state::refuse_locked_design;
 use crate::core::util::{to_json_compact, write_atomic_inside};
 
 /// The DTCG key that gives a token, or every token of a group, its type.
@@ -544,6 +545,7 @@ pub fn dir_names(dir: &Path) -> Result<Vec<String>, DfwError> {
 /// `buildTokens`: write `design/tokens/tokens.css` from `tokens.json` and one
 /// `[data-theme="<name>"]` block per `design/tokens/themes/<name>.json`.
 pub fn build_tokens(root: &Path) -> Result<BuiltTokens, DfwError> {
+    refuse_locked_design(root)?;
     let p = project_paths(root);
     let base = p.tokens_json;
     if !base.exists() {

@@ -24,6 +24,25 @@ use crate::design::system::{system_init, InitOptions};
 /// The name a token tree linted on its own is reported under.
 const TOKEN_FILE: &str = "t.json";
 
+/// A screen named like a folder that is no content is linted; that folder is not.
+#[test]
+fn a_screen_called_approved_is_linted() {
+    let root = test_dir("lint-approved-screen");
+    let page = rel::join(file::APPROVED, HTML_FILE);
+    let screen = rel::screen(&page);
+    let handoff = rel::join(rel::HANDOFF, HTML_FILE);
+    for rel in [&screen, &handoff, &rel::design(&page)] {
+        write(&root, rel, "<img src=x>");
+    }
+    let found = lint_design(&root, None).unwrap();
+    let about = |rel: &str| {
+        let is = |f: &Value| f.to_string().contains(&format!("\"{rel}\""));
+        found.iter().any(is)
+    };
+    assert!(about(&screen), "{found:?}");
+    assert!(!about(&handoff) && !about(&rel::design(&page)), "{found:?}");
+}
+
 fn write(root: &Path, rel: &str, text: &str) {
     let file = root.join(rel);
     fs::create_dir_all(file.parent().unwrap()).unwrap();

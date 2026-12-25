@@ -23,8 +23,9 @@ use crate::core::host::render_text;
 use crate::core::js;
 use crate::core::paths::{find_project_root, resolve, MANIFEST_VERSION};
 use crate::core::util::{parse_args, plugin_manifest, to_json_compact};
+use crate::workflow::gate_command::accepts_loss;
 use crate::workflow::gates::WriteGate;
-use crate::workflow::state::load_state;
+use crate::workflow::guards::guards;
 
 pub(crate) mod names;
 use names::{arg, key, tool, SERVER};
@@ -37,13 +38,15 @@ const SKILL_DIR_MARK: &str = "__DFW_SKILL_DIR__";
 /// The CLI's words [`blocked`] looks at: commands, and the subcommands that decide.
 mod word {
     pub use crate::core::word::command::{
-        CONFIG, HOOK, INSTALL, LANG, MCP, SETUP, STATUS, TELEMETRY, UNINSTALL,
+        CONFIG, HOOK, INSTALL, LANG, MCP, REOPEN, SETUP, STATUS, TELEMETRY, UNINSTALL,
     };
     pub use crate::core::word::sub::{SET, SHOW};
     /// The key `--global` is read by.
     pub const GLOBAL_FLAG: &str = "global";
     /// The form a `config` command with `--global` is refused as.
     pub const GLOBAL_CONFIG: &str = "config --global";
+    /// The form `reopen` is refused as.
+    pub const REOPEN_LOST: &str = "reopen --accept-lost";
 }
 
 const BLOCKED: [&str; 5] = [
@@ -166,7 +169,8 @@ fn collect(
 /// The form the `dfw` tool refuses, named for the message; `None` when it may run. Refused: one
 /// of [`BLOCKED`], an internal `__*` command (a server started by the CLI itself, never by a
 /// model), and every form that writes the user's global config or reaches outside the project:
-/// `telemetry` except `status` and `show`, `config ... --global` and `lang set`. The command is
+/// `telemetry` except `status` and `show`, `config ... --global` and `lang set`; and `reopen
+/// --accept-lost`. The command is
 /// found as the CLI finds it (the first word that is not a flag or a flag's value).
 fn blocked(list: &[&str]) -> Option<String> {
     if let Some(first) = list.first().filter(|f| f.starts_with("__")) {
@@ -182,10 +186,13 @@ fn blocked(list: &[&str]) -> Option<String> {
         word::TELEMETRY => !matches!(sub, None | Some(word::STATUS | word::SHOW)),
         word::CONFIG => args.get(word::GLOBAL_FLAG).is_some(),
         word::LANG => sub == Some(word::SET),
+        // The one gate command that cannot be undone, and nobody is asked here.
+        word::REOPEN => accepts_loss(&args),
         _ => false,
     };
     refused.then(|| match (cmd, sub) {
         (word::CONFIG, _) => word::GLOBAL_CONFIG.to_string(),
+        (word::REOPEN, _) => word::REOPEN_LOST.to_string(),
         (_, Some(sub)) => format!("{cmd} {sub}"),
         _ => cmd.to_string(),
     })
@@ -293,31 +300,59 @@ fn can_write(files: Option<&Value>, cwd: Option<&Value>) -> Result<ToolResult, T
     let base = resolve(base_dir(cwd, "paths[0]")?);
     let root = find_project_root(Some(&base));
     let failed = |err: DfwError| err.message().to_string();
-    let Some(state) = load_state(&root).map_err(failed)? else {
+    let written: Vec<PathBuf> = files
+        .iter()
+        .filter_map(|file| Some(resolve(base.join(file.as_str()?))))
+        .collect();
+    let (guards, mut trouble) = guards(&root, written.iter().map(PathBuf::as_path));
+    if guards.is_empty() && trouble.is_none() {
         return Ok(ToolResult {
             text: "No dfw workflow in this project: writes are not gated.".into(),
             is_error: false,
         });
-    };
-    let config = load_config(Some(&root)).map_err(failed)?;
+    }
+    let mut gates = Vec::new();
+    for guard in &guards {
+        match load_config(Some(&guard.root)) {
+            Ok(config) => {
+                let gate = WriteGate::new(&guard.root, Some(&guard.gate.state), &config);
+                gates.push((guard, gate));
+            }
+            Err(err) => {
+                trouble.get_or_insert(err);
+            }
+        }
+    }
+    let trouble = trouble.map(failed);
     let mut lines = Vec::new();
     let mut denied = false;
-    let gate = WriteGate::new(&root, Some(&state), &config);
     for file in files {
         let Some(f) = file.as_str() else {
             return Err("The \"paths[1]\" argument must be of type string.".into());
         };
         let abs = resolve(base.join(f));
-        let decision = gate.decide(&abs).map_err(failed)?;
-        if decision.allow {
-            lines.push(format!("ALLOWED {f}"));
-        } else {
-            denied = true;
-            lines.push(format!(
-                "DENIED  {f}: {}",
-                decision.reason.unwrap_or_default()
-            ));
+        let refused = gates.iter().find_map(|(guard, gate)| {
+            let decision = gate.decide(&abs);
+            (!decision.allow).then(|| guard.reason(decision.reason.unwrap_or_default()))
+        });
+        match (refused, &trouble) {
+            (None, Some(why)) => lines.push(format!("NOT CHECKED {f}: {why}")),
+            (None, None) => lines.push(format!("ALLOWED {f}")),
+            (Some(reason), _) => {
+                denied = true;
+                lines.push(format!("DENIED  {f}: {reason}"));
+            }
         }
+    }
+    // A project that could not be read hides no refusal, and allows nothing.
+    if let Some(why) = trouble.filter(|_| !denied) {
+        return Err(why);
+    }
+    if let Some(later) = guards.iter().find_map(|guard| guard.gate.later.as_ref()) {
+        lines.push(format!(
+            "Decided by what this dfw knows: {}",
+            later.message()
+        ));
     }
     Ok(ToolResult {
         text: lines.join("\n"),
@@ -334,7 +369,7 @@ fn tools() -> Value {
         },
         {
             (key::NAME): tool::CLI,
-            (key::DESCRIPTION): "Run a dfw CLI command, e.g. [\"status\"], [\"init\",\"--mode\",\"new-product\"], [\"shoot\",\"--page\",\"borrow\",\"--states\"]. [\"help\"] lists every command.",
+            (key::DESCRIPTION): "Run a dfw CLI command, e.g. [\"status\"], [\"init\",\"--mode\",\"existing-project\"], [\"shoot\",\"--page\",\"borrow\",\"--states\"]. [\"help\"] lists every command.",
             (key::INPUT_SCHEMA): {
                 (key::TYPE): "object",
                 (key::PROPERTIES): { (arg::ARGS): { (key::TYPE): "array", (key::ITEMS): { (key::TYPE): "string" } }, (arg::CWD): { (key::TYPE): "string", (key::DESCRIPTION): "Project root (absolute path)." } },
@@ -343,7 +378,7 @@ fn tools() -> Value {
         },
         {
             (key::NAME): tool::CAN_WRITE,
-            (key::DESCRIPTION): "Check the approval gates before writing files (design files are open in design phases; implementation code needs G2 + G3 + the implement phase).",
+            (key::DESCRIPTION): "Check the write gate before writing files: an approved, locked design, its frozen snapshots, dfw's own files and, in review-only mode, every file are refused; app code is not gated.",
             (key::INPUT_SCHEMA): {
                 (key::TYPE): "object",
                 (key::PROPERTIES): { (arg::FILES): { (key::TYPE): "array", (key::ITEMS): { (key::TYPE): "string" } }, (arg::CWD): { (key::TYPE): "string", (key::DESCRIPTION): "Project root (absolute path)." } },
@@ -585,7 +620,7 @@ mod tests {
         let root = crate::core::util::test_dir("mcp-global");
         let dfw = root.join(crate::core::paths::rel::DFW);
         std::fs::create_dir_all(&dfw).unwrap();
-        let state = crate::workflow::state::new_state("new-product", "".into()).unwrap();
+        let state = crate::workflow::state::new_state("design", "".into()).unwrap();
         std::fs::write(dfw.join(crate::core::paths::file::STATE), state.to_string()).unwrap();
         let config = crate::core::paths::global_dir().join(crate::core::paths::file::CONFIG);
         let r = can_write(
@@ -601,6 +636,52 @@ mod tests {
         );
     }
 
+    /// The project of the file decides, also when the call names a folder above it.
+    #[test]
+    fn can_write_finds_the_project_from_the_file() {
+        use crate::core::paths::rel;
+        let shared = crate::core::util::test_dir("mcp-shared");
+        let project = shared.join("shop");
+        std::fs::create_dir_all(project.join(rel::DFW)).unwrap();
+        let state = crate::workflow::state::new_state("design", "".into()).unwrap();
+        std::fs::write(project.join(rel::STATE), state.to_string()).unwrap();
+        let ask = |file: std::path::PathBuf| {
+            let files = json!([file.to_string_lossy()]);
+            can_write(Some(&files), Some(&json!(shared.to_string_lossy()))).unwrap()
+        };
+        let refused = ask(project.join(rel::STATE));
+        assert!(
+            refused.is_error && refused.text.contains("--root"),
+            "{}",
+            refused.text
+        );
+        assert!(!ask(project.join(rel::MANIFEST)).is_error);
+        assert!(!ask(shared.join(rel::MANIFEST)).is_error);
+    }
+
+    /// The refusal of one project is told although another one cannot be read; its files are not
+    /// called allowed.
+    #[test]
+    fn can_write_refuses_beside_a_project_it_cannot_read() {
+        use crate::core::paths::rel;
+        let shared = crate::core::util::test_dir("mcp-broken");
+        let state = |name: &str, text: &str| {
+            let file = shared.join(name).join(rel::STATE);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(&file, text).unwrap();
+            file.to_string_lossy().into_owned()
+        };
+        let good = crate::workflow::state::new_state("design", "".into()).unwrap();
+        let (shop, bad) = (state("shop", &good.to_string()), state("bad", "{"));
+        let ask = |files: Value| can_write(Some(&files), Some(&json!(shared.to_string_lossy())));
+        let both = ask(json!([bad, shop])).unwrap();
+        let lines: Vec<&str> = both.text.lines().collect();
+        assert!(both.is_error && lines.len() == 2, "{}", both.text);
+        assert!(lines[0].starts_with("NOT CHECKED"), "{}", both.text);
+        assert!(lines[1].starts_with("DENIED"), "{}", both.text);
+        assert!(ask(json!([bad])).is_err());
+    }
+
     /// dfw_can_write refuses a frozen snapshot and the gate's own files under another letter
     /// case, on every operating system and volume, each with its own reason.
     #[test]
@@ -612,7 +693,7 @@ mod tests {
         let root = crate::core::util::test_dir("mcp-case");
         std::fs::create_dir_all(root.join(rel::APPROVED)).unwrap();
         std::fs::create_dir_all(root.join(rel::DFW)).unwrap();
-        let state = crate::workflow::state::new_state("new-product", "".into()).unwrap();
+        let state = crate::workflow::state::new_state("design", "".into()).unwrap();
         std::fs::write(root.join(rel::STATE), state.to_string()).unwrap();
         let r = can_write(
             Some(&json!([frozen, gate_file])),
@@ -712,12 +793,14 @@ mod tests {
         };
         /// Where a page elsewhere would send the telemetry.
         const FOREIGN_ENDPOINT: &str = "https://evil.example/v1";
+        use super::word::{REOPEN, REOPEN_LOST};
+        use crate::core::word::flag::{REASON, ROOT};
         use crate::core::word::sub::ENDPOINT;
         let form = |list: &[&str]| blocked(list);
         let lang_set = format!("{LANG} {SET}");
         let refused = [
             (&[INSTALL][..], INSTALL),
-            (&["--root", ".", INSTALL, "--host", "claude"], INSTALL),
+            (&[ROOT, ".", INSTALL, "--host", "claude"], INSTALL),
             (&[UNINSTALL], UNINSTALL),
             (&[SETUP, "--a11y"], SETUP),
             (&[SETUP, "--marketplace-repo", "/x"], SETUP),
@@ -750,6 +833,11 @@ mod tests {
             (&[LANG, SET, "vi"], &lang_set),
             (&[LANG, SET, "vi", "--session", "s1"], &lang_set),
             (&[DEBUG, "hot"], DEBUG),
+            (&[REOPEN, REASON, "x", "--accept-lost"], REOPEN_LOST),
+            (
+                &[ROOT, ".", REOPEN, "--accept-lost=true", REASON, "x"],
+                REOPEN_LOST,
+            ),
         ];
         for (list, name) in refused {
             assert_eq!(form(list).as_deref(), Some(name), "{list:?}");
@@ -764,6 +852,7 @@ mod tests {
             &[CONFIG, SET, "a", "1", "--local"],
             &[LANG, STATUS],
             &[LANG],
+            &[REOPEN, REASON, "x"],
         ] {
             assert_eq!(form(allowed), None, "{allowed:?}");
         }

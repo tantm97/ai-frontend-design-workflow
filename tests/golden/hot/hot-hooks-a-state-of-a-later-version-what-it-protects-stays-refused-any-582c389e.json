@@ -1,0 +1,77 @@
+{
+  "test": "hot: hooks > a state of a later version: what it protects stays refused, any other write passes with the reason",
+  "results": [
+    {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: \\\"design/approved/v1/a.html\\\" is part of a frozen, approved design snapshot and is immutable. To change the approved design, ask the user, then run \\\"dfw reopen --reason <why>\\\" and edit the working copy in design/.\"}}",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\"design/approved/v1/a.html\\\" (redirection). \\\"design/approved/v1/a.html\\\" is part of a frozen, approved design snapshot and is immutable. To change the approved design, ask the user, then run \\\"dfw reopen --reason <why>\\\" and edit the working copy in design/. Do not write dfw's files through the shell.\"}}",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: \\\".dfw/state.json\\\" holds dfw's gates, approvals, decisions, settings or review comments; only dfw commands change it. Run the dfw command for the change (dfw approve, dfw reopen, dfw decide, dfw config set, dfw stack set, dfw comments ...); approvals, re-opening and gate settings need the user's word first.\"}}",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\".dfw/state.json\\\" (redirection). \\\".dfw/state.json\\\" holds dfw's gates, approvals, decisions, settings or review comments; only dfw commands change it. Run the dfw command for the change (dfw approve, dfw reopen, dfw decide, dfw config set, dfw stack set, dfw comments ...); approvals, re-opening and gate settings need the user's word first. Do not write dfw's files through the shell.\"}}",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: design v1 is approved and locked. Visual changes to an approved design need user approval: ask the user, then run \\\"dfw reopen --reason <why>\\\".\"}}",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\"design/screens/home/a.html\\\" (redirection). Design v1 is approved and locked. Visual changes to an approved design need user approval: ask the user, then run \\\"dfw reopen --reason <why>\\\". Do not write files through the shell.\"}}",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "",
+      "stderr": "dfw hook pre-tool-use error: .dfw/state.json was written by a later dfw (schema 3; this dfw reads up to 2). Update the dfw plugin in your AI tool, then run \"dfw setup --binary\".\n",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "",
+      "stderr": "dfw hook pre-tool-use error: .dfw/state.json was written by a later dfw (schema 3; this dfw reads up to 2). Update the dfw plugin in your AI tool, then run \"dfw setup --binary\".\n",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "",
+      "stderr": "dfw hook pre-tool-use error: .dfw/state.json was written by a later dfw (schema 3; this dfw reads up to 2). Update the dfw plugin in your AI tool, then run \"dfw setup --binary\".\n",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "",
+      "stderr": "dfw hook pre-tool-use error: .dfw/state.json was written by a later dfw (schema 3; this dfw reads up to 2). Update the dfw plugin in your AI tool, then run \"dfw setup --binary\".\n",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "",
+      "stderr": "dfw hook pre-tool-use error: .dfw/state.json was written by a later dfw (schema 3; this dfw reads up to 2). Update the dfw plugin in your AI tool, then run \"dfw setup --binary\".\n",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "",
+      "stderr": "dfw hook pre-tool-use error: .dfw/state.json was written by a later dfw (schema 3; this dfw reads up to 2). Update the dfw plugin in your AI tool, then run \"dfw setup --binary\".\n",
+      "files": {}
+    }
+  ]
+}

@@ -1,0 +1,11 @@
+{
+  "test": "history: the copies of 0.6 > no copies",
+  "results": [
+    {
+      "code": 0,
+      "stdout": "Nothing to clean up: design/approved/ has no copies of dfw 0.6.\n",
+      "stderr": "",
+      "files": {}
+    }
+  ]
+}

@@ -595,6 +595,33 @@ describe('design commands', { skip: skipReason() }, () => {
     assert.equal(r.native.code, 1);
   });
 
+  test('an approved design: the commands that write design files refuse and change nothing', () => {
+    const project = (root) => fs.cpSync(FIXTURE, root, { recursive: true });
+    const design = { version: 3, status: 'approved', locked: true, approved: [] };
+    for (const args of [
+      ['tokens', 'build'],
+      ['build'],
+      ['type', 'scale', '--write'],
+      ['style', 'apply', 'crisp', '--force'],
+      ['system', 'init', '--force'],
+      ['system', 'options', 'crisp', 'soft'],
+      ['system', 'choose', 'crisp', '--force'],
+      ['icons', 'add', 'house'],
+      ['tokens', 'extract', '--url', 'http://localhost:9'],
+      ['tokens', 'extract', '--url', 'http://localhost:9', '--out', 'design/new/seed.json'],
+    ]) {
+      const r = run(args, { setup: project, state: { ...MINIMAL_STATE, design } });
+      assertSame(r, { stderr: true });
+      assert.equal(r.native.code, 1, args.join(' '));
+      assert.match(r.native.stderr, /^Design v3 .*dfw reopen/, args.join(' '));
+      assert.deepEqual(r.native.files, {}, args.join(' '));
+    }
+    // Reading and printing go on; a paused workflow locks no command.
+    assert.equal(same(['type', 'scale'], { setup: project, state: { ...MINIMAL_STATE, design } }).code, 0);
+    const paused = { ...MINIMAL_STATE, active: false, design };
+    assert.equal(same(['tokens', 'build'], { setup: project, state: paused }).code, 0);
+  });
+
   test('fonts: usage error without a network call; the other subcommands answer the same', () => {
     assertSame(run(['fonts']), { stderr: true });
     assertSame(run(['fonts', 'check']), { stderr: true });

@@ -13,7 +13,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Command;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Mutex;
 
@@ -29,6 +29,10 @@ use word::{command, flag, sub};
 
 #[path = "support/home.rs"]
 mod home;
+#[path = "support/repo.rs"]
+mod repo;
+#[path = "support/run.rs"]
+mod run;
 
 const DFW: &str = env!("CARGO_BIN_EXE_dfw");
 
@@ -56,11 +60,8 @@ struct Ran {
 fn dfw(case: &Path, args: &[&str]) -> Ran {
     let home = case.join("home");
     let mut cmd: Command = home::command(DFW, &project(case), &home, &home.join(file::DFW));
-    cmd.args(args)
-        .env("DFW_TELEMETRY", "0")
-        .env("DFW_NOW", NOW)
-        .stdin(Stdio::null());
-    let out = cmd.output().unwrap();
+    cmd.args(args).env("DFW_TELEMETRY", "0").env("DFW_NOW", NOW);
+    let out = run::run(cmd, "");
     Ran {
         code: out.status.code(),
         stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
@@ -92,6 +93,7 @@ fn fixture() -> TestDir {
     let case = tmp_dir("fixture");
     let root = project(&case);
     fs::create_dir_all(&root).unwrap();
+    repo::init(&root);
     must(&case, &[command::INIT]);
     must(&case, &[command::SYSTEM, sub::INIT]);
     fs::write(
@@ -121,7 +123,7 @@ fn fixture() -> TestDir {
             command::STACK,
             sub::SET,
             "--json",
-            r#"{"framework":"vite","language":"ts","styling":"css"}"#,
+            r#"{"framework":{"name":"Vue"},"language":"ts","styling":["css"]}"#,
         ],
     );
     let comment = json!({ "target": { "file": rel::design(&screen_file), "selector": "h1" }, "comment": "Bigger title", "screen": "home", "variant": "a" });
@@ -225,9 +227,7 @@ fn masked(r: &Ran) -> (Option<i32>, String) {
 
 /// The design was frozen: G2 recorded.
 fn frozen(case: &Path) -> bool {
-    fs::read_dir(project(case).join(rel::APPROVED))
-        .map(|mut d| d.next().is_some())
-        .unwrap_or(false)
+    project(case).join(rel::APPROVAL_LOCK).exists()
 }
 
 /// Values the three commands do not read (or read only to fall back to the default, as Node
@@ -248,8 +248,11 @@ const IGNORED: &[(&str, &str)] = &[
          comments.0.thread.0.at comments.0.thread.0.by comments.0.thread.0.message \
          comments.0.thread.0.status",
     ),
-    // The stack is G3's input (`approve G3` refuses a stack.json that is not an object).
-    (rel::STACK, " framework language styling status proposedAt"),
+    // The stack is information for the handoff: no gate reads it.
+    (
+        rel::STACK,
+        " framework framework.name language styling styling.0",
+    ),
     // Times, the history and the waivers: shown or appended to, never decided on by G2.
     (rel::STATE, "schema createdAt updatedAt active waived history.0 history.0.at history.0.event history.0.mode"),
     // Shown only (names, titles, the format number).

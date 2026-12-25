@@ -8,9 +8,7 @@
 )]
 
 use std::fs;
-use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
 use std::time::Instant;
 
 use serde_json::Value;
@@ -25,6 +23,8 @@ use word::{command, flag, hook_name, sub};
 
 #[path = "support/home.rs"]
 mod home;
+#[path = "support/run.rs"]
+mod run;
 
 const DFW: &str = env!("CARGO_BIN_EXE_dfw");
 /// A name JavaScript objects already have: never a mode, a hook, a tool or a config key.
@@ -57,14 +57,7 @@ fn dfw(root: &Path, args: &[&str], stdin: &str) -> Ran {
     cmd.args(args)
         .env("CLAUDE_PROJECT_DIR", root)
         .env("DFW_PLUGIN_ROOT", repo().join("core"));
-    let mut child = cmd
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let _ = child.stdin.take().unwrap().write_all(stdin.as_bytes());
-    let out = child.wait_with_output().unwrap();
+    let out = run::run(cmd, stdin);
     Ran {
         code: out.status.code().unwrap_or(-1),
         stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
@@ -125,7 +118,8 @@ fn phase_force_never_writes_a_missing_or_unknown_phase() {
     assert_eq!(state(&root)["phase"], "discovery");
 }
 
-/// e: a comment file or snapshot version from input never leaves design/ (the CLI part)
+/// e: a comment file or snapshot version from input never leaves design/ (the CLI part): a version
+/// is looked for in the approvals of the state, never joined to a path
 #[test]
 fn a_snapshot_version_from_the_command_line_never_leaves_design() {
     let root = project("e");
@@ -133,7 +127,7 @@ fn a_snapshot_version_from_the_command_line_never_leaves_design() {
     fs::write(root.join("snap/approval.lock.json"), r#"{"files":[]}"#).unwrap();
     user_error(
         &dfw(&root, &[command::VERIFY_SNAPSHOT, "../../snap"], ""),
-        "Unknown snapshot \"../../snap\". A snapshot is named v<number>, for example v1.",
+        "No approved design.",
     );
 }
 
@@ -152,33 +146,6 @@ fn config_set_without_a_value_is_a_usage_error() {
         );
     }
     assert_eq!(fs::read_to_string(root.join(rel::CONFIG)).unwrap(), before);
-}
-
-/// h: approve G3 refuses a stack.json that is not an object
-#[test]
-fn approve_g3_refuses_a_stack_json_that_is_not_an_object() {
-    let root = project("h");
-    let file = root.join(rel::STACK);
-    for content in ["[1,2]", "\"next\"", "5", "null"] {
-        fs::write(&file, content).unwrap();
-        user_error(
-            &dfw(&root, &[command::APPROVE, "G3", flag::NOTE, "ok"], ""),
-            &format!("G3 needs a stack proposal: {} must hold a JSON object (run: dfw stack set ... or dfw stack detect --write).", rel::STACK),
-        );
-        assert_eq!(
-            fs::read_to_string(&file).unwrap(),
-            content,
-            "left as it was"
-        );
-        assert_eq!(state(&root)["gates"]["G3"], Value::Null);
-    }
-    fs::write(&file, r#"{"framework":{"name":"x"}}"#).unwrap();
-    assert_eq!(
-        dfw(&root, &[command::APPROVE, "G3", flag::NOTE, "ok"], "").code,
-        0
-    );
-    let stack: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
-    assert_eq!(stack["status"], "approved");
 }
 
 /// j: names that are prototype keys are not ids (the CLI part)

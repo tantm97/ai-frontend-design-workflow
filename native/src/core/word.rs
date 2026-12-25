@@ -22,6 +22,7 @@ pub mod command {
     pub const CONFIG: &str = "config";
     pub const LANG: &str = "lang";
     pub const VERIFY_SNAPSHOT: &str = "verify-snapshot";
+    pub const MIGRATE: &str = "migrate";
 
     // hook, comments
     pub const HOOK: &str = "hook";

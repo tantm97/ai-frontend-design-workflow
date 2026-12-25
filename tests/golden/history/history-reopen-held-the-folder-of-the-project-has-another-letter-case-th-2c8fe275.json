@@ -1,0 +1,11 @@
+{
+  "test": "history: reopen > held: the folder of the project has another letter case than in git",
+  "results": [
+    {
+      "code": 0,
+      "stdout": "dfw: product=\"Fixture\" mode=design phase=concepts\ndesign: v2 draft\ngates: G1=open DS=open G2=open G4=open\n",
+      "stderr": "",
+      "files": {}
+    }
+  ]
+}

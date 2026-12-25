@@ -16,13 +16,23 @@
     {
       "code": 1,
       "stdout": "",
-      "stderr": "design/handoff/v1.md already exists.\n",
-      "files": {}
+      "stderr": "design/handoff/v1.md already exists; dfw writes only its stack line again, and that needs no change. Edit the file for anything else.\n",
+      "files": {
+        "design/CHANGELOG.md": "<!-- Written by dfw: one entry per approval and per reopening, added at the end. -->\n# Design change log\n\n## v1 approved, 2026-01-02T03:04:05.678Z\n\nsha256 `e3b0c44298fc`, the first approval, 0 files.\n"
+      }
     },
     {
       "code": 1,
       "stdout": "",
-      "stderr": "design/approved/v1/design.json: screen \"x\" has no \"variants\" list. The snapshot is frozen: run \"dfw verify-snapshot v1\", and if it was edited restore it from version control.\n",
+      "stderr": "design/design.json: screen \"x\" has no \"variants\" list. The design was approved like that: run \"dfw reopen --reason <why>\" and repair the file.\n",
+      "files": {
+        "design/CHANGELOG.md": "<!-- Written by dfw: one entry per approval and per reopening, added at the end. -->\n# Design change log\n\n## v1 approved, 2026-01-02T03:04:05.678Z\n\nsha256 `5b3bc4bb2162`, the first approval, 5 files.\n"
+      }
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "Design v1 is not as it was approved, so no handoff can be made of it:\nmodified: system/components/button.html\nRestore the approved files from git, or, if the user wants the change, run \"dfw reopen --reason <why>\".\n",
       "files": {}
     }
   ]

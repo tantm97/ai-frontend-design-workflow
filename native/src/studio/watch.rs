@@ -16,12 +16,13 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use serde_json::{json, Value};
 
 use super::sse::{data, presence_event, Clients};
-use crate::core::paths::{env_nonempty, file};
+use crate::core::paths::{env_nonempty, is_content, to_posix};
 use crate::design::compose::build_system;
 
-/// Files the Studio does not react to (`ignored` in server.mjs).
+/// Files the Studio does not react to: what is no content of the design (a note in
+/// `design/handoff/` changes no page), and files half written.
 pub fn ignored(rel: &str) -> bool {
-    rel.is_empty() || rel.starts_with(file::APPROVED) || rel.ends_with(".tmp") || rel == ".lock"
+    rel.is_empty() || !is_content(&to_posix(rel)) || rel.ends_with(".tmp") || rel == ".lock"
 }
 
 /// What identifies a version of a file: modification time and size.
@@ -215,20 +216,30 @@ pub fn now_ms() -> i64 {
 mod tests {
     use super::*;
     use crate::core::fixture::HTML_FILE;
+    use crate::core::paths::file;
     use crate::core::util::test_dir;
 
     #[test]
-    fn ignored_files_follow_server_mjs() {
+    fn what_is_no_content_is_ignored() {
         for f in [
             "",
             "approved",
             "approved/v1/a.html",
+            "handoff/v1.md",
+            "approval.lock.json",
+            "screens/.DS_Store",
             "x.json.123.tmp",
             ".lock",
         ] {
             assert!(ignored(f), "{f}");
         }
-        for f in ["screens/a.html", "rv_1.json", "sub/.lock"] {
+        for f in [
+            "screens/a.html",
+            "rv_1.json",
+            "sub/.lock",
+            "approved-notes/a.html",
+            "screens/approved/a.html",
+        ] {
             assert!(!ignored(f), "{f}");
         }
     }

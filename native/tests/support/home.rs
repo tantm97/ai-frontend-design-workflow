@@ -5,7 +5,8 @@
 
 use std::ffi::OsStr;
 use std::path::Path;
-use std::process::Command;
+use std::process::{Child, Command};
+use std::sync::{Mutex, PoisonError};
 
 /// The variables that name a user home or a host's config folder, each with its folder under the
 /// test's user home (`""`: the user home itself). `DFW_HOME` is set apart: tests choose where it is.
@@ -49,6 +50,17 @@ pub fn command(exe: impl AsRef<OsStr>, cwd: &Path, user_home: &Path, dfw_home: &
     }
     cmd.env(DFW_HOME, dfw_home);
     cmd
+}
+
+/// Starts `cmd`, one process at a time. macOS has no call that makes a pipe closed to other
+/// programs in one step: a process started at the same moment can inherit the pipe of this one, and
+/// while it runs, this one's stdin or output never ends. The tests of a hook's 8 second limit start
+/// processes that live that long, and the hook of another test then ran into its own limit.
+pub fn start(cmd: &mut Command) -> Child {
+    static STARTING: Mutex<()> = Mutex::new(());
+    // A test that failed in here left nothing half done.
+    let _one = STARTING.lock().unwrap_or_else(PoisonError::into_inner);
+    cmd.spawn().unwrap()
 }
 
 #[test]

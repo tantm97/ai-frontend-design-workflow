@@ -60,7 +60,7 @@ mod tests {
     #[test]
     fn parallel_prompt_hooks_deliver_each_comment_once() {
         let root = test_dir("prompt-hook-parallel");
-        save_state(&root, &mut new_state("new-product", "".into()).unwrap()).unwrap();
+        save_state(&root, &mut new_state("design", "".into()).unwrap()).unwrap();
         let marker = |i: usize| format!("marker-{i}-end");
         for i in 0..5 {
             add_comment(&root, &json!({ "comment": marker(i) })).unwrap();

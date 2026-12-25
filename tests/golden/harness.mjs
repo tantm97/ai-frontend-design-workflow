@@ -29,16 +29,25 @@ const UPDATE = process.env.DFW_GOLDEN_UPDATE === '1';
 
 /** What `dfw init --product Fixture` writes at NOW: the default `.dfw/state.json` of a run. */
 export const MINIMAL_STATE = {
-  schema: 1,
+  schema: 2,
   product: 'Fixture',
-  mode: 'new-product',
+  mode: 'design',
   phase: 'discovery',
   active: true,
   createdAt: NOW,
   updatedAt: NOW,
   design: { version: 1, status: 'draft', locked: false, approved: [] },
-  gates: { G1: null, DS: null, G2: null, G3: null, G4: null },
+  gates: { G1: null, DS: null, G2: null, G4: null },
   waived: {},
+  history: [{ at: NOW, event: 'init', mode: 'design' }],
+};
+
+/** The same project as 0.6 wrote it, in the given phase and mode: what every suite reads once (C8). */
+export const STATE_0_6 = {
+  ...MINIMAL_STATE,
+  schema: 1,
+  mode: 'new-product',
+  gates: { G1: null, DS: null, G2: null, G3: null, G4: null },
   history: [{ at: NOW, event: 'init', mode: 'new-product' }],
 };
 
@@ -159,12 +168,97 @@ function printable(buf) {
 /** The version this checkout builds (core/manifest.json), masked in every output. */
 const VERSION = JSON.parse(fs.readFileSync(path.join(REPO, 'core', 'manifest.json'), 'utf8')).version;
 
+/** Settings of the user or the machine that would change what git does in a run. */
+const GIT_SETTINGS = { GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' };
+
+/** `git <args>` in a folder, as a user with a fixed name at a fixed time. */
+export function git(dir, ...args) {
+  const env = { ...process.env, ...GIT_SETTINGS };
+  // This suite may run in a git hook.
+  for (const k of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_PREFIX']) delete env[k];
+  for (const who of ['AUTHOR', 'COMMITTER'])
+    for (const [what, value] of [
+      ['NAME', 'User'],
+      ['EMAIL', 'user@example.com'],
+      ['DATE', NOW],
+    ])
+      env[`GIT_${who}_${what}`] = value;
+  const r = spawnSync('git', ['-C', dir, ...args], { env, encoding: 'utf8' });
+  if (r.status !== 0) throw r.error || new Error(`git ${args.join(' ')}: ${r.stderr}`);
+  return r.stdout;
+}
+
+/** A repository in the folder with one commit of everything in it. */
+export function commitAll(dir, message = 'all') {
+  if (!fs.existsSync(path.join(dir, '.git'))) git(dir, 'init', '-q', '-b', 'main');
+  git(dir, 'add', '-A');
+  git(dir, 'commit', '-q', '--allow-empty', '-m', message);
+}
+
+const sha256 = (data) => crypto.createHash('sha256').update(data).digest('hex');
+
+/** The files of a project's design as a lock lists them, and their hash. */
+export function designFiles(root) {
+  const at = path.join(root, 'design');
+  const files = fs
+    .readdirSync(at, { recursive: true, withFileTypes: true })
+    .filter((f) => f.isFile())
+    .map((f) => path.join(f.parentPath, f.name))
+    .map((abs) => ({ path: path.relative(at, abs).split(path.sep).join('/'), sha256: sha256(fs.readFileSync(abs)) }))
+    .filter((f) => !/^(approved\/|handoff\/|approval\.lock\.json$|CHANGELOG\.md$)/.test(f.path))
+    .sort((a, b) => (a.path < b.path ? -1 : 1));
+  for (const doc of ['PRODUCT.md', 'DESIGN.md'])
+    if (fs.existsSync(path.join(root, doc))) files.push({ path: `docs/${doc}`, sha256: sha256(fs.readFileSync(path.join(root, doc))) });
+  return locked(files);
+}
+
+const locked = (files) => ({ files, hash: sha256(files.map((f) => `${f.sha256}  ${f.path}`).join('\n')) });
+
+/** Approve the design as it is, without its checks: the lock beside it, and the state. */
+export function lockDesign(root, version, change = (files) => files) {
+  const { files, hash } = locked(change(designFiles(root).files));
+  fs.writeFileSync(
+    path.join(root, 'design', 'approval.lock.json'),
+    `${JSON.stringify({ version, approvedAt: NOW, hash, files }, null, 2)}\n`,
+  );
+  const file = path.join(root, '.dfw', 'state.json');
+  const state = JSON.parse(fs.readFileSync(file, 'utf8'));
+  const approved = [...state.design.approved.filter((a) => a.version !== version), { version, hash, at: NOW }];
+  state.design = { version: Number(version.slice(1)), status: 'approved', locked: true, approved };
+  state.gates = { ...state.gates, G2: { approvedAt: NOW, note: 'ok', version, hash } };
+  fs.writeFileSync(file, `${JSON.stringify(state, null, 2)}\n`);
+}
+
+/** Approve the design as version 0.6 did: a copy of it with the lock inside. */
+export function copyDesign(root, version) {
+  lockDesign(root, version);
+  const [design, copy] = ['design', path.join('design', 'approved', version)].map((dir) => path.join(root, dir));
+  fs.mkdirSync(copy, { recursive: true });
+  fs.renameSync(path.join(design, 'approval.lock.json'), path.join(copy, 'approval.lock.json'));
+  for (const { path: rel } of designFiles(root).files) {
+    const doc = ['PRODUCT.md', 'DESIGN.md'].find((d) => rel === `docs/${d}`);
+    fs.cpSync(path.join(doc ? root : design, doc ?? rel), path.join(copy, rel));
+  }
+}
+
+/** Run the binary in a project a test is still preparing; what it printed. */
+export function dfw(root, ...args) {
+  const home = path.join(path.dirname(root), 'setup-home');
+  const project = { DFW_PROJECT_DIR: root, CLAUDE_PROJECT_DIR: root, DFW_PLUGIN_ROOT: path.join(REPO, 'core'), DFW_NOW: NOW };
+  const homes = { HOME: home, USERPROFILE: home, DFW_HOME: path.join(home, 'dfw') };
+  const env = { ...process.env, ...GIT_SETTINGS, ...homes, ...project };
+  const r = spawnSync(nativeBinary(), args, { cwd: root, env, encoding: 'utf8' });
+  if (r.status !== 0) throw r.error || new Error(`dfw ${args.join(' ')}: ${r.stderr}`);
+  return r.stdout;
+}
+
 /**
  * Run `dfw <args>` with the given program on a copy of a fixture project; what a user observes,
  * with the temporary paths, the runtime name and the version masked.
  * opts: stdin (text), project (fixture folder to copy; default tests/fixtures/penpot/project),
  * state (object for .dfw/state.json; default MINIMAL_STATE; null = no workflow), setup(root)
- * (prepare the copy before the run), env (extra variables), normalize(text) (mask ids or other
+ * (prepare the copy before the run), git (true: the prepared copy is a repository with everything
+ * committed), env (extra variables), normalize(text) (mask ids or other
  * values that legitimately differ per run; applied to file names as well), timeout (ms).
  */
 export function runWith(cmd, cmdArgs, args, opts = {}) {
@@ -177,6 +271,7 @@ export function runWith(cmd, cmdArgs, args, opts = {}) {
       fs.writeFileSync(path.join(root, '.dfw', 'state.json'), JSON.stringify(opts.state || MINIMAL_STATE, null, 2) + '\n');
     }
     opts.setup?.(root);
+    if (opts.git) commitAll(root);
     const before = snapshot(root);
     const env = { ...process.env };
     for (const k of ['DFW_NO_BINARY', 'DFW_VERSION']) delete env[k];
@@ -193,6 +288,7 @@ export function runWith(cmd, cmdArgs, args, opts = {}) {
       CODEX_HOME: path.join(userHome, '.codex'),
       DFW_HOME: path.join(tmp, 'home'),
       DFW_NOW: NOW,
+      ...GIT_SETTINGS,
       DFW_PROJECT_DIR: root,
       CLAUDE_PROJECT_DIR: root,
       DFW_PLUGIN_ROOT: path.join(REPO, 'core'),

@@ -1,5 +1,5 @@
 //! The checks of `dfw doctor` (`cmdDoctor` of `core/lib/cli.mjs`): the environment, the
-//! installed plugins and tools, the project's approved snapshots and the hosts. The command
+//! installed plugins and tools, the project's approved design and the hosts. The command
 //! handler in `cli/tools.rs` prints them; this module only finds them out, in report order.
 
 use std::env;
@@ -22,8 +22,9 @@ use crate::review::locate::{
 use crate::tools::binary::binary_status;
 use crate::tools::install::copilot_plugin_state;
 use crate::tools::mcp_install::mcp_installed;
-use crate::workflow::freeze::verify_snapshot;
-use crate::workflow::state::{approved_versions, field, load_state};
+use crate::workflow::committed::History;
+use crate::workflow::lock::approved_differences;
+use crate::workflow::state::{field, load_state};
 
 /// One line of the report: what was checked, whether it is fine, and what was found.
 pub struct Check {
@@ -74,7 +75,7 @@ impl Report {
 /// Every check of `dfw doctor` for the project at `root`, in report order.
 ///
 /// # Errors
-/// When a plugin lookup, the installed plugins file, the state or a snapshot cannot be read.
+/// When a plugin lookup, the installed plugins file, the state or a design file cannot be read.
 pub fn doctor_checks(root: &Path) -> Result<Vec<Check>, DfwError> {
     let mut report = Report::default();
     check_runtime(&mut report);
@@ -246,7 +247,7 @@ fn check_duplicate_installs(report: &mut Report) -> Result<(), DfwError> {
     Ok(())
 }
 
-/// The project's mode and phase, and whether each approved snapshot is intact.
+/// The project's mode and phase, and whether the approved design is as its lock says.
 fn check_project(report: &mut Report, root: &Path) -> Result<(), DfwError> {
     let state = load_state(root)?;
     let detail = state
@@ -262,18 +263,31 @@ fn check_project(report: &mut Report, root: &Path) -> Result<(), DfwError> {
     let Some(state) = &state else {
         return Ok(());
     };
-    let approved = approved_versions(state).and_then(Value::as_array);
-    for ap in approved.into_iter().flatten() {
-        let version = ap
-            .get(field::VERSION)
-            .and_then(Value::as_str)
-            .unwrap_or_default();
-        let problems = verify_snapshot(root, version)?;
-        let first: Vec<&str> = problems.iter().take(5).map(String::as_str).collect();
+    if let Some(found) = approved_differences(root, state)? {
+        let first: Vec<String> = found.iter().take(5).map(ToString::to_string).collect();
         report.add(
-            &format!("approved snapshot {version} intact"),
-            problems.is_empty(),
+            "approved design matches its lock",
+            found.is_empty(),
             &first.join("; "),
+        );
+    }
+    let history = History::open(root, state);
+    for appr in history.earlier()? {
+        let version = js::to_string(appr.get(field::VERSION));
+        let (found, detail) = match history.read_back(&appr) {
+            Ok((source, _)) => (true, source.to_string()),
+            Err(why) => (
+                false,
+                why.message()
+                    .split_whitespace()
+                    .collect::<Vec<_>>()
+                    .join(" "),
+            ),
+        };
+        report.add(
+            &format!("approved {version} can be read back"),
+            found,
+            &detail,
         );
     }
     Ok(())

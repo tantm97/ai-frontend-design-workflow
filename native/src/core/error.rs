@@ -4,6 +4,7 @@
 //! `Error: <message>` and exits with 1.
 
 use std::fmt;
+use std::path::Path;
 
 /// The exit codes of dfw (`contracts.md` C3). Agents and CI scripts branch on them.
 pub mod exit {
@@ -14,7 +15,8 @@ pub mod exit {
     /// The command ran and found problems (lint, check or layout errors, a failed shot, a
     /// modified snapshot, missing fonts, Penpot export errors).
     pub const PROBLEMS: i32 = 2;
-    /// `dfw check --strict`: a configured tool could not run, and no error was found.
+    /// Not known: `dfw check --strict` when a configured tool could not run and no error was found;
+    /// an approved version no commit holds.
     pub const UNVERIFIED: i32 = 3;
 }
 
@@ -36,9 +38,7 @@ impl DfwError {
         }
     }
 
-    /// User-facing error with a specific exit code. No command needs one yet; the tests pin
-    /// how such an error exits.
-    #[cfg(test)]
+    /// User-facing error with a specific exit code.
     pub fn with_code(message: impl Into<String>, code: i32) -> Self {
         DfwError::User {
             message: message.into(),
@@ -49,6 +49,11 @@ impl DfwError {
     /// Unexpected error: something the user cannot fix by following a message.
     pub fn internal(message: impl Into<String>) -> Self {
         DfwError::Internal(message.into())
+    }
+
+    /// The failure `err` of the system at `path`: its own words name no file.
+    pub fn at(path: &Path, err: &std::io::Error) -> Self {
+        DfwError::Internal(format!("{}: {err}", path.display()))
     }
 
     /// The message without any prefix.

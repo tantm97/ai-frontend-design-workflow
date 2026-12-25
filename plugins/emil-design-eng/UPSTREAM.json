@@ -31,7 +31,7 @@
     {
       "op": "dropKeys",
       "file": "skills/pick-ui-library/SKILL.md",
-      "why": "dfw's stack gate may delegate library suggestions."
+      "why": "The dfw workflow may delegate library suggestions."
     },
     {
       "op": "description",
@@ -41,7 +41,7 @@
     {
       "op": "description",
       "file": "skills/animate/SKILL.md",
-      "why": "Keep motion within the approved stack."
+      "why": "Keep motion within the recorded stack."
     }
   ],
   "mode": "plugin"

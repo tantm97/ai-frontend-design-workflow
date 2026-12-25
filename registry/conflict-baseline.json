@@ -628,7 +628,7 @@
       "text": "- **Stack**: detect from the project — check `package.json` deps (react/next/vue/svelte/nuxt/@angular), `pubspec.yaml` (Flutter), `*.xcodep…",
       "match": "**Stack**: detect",
       "sha256": "8b90f198cb293fc2a7ffe41dfeeefa3a5b89eb99dd14a3b050efb3fc02922d77",
-      "why": "Contradicts R1: tells the agent to detect the stack from package.json and other project files; before G3 there is no stack, and after it only the approved one.",
+      "why": "Contradicts R1: tells the agent to detect the stack from package.json and other project files; design phases have no stack, and the implementation uses the recorded one.",
       "pending": "vendored-rulings-in-overlays"
     },
     {

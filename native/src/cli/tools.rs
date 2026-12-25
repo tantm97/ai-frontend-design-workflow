@@ -160,14 +160,12 @@ fn doctor_line(name: &str, good: bool, detail: &str) -> String {
 
 /* ---------------------------------------------------------------- mcp, stack, handoff */
 
-use crate::core::util::{now_iso, write_json_inside};
-use crate::tools::handoff::write_handoff;
+use crate::core::util::write_json_inside;
+use crate::tools::handoff::{handoff_state, write_handoff, Handoff};
 use crate::tools::mcp::serve_mcp;
 use crate::tools::mcp_install::{mcp_install, which_tool};
-use crate::workflow::stack::{detect_stack, field as stack_key};
-use crate::workflow::state::{
-    field, gate, load_state, push_history, save_state, state_field_error,
-};
+use crate::workflow::stack::{check_stack, detect_stack, field as stack_key};
+use crate::workflow::state::{current_approval, load_state};
 
 /// `dfw mcp`: the server on stdio; `dfw mcp install|uninstall <tool|all> [--print]`.
 fn mcp(ctx: &Ctx) -> Result<i32, DfwError> {
@@ -202,7 +200,6 @@ fn stack(ctx: &Ctx) -> Result<i32, DfwError> {
             let detected = detect_stack(&root)?;
             if a.truthy("write") {
                 let mut data = js::spread(Some(&detected));
-                data.insert(stack_key::STATUS.into(), json!("proposed"));
                 data.insert(stack_key::SOURCE.into(), json!("detected"));
                 write_json_inside(&root, &file, &Value::Object(data))?;
             }
@@ -220,25 +217,26 @@ fn stack(ctx: &Ctx) -> Result<i32, DfwError> {
                 (None, Some(ArgValue::Text(t))) if !t.is_empty() => serde_json::from_str(t)?,
                 _ => json!({}),
             };
+            check_stack(&given)?;
             let mut data = js::spread(Some(&given));
-            data.insert(stack_key::STATUS.into(), json!("proposed"));
-            data.insert(stack_key::PROPOSED_AT.into(), json!(now_iso()));
-            write_json_inside(&root, &file, &Value::Object(data))?;
-            if let Some(mut state) = load_state(&root)? {
-                let gates = state
-                    .get_mut(field::GATES)
-                    .filter(|g| !g.is_null())
-                    .ok_or_else(|| state_field_error(field::GATES, "an object"))?;
-                if js::truthy_value(gates.get(gate::G3)).is_some() {
-                    gates[gate::G3] = Value::Null;
-                    push_history(
-                        &mut state,
-                        json!({ (field::AT): now_iso(), (field::EVENT): "stack-changed", (field::NOTE): "G3 invalidated by a new stack proposal" }),
-                    )?;
-                    save_state(&root, &mut state)?;
+            // The approval words of 0.6: the stack is information, nothing approves it.
+            for word in [
+                stack_key::STATUS,
+                stack_key::PROPOSED_AT,
+                stack_key::APPROVED_AT,
+            ] {
+                data.shift_remove(word);
+            }
+            write_json_inside(&root, &file, &Value::Object(data.clone()))?;
+            out(&format!("Stack written to {}.", rel::STACK));
+            // The stack is written; a state that cannot be read has its own commands to say so.
+            if let Ok(Some(appr)) =
+                load_state(&root).and_then(|s| s.as_ref().map_or(Ok(None), current_approval))
+            {
+                if handoff_state(&root, &appr, &Value::Object(data))? == Handoff::StackChanged {
+                    out("The handoff names another stack: \"dfw handoff\" updates that line.");
                 }
             }
-            out(&format!("Stack proposal written to {}. Approve with \"dfw approve G3 --note ...\" after the user confirms.", rel::STACK));
         }
         _ => {
             return Err(DfwError::new(
@@ -249,8 +247,9 @@ fn stack(ctx: &Ctx) -> Result<i32, DfwError> {
     Ok(0)
 }
 
-/// `dfw handoff` (`cmdHandoff`).
+/// `dfw handoff [<version>]` (`cmdHandoff`).
 fn handoff(ctx: &Ctx) -> Result<i32, DfwError> {
-    out(&write_handoff(&ctx.root())?);
+    let named = ctx.args.pos(1).filter(|v| !v.is_empty());
+    out(&write_handoff(&ctx.root(), named)?);
     Ok(0)
 }

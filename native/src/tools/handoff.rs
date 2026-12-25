@@ -2,7 +2,8 @@
 //! a module of its own so `cli/tools.rs` stays a list of command handlers.
 
 use std::fs;
-use std::path::Path;
+use std::ops::Range;
+use std::path::{Path, PathBuf};
 
 use regex::Regex;
 use serde_json::{json, Value};
@@ -11,15 +12,19 @@ use crate::core::config::key::breakpoint;
 use crate::core::config::load_config;
 use crate::core::error::DfwError;
 use crate::core::js;
-use crate::core::paths::{file, in_design, project_paths, rel};
+use crate::core::paths::{in_design, project_paths, rel};
 use crate::core::util::{get_path, list_files, read_json, write_atomic_inside};
 use crate::design::manifest::key;
 use crate::review::comments::all_comments;
 use crate::review::status::{self, field as comment, Status};
-use crate::workflow::freeze::snapshot_dir;
+use crate::workflow::approved_tree::{approved_tree, ApprovedTree};
+use crate::workflow::changelog::catch_up;
+use crate::workflow::committed::{listed, History};
 use crate::workflow::gates::relative;
-use crate::workflow::stack::field as stack_key;
-use crate::workflow::state::{current_approval, field, gate, require_state};
+use crate::workflow::lock::snapshot_dir;
+use crate::workflow::lock::{approved_differences, short_hash};
+use crate::workflow::stack::{field as stack_key, framework_name, guide, name_of};
+use crate::workflow::state::{approved_versions, current_approval, field, require_state};
 
 /// `text.replaceAll(needle, replacement)` with a string pattern: `$$`, `$&`, `` $` `` and `$'`
 /// in the replacement mean what JavaScript says, so a product name or a comment with a dollar
@@ -66,18 +71,19 @@ fn items<'a>(value: Option<&'a Value>, what: &str) -> Result<&'a [Value], DfwErr
     }
 }
 
-/// `(list || []).map((s) => s.name || s).join(', ')` of the stack text.
-fn names(value: Option<&Value>, what: &str) -> Result<String, DfwError> {
-    let parts: Vec<String> = items(value, what)?
-        .iter()
-        .map(
-            |item| match js::truthy_value(item.get(stack_key::NAME)).unwrap_or(item) {
-                Value::Null => String::new(),
-                other => js::to_string(Some(other)),
-            },
-        )
-        .collect();
-    Ok(parts.join(", "))
+/// The names of a list of the stack. A file an earlier version took may hold plain text for it;
+/// what has no name is left out.
+fn names(value: Option<&Value>, fallback: &str) -> String {
+    let names: Vec<&str> = match value {
+        Some(Value::Array(list)) => list.iter().filter_map(name_of).collect(),
+        Some(one) => name_of(one).into_iter().collect(),
+        None => Vec::new(),
+    };
+    if names.is_empty() {
+        fallback.to_string()
+    } else {
+        names.join(", ")
+    }
 }
 
 /// `value || fallback` in a template literal.
@@ -95,7 +101,7 @@ fn or_text(lines: Vec<String>, fallback: &str) -> String {
 }
 
 /// The table rows of the screens: each with its approved, else recommended, else first variant.
-fn screen_rows(m: &Value, version: &str) -> Result<Vec<String>, DfwError> {
+fn screen_rows(m: &Value) -> Result<Vec<String>, DfwError> {
     let mut screens = Vec::new();
     for s in items(m.get(key::SCREENS), "m.screens")? {
         let variants = s
@@ -103,8 +109,8 @@ fn screen_rows(m: &Value, version: &str) -> Result<Vec<String>, DfwError> {
             .and_then(Value::as_array)
             .ok_or_else(|| {
                 DfwError::new(format!(
-                    "{}: screen \"{}\" has no \"variants\" list. The snapshot is frozen: run \"dfw verify-snapshot {version}\", and if it was edited restore it from version control.",
-                    rel::join(&rel::approved(version), file::MANIFEST),
+                    "{}: screen \"{}\" has no \"variants\" list. The design was approved like that: run \"dfw reopen --reason <why>\" and repair the file.",
+                    rel::MANIFEST,
                     js::to_string(s.get(key::ID))
                 ))
             })?;
@@ -123,7 +129,7 @@ fn screen_rows(m: &Value, version: &str) -> Result<Vec<String>, DfwError> {
             js::to_string(s.get(key::ID)),
             text_or(s.get(key::TITLE), ""),
             js::to_string(chosen.and_then(|c| c.get(key::ID))),
-            rel::approved(version),
+            rel::DESIGN,
             js::to_string(chosen.and_then(|c| c.get(key::FILE))),
             text_or(s.get(key::ROUTE), "TBD"),
         ));
@@ -131,78 +137,188 @@ fn screen_rows(m: &Value, version: &str) -> Result<Vec<String>, DfwError> {
     Ok(screens)
 }
 
-/// The stack in one line, and whether G3 approved it.
-fn stack_line(stack: &Value, state: &Value) -> Result<String, DfwError> {
+/// The recorded stack in one line, with the skill's guide for it when there is one.
+fn stack_line(stack: &Value) -> String {
     if js::truthy_value(Some(stack)).is_none() {
-        return Ok("NOT SET - gate G3 required".to_string());
+        return "not recorded (\"dfw stack set\" records it)".to_string();
     }
-    let or = |text: String, fallback: &str| {
-        if text.is_empty() {
-            fallback.to_string()
-        } else {
-            text
-        }
+    let framework = framework_name(stack).unwrap_or("TBD");
+    let guide = guide(framework).map_or(String::new(), |g| {
+        format!("; guide: `{g}` in the dfw skill")
+    });
+    format!(
+        "{framework}; styling: {}; UI libraries: {}{guide}",
+        names(stack.get(stack_key::STYLING), "TBD"),
+        names(stack.get(stack_key::UI_LIBRARIES), "none"),
+    )
+}
+
+/// How the stack line of the template starts.
+const STACK_LINE: &str = "- Stack: ";
+
+/// What a handoff of dfw 0.6 says for a project without a stack.
+const NO_STACK_0_6: &str = "NOT SET";
+
+/// The stack line of the handoff `text`: where its value stands, and the value it should have when
+/// that is another one. A line someone wrote by hand stays while no stack is recorded.
+fn stack_change(text: &str, stack: &Value) -> Option<(Range<usize>, String)> {
+    let start = text
+        .match_indices(STACK_LINE)
+        .map(|(at, _)| at)
+        .find(|at| *at == 0 || text[..*at].ends_with('\n'))?
+        + STACK_LINE.len();
+    let end = text[start..]
+        .find(['\r', '\n'])
+        .map_or(text.len(), |n| start + n);
+    let (old, new) = (&text[start..end], stack_line(stack));
+    let recorded = js::truthy_value(Some(stack)).is_some();
+    ((recorded || old.starts_with(NO_STACK_0_6)) && old != new).then_some((start..end, new))
+}
+
+/// Where the handoff of an approved design stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Handoff {
+    Missing,
+    /// Written; its stack line is not the recorded stack.
+    StackChanged,
+    Current,
+}
+
+/// Where the handoff of the approval `appr` stands with the recorded `stack`.
+pub fn handoff_state(root: &Path, appr: &Value, stack: &Value) -> Result<Handoff, DfwError> {
+    let p = project_paths(root);
+    let version = js::to_string(appr.get(field::VERSION));
+    let file = p.handoff.join(format!("{version}.md"));
+    if snapshot_dir(&p, &version).is_err() || !file.exists() {
+        return Ok(Handoff::Missing);
+    }
+    let text = fs::read_to_string(&file)?;
+    Ok(match stack_change(&text, stack) {
+        Some(_) => Handoff::StackChanged,
+        None => Handoff::Current,
+    })
+}
+
+/// A handoff that is there: people fill in its sections, so only its stack line is ever written
+/// again.
+fn renew_stack(root: &Path, file: &Path, stack: &Value) -> Result<String, DfwError> {
+    let rel = relative(root, file);
+    let mut text = fs::read_to_string(file)?;
+    let Some((place, new)) = stack_change(&text, stack) else {
+        return Err(DfwError::new(format!(
+            "{rel} already exists; dfw writes only its stack line again, and that needs no change. Edit the file for anything else."
+        )));
     };
-    let approved =
-        js::truthy_value(state.get(field::GATES).and_then(|g| g.get(gate::G3))).is_some();
+    let old = text[place.clone()].to_string();
+    text.replace_range(place, &new);
+    write_atomic_inside(root, file, text)?;
     Ok(format!(
-        "{}; styling: {}; UI libraries: {} ({})",
-        text_or(
-            stack
-                .get(stack_key::FRAMEWORK)
-                .and_then(|f| f.get(stack_key::NAME)),
-            "TBD"
-        ),
-        or(
-            names(stack.get(stack_key::STYLING), "stack.styling")?,
-            "TBD"
-        ),
-        or(
-            names(stack.get(stack_key::UI_LIBRARIES), "stack.uiLibraries")?,
-            "none"
-        ),
-        if approved {
-            "approved"
-        } else {
-            "NOT YET APPROVED"
-        }
+        "Updated the stack line of {rel}; the rest is as it was.\nbefore: {old}\nnow:    {new}"
     ))
 }
 
-/// `cmdHandoff(root)`: write the `design/handoff/<version>.md` skeleton of the approved design
-/// and return the line to print.
-pub fn write_handoff(root: &Path) -> Result<String, DfwError> {
+/// Refuse a design that is not the approved one any more.
+fn refuse_changed(root: &Path, state: &Value, version: &str) -> Result<(), DfwError> {
+    let found = approved_differences(root, state)?.unwrap_or_default();
+    if found.is_empty() {
+        return Ok(());
+    }
+    let lines: Vec<String> = found.iter().map(ToString::to_string).collect();
+    Err(DfwError::new(format!(
+        "Design {version} is not as it was approved, so no handoff can be made of it:\n{}\nRestore the approved files from git, or, if the user wants the change, run \"dfw reopen --reason <why>\".",
+        lines.join("\n")
+    )))
+}
+
+/// The folder, laid out like a project, that has the design approved as `appr`; `current` when that
+/// is the design folder's own version.
+fn tree_of(
+    root: &Path,
+    state: &Value,
+    history: &History,
+    appr: &Value,
+    current: bool,
+) -> Result<PathBuf, DfwError> {
+    if current {
+        // The document names this version and lists the files of `design/`: they must be the same.
+        refuse_changed(root, state, &js::to_string(appr.get(field::VERSION)))?;
+        catch_up(root, state)?;
+        return Ok(root.to_path_buf());
+    }
+    // Nothing is written, so this fails like any command that could not do its job.
+    let failed = |err: DfwError| DfwError::new(err.message());
+    let (source, lock) = history.read_back(appr).map_err(failed)?;
+    let links = history.links(&source)?;
+    if !links.is_empty() {
+        return Err(DfwError::new(format!(
+            "Design {} had links, and the approval does not cover what they lead to, so no handoff can be made of it:\n{}",
+            lock.version,
+            listed(&links)
+        )));
+    }
+    match approved_tree(root, history, &source, &lock)? {
+        ApprovedTree::At(folder) => Ok(folder),
+        ApprovedTree::Filtered(message) => Err(DfwError::new(message)),
+    }
+}
+
+/// How many custom properties the token file has.
+fn custom_properties(css: &Path) -> Result<usize, DfwError> {
+    if !css.exists() {
+        return Ok(0);
+    }
+    // `--[\w-]+(?=:)`: the colon cannot start another match, so counting it in is the same.
+    let property =
+        Regex::new(r"--[A-Za-z0-9_-]+:").map_err(|err| DfwError::internal(err.to_string()))?;
+    Ok(property.find_iter(&fs::read_to_string(css)?).count())
+}
+
+/// What to add while the design folder is a draft: which version the handoff is of.
+fn draft_note(state: &Value, draft: bool, version: &str) -> String {
+    if !draft {
+        return String::new();
+    }
+    let next = js::to_string(get_path(state, "design.version"));
+    format!("\nv{next} is a draft: this handoff is of {version}, and the paths in it are relative to the folder \"dfw verify-snapshot {version}\" prints.")
+}
+
+/// `cmdHandoff(root)`: write the `design/handoff/<version>.md` skeleton of the approved version
+/// `named` (the last one without a name) and return the lines to print. One that is there gets its
+/// stack line renewed.
+pub fn write_handoff(root: &Path, named: Option<&str>) -> Result<String, DfwError> {
     let p = project_paths(root);
     let state = require_state(root)?;
-    let Some(appr) = current_approval(&state)? else {
+    let approved = approved_versions(&state).and_then(Value::as_array);
+    if approved.is_none_or(Vec::is_empty) {
         return Err(DfwError::new(
             "Handoff is generated from an approved design (G2).",
         ));
-    };
+    }
+    let history = History::open(root, &state);
+    let appr = history.approval(named)?;
+    let current = current_approval(&state)?;
     let version = js::to_string(appr.get(field::VERSION));
     // The state is the user's file: its version names folders and files only in the form
     // freeze writes (`v<number>`), never `../x`.
-    let dir = snapshot_dir(&p, &version).map_err(|_| {
+    snapshot_dir(&p, &version).map_err(|_| {
         DfwError::new(format!(
-            "{}: the last design.approved entry has version \"{version}\", not a snapshot name (v1, v2, ...). Restore the file from version control, or set that version to the folder under {}/, and run the command again.",
+            "{}: a design.approved entry has version \"{version}\", not a snapshot name (v1, v2, ...). Restore the file from version control, or set that version to the folder under {}/, and run the command again.",
             rel::STATE,
             rel::APPROVED
         ))
     })?;
-    let m = read_json(&dir.join(file::MANIFEST), Some(json!({})))?;
+    let tree = tree_of(
+        root,
+        &state,
+        &history,
+        &appr,
+        current.as_ref() == Some(&appr),
+    )?;
+    let of_version = project_paths(&tree);
+    let m = read_json(&of_version.manifest, Some(json!({})))?;
     let stack = read_json(&p.stack, Some(Value::Null))?;
-    let tokens_css = dir.join(file::TOKENS).join(file::TOKENS_CSS);
-    let tokens = if tokens_css.exists() {
-        // `--[\w-]+(?=:)`: the colon cannot start another match, so counting it in is the same.
-        let property =
-            Regex::new(r"--[A-Za-z0-9_-]+:").map_err(|err| DfwError::internal(err.to_string()))?;
-        property
-            .find_iter(&fs::read_to_string(&tokens_css)?)
-            .count()
-    } else {
-        0
-    };
-    let comps: Vec<String> = list_files(&dir.join(file::COMPONENTS), &[])?
+    let tokens = custom_properties(&of_version.design.join(in_design::TOKENS_CSS))?;
+    let comps: Vec<String> = list_files(&tree.join(rel::COMPONENTS), &[])?
         .into_iter()
         .filter(|f| f.ends_with(".html"))
         .collect();
@@ -216,12 +332,12 @@ pub fn write_handoff(root: &Path) -> Result<String, DfwError> {
     let file = p.handoff.join(format!("{version}.md"));
     let rel = relative(root, &file);
     if file.exists() {
-        return Err(DfwError::new(format!("{rel} already exists.")));
+        return renew_stack(root, &file, &stack);
     }
     let tpl = crate::assets::template_text("handoff.md")?;
 
-    let screens = screen_rows(&m, &version)?;
-    let stack_text = stack_line(&stack, &state)?;
+    let screens = screen_rows(&m)?;
+    let stack_text = stack_line(&stack);
     let config;
     let breakpoints = match js::truthy_value(m.get(key::BREAKPOINTS)) {
         Some(own) => Some(own),
@@ -242,12 +358,12 @@ pub fn write_handoff(root: &Path) -> Result<String, DfwError> {
         .collect();
     let components = comps
         .iter()
-        .map(|c| format!("- `{}/{}/{c}`", rel::approved(&version), file::COMPONENTS))
+        .map(|c| format!("- `{}/{c}`", rel::COMPONENTS))
         .collect();
     let tokens_text = if tokens > 0 {
         format!(
             "{tokens} CSS custom properties in `{}/{}` (source: `{}`, W3C DTCG).",
-            rel::approved(&version),
+            rel::DESIGN,
             in_design::TOKENS_CSS,
             in_design::TOKENS_JSON
         )
@@ -274,7 +390,10 @@ pub fn write_handoff(root: &Path) -> Result<String, DfwError> {
     let mut body = tpl;
     for (mark, value) in [
         ("{{version}}", version.clone()),
-        ("{{hash}}", js::to_string(appr.get(field::HASH))),
+        (
+            "{{hash}}",
+            short_hash(&js::to_string(appr.get(field::HASH))).to_string(),
+        ),
         ("{{product}}", text_or(product, "")),
         ("{{approvedAt}}", js::to_string(appr.get(field::AT))),
         ("{{stack}}", stack_text),
@@ -287,7 +406,8 @@ pub fn write_handoff(root: &Path) -> Result<String, DfwError> {
         body = js_replace_all(&body, mark, &value);
     }
     write_atomic_inside(root, &file, body)?;
-    Ok(format!("Wrote {rel}. Fill in the sections marked TODO with the user's requirements before implementing."))
+    let draft = draft_note(&state, current.is_none(), &version);
+    Ok(format!("Wrote {rel}. Fill in the sections marked TODO with the user's requirements before implementing.{draft}"))
 }
 
 #[cfg(test)]
@@ -306,6 +426,20 @@ mod tests {
         assert_eq!(js_replace_all(MARK, MARK, price), price);
     }
 
+    /// The guide a handoff names is a file of the workflow skill.
+    #[test]
+    fn a_named_guide_is_in_the_skill() {
+        for framework in ["React", "Vue", "Angular", "Svelte", "Plain HTML"] {
+            let line = stack_line(&json!({ "framework": { "name": framework } }));
+            let file = guide(framework).unwrap();
+            assert!(
+                line.ends_with(&format!("; guide: `{file}` in the dfw skill")),
+                "{line}"
+            );
+            assert!(crate::assets::exists(crate::assets::Folder::Workflow, file));
+        }
+    }
+
     /// A version in the state that is not `v<number>` never names a folder or the handoff file
     /// (review RV-1: `../../x` wrote the handoff outside `design/handoff`).
     #[test]
@@ -316,7 +450,7 @@ mod tests {
             &json!({ "design": { "status": "approved", "approved": [{ "version": "../../x", "hash": "h" }] } }),
         )
         .unwrap();
-        let err = write_handoff(&root).unwrap_err();
+        let err = write_handoff(&root, None).unwrap_err();
         assert!(
             err.message().contains("not a snapshot name"),
             "{}",

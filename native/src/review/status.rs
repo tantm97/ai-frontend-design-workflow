@@ -68,6 +68,12 @@ pub fn of(comment: &serde_json::Value) -> Option<Status> {
         .and_then(Status::parse)
 }
 
+/// Whether the user is done with a comment. One whose status is not one of the statuses (or that is
+/// not an object) is not known to be closed (`errors.md` E7).
+pub fn is_closed(comment: &serde_json::Value) -> bool {
+    matches!(of(comment), Some(Status::Resolved | Status::Dismissed))
+}
+
 /// The names of `statuses`, joined by ", " (for messages).
 pub fn names(statuses: &[Status]) -> String {
     statuses

@@ -10,7 +10,20 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
-import { run as runBinary, runWith, assertSame, skipReason, nativeBinary, expected, suite, NOW, MINIMAL_STATE, REPO } from './harness.mjs';
+import {
+  run as runBinary,
+  runWith,
+  git,
+  copyDesign,
+  assertSame,
+  skipReason,
+  nativeBinary,
+  expected,
+  suite,
+  NOW,
+  MINIMAL_STATE,
+  STATE_0_6,
+} from './harness.mjs';
 
 const test = suite('hot');
 
@@ -72,9 +85,9 @@ const helper = (args) => {
 const GATE = { approvedAt: NOW, note: 'ok' };
 const APPROVED_DESIGN = { version: 1, status: 'approved', locked: true, approved: [{ version: 'v1', hash: 'abc', at: NOW }] };
 const FROZEN = st({
-  phase: 'stack',
+  phase: 'done',
   design: APPROVED_DESIGN,
-  gates: { G1: GATE, DS: GATE, G2: { ...GATE, version: 'v1', hash: 'abc' }, G3: null, G4: null },
+  gates: { G1: GATE, DS: GATE, G2: { ...GATE, version: 'v1', hash: 'abc' }, G4: null },
 });
 const STACK = { framework: { name: 'Vue' }, status: 'proposed', proposedAt: NOW };
 
@@ -128,11 +141,12 @@ describe('hot: workflow commands', { skip: skipReason() }, () => {
     assert.equal(first.code, 0);
     assert.deepEqual(JSON.parse(first.files['.dfw/state.json']), MINIMAL_STATE);
     assert.deepEqual(Object.keys(first.files), ['.dfw/.gitignore', '.dfw/config.json', '.dfw/decisions.jsonl', '.dfw/state.json']);
-    assert.match(first.stdout, /^Initialized dfw \(new-product\) in <root>\nCreated: PRODUCT\.md, DESIGN\.md\n/);
+    assert.match(first.stdout, /^Initialized dfw \(design\) in <root>\nCreated: PRODUCT\.md, DESIGN\.md\n/);
     for (const args of [
       [],
       ['--mode', 'quick'],
       ['--mode', 'design-only', '--product', 'Tên "sản phẩm"'],
+      ['--mode', 'new-product'],
       ['--mode', 'review'],
       ['--product'],
       ['--mode=existing', '--product='],
@@ -149,7 +163,8 @@ describe('hot: workflow commands', { skip: skipReason() }, () => {
     });
     assert.match(kept.stdout, /\nCreated: DESIGN\.md\n/);
     assert.ok(!('.dfw/config.json' in kept.files) && !('.dfw/decisions.jsonl' in kept.files));
-    for (const args of [['--mode', 'implement'], ['--mode', 'nope'], ['--mode']]) assert.equal(same(['init', ...args], fresh).code, 1);
+    for (const args of [['--mode', 'implement'], ['--mode', 'implement-approved'], ['--mode', 'nope'], ['--mode']])
+      assert.equal(same(['init', ...args], fresh).code, 1);
     const again = same(['init']);
     assert.equal(again.code, 1);
     assert.match(again.stderr, /^dfw is already initialized here \(<root>.*state\.json\)\. Use "dfw status"\.\n$/);
@@ -202,9 +217,6 @@ describe('hot: workflow commands', { skip: skipReason() }, () => {
         waived: { G1: 'waived by mode quick-change', DS: 'waived by mode quick-change' },
       }),
       conceptsApproved: { ...FROZEN, phase: 'concepts' },
-      stack: FROZEN,
-      stackApproved: { ...FROZEN, gates: { ...FROZEN.gates, G3: GATE } },
-      implement: { ...FROZEN, phase: 'implement', gates: { ...FROZEN.gates, G3: GATE } },
       verify: { ...FROZEN, phase: 'verify' },
       audit: st({ mode: 'review-only', phase: 'audit' }),
       done: { ...FROZEN, phase: 'done', product: '' },
@@ -233,10 +245,8 @@ describe('hot: workflow commands', { skip: skipReason() }, () => {
     );
     same(['status', '--json'], { state: concepts, setup: withSession(MIXED) });
     for (const stack of [STACK, { status: 'proposed' }, { framework: {} }, '"text"', 0]) {
-      for (const state of [FROZEN, { ...FROZEN, gates: { ...FROZEN.gates, G3: GATE } }]) {
-        for (const args of [['status'], ['status', '--json']])
-          same(args, { state, setup: (root) => write(root, '.dfw/stack.json', stack) });
-      }
+      for (const args of [['status'], ['status', '--json']])
+        same(args, { state: FROZEN, setup: (root) => write(root, '.dfw/stack.json', stack) });
     }
     // A recorded Studio counts only while its process lives (this test process does; pid 0 never).
     const live = { pid: process.pid, port: 4600, url: 'http://127.0.0.1:4600/' };
@@ -262,12 +272,23 @@ describe('hot: workflow commands', { skip: skipReason() }, () => {
   });
 
   test('mode: aliases, errors, the waived gates follow the mode', () => {
-    for (const mode of ['new', 'existing', 'design', 'refine', 'refinement', 'quick', 'review', 'quick-change', 'new-product']) {
+    for (const mode of [
+      'new',
+      'existing',
+      'design',
+      'refine',
+      'refinement',
+      'quick',
+      'review',
+      'quick-change',
+      'new-product',
+      'design-only',
+    ]) {
       const r = same(['mode', mode, '--reason', 'The user said so']);
       assert.equal(r.code, 0, mode);
       assert.match(r.files['.dfw/state.json'], /"event": "mode"/);
       const { topic, to, decision, by } = JSON.parse(r.files['.dfw/decisions.jsonl']);
-      assert.deepEqual([topic, decision, by], ['mode', `Mode changed from new-product to ${to} - The user said so`, 'cli']);
+      assert.deepEqual([topic, decision, by], ['mode', `Mode changed from design to ${to} - The user said so`, 'cli']);
     }
     assert.equal(JSON.parse(same(['mode', 'quick', '--reason', 'x']).files['.dfw/state.json']).waived.DS, 'waived by mode quick-change');
     assert.deepEqual(
@@ -278,7 +299,6 @@ describe('hot: workflow commands', { skip: skipReason() }, () => {
       ).waived,
       {},
     );
-    assert.equal(same(['mode', 'implement', '--reason', 'x'], { state: FROZEN }).code, 0);
     for (const args of [
       ['mode', 'implement'],
       ['mode', 'nope'],
@@ -304,18 +324,13 @@ describe('hot: workflow commands', { skip: skipReason() }, () => {
       [st({ gates: g({ G1: GATE }) }), 'concepts'],
       [st({ gates: g({ G1: GATE, DS: GATE }) }), 'concepts'],
       [st({ mode: 'quick-change', waived: { G1: 'w', DS: 'w' } }), 'concepts'],
-      [st(), 'stack'],
-      [st(), 'implement'],
-      [FROZEN, 'implement'],
-      [{ ...FROZEN, gates: { ...FROZEN.gates, G3: GATE } }, 'implement'],
       [st(), 'verify'],
-      [{ ...FROZEN, phase: 'implement' }, 'verify'],
-      [{ ...FROZEN, mode: 'implement-approved' }, 'verify'],
+      [FROZEN, 'verify'],
+      [{ ...FROZEN, phase: 'concepts' }, 'verify'],
       [st(), 'done'],
       [{ ...FROZEN, phase: 'verify', gates: { ...FROZEN.gates, G4: GATE } }, 'done'],
-      [st({ mode: 'design-only' }), 'done'],
-      [st({ mode: 'design-only' }), 'implement'],
-      [{ ...FROZEN, mode: 'design-only' }, 'done'],
+      [{ ...FROZEN, phase: 'concepts' }, 'done'],
+      [{ ...FROZEN, phase: 'concepts', mode: 'quick-change' }, 'done'],
       [st({ mode: 'review-only', phase: 'audit' }), 'verify'],
       [st({ mode: 'review-only', phase: 'audit' }), 'done'],
       [st(), 'audit'],
@@ -344,13 +359,11 @@ describe('hot: workflow commands', { skip: skipReason() }, () => {
     assert.equal(sameButStderr(['phase', 'system'], { state: st({ mode: 'custom' }) }).code, 1);
   });
 
-  test('approve: G1, G3, G4, unknown gate, missing note, no workflow', () => {
-    const verify = { ...FROZEN, phase: 'verify', gates: { ...FROZEN.gates, G3: GATE } };
-    const stack = (root) => write(root, '.dfw/stack.json', STACK);
+  test('approve: G1, G4, unknown gate, missing note, no workflow', () => {
+    const verify = { ...FROZEN, phase: 'verify' };
     const ok = [
       [['approve', 'G1', '--note', 'Direction A'], {}],
       [['approve', 'g1', '--note=Direction "B"'], { state: st({ phase: 'direction' }) }],
-      [['approve', 'G3', '--note', 'Vue 3 + plain CSS'], { state: FROZEN, setup: stack }],
       [['approve', 'G4', '--note', 'Matches the design'], { state: verify }],
     ];
     for (const [args, opts] of ok) {
@@ -359,27 +372,27 @@ describe('hot: workflow commands', { skip: skipReason() }, () => {
       assert.match(r.files['.dfw/decisions.jsonl'], /"level":1,"topic":"gate:G\d"/);
       assert.match(r.files['.dfw/state.json'], /"event": "approve"/);
     }
-    assert.match(same(...ok[2]).files['.dfw/stack.json'], /"status": "approved",\n {2}"proposedAt": ".*",\n {2}"approvedAt": /);
     const bad = [
       [['approve', 'G1'], {}],
       [['approve', 'G1', '--note', ''], {}],
       [['approve', 'XX', '--note', 'x'], {}],
       [['approve', '--note', 'x'], {}],
-      [['approve', 'G3', '--note', 'x'], { state: FROZEN }],
       [['approve', 'G4', '--note', 'x'], { state: FROZEN }],
+      // Forced to verify with a draft: there is no approved design to compare the app with.
+      [['approve', 'G4', '--note', 'x'], { state: st({ phase: 'verify' }) }],
+      // Forced to verify with a draft: there is no approved design to compare the app with.
+      [['approve', 'G4', '--note', 'x'], { state: st({ phase: 'verify' }) }],
       [['approve', 'G1', '--note', 'x'], { state: null }],
       [['approve'], { state: null }],
-      // 0.5.2: a flag that takes a value needs one; G3 refuses a stack.json that is not an object.
+      // 0.5.2: a flag that takes a value needs one.
       [['approve', 'G1', '--note'], {}],
-      [['approve', 'G3', '--note', 'x'], { state: FROZEN, setup: (root) => write(root, '.dfw/stack.json', 'null') }],
-      [['approve', 'G3', '--note', 'x'], { state: FROZEN, setup: (root) => write(root, '.dfw/stack.json', [1, 2]) }],
     ];
     for (const [args, opts] of bad) {
       const r = same(args, opts);
       assert.equal(r.code, 1, args.join(' '));
       assert.deepEqual(r.files, {}, args.join(' '));
     }
-    assert.equal(same(['approve', 'XX', '--note', 'x']).stderr, 'Unknown gate "XX". Gates: G1, DS, G2, G3, G4\n');
+    assert.equal(same(['approve', 'XX', '--note', 'x']).stderr, 'Unknown gate "XX". Gates: G1, DS, G2, G4\n');
     assert.match(same(['approve', 'G1']).stderr, /^Approvals record what the user approved/);
   });
 
@@ -398,13 +411,67 @@ describe('hot: workflow commands', { skip: skipReason() }, () => {
     assert.ok(!('.dfw/state.json' in r.files));
   });
 
+  test('approve G2: refused before its checks when no commit could hold the design', () => {
+    const state = st({ phase: 'concepts', gates: { ...MINIMAL_STATE.gates, G1: GATE, DS: GATE } });
+    const LOGO = 'design/assets/logo.png';
+    const g2 = (setup, over = {}) => same(['approve', 'G2', '--note', 'v1'], { state, setup, git: true, ...over });
+    /** What is ignored after the commit is no longer in the index of a new repository. */
+    const ignoring = (rule) => (root) => {
+      write(root, LOGO, 'x');
+      write(root, '.gitignore', `${rule}\n`);
+    };
+    for (const [r, says] of [
+      [g2(undefined, { git: false }), /git init/],
+      [g2(undefined, { git: false, env: { PATH: '' } }), /git was not found on PATH/],
+      [g2(ignoring('*.png')), /^ {2}design\/assets\/logo\.png\n"git check-ignore -v <file>"/m],
+      [g2(ignoring('*.lock.json')), /^ {2}design\/approval\.lock\.json\n"git check-ignore -v <file>"/m],
+      [g2((root) => ['PRODUCT.md', 'design/docs/PRODUCT.md'].forEach((f) => write(root, f, '# P\n'))), /Rename design\/docs\/PRODUCT\.md/],
+    ]) {
+      assert.equal(r.code, 1);
+      assert.match(r.stderr, says);
+      assert.deepEqual(r.files, {});
+    }
+    if (process.platform !== 'win32') {
+      const odd = runWith(nativeBinary(), [], ['approve', 'G2', '--note', 'v1'], {
+        state,
+        git: true,
+        setup: (root) => write(root, 'design/a\nb.html', 'x'),
+      });
+      assert.match(odd.stderr, /"design\/a\\nb\.html" holds a control character/);
+    }
+    // In git's own words, which differ per version: asserted, not recorded.
+    const foreign = runWith(nativeBinary(), [], ['approve', 'G2', '--note', 'v1'], {
+      state,
+      git: true,
+      env: { GIT_TEST_ASSUME_DIFFERENT_OWNER: '1' },
+    });
+    assert.equal(foreign.code, 1);
+    assert.match(foreign.stderr, /safe\.directory/);
+    assert.doesNotMatch(foreign.stderr, /git init/);
+    assert.deepEqual(foreign.files, {});
+  });
+
+  test('approve G2: a repository without a commit, a project in a subfolder, the variables of a git hook', () => {
+    const state = st({ phase: 'concepts', gates: { ...MINIMAL_STATE.gates, G1: GATE, DS: GATE } });
+    const args = ['approve', 'G2', '--note', 'ok', '--accept-findings', '--accept-unverified'];
+    for (const opts of [
+      { setup: (root) => git(root, 'init', '-q') },
+      { setup: (root) => git(path.dirname(root), 'init', '-q') },
+      { git: true, env: { GIT_DIR: '/nowhere', GIT_INDEX_FILE: '/nowhere/index' } },
+    ]) {
+      const r = runWith(nativeBinary(), [], args, { state, ...opts });
+      assert.equal(r.code, 0, r.stderr);
+      assert.match(r.stdout, /^Design frozen as v1/);
+    }
+  });
+
   // RV-3 (0.6.1): a configured check that did not run (axe is never downloaded in the temporary
   // home) blocks the freeze unless the user accepts it; the freeze then says so
   // and records the acceptance. Asserted, not recorded: which tools run differs per machine.
   test('approve G2: a check that did not run blocks the freeze unless the user accepts it', () => {
     const concepts = st({ phase: 'concepts', gates: { ...MINIMAL_STATE.gates, G1: GATE, DS: GATE } });
     const g2 = (...flags) =>
-      runWith(nativeBinary(), [], ['approve', 'G2', '--note', 'ok', '--accept-findings', ...flags], { state: concepts });
+      runWith(nativeBinary(), [], ['approve', 'G2', '--note', 'ok', '--accept-findings', ...flags], { state: concepts, git: true });
     const blocked = g2();
     assert.equal(blocked.code, 1);
     assert.match(blocked.stderr, /^G2 blocked: \d+ configured check\(s\) did not run \([^)]*axe[^)]*\), so the design is not verified\.\n/);
@@ -432,12 +499,13 @@ describe('hot: workflow commands', { skip: skipReason() }, () => {
   });
 
   // RV-4 (0.6.1): nothing is recorded as accepted or approved before the step that can fail.
-  test('approve G2 and G3: a refusal after the checks records nothing', () => {
+  test('approve G2 and G4: a refusal after the checks records nothing', () => {
     const concepts = st({ phase: 'concepts', gates: { ...MINIMAL_STATE.gates, G1: GATE, DS: GATE } });
     const openComment = withSession([comment('fb_001')]);
     const g2 = runWith(nativeBinary(), [], ['approve', 'G2', '--note', 'ok', '--accept-findings', '--accept-unverified'], {
       state: concepts,
       setup: openComment,
+      git: true,
     });
     assert.equal(g2.code, 1);
     assert.match(g2.stderr, /^G2 blocked: 1 review comment\(s\) are not resolved/);
@@ -447,7 +515,7 @@ describe('hot: workflow commands', { skip: skipReason() }, () => {
       nativeBinary(),
       [],
       ['approve', 'G2', '--note', 'ok', '--accept-findings', '--accept-unverified', '--accept-open-comments'],
-      { state: concepts, setup: openComment },
+      { state: concepts, setup: openComment, git: true },
     );
     assert.equal(accepted.code, 0, accepted.stderr);
     const log = accepted.files['.dfw/decisions.jsonl']
@@ -457,26 +525,90 @@ describe('hot: workflow commands', { skip: skipReason() }, () => {
     const open = log.find((d) => d.topic === 'gate:G2:accepted-open-comments');
     assert.deepEqual([open.flag, open.count, open.comments, open.note, open.by], ['--accept-open-comments', 1, ['fb_001'], 'ok', 'cli']);
     assert.ok(log.findIndex((d) => d.topic === 'gate:G2') < log.indexOf(open));
-    // A state without gates fails while the gate is recorded: the stack stays proposed.
+    // A state without gates fails while the gate is recorded.
     const { gates: _gates, ...noGates } = FROZEN;
-    const g3 = runWith(nativeBinary(), [], ['approve', 'G3', '--note', 'Vue'], {
-      state: noGates,
-      setup: (root) => write(root, '.dfw/stack.json', STACK),
-    });
-    assert.equal(g3.code, 1);
-    assert.deepEqual(g3.files, {});
+    const g4 = runWith(nativeBinary(), [], ['approve', 'G4', '--note', 'ok'], { state: { ...noGates, phase: 'verify' } });
+    assert.equal(g4.code, 1);
+    assert.deepEqual(g4.files, {});
+  });
+
+  /** A project of 0.6 with an approved design, in a phase and mode this version does not have. */
+  const old = (over = {}) => ({ ...STATE_0_6, design: APPROVED_DESIGN, gates: { ...FROZEN.gates, G3: GATE }, phase: 'implement', ...over });
+
+  test('a state of 0.6 is converted when it is read, and written by the next saving command', () => {
+    const cases = [
+      [old(), 'mode=design phase=verify'],
+      [old({ phase: 'stack', mode: 'design-only' }), 'mode=design phase=done'],
+      [old({ schema: 2, mode: 'implement-approved' }), 'mode=design phase=verify'],
+      [old({ mode: 'review-only', phase: 'stack' }), 'mode=review-only phase=audit'],
+      [{ ...STATE_0_6, phase: 'stack', gates: { ...STATE_0_6.gates, G1: GATE } }, 'mode=design phase=system'],
+      [{ ...STATE_0_6, schema: undefined, phase: 'stack' }, 'mode=design phase=discovery'],
+    ];
+    for (const [state, shows] of cases) {
+      const status = same(['status'], { state });
+      assert.equal(status.code, 0);
+      assert.ok(status.stdout.includes(shows), status.stdout);
+      assert.deepEqual(status.files, {}, 'reading does not write');
+      const saved = JSON.parse(same(['pause'], { state }).files['.dfw/state.json']);
+      assert.equal(saved.schema, 2);
+      assert.ok(!('G3' in saved.gates));
+      assert.deepEqual(
+        saved.history.map((e) => e.event),
+        ['init', 'upgrade', 'pause'],
+      );
+      assert.deepEqual(saved.history[1].from, { mode: state.mode, phase: state.phase });
+    }
+  });
+
+  test('a state of a later version is refused by a command', () => {
+    const state = { ...FROZEN, schema: 3 };
+    const r = same(['status'], { state });
+    assert.equal(r.code, 1);
+    assert.match(r.stderr, /was written by a later dfw \(schema 3; this dfw reads up to 2\)/);
+    assert.deepEqual(same(['pause'], { state }).files, {});
+  });
+
+  test('the words 0.7.0 removed say what replaced them and write nothing', () => {
+    for (const args of [
+      ['phase', 'stack'],
+      ['phase', 'implement'],
+      ['phase', 'implement', '--force', '--reason', 'x'],
+      ['approve', 'G3', '--note', 'React'],
+      ['mode', 'implement-approved', '--reason', 'x'],
+      ['mode', 'implement', '--reason', 'x'],
+    ]) {
+      const r = same(args, { state: FROZEN });
+      assert.equal(r.code, 1, args.join(' '));
+      assert.match(r.stderr, /was removed in dfw 0\.7\.0: .*"dfw handoff".*"dfw phase verify".*"dfw stack set"/);
+      assert.deepEqual(r.files, {});
+    }
   });
 
   test('reopen, pause and resume', () => {
-    for (const phase of ['stack', 'implement', 'verify', 'done', 'concepts', 'audit']) {
-      const r = same(['reopen', '--reason', 'Client feedback'], { state: { ...FROZEN, phase, gates: { ...FROZEN.gates, G4: GATE } } });
+    /** Approved as v1 with the copy of 0.6, which holds the version without git. */
+    const frozen = (over) => ({
+      setup: (root) => {
+        write(root, '.dfw/state.json', st({ phase: 'concepts' }));
+        copyDesign(root, 'v1');
+        const s = JSON.parse(fs.readFileSync(path.join(root, '.dfw/state.json'), 'utf8'));
+        write(root, '.dfw/state.json', { ...s, ...over(s) });
+      },
+    });
+    for (const phase of ['verify', 'done', 'concepts', 'audit']) {
+      const r = same(
+        ['reopen', '--reason', 'Client feedback'],
+        frozen((s) => ({ phase, gates: { ...s.gates, G4: GATE } })),
+      );
       assert.equal(r.code, 0);
       const s = JSON.parse(r.files['.dfw/state.json']);
       assert.deepEqual([s.design.version, s.design.status, s.design.locked, s.gates.G2, s.gates.G4], [2, 'draft', false, null, null]);
       assert.equal(s.phase, ['concepts', 'audit'].includes(phase) ? phase : 'concepts');
     }
     same(['reopen', '--reason'], { state: FROZEN });
-    same(['reopen', '--reason', 'x'], { state: { ...FROZEN, design: { ...APPROVED_DESIGN, version: 2.5 } } });
+    same(
+      ['reopen', '--reason', 'x'],
+      frozen((s) => ({ design: { ...s.design, version: 2.5 } })),
+    );
     for (const [args, opts] of [
       [['reopen'], { state: FROZEN }],
       [['reopen', '--reason='], { state: FROZEN }],
@@ -639,53 +771,79 @@ describe('hot: workflow commands', { skip: skipReason() }, () => {
       assert.equal(sameButStderr(['lang', ...args], { env }).code, 1);
   });
 
-  test('verify-snapshot: intact, modified, missing, added, no snapshot', () => {
-    /** A project frozen as v1 by the binary (`__debug hot freeze`, the freeze of "dfw approve G2"). */
+  test('verify-snapshot: the design is as approved, changed, a draft, never approved', () => {
+    /** A project approved as v1 as 0.6 did it. */
     const frozen =
       (after = () => {}) =>
       (root) => {
         write(root, 'DESIGN.md', '# Design\n');
         write(root, '.dfw/state.json', st({ phase: 'concepts' }));
-        helper(['hot', 'freeze', root, 'v1']);
+        copyDesign(root, 'v1');
         after(root);
       };
-    const v1 = (root, rel) => path.join(root, 'design', 'approved', 'v1', rel);
-    const intact = same(['verify-snapshot'], { setup: frozen() });
-    assert.deepEqual([intact.code, intact.stdout], [0, 'Snapshot v1 intact.\n']);
-    same(['verify-snapshot', 'v1'], { setup: frozen() });
-    const tampered = same(['verify-snapshot'], {
-      setup: frozen((root) => {
-        fs.appendFileSync(v1(root, 'screens/items/a.html'), '<!-- edited -->');
-        fs.rmSync(v1(root, 'tokens/tokens.json'));
-        fs.rmSync(v1(root, 'docs/DESIGN.md'));
-        fs.writeFileSync(v1(root, 'zz-extra.txt'), 'x');
-        fs.mkdirSync(v1(root, 'new'), { recursive: true });
-        fs.writeFileSync(v1(root, 'new/a.css'), 'x');
-      }),
-    });
-    assert.equal(tampered.code, 2);
-    assert.equal(
-      tampered.stdout,
-      'Snapshot v1 was modified:\nmodified: screens/items/a.html\nmissing: tokens/tokens.json\nmissing: docs/DESIGN.md\nadded: new/a.css\nadded: zz-extra.txt\n',
+    const design = (root, rel) => path.join(root, 'design', rel);
+    const copy = 'design/approved/v1/approval.lock.json';
+    /** The lock where 0.7.0 keeps it, and no copy. */
+    const moved = (after) =>
+      frozen((root) => {
+        fs.renameSync(path.join(root, copy), design(root, 'approval.lock.json'));
+        fs.rmSync(design(root, 'approved'), { recursive: true });
+        after?.(root);
+      });
+    for (const setup of [frozen(), moved()]) {
+      const ok = same(['verify-snapshot'], { setup });
+      assert.deepEqual([ok.code, ok.stdout], [0, 'Design v1 matches its lock.\nIts files: <root>\n']);
+      same(['verify-snapshot', 'v1'], { setup });
+    }
+    const changes = (root) => {
+      fs.appendFileSync(design(root, 'screens/items/a.html'), '<!-- edited -->');
+      fs.rmSync(design(root, 'tokens/tokens.json'));
+      fs.rmSync(path.join(root, 'DESIGN.md'));
+      write(root, 'design/new/a.css', 'x');
+      write(root, 'design/screens/.DS_Store', 'x');
+      write(root, 'design/handoff/v1.md', 'x');
+    };
+    for (const setup of [frozen(changes), moved(changes)]) {
+      const changed = same(['verify-snapshot'], { setup });
+      assert.equal(changed.code, 2);
+      assert.match(
+        changed.stdout,
+        /^Design v1 is not as it was approved:\nmodified: screens\/items\/a\.html\nmissing: tokens\/tokens\.json\nmissing: docs\/DESIGN\.md\nadded: new\/a\.css\nRestore /,
+      );
+    }
+    const check = same(['check', '--json'], { setup: moved(changes) });
+    assert.equal(check.code, 2);
+    const about = JSON.parse(check.stdout).results.filter((r) => r.tool === 'dfw-approved-design');
+    assert.deepEqual(
+      about.flatMap((r) => r.findings.map((f) => f.file)),
+      ['design/screens/items/a.html', 'design/tokens/tokens.json', 'DESIGN.md', 'design/new/a.css'],
     );
-    // After a reopen the last approved version is still the one checked.
-    same(['verify-snapshot'], {
-      setup: frozen((root) =>
-        write(root, '.dfw/state.json', { ...FROZEN, design: { ...APPROVED_DESIGN, version: 2, status: 'draft', locked: false } }),
-      ),
+    // A lock that says nothing about the approved version.
+    for (const [setup, says] of [
+      [moved((root) => write(root, 'design/approval.lock.json', '<<<<<<< HEAD\n{')), /cannot be read/],
+      [moved((root) => fs.rmSync(design(root, 'approval.lock.json'))), /no lock/],
+      [moved((root) => write(root, 'design/approval.lock.json', { version: 'v2', hash: 'other', files: [] })), /another design/],
+    ]) {
+      const r = same(['verify-snapshot'], { setup });
+      assert.equal(r.code, 2);
+      assert.match(r.stdout, says);
+      assert.match(r.stdout, /dfw reopen/);
+    }
+    // After a reopen the approved version is read back, here from the copy of 0.6.
+    const draft = frozen((root) => {
+      const s = JSON.parse(fs.readFileSync(path.join(root, '.dfw/state.json'), 'utf8'));
+      write(root, '.dfw/state.json', { ...s, design: { ...s.design, version: 2, status: 'draft', locked: false } });
+      write(root, 'design/new/a.css', 'x');
     });
+    for (const args of [['verify-snapshot'], ['verify-snapshot', 'v1'], ['verify-snapshot', '1']])
+      assert.match(same(args, { setup: draft }).stdout, /^Design v1 is intact: /);
     for (const [args, opts] of [
       [['verify-snapshot'], {}],
       [['verify-snapshot', 'v9'], { setup: frozen() }],
-      [['verify-snapshot'], { state: FROZEN }],
       [['verify-snapshot'], { state: null }],
     ])
       assert.equal(same(args, opts).code, 1);
-    assert.equal(same(['verify-snapshot']).stderr, 'No approved snapshot.\n');
-    assert.equal(
-      sameButStderr(['verify-snapshot'], { setup: frozen((root) => fs.writeFileSync(v1(root, 'approval.lock.json'), '{ nope')) }).code,
-      1,
-    );
+    assert.equal(same(['verify-snapshot']).stderr, 'No approved design.\n');
   });
 });
 
@@ -1014,13 +1172,87 @@ describe('hot: hooks', { skip: skipReason() }, () => {
   const STATES = {
     discovery: st(),
     frozen: FROZEN,
-    implement: { ...FROZEN, phase: 'implement', gates: { ...FROZEN.gates, G3: GATE } },
     paused: st({ active: false }),
     reviewOnly: st({ mode: 'review-only', phase: 'audit' }),
   };
 
   /** Run one pre-tool-use payload for a host; returns the native result. */
   const pre = (host, payload, opts = {}) => same(['hook', 'pre-tool-use', ...host], hookOpts(payload, opts));
+
+  test('a state of a later version: what it protects stays refused, any other write passes with the reason', () => {
+    const later = { ...FROZEN, schema: 3 };
+    const locked = 'design/screens/home/a.html';
+    for (const [state, file, says] of [
+      [later, 'design/approved/v1/a.html', /is immutable/],
+      [later, '.dfw/state.json', /only dfw commands change it/],
+      [later, locked, /design v1 is approved and locked/i],
+      [later, 'src/app.ts', null],
+      [{ ...later, design: { ...later.design, status: 'draft', locked: false } }, locked, null],
+      [{ ...later, active: false }, locked, null],
+    ]) {
+      const tool = pre([], edit(file)[0], { state });
+      const command = { tool_name: 'Bash', tool_input: { command: `echo x > ${file}` } };
+      const shell = pre(
+        [],
+        json((root) => ({ cwd: root, ...command })),
+        { state },
+      );
+      for (const r of [tool, shell]) {
+        assert.equal(r.code, 0);
+        if (says) assert.match(r.stdout, says, file);
+        else assert.deepEqual([r.stdout, /was written by a later dfw/.test(r.stderr)], ['', true], file);
+      }
+    }
+  });
+
+  test('what the gate stands on is refused in every phase: the host settings and the git store', () => {
+    for (const phase of ['discovery', 'concepts', 'verify', 'done']) {
+      const state = st({ phase });
+      const shell = (command) =>
+        pre(
+          [],
+          json((root) => ({ cwd: root, tool_name: 'Bash', tool_input: { command } })),
+          { state },
+        );
+      for (const file of ['.claude/settings.json', '.claude/settings.local.json']) {
+        assert.match(pre([], edit(file)[0], { state }).stdout, /can switch off the hooks/, `${phase} ${file}`);
+      }
+      for (const command of ['rm -rf .git', 'mv .git /tmp/x', 'rm -rf .git/objects', 'echo x > .git/refs/heads/main']) {
+        assert.match(shell(command).stdout, /is git's own store/, `${phase} ${command}`);
+      }
+      assert.match(shell('echo {} > .claude/settings.json').stdout, /can switch off the hooks/, phase);
+      for (const file of ['.gitignore', '.claude/skills/x/SKILL.md', '.git/info/exclude']) {
+        assert.equal(pre([], edit(file)[0], { state }).stdout, '', `${phase} ${file}`);
+      }
+      for (const command of ['rm -f .git/index.lock', 'git commit -m x', 'echo dist >> .gitignore']) {
+        assert.equal(shell(command).stdout, '', `${phase} ${command}`);
+      }
+    }
+  });
+
+  test('the lock and the log of the approvals are refused in every phase, a draft included', () => {
+    for (const state of [st({ phase: 'concepts' }), FROZEN, { ...FROZEN, mode: 'review-only', phase: 'audit' }]) {
+      const shell = (command) =>
+        pre(
+          [],
+          json((root) => ({ cwd: root, tool_name: 'Bash', tool_input: { command } })),
+          { state },
+        );
+      for (const file of ['design/approval.lock.json', 'design/CHANGELOG.md', 'design/Changelog.md']) {
+        for (const r of [pre([], edit(file)[0], { state }), shell(`echo x >> ${file}`)]) {
+          assert.match(r.stdout, /only dfw writes it/, file);
+          assert.match(r.stdout, /dfw approve G2/, file);
+        }
+      }
+    }
+    // A project's own list adds to the default one.
+    const own = {
+      state: st({ phase: 'concepts' }),
+      setup: (root) => write(root, '.dfw/config.json', { gate: { immutable: ['legacy/**'] } }),
+    };
+    assert.match(pre([], edit('design/approval.lock.json')[0], own).stdout, /only dfw writes it/);
+    assert.equal(pre([], edit('design/design.json')[0], own).stdout, '');
+  });
 
   test('pre-tool-use: allowed and denied paths, in every workflow state, for both hosts', () => {
     const seen = { allow: 0, deny: 0 };
@@ -1041,12 +1273,9 @@ describe('hot: hooks', { skip: skipReason() }, () => {
         }
       }
     }
-    assert.ok(seen.allow > 100 && seen.deny > 100, JSON.stringify(seen));
-    assert.equal(pre([], edit('src/App.tsx')[0], { state: STATES.implement }).stdout, '');
-    assert.match(
-      pre([], edit('src/App.tsx')[0]).stdout,
-      /Missing: G2 \(approved, frozen design\), G3 \(approved technology stack\), phase \\"implement\\" \(current: \\"discovery\\"\)/,
-    );
+    assert.ok(seen.allow > 100 && seen.deny > 60, JSON.stringify(seen));
+    // App code is no file of the gate's, before any approval and after it.
+    for (const state of [STATES.discovery, FROZEN]) assert.equal(pre([], edit('src/App.tsx')[0], { state }).stdout, '');
     assert.match(pre([], edit('design/screens/items/a.html')[0], { state: FROZEN }).stdout, /design v1 is approved and locked/);
     assert.match(pre([], edit('design/approved/v1/a.html')[0]).stdout, /is immutable/);
     assert.match(pre([], edit('design/x.html')[0], { state: STATES.reviewOnly }).stdout, /review-only mode/);
@@ -1086,7 +1315,8 @@ describe('hot: hooks', { skip: skipReason() }, () => {
     assert.notEqual(
       pre(
         [],
-        json((root) => ({ cwd: path.join(root, 'design'), tool_name: 'Write', tool_input: { file_path: '../src/a.ts' } })),
+        json((root) => ({ cwd: path.join(root, 'src'), tool_name: 'Write', tool_input: { file_path: '../design/a.html' } })),
+        { state: FROZEN },
       ).stdout,
       '',
     );
@@ -1100,45 +1330,55 @@ describe('hot: hooks', { skip: skipReason() }, () => {
     ];
     const decision = (r) => (r.stdout ? (JSON.parse(r.stdout).hookSpecificOutput || JSON.parse(r.stdout)).permissionDecision : 'allow');
     const DENIED = [
-      'echo x > src/App.tsx',
+      'echo x > design/screens/a.html',
       'cat s.json | tee .dfw/state.json',
       'cp /tmp/state.json .dfw/',
       'chmod 000 .dfw/state.json',
       'rm -rf .dfw/reviews',
       'rm -rf ..',
-      'cd src && touch a.ts',
-      "sh -c 'printf x >> src/a.ts'",
-      'x=$(echo y > src/a.ts)',
-      'ln -s ../.dfw/state.json design/g.json && printf x > design/g.json',
-      'rm -rf src',
+      'cd design/screens && touch a.html',
+      "sh -c 'printf x >> design/screens/a.html'",
+      'x=$(echo y > design/screens/a.html)',
+      'ln -s ../.dfw/state.json src/g.json && printf x > src/g.json',
+      'rm -rf design',
     ];
     const ALLOWED = [
       'cat design/approved/v1/a.html',
       'npm test 2>&1 | head',
       'echo x > /dev/null',
-      'echo x > design/screens/a.html',
+      'echo x > src/App.tsx',
+      'rm -rf src',
       'mkdir -p design',
-      'git rm --cached src/a.ts',
+      'git rm --cached design/screens/a.html',
       'dfw tokens build',
-      'OUT=src/a.ts; echo x > "$OUT"',
-      "python3 -c \"open('src/a.ts','w')\"",
+      'OUT=design/screens/a.html; echo x > "$OUT"',
+      "python3 -c \"open('design/screens/a.html','w')\"",
     ];
     for (const host of HOSTS) {
-      for (const cmd of DENIED) for (const p of bash(cmd)) assert.equal(decision(pre(host, p)), 'deny', `${host} ${cmd}`);
-      for (const cmd of ALLOWED) for (const p of bash(cmd)) assert.equal(decision(pre(host, p)), 'allow', `${host} ${cmd}`);
+      for (const cmd of DENIED)
+        for (const p of bash(cmd)) assert.equal(decision(pre(host, p, { state: FROZEN })), 'deny', `${host} ${cmd}`);
+      for (const cmd of ALLOWED)
+        for (const p of bash(cmd)) assert.equal(decision(pre(host, p, { state: FROZEN })), 'allow', `${host} ${cmd}`);
     }
-    const [claude] = bash('echo x > src/App.tsx');
-    assert.match(pre([], claude).stdout, /^\{.*dfw gate: the shell command writes \\"src\/App.tsx\\" \(redirection\)\./);
-    assert.equal(decision(pre([], claude, { state: STATES.implement })), 'allow');
-    assert.equal(decision(pre([], claude, { state: STATES.paused })), 'allow');
+    const [claude] = bash('echo x > design/screens/a.html');
+    assert.match(
+      pre([], claude, { state: FROZEN }).stdout,
+      /^\{.*dfw gate: the shell command writes \\"design\/screens\/a.html\\" \(redirection\)\. Design v1 is approved/,
+    );
+    assert.equal(decision(pre([], claude)), 'allow');
+    assert.equal(decision(pre([], claude, { state: { ...FROZEN, active: false } })), 'allow');
     assert.equal(decision(pre([], claude, { state: null })), 'allow');
     assert.equal(decision(pre([], bash("sed -i '' 's/a/b/' design/screens/items/a.html")[0], { state: FROZEN })), 'deny');
-    assert.match(pre([], bash('cd /tmp/scratch; ls > files.txt')[0]).stdout, /Decided under the project root/);
+    assert.match(pre([], bash('cd /tmp/scratch; ls > DESIGN.md')[0], { state: FROZEN }).stdout, /Decided under the project root/);
     // Copilot's PowerShell tool is not read.
-    const ps = json((root) => ({ cwd: root, toolName: 'powershell', toolArgs: JSON.stringify({ command: 'Set-Content src/App.tsx x' }) }));
-    assert.equal(pre(['--host', 'copilot'], ps).stdout, '');
+    const ps = json((root) => ({
+      cwd: root,
+      toolName: 'powershell',
+      toolArgs: JSON.stringify({ command: 'Set-Content design/screens/a.html x' }),
+    }));
+    assert.equal(pre(['--host', 'copilot'], ps, { state: FROZEN }).stdout, '');
     // A payload the gate cannot read: allowed, one line on standard error.
-    for (const command of [undefined, 5, { a: 1 }, 'echo x\0 > src/a.ts', 'x'.repeat(1_048_577)]) {
+    for (const command of [undefined, 5, { a: 1 }, 'echo x\0 > design/a.html', 'x'.repeat(1_048_577)]) {
       const r = pre(
         [],
         json((root) => ({ cwd: root, tool_name: 'Bash', tool_input: command === undefined ? {} : { command } })),
@@ -1185,13 +1425,15 @@ describe('hot: hooks', { skip: skipReason() }, () => {
       ['dfw pause', 'ask', 'switches the gates and hooks off'],
       ['dfw reopen --reason x', 'ask', 'as a new version'],
       ['dfw mode quick-change --reason x', 'ask', 'the workflow mode to quick-change'],
-      ['dfw phase implement --force --reason x', 'ask', 'to phase implement past the checks'],
+      ['dfw phase verify --force --reason x', 'ask', 'to phase verify past the checks'],
+      ['dfw phase implement --force --reason x', 'deny', 'was removed in dfw 0.7.0'],
+      ['dfw approve G3 --note x', 'deny', 'was removed in dfw 0.7.0'],
       ['dfw decide --level 1 x', 'ask', 'a decision as yours'],
       ['dfw approve G1 --note a && dfw approve DS --note b', 'deny', 'Run one per call'],
       ['dfw approve G2 --note "$NOTE"', 'deny', 'written out'],
       ['CMD=approve; dfw $CMD G1 --note a', 'deny', 'written out'],
       ['cd "$DIR" && dfw approve G1 --note a', 'deny', "from the project's folder"],
-      ['dfw init --mode new-product && dfw approve G1 --note a', 'deny', 'run "dfw init" first'],
+      ['dfw init --mode design && dfw approve G1 --note a', 'deny', 'run "dfw init" first'],
       ['dfw __debug hot freeze . note', 'deny', 'internal dfw command'],
       ['dfw mode quick-change', 'deny', '--reason'],
       ['dfw comments ack fb_001; '.repeat(40), 'nothing', ''],
@@ -1199,6 +1441,17 @@ describe('hot: hooks', { skip: skipReason() }, () => {
       ['npx dfw approve G1 --note a', 'nothing', ''],
     ])
       says(answer(bash(command)), decision, part);
+    // The flag that can lose the approved version has a sentence of its own, for both hosts.
+    const LOSS = 'may be lost for good';
+    for (const command of ['dfw reopen --reason x --accept-lost', 'dfw --root . reopen --accept-lost=true --reason x'])
+      says(answer(bash(command)), 'ask', LOSS);
+    assert.ok(!answer(bash('dfw reopen --reason x'))[1].includes(LOSS));
+    const lost = json((root) => ({
+      cwd: root,
+      toolName: 'bash',
+      toolArgs: JSON.stringify({ command: 'dfw reopen --reason x --accept-lost' }),
+    }));
+    says(answer(lost, ['--host', 'copilot']), 'deny', LOSS);
     // From a folder without a workflow, aimed at a project below it.
     const below = (root) => write(root, 'web/.dfw/state.json', MINIMAL_STATE);
     for (const command of ['cd web && dfw pause', 'cd web\ndfw pause', 'dfw --root web pause'])
@@ -1220,7 +1473,7 @@ describe('hot: hooks', { skip: skipReason() }, () => {
       for (const cmd of DENIED) for (const p of bash(cmd)) assert.equal(decision(pre(host, p)), 'deny', `${host} ${cmd}`);
       for (const cmd of ALLOWED) for (const p of bash(cmd)) assert.equal(decision(pre(host, p)), 'allow', `${host} ${cmd}`);
     }
-    assert.equal(decision(pre([], bash('chmod 000 .')[0], { state: STATES.implement })), 'deny');
+    assert.equal(decision(pre([], bash('chmod 000 .')[0], { state: FROZEN })), 'deny');
   });
 
   test('pre-tool-use: apply_patch bodies, paths relative to the session cwd', () => {
@@ -1243,10 +1496,10 @@ describe('hot: hooks', { skip: skipReason() }, () => {
     const inDesign = patch(body('*** Add File: screens/a.html'), (root) => path.join(root, 'design'));
     const atRoot = patch(body('*** Add File: screens/a.html'));
     for (const host of HOSTS) {
-      for (const payload of inDesign) assert.equal(pre(host, payload).stdout, '');
-      for (const payload of atRoot) assert.notEqual(pre(host, payload).stdout, '');
+      for (const payload of inDesign) assert.notEqual(pre(host, payload, { state: FROZEN }).stdout, '');
+      for (const payload of atRoot) assert.equal(pre(host, payload, { state: FROZEN }).stdout, '');
     }
-    assert.equal(JSON.parse(pre(['--host', 'copilot'], atRoot[0]).stdout).permissionDecision, 'deny');
+    assert.equal(JSON.parse(pre(['--host', 'copilot'], inDesign[0], { state: FROZEN }).stdout).permissionDecision, 'deny');
   });
 
   test('pre-tool-use: the presence note names the element about to be edited', () => {
@@ -1286,13 +1539,14 @@ describe('hot: hooks', { skip: skipReason() }, () => {
     assert.equal(note({}, 'design/screens/new/b.html').file, 'screens/new/b.html');
     // No note for files outside design/, snapshots, or a paused workflow.
     assert.equal(note({}, '.dfw/notes.md'), null);
-    assert.equal(note({}, 'design/handoff/v1.md', { state: FROZEN }).file, 'handoff/v1.md');
+    assert.equal(note({}, 'design/handoff/v1.md', { state: FROZEN }), null, 'no design content');
     assert.equal(note(edits[0], file, { state: STATES.paused }), null);
-    assert.equal(note({}, 'src/a.ts', { state: STATES.implement }), null);
+    assert.equal(note({}, 'src/a.ts'), null);
   });
 
   test('pre-tool-use fails open identically: no state, broken state, odd payloads, unknown host', () => {
-    const src = edit('src/App.tsx', { tool: 'Write' });
+    // A gate file: refused whatever the design's state is, so an answer that lets it through is the fail-open.
+    const src = edit('.dfw/state.json', { tool: 'Write' });
     for (const host of HOSTS) {
       for (const payload of src) {
         assert.equal(pre(host, payload, { state: null }).stdout, '', 'no workflow: nothing is gated');
@@ -1330,10 +1584,13 @@ describe('hot: hooks', { skip: skipReason() }, () => {
       }
     }
     // Without a cwd in the payload the process's working directory (the project) is used.
-    assert.notEqual(same(['hook', 'pre-tool-use'], { stdin: '{"tool_name":"Write","tool_input":{"file_path":"src/a.ts"}}' }).stdout, '');
+    assert.notEqual(
+      same(['hook', 'pre-tool-use'], { stdin: '{"tool_name":"Write","tool_input":{"file_path":".dfw/state.json"}}' }).stdout,
+      '',
+    );
     assert.notEqual(
       same(['hook', 'pre-tool-use'], {
-        stdin: '{"tool_name":"Write","tool_input":{"file_path":"src/a.ts"}}',
+        stdin: '{"tool_name":"Write","tool_input":{"file_path":".dfw/state.json"}}',
         env: { DFW_PROJECT_DIR: '', CLAUDE_PROJECT_DIR: '' },
       }).stdout,
       '',
@@ -1348,8 +1605,11 @@ describe('hot: hooks', { skip: skipReason() }, () => {
       JSON.parse(same(['hook', 'pre-tool-use'], hookOpts(src[0], { env: { DFW_HOST: 'copilot' } })).stdout).permissionDecision,
       'deny',
     );
-    // gate.allow of the project config opens a path.
-    assert.equal(pre([], src[0], { setup: (root) => write(root, '.dfw/config.json', { gate: { allow: ['src/**'] } }) }).stdout, '');
+    // gate.allow of the project config opens a path of a locked design.
+    const allow = (root) => write(root, '.dfw/config.json', { gate: { allow: ['design/notes/**'] } });
+    const [note] = edit('design/notes/a.md', { tool: 'Write' });
+    assert.notEqual(pre([], note, { state: FROZEN }).stdout, '');
+    assert.equal(pre([], note, { state: FROZEN, setup: allow }).stdout, '');
     assert.equal(
       sameButStderr(['hook', 'pre-tool-use'], hookOpts(src[0], { setup: (root) => write(root, '.dfw/config.json', '{ nope') })).stdout,
       '',
@@ -1413,7 +1673,7 @@ describe('hot: hooks', { skip: skipReason() }, () => {
         host[1] === 'copilot' ? JSON.parse(r.stdout).additionalContext : JSON.parse(r.stdout).hookSpecificOutput.additionalContext;
       assert.equal(
         context,
-        'dfw: product="Fixture" mode=new-product phase=discovery\ndesign: v1 draft\ngates: G1=open DS=open G2=open G3=open G4=open\nreview comments: 3 open, 1 awaiting user verification\nSession id for "dfw lang": s-1.\nThis project uses the dfw design-first workflow. Before working on its UI, invoke the dfw skill (it asks the communication language once per session and enforces approval gates).',
+        'dfw: product="Fixture" mode=design phase=discovery\ndesign: v1 draft\ngates: G1=open DS=open G2=open G4=open\nreview comments: 3 open, 1 awaiting user verification\nSession id for "dfw lang": s-1.\nThis project uses the dfw design-first workflow. Before working on its UI, invoke the dfw skill (it asks the communication language once per session and enforces approval gates).',
       );
       for (const state of [FROZEN, STATES.reviewOnly, st({ product: '' })]) same(args, ss(payload(), { state }));
       for (const state of [null, STATES.paused]) assert.equal(same(args, ss(payload(), { state })).stdout, '');
@@ -1597,43 +1857,6 @@ describe('hot: freeze and stack detection (the modules, called directly)', { ski
   }
   const env = { ...process.env, DFW_NOW: NOW, DFW_HOME: path.join(os.tmpdir(), 'dfw-golden-no-home') };
   const native = (what, args) => (root) => spawnSync(nativeBinary(), ['__debug', 'hot', what, root, ...args], { env, encoding: 'utf8' });
-
-  test('freezeDesign: same snapshot, lock file, state and decision log', () => {
-    const project =
-      (state, extra = () => {}) =>
-      (root) => {
-        fs.cpSync(path.join(REPO, 'tests', 'fixtures', 'penpot', 'project'), root, { recursive: true });
-        write(root, '.dfw/state.json', state);
-        write(root, 'PRODUCT.md', '# Product\n');
-        write(root, 'DESIGN.md', '# Design tiếng Việt\n');
-        write(root, 'design/handoff/v0.md', 'not part of a snapshot');
-        write(root, 'design/approved/v0/old.html', 'an older snapshot');
-        extra(root);
-      };
-    for (const [setup, args] of [
-      [project(st({ phase: 'concepts' })), ['First version']],
-      [project(st({ phase: 'concepts' })), []],
-      [
-        project(
-          st({
-            phase: 'concepts',
-            design: { version: 3, status: 'draft', locked: false, approved: [{ version: 'v2', hash: 'x', at: NOW }] },
-          }),
-        ),
-        ['Third'],
-      ],
-      [project(FROZEN), ['again']],
-      [project(st(), (root) => fs.rmSync(path.join(root, 'design', 'design.json'))), ['x']],
-      [project(st(), (root) => write(root, 'design/approved/v1/left.html', 'x')), ['x']],
-    ]) {
-      const b = onCopy(setup, native('freeze', args));
-      assert.deepEqual(b, expected(b));
-    }
-    const ok = onCopy(project(st({ phase: 'concepts' })), native('freeze', ['First version']));
-    assert.equal(ok.code, 0);
-    assert.ok('design/approved/v1/approval.lock.json' in ok.files && 'design/approved/v1/docs/PRODUCT.md' in ok.files);
-    assert.ok(!('design/approved/v1/handoff/v0.md' in ok.files) && !('design/approved/v1/approved/v0/old.html' in ok.files));
-  });
 
   // Studio, hooks and commands are separate processes that write one project at once. Four
   // binary writers (the reference also ran two of its own) add 30 comments each.

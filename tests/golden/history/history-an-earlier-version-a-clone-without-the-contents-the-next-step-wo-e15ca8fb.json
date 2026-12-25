@@ -1,0 +1,35 @@
+{
+  "test": "history: an earlier version > a clone without the contents: the next step works",
+  "results": [
+    {
+      "code": 3,
+      "stdout": "",
+      "stderr": "It is not known whether a commit holds design v1. This clone does not have the contents of every file in the history, and dfw fetches nothing. Run \"git fetch --refetch --filter=blob:limit=1g\", then run the command again. If that does not help, \"git fsck\" names what is missing.\n",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "Design v1 is intact: commit 833f4b9a8b17 holds it.\nIts files: <root>/.dfw/cache/approved/v1-a0e8c8f83185\n",
+      "stderr": "",
+      "files": {
+        ".dfw/cache/.gitignore": "*\n",
+        ".dfw/cache/approved/v1-a0e8c8f83185/design/design.json": "{\n  \"schema\": 1,\n  \"product\": \"Fixture\",\n  \"breakpoints\": [\n    { \"id\": \"desktop\", \"width\": 1024, \"height\": 640 },\n    { \"id\": \"mobile\", \"width\": 390, \"height\": 700 }\n  ],\n  \"pages\": [{ \"id\": \"stock\", \"title\": \"Stock\", \"screens\": [\"items\"] }],\n  \"screens\": [\n    { \"id\": \"items\", \"title\": \"Items\", \"variants\": [{ \"id\": \"a\", \"file\": \"screens/items/a.html\" }] }\n  ]\n}\n",
+        ".dfw/cache/approved/v1-a0e8c8f83185/design/screens/items/a.html": "<!doctype html>\n<html lang=\"en\">\n<head>\n  <meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n  <title>Items - Fixture</title>\n  <dfw-head></dfw-head>\n  <style>\n    body { margin: 0; background: var(--color-canvas); color: var(--color-ink); font-family: var(--font-family-body); font-size: var(--font-size-md); }\n    main { padding: var(--space-4); display: grid; gap: var(--space-4); }\n    .bar { display: flex; gap: var(--space-2); align-items: center; }\n    .panel { background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-md); padding: var(--space-4); }\n    .rule { border-bottom: 1px solid var(--color-border); padding-bottom: var(--space-2); }\n  </style>\n</head>\n<body>\n  <main data-dfw-id=\"items\">\n    <div class=\"bar\">\n      <h1 data-dfw-id=\"items.title\">Inventory</h1>\n      <dfw-use c=\"button\" variant=\"primary\" id=\"items.add\">Add item</dfw-use>\n      <dfw-use c=\"button\" variant=\"ghost\" id=\"items.export\">Export</dfw-use>\n    </div>\n    <section class=\"panel\" data-dfw-id=\"items.panel\">\n      <p class=\"rule\" data-dfw-id=\"items.summary\">12 items, <strong>3</strong> low on stock</p>\n      <p data-dfw-id=\"items.note\">Counted on Monday.</p>\n    </section>\n  </main>\n</body>\n</html>\n",
+        ".dfw/cache/approved/v1-a0e8c8f83185/design/system/components/button.html": "<dfw-component name=\"button\" variants=\"primary ghost\" description=\"Fixture button.\">\n<style>\n.btn { display: inline-flex; align-items: center; height: 40px; padding: 0 var(--space-4); border-radius: var(--radius-md); border: 1px solid transparent; font: inherit; }\n.btn--primary { background: var(--color-accent); color: var(--color-on-accent); }\n.btn--ghost { background: transparent; color: var(--color-ink); border-color: var(--color-border); }\n.btn:focus-visible { outline: 2px solid var(--color-accent); }\n</style>\n<template>\n<button class=\"btn btn--{{variant}}\" type=\"button\"><span><dfw-slot>Button</dfw-slot></span></button>\n</template>\n<dfw-examples>\n<dfw-use c=\"button\" variant=\"primary\">Save</dfw-use>\n<dfw-use c=\"button\" variant=\"ghost\">Cancel</dfw-use>\n</dfw-examples>\n</dfw-component>\n",
+        ".dfw/cache/approved/v1-a0e8c8f83185/design/tokens/tokens.json": "{\n  \"color\": {\n    \"$type\": \"color\",\n    \"blue\": { \"600\": { \"$value\": { \"colorSpace\": \"srgb\", \"components\": [0, 0.4, 1], \"hex\": \"#0066ff\" } } },\n    \"canvas\": { \"$value\": { \"colorSpace\": \"srgb\", \"components\": [0.9686, 0.9686, 0.9725], \"hex\": \"#f7f7f8\" } },\n    \"surface\": { \"$value\": { \"colorSpace\": \"srgb\", \"components\": [1, 1, 1], \"hex\": \"#ffffff\" } },\n    \"ink\": { \"$value\": { \"colorSpace\": \"srgb\", \"components\": [0.1098, 0.1059, 0.102], \"hex\": \"#1c1b1a\" } },\n    \"border\": { \"$value\": { \"colorSpace\": \"srgb\", \"components\": [0.8941, 0.8941, 0.9059], \"hex\": \"#e4e4e7\" } },\n    \"accent\": { \"$value\": \"{color.blue.600}\" },\n    \"on-accent\": { \"$value\": { \"colorSpace\": \"srgb\", \"components\": [1, 1, 1], \"hex\": \"#ffffff\" } }\n  },\n  \"space\": { \"$type\": \"dimension\", \"2\": { \"$value\": { \"value\": 8, \"unit\": \"px\" } }, \"4\": { \"$value\": { \"value\": 16, \"unit\": \"px\" } } },\n  \"radius\": { \"$type\": \"dimension\", \"md\": { \"$value\": { \"value\": 6, \"unit\": \"px\" } } },\n  \"font\": {\n    \"family\": { \"$type\": \"fontFamily\", \"body\": { \"$value\": [\"Arial\", \"sans-serif\"] } },\n    \"size\": { \"$type\": \"dimension\", \"md\": { \"$value\": { \"value\": 16, \"unit\": \"px\" } } }\n  }\n}\n"
+      }
+    },
+    {
+      "code": 3,
+      "stdout": "",
+      "stderr": "It is not known whether a commit holds design v1. This clone does not have the contents of every file in the history, and dfw fetches nothing. Run \"git fetch --refetch --filter=blob:limit=1g\", then run the command again. If that does not help, \"git fsck\" names what is missing.\n",
+      "files": {}
+    },
+    {
+      "code": 3,
+      "stdout": "",
+      "stderr": "It is not known whether a commit holds design v1. This clone does not have the contents of every file in the history, and dfw fetches nothing. Run \"git fetch --refetch --filter=blob:limit=1g\", then run the command again. If that does not help, \"git fsck\" names what is missing.\n",
+      "files": {}
+    }
+  ]
+}

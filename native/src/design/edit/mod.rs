@@ -233,6 +233,14 @@ pub fn resolve_design_file(root: &Path, file: Option<&Value>) -> Result<DesignFi
             paths::rel::APPROVED
         )));
     }
+    // The records of the approvals, by the same names.
+    if let Some(record) = FoldedGlobs::new(&paths::rel::DESIGN_RECORDS.map(String::from))
+        .first_match(&[&written, &real])
+    {
+        return Err(DfwError::new(format!(
+            "{record} is written by dfw only (\"dfw approve G2\", \"dfw reopen\"); edits there are refused."
+        )));
+    }
     if !abs.to_string_lossy().ends_with(".html") {
         return Err(DfwError::new(
             "Only HTML design files can be edited from the Studio.",

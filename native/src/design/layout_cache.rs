@@ -23,7 +23,7 @@ use crate::core::error::DfwError;
 use crate::core::js;
 use crate::core::lock;
 use crate::core::paths::{file, in_design, project_paths, rel, resolve, ProjectPaths};
-use crate::core::util::{get_path, list_files, read_json, sha256, write_json_inside};
+use crate::core::util::{design_files, get_path, read_json, sha256, write_json_inside};
 use crate::design::manifest::{key as manifest_key, Manifest};
 
 /// The keys of `.dfw/layout-cache.json`: one constant, or a prefix and a name.
@@ -56,10 +56,6 @@ const FORMAT: u32 = 2;
 
 /// Files every screen loads besides the tokens.
 const SHARED: [&str; 2] = [in_design::BASE_CSS, in_design::HEAD];
-
-/// The folders of `design/` that are not a layout input: the frozen snapshots and the handoff
-/// (no screen loads them). Hidden files (`.DS_Store`) are not one either.
-pub(crate) const NOT_LAYOUT_INPUT: [&str; 2] = [file::APPROVED, file::HANDOFF];
 
 /// A content hash, not a modification time: a checkout or touch that does not change a file
 /// does not invalidate its check, and an edit always does. `None` when the file cannot be read.
@@ -183,7 +179,8 @@ impl Inputs {
                     .flat_map(|s| &s.files)
                     .any(|(v, _, _)| v.trim_start_matches('/') == f)
         };
-        let others = list_files(&p.design, &NOT_LAYOUT_INPUT)?
+        // What is no content is no input either (no screen loads it), nor is a hidden file.
+        let others = design_files(&p.design)?
             .into_iter()
             .filter(|f| !f.split('/').any(|part| part.starts_with('.')) && !keyed(f))
             .map(|f| {
@@ -379,7 +376,7 @@ pub fn record_checked(root: &Path, run: &Covered) -> Result<(), DfwError> {
     }
     let p = project_paths(root);
     let lock = cache_file(&p).with_file_name(file::LAYOUT_CACHE_LOCK);
-    let Some(_lock) = lock::acquire_within(&lock, &lock::STANDARD, Some(LOCK_WAIT))? else {
+    let Some(_lock) = lock::acquire_within(&lock, &lock::STANDARD, LOCK_WAIT)? else {
         return Ok(());
     };
     let old = read_cache(&p);
@@ -458,7 +455,9 @@ pub fn mark_checked(root: &Path) -> Result<(), DfwError> {
 mod tests {
     use super::*;
     use crate::core::fixture::{BUTTON_MASTER, HTML_FILE_B, SCREEN, SCREEN_INDEX, SCREEN_PAGE};
+    use crate::core::paths::is_content;
     use crate::core::paths::{file, rel};
+    use crate::core::util::list_files;
     use crate::core::util::test_dir;
 
     /// The component of [`BUTTON_MASTER`].
@@ -564,8 +563,7 @@ mod tests {
     }
 
     /// The key covers every input of a layout check (`performance.md` PF5): a change to any file
-    /// under `design/` but the declared [`NOT_LAYOUT_INPUT`], to the breakpoints of the manifest
-    /// or the config, or to the states, re-checks screens.
+    /// under `design/` but what is no content of it, to the breakpoints of the manifest or the config, or to the states, re-checks screens.
     #[test]
     fn every_layout_input_is_in_the_key() {
         use crate::core::fixture::{CSS_FILE, DARK_THEME, HANDOFF_NOTE, OTHER_CSS_FILE};
@@ -606,10 +604,7 @@ mod tests {
         mark_checked(&root).unwrap();
         assert!(changed_screens(&root).unwrap().is_empty());
         let screens = || changed_screens(&root).unwrap().screens;
-        let not_input = |f: &str| {
-            NOT_LAYOUT_INPUT.iter().any(|d| rel::under(d, f))
-                || f.split('/').any(|part| part.starts_with('.'))
-        };
+        let not_input = |f: &str| !is_content(f) || f.split('/').any(|part| part.starts_with('.'));
         let design = root.join(rel::DESIGN);
         for f in list_files(&design, &[]).unwrap() {
             if f == file::MANIFEST {

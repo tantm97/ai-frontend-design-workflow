@@ -1,0 +1,41 @@
+{
+  "test": "hot: workflow commands > the words 0.7.0 removed say what replaced them and write nothing",
+  "results": [
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "Phase \"stack\" was removed in dfw 0.7.0: dfw no longer leads the coding, the project's own process does. \"dfw handoff\" writes the approved design down for it, \"dfw phase verify\" checks an app against the design, and \"dfw stack set\" records the stack.\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "Phase \"implement\" was removed in dfw 0.7.0: dfw no longer leads the coding, the project's own process does. \"dfw handoff\" writes the approved design down for it, \"dfw phase verify\" checks an app against the design, and \"dfw stack set\" records the stack.\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "Phase \"implement\" was removed in dfw 0.7.0: dfw no longer leads the coding, the project's own process does. \"dfw handoff\" writes the approved design down for it, \"dfw phase verify\" checks an app against the design, and \"dfw stack set\" records the stack.\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "Gate \"G3\" was removed in dfw 0.7.0: dfw no longer leads the coding, the project's own process does. \"dfw handoff\" writes the approved design down for it, \"dfw phase verify\" checks an app against the design, and \"dfw stack set\" records the stack.\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "Mode \"implement-approved\" was removed in dfw 0.7.0: dfw no longer leads the coding, the project's own process does. \"dfw handoff\" writes the approved design down for it, \"dfw phase verify\" checks an app against the design, and \"dfw stack set\" records the stack.\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "Mode \"implement\" was removed in dfw 0.7.0: dfw no longer leads the coding, the project's own process does. \"dfw handoff\" writes the approved design down for it, \"dfw phase verify\" checks an app against the design, and \"dfw stack set\" records the stack.\n",
+      "files": {}
+    }
+  ]
+}

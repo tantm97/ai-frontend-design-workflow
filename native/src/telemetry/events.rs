@@ -348,7 +348,7 @@ mod tests {
             r#"{"at":1,"event":{"command":{"name":"status","duration":"12ms","exit":0}}}"#,
             r#"{"at":1,"event":{"note":{"text":"hello"}}}"#,
             r#"{"at":1,"event":{"gate":{"gate":"G9"}}}"#,
-            r#"{"at":1,"event":{"workflow":{"mode":"new-product","phase":"my phase"}}}"#,
+            r#"{"at":1,"event":{"workflow":{"mode":"design","phase":"my phase"}}}"#,
             r#"{"at":1,"event":{"checks":{"tools":[{"tool":"my-tool","findings":1}]}}}"#,
             r#"{"at":1,"event":{"gate":{"gate":"G2"}},"cwd":"/x"}"#,
         ] {

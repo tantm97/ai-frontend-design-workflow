@@ -4,7 +4,7 @@ Each ruling names the conflicting instructions and decides. Re-check this file a
 
 ## R1. Framework and styling defaults
 - Conflict: some upstream skills assume React/Tailwind/shadcn (UI UX Pro Max `ui-styling`, Anthropic `web-artifacts-builder`, Emil `prototype`). Those are not installed by dfw-marketplace. Remaining hints in installed skills (e.g. Tailwind mappings in Hallmark, stack searches in UI UX Pro Max) are inputs, not decisions.
-- Ruling: design phases produce plain HTML/CSS + tokens only. Stack-specific guidance is used only after G3, and only for the approved stack.
+- Ruling: design phases produce plain HTML/CSS + tokens only. Stack-specific guidance is for the implementation, and only for the stack `.dfw/stack.json` records.
 
 ## R2. Who owns PRODUCT.md and DESIGN.md
 - Conflict: Impeccable `init`/`document` writes PRODUCT.md/DESIGN.md in its format; Hallmark reads `design.md`/`DESIGN.md` as overriding everything; UI UX Pro Max `--persist` writes `design-system/<slug>/MASTER.md`.

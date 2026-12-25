@@ -231,6 +231,10 @@ fn boundary() {
     );
     refused(&root, op(&format!("../{APP_PAGE}"), TITLE), "under design");
     refused(&root, op("tokens/tokens.json", "x"), "HTML");
+    let folded = rel::design(&crate::core::paths::file::CHANGELOG.to_lowercase());
+    for record in [rel::APPROVAL_LOCK, rel::CHANGELOG, &folded] {
+        refused(&root, op(record, "x"), "written by dfw only");
+    }
     assert_eq!(read(&root, APP_PAGE), SCREEN_HTML);
 }
 
@@ -552,13 +556,13 @@ fn layout_hand_edited_and_undo() {
 #[test]
 fn refused_when_locked_or_review_only() {
     /// The mode of a project building a new product.
-    const NEW_PRODUCT: &str = "new-product";
+    const DESIGN_MODE: &str = "design";
     /// The mode of a project that only reviews; its name is in the refusal.
     const REVIEW_ONLY: &str = "review-only";
     let root = grid_project();
     let state = |s: Value| write(&root, rel::STATE, &s.to_string());
     state(
-        json!({ "schema": 1, "mode": NEW_PRODUCT, "phase": "stack", "design": { "version": 1, "status": "approved", "locked": true, "approved": [] } }),
+        json!({ "schema": 2, "mode": DESIGN_MODE, "phase": "done", "design": { "version": 1, "status": "approved", "locked": true, "approved": [] } }),
     );
     for op in [
         json!({ "file": G, "op": ops::MOVE, "id": CARD_C, "ref": CARD_A, "position": position::BEFORE }),
@@ -574,7 +578,7 @@ fn refused_when_locked_or_review_only() {
         json!({ "file": G, "op": ops::TEXT, "id": CARD_A, "value": "Z" }),
         REVIEW_ONLY,
     );
-    state(json!({ "schema": 1, "mode": NEW_PRODUCT, "design": { "version": 2, "locked": false } }));
+    state(json!({ "schema": 2, "mode": DESIGN_MODE, "design": { "version": 2, "locked": false } }));
     let again = apply(
         &root,
         json!({ "file": G, "op": ops::TEXT, "id": CARD_A, "value": "Z" }),

@@ -8,7 +8,11 @@ use super::error::DfwError;
 
 mod layout;
 
-pub use self::layout::{file, in_design, project_env, rel};
+#[cfg(test)]
+pub use self::layout::OS_FILES;
+pub use self::layout::{
+    file, in_design, is_content, is_content_or_elsewhere, project_env, rel, NOT_CONTENT,
+};
 
 /// Manifest files a dfw plugin may carry: Claude Code format, a root `plugin.json` (Copilot and
 /// others), or `manifest.json` (`core/` in the development repository).

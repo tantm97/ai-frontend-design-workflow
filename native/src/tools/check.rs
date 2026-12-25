@@ -11,6 +11,7 @@
 // Split by job: `run` (starting a tool), `report` (the text and the exit code), this file (the tools and the run
 // over all of them).
 
+mod approved;
 mod decided;
 mod report;
 mod source_map;
@@ -25,7 +26,9 @@ pub use self::report::{check_exit_code, format_report};
 use crate::core::config::{checks_flag, checks_timeout_ms, env_map, key as config_key};
 use crate::core::error::DfwError;
 use crate::core::js;
-use crate::core::paths::{canonicalize, file, project_paths, rel, resolve, to_posix};
+use crate::core::paths::{
+    canonicalize, is_content_or_elsewhere, project_paths, rel, resolve, to_posix,
+};
 use crate::core::process::{node_executable, plan_for, run_timed, Ran, Spawn};
 use crate::core::util::read_json;
 use crate::design::compose::{
@@ -54,6 +57,7 @@ pub const UI_EXT: [&str; 11] = [
 pub mod tool {
     pub const DFW_LINT: &str = "dfw-lint";
     pub const DS_AUDIT: &str = "dfw-ds-audit";
+    pub const APPROVED_DESIGN: &str = "dfw-approved-design";
     pub(crate) use crate::review::locate::IMPECCABLE;
     pub const SLOPLINT: &str = "sloplint";
     pub const TASTE_COPY_LINT: &str = "taste-copy-lint";
@@ -659,7 +663,7 @@ fn project_rel(root: &Path, target: &str) -> String {
 /// `listDesignUi`: every UI file under design/, without the approved snapshots, the handoff
 /// and the component masters.
 fn list_design_ui(root: &Path) -> Result<Vec<String>, DfwError> {
-    fn walk(abs: &Path, rel: &str, out: &mut Vec<String>) -> Result<(), DfwError> {
+    fn walk(abs: &Path, dir: &str, out: &mut Vec<String>) -> Result<(), DfwError> {
         // Node lists a directory sorted by bytes.
         let mut entries: Vec<(String, bool)> = Vec::new();
         for entry in fs::read_dir(abs)? {
@@ -669,12 +673,9 @@ fn list_design_ui(root: &Path) -> Result<Vec<String>, DfwError> {
         }
         entries.sort_by(|a, b| a.0.as_bytes().cmp(b.0.as_bytes()));
         for (name, is_dir) in entries {
-            let r = format!("{rel}/{name}");
+            let r = rel::join(dir, &name);
             if is_dir {
-                let skipped = name == file::APPROVED
-                    || name == file::HANDOFF
-                    || (name == "components" && rel.ends_with("/system"));
-                if !skipped {
+                if r != rel::COMPONENTS && is_content_or_elsewhere(&r) {
                     walk(&abs.join(&name), &r, out)?;
                 }
             } else if UI_EXT.contains(&extname(&name)) {
@@ -932,6 +933,12 @@ pub fn run_checks_with(
             other => lint_design(root, other.as_deref())?,
         };
         results.push(result(tool::DFW_LINT, outcome::RAN, None, findings));
+        // The whole design, not the files of one edit: every file is hashed.
+        if targets.is_none() {
+            if let Some(findings) = approved::changed_since_approval(root)? {
+                results.push(result(tool::APPROVED_DESIGN, outcome::RAN, None, findings));
+            }
+        }
         let system_touched = lint_targets.as_ref().is_none_or(|list| {
             list.iter()
                 .any(|t| rel::under(rel::TOKENS, t) || rel::under(rel::SYSTEM, t))

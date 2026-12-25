@@ -23,7 +23,6 @@ pub const FLUSH_EVERY: Duration = Duration::from_secs(60);
 
 const SPOOL: &str = super::wire::file::SPOOL;
 const ID: &str = super::wire::file::ID;
-const NOTICE: &str = super::wire::file::NOTICE;
 const STAMP: &str = super::wire::file::LAST_FLUSH;
 const LOCK: &str = ".lock";
 const FLUSHING: &str = ".flushing";
@@ -70,8 +69,9 @@ fn take(path: PathBuf, patience: Duration) -> Option<Lock> {
                     .and_then(|m| m.modified())
                     .ok()
                     .and_then(|at| SystemTime::now().duration_since(at).ok());
-                if age.is_some_and(|age| age > LOCK_STALE) {
-                    let _ = fs::remove_dir(&path);
+                // One that cannot be removed (a file in it, no permission) is waited for like any
+                // other, not for ever.
+                if age.is_some_and(|age| age > LOCK_STALE) && fs::remove_dir(&path).is_ok() {
                     continue;
                 }
                 if start.elapsed() > patience {
@@ -231,17 +231,6 @@ pub fn install_id(dir: &Path, create: bool) -> Option<String> {
     Some(id)
 }
 
-/// Whether the one-time notice was printed on this machine.
-pub fn notice_shown(dir: &Path) -> bool {
-    dir.join(NOTICE).exists()
-}
-
-/// Remember that the notice was printed.
-pub fn mark_notice_shown(dir: &Path) -> io::Result<()> {
-    fs::create_dir_all(dir)?;
-    write(&dir.join(NOTICE), b"shown\n")
-}
-
 /// Delete the install id, the spool and everything else of telemetry.
 pub fn forget(dir: &Path) -> io::Result<()> {
     match fs::remove_dir_all(dir) {
@@ -275,6 +264,22 @@ mod tests {
                 _ => -1,
             })
             .collect()
+    }
+
+    /// Every hook records an event, so a lock nobody can take must not hold it.
+    #[cfg(unix)]
+    #[test]
+    fn an_old_lock_that_cannot_be_removed_is_given_up() {
+        let root = test_dir("spool-stuck");
+        let lock = root.join(LOCK);
+        fs::create_dir(&lock).unwrap();
+        fs::write(lock.join("x"), "").unwrap();
+        let old = SystemTime::now() - LOCK_STALE * 2;
+        fs::File::open(&lock).unwrap().set_modified(old).unwrap();
+        assert!(take(lock.clone(), RECORDER_PATIENCE).is_none());
+        fs::remove_file(lock.join("x")).unwrap();
+        fs::File::open(&lock).unwrap().set_modified(old).unwrap();
+        assert!(take(lock, RECORDER_PATIENCE).is_some());
     }
 
     #[test]
@@ -379,9 +384,6 @@ mod tests {
         assert!(id.bytes().all(|b| b.is_ascii_hexdigit()));
         assert_eq!(install_id(&dir, true), Some(id.clone()));
         assert_ne!(random_id(), id);
-        assert!(!notice_shown(&dir));
-        mark_notice_shown(&dir).unwrap();
-        assert!(notice_shown(&dir));
         forget(&dir).unwrap();
         assert!(!dir.exists());
         forget(&dir).unwrap();

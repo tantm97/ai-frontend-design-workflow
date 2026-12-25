@@ -16,19 +16,19 @@
       "op": "dropKeys",
       "file": "skills/pick-ui-library/SKILL.md",
       "keys": ["disable-model-invocation"],
-      "why": "dfw's stack gate may delegate library suggestions."
+      "why": "The dfw workflow may delegate library suggestions."
     },
     {
       "op": "description",
       "file": "skills/pick-ui-library/SKILL.md",
-      "value": "Use ONLY when the user asks which library to use, or when the dfw stack gate delegates a library suggestion. Recommends libraries for a frontend task from a curated list; recommendations still need the user's approval at the dfw stack gate (G3).",
+      "value": "Use ONLY when the user asks which library to use, or when the dfw workflow delegates a library suggestion. Recommends libraries for a frontend task from a curated list; the user decides, and `dfw stack set` records the choice.",
       "why": "Library choices are the user's decision in dfw."
     },
     {
       "op": "description",
       "file": "skills/animate/SKILL.md",
-      "value": "Build an animation from scratch, deciding purpose, tool, properties, curve, duration, interruption and exit. Use when the user asks to animate something or the dfw workflow delegates motion work. Implements only in the approved stack (or plain CSS in dfw design files).",
-      "why": "Keep motion within the approved stack."
+      "value": "Build an animation from scratch, deciding purpose, tool, properties, curve, duration, interruption and exit. Use when the user asks to animate something or the dfw workflow delegates motion work. Implements only in the recorded stack (or plain CSS in dfw design files).",
+      "why": "Keep motion within the recorded stack."
     }
   ]
 }

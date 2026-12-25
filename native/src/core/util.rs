@@ -21,7 +21,10 @@ use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 
 use super::error::DfwError;
-use super::paths::{env_nonempty, inside, manifest_path, plugin_root, to_posix, Place, SafeName};
+use super::paths::{
+    env_nonempty, inside, is_content, manifest_path, plugin_root, to_posix, Place, SafeName,
+    NOT_CONTENT,
+};
 use super::word::command;
 
 /// Name of the marketplace the plugins are published in.
@@ -54,6 +57,18 @@ pub fn read_json(file: &Path, fallback: Option<Value>) -> Result<Value, DfwError
         Some(_) => DfwError::internal(format!("Invalid JSON in {}: {}", file.display(), err)),
         None => DfwError::internal(err.to_string()),
     })
+}
+
+/// Refuse a file that is there and is no regular file, before it is read: a pipe would keep the
+/// reader waiting. The write hook reads files of projects it does not know.
+pub fn require_regular(file: &Path) -> Result<(), DfwError> {
+    match fs::metadata(file) {
+        Ok(found) if !found.is_file() => Err(DfwError::new(format!(
+            "{} is not a regular file, so dfw does not read it. Remove it, or bring the file back from version control.",
+            file.display()
+        ))),
+        _ => Ok(()),
+    }
 }
 
 /// `writeJson(file, data)`: two-space indentation and a trailing newline, written to a temporary
@@ -100,7 +115,7 @@ pub fn write_atomic(file: &Path, data: impl AsRef<[u8]>) -> Result<(), DfwError>
     };
     let file = resolved.as_deref().unwrap_or(file);
     if let Some(dir) = file.parent() {
-        fs::create_dir_all(dir)?;
+        fs::create_dir_all(dir).map_err(|err| DfwError::at(dir, &err))?;
     }
     let mut tmp = file.as_os_str().to_owned();
     tmp.push(format!(".{}.tmp", unique_suffix()));
@@ -108,14 +123,14 @@ pub fn write_atomic(file: &Path, data: impl AsRef<[u8]>) -> Result<(), DfwError>
         clippy::disallowed_methods,
         reason = "write_atomic is the one home of plain file writes"
     )]
-    fs::write(&tmp, data)?;
+    fs::write(&tmp, data).map_err(|err| DfwError::at(file, &err))?;
     if let Ok(meta) = fs::metadata(file) {
         // Best effort: the new content matters more than its mode.
         let _ = fs::set_permissions(&tmp, meta.permissions());
     }
     if let Err(err) = fs::rename(&tmp, file) {
         let _ = fs::remove_file(&tmp);
-        return Err(err.into());
+        return Err(DfwError::at(file, &err));
     }
     Ok(())
 }
@@ -537,6 +552,39 @@ pub fn list_files(dir: &Path, exclude: &[&str]) -> Result<Vec<String>, DfwError>
     Ok(out)
 }
 
+/// The files of the design folder `design` that are its content ([`is_content`]), as
+/// [`list_files`] gives them.
+pub fn design_files(design: &Path) -> Result<Vec<String>, DfwError> {
+    let mut files = list_files(design, &NOT_CONTENT)?;
+    files.retain(|rel| is_content(rel));
+    Ok(files)
+}
+
+/// The links in the design folder `design` that stand where its content does. What they lead to is
+/// not read as design ([`list_files`]), and no approval covers it.
+pub fn design_links(design: &Path) -> Result<Vec<String>, DfwError> {
+    let mut links = Vec::new();
+    let mut folders = vec![String::new()];
+    while let Some(folder) = folders.pop() {
+        for entry in fs::read_dir(design.join(&folder)).into_iter().flatten() {
+            let entry = entry?;
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let rel = match folder.as_str() {
+                "" => name,
+                folder => format!("{folder}/{name}"),
+            };
+            let kind = entry.file_type()?;
+            if kind.is_symlink() && is_content(&rel) {
+                links.push(rel);
+            } else if kind.is_dir() {
+                folders.push(rel);
+            }
+        }
+    }
+    links.sort();
+    Ok(links)
+}
+
 fn walk(abs: &Path, rel: &str, exclude: &[&str], out: &mut Vec<String>) -> Result<(), DfwError> {
     for entry in fs::read_dir(abs)? {
         let entry = entry?;
@@ -562,15 +610,16 @@ fn walk(abs: &Path, rel: &str, exclude: &[&str], out: &mut Vec<String>) -> Resul
     Ok(())
 }
 
-/// `copyDir(src, dest, { exclude })`: copies the files [`list_files`] returns, with their mode.
+/// Copies the files [`list_files`] returns, with their mode, for a test's folder.
+#[cfg(test)]
 pub fn copy_dir(src: &Path, dest: &Path, exclude: &[&str]) -> Result<(), DfwError> {
-    for rel in list_files(src, exclude)? {
-        let to = dest.join(&rel);
+    for rel in &list_files(src, exclude)? {
+        let to = dest.join(rel);
         if let Some(dir) = to.parent() {
             fs::create_dir_all(dir)?;
         }
         // fs::copy carries the permission bits, as copyFileSync + chmodSync did.
-        fs::copy(src.join(&rel), &to)?;
+        fs::copy(src.join(rel), &to)?;
     }
     Ok(())
 }

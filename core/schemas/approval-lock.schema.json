@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://dfw.local/schemas/approval-lock.schema.json",
+  "title": "The approved design (design/approval.lock.json), written by dfw approve G2",
+  "description": "What the user approved: every file of design/ and the documents of the project root (as docs/PRODUCT.md and docs/DESIGN.md). Git history holds the files themselves. Only dfw writes this file.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "version", "approvedAt", "hash", "files", "changes"],
+  "properties": {
+    "schema": { "const": 1 },
+    "version": { "type": "string", "description": "v<number>" },
+    "approvedAt": { "type": "string" },
+    "hash": { "type": "string", "description": "sha256 over the lines '<sha256>  <path>' of files, in their order" },
+    "note": { "type": "string" },
+    "files": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["path", "sha256", "blob"],
+        "properties": {
+          "path": { "type": "string", "description": "Relative to design/, spelled as git spells it" },
+          "sha256": { "type": "string", "description": "Of the content, with CRLF as LF in a text file" },
+          "blob": { "type": "string", "description": "The id git gives the file" }
+        }
+      }
+    },
+    "changes": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["since"],
+      "description": "Compared with the version approved before: null for the first one; without the lists when its lock could not be read",
+      "properties": {
+        "since": { "type": ["string", "null"] },
+        "added": { "type": "array", "items": { "type": "string" } },
+        "changed": { "type": "array", "items": { "type": "string" } },
+        "removed": { "type": "array", "items": { "type": "string" } },
+        "pruned": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Files that were not chosen and that the approval deleted (dfw approve G2 --prune)"
+        }
+      }
+    }
+  }
+}

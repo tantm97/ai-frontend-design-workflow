@@ -1,0 +1,34 @@
+{
+  "test": "tools: inspector > inspector setup --write: no gate and no stack file is asked for",
+  "results": [
+    {
+      "code": 0,
+      "stdout": "Wrote vite.config.ts, package.json (code-inspector-plugin@2.0.9, dev-only). Now run: npm install, restart the dev server, then \"dfw review start --url <dev server>\".\n",
+      "files": {
+        "project/package.json": "{\n  \"name\": \"fixture-vite\",\n  \"private\": true,\n  \"scripts\": {\n    \"dev\": \"vite\"\n  },\n  \"dependencies\": {\n    \"react\": \"19.1.0\",\n    \"react-dom\": \"19.1.0\"\n  },\n  \"devDependencies\": {\n    \"vite\": \"7.1.0\",\n    \"@vitejs/plugin-react\": \"5.0.0\",\n    \"code-inspector-plugin\": \"2.0.9\"\n  }\n}\n",
+        "project/vite.config.ts": "import { defineConfig } from 'vite';\nimport react from '@vitejs/plugin-react';\nimport { codeInspectorPlugin } from 'code-inspector-plugin';\n\n// https://vite.dev/config/\nexport default defineConfig({\n  build: {\n    rollupOptions: { plugins: [] },\n  },\n  plugins: [codeInspectorPlugin({ bundler: 'vite', pathType: 'relative', hotKeys: false, showSwitch: false, hideConsole: true, server: 'close' }), react()],\n});\n",
+        "project/vite.config.ts.dfw-backup": "import { defineConfig } from 'vite';\nimport react from '@vitejs/plugin-react';\n\n// https://vite.dev/config/\nexport default defineConfig({\n  build: {\n    rollupOptions: { plugins: [] },\n  },\n  plugins: [react()],\n});\n"
+      },
+      "extra": null,
+      "stderr": ""
+    },
+    {
+      "code": 0,
+      "stdout": "Wrote vite.config.ts, package.json (code-inspector-plugin@2.0.9, dev-only). Now run: npm install, restart the dev server, then \"dfw review start --url <dev server>\".\n",
+      "files": {
+        "project/package.json": "{\n  \"name\": \"fixture-vite\",\n  \"private\": true,\n  \"scripts\": {\n    \"dev\": \"vite\"\n  },\n  \"dependencies\": {\n    \"react\": \"19.1.0\",\n    \"react-dom\": \"19.1.0\"\n  },\n  \"devDependencies\": {\n    \"vite\": \"7.1.0\",\n    \"@vitejs/plugin-react\": \"5.0.0\",\n    \"code-inspector-plugin\": \"2.0.9\"\n  }\n}\n",
+        "project/vite.config.ts": "import { defineConfig } from 'vite';\nimport react from '@vitejs/plugin-react';\nimport { codeInspectorPlugin } from 'code-inspector-plugin';\n\n// https://vite.dev/config/\nexport default defineConfig({\n  build: {\n    rollupOptions: { plugins: [] },\n  },\n  plugins: [codeInspectorPlugin({ bundler: 'vite', pathType: 'relative', hotKeys: false, showSwitch: false, hideConsole: true, server: 'close' }), react()],\n});\n",
+        "project/vite.config.ts.dfw-backup": "import { defineConfig } from 'vite';\nimport react from '@vitejs/plugin-react';\n\n// https://vite.dev/config/\nexport default defineConfig({\n  build: {\n    rollupOptions: { plugins: [] },\n  },\n  plugins: [react()],\n});\n"
+      },
+      "extra": null,
+      "stderr": ""
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "files": {},
+      "extra": null,
+      "stderr": "Usage: dfw inspector setup [--write] [--json]\n"
+    }
+  ]
+}

@@ -8,9 +8,8 @@
 )]
 
 use std::fs;
-use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Command;
 
 use serde_json::{json, Value};
 
@@ -20,7 +19,7 @@ use layout::rel;
 use product::test_dir::TestDir;
 use product::{fixture, layout, mcp_names, names, word};
 
-use fixture::{APP_COMPONENT, HTML_FILE};
+use fixture::HTML_FILE;
 
 use word::{command, flag, sub};
 
@@ -28,6 +27,8 @@ use mcp_names::{key, tool as mcp_tool, SERVER};
 
 #[path = "support/home.rs"]
 mod home;
+#[path = "support/run.rs"]
+mod run;
 
 const DFW: &str = env!("CARGO_BIN_EXE_dfw");
 
@@ -51,15 +52,8 @@ fn dfw_command(dir: &Path, args: &[&str]) -> Command {
 }
 
 /// Run to the end with `stdin`; stdout of a run that must have succeeded.
-fn run(mut cmd: Command, stdin: &str) -> String {
-    let mut child = cmd
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let _ = child.stdin.take().unwrap().write_all(stdin.as_bytes());
-    let out = child.wait_with_output().unwrap();
+fn run(cmd: Command, stdin: &str) -> String {
+    let out = run::run(cmd, stdin);
     assert!(
         out.status.success(),
         "stderr: {}",
@@ -107,9 +101,9 @@ fn mcp_server_initialize_guide_cli_tool_write_gate() {
     fs::create_dir_all(root.join(rel::DFW)).unwrap();
     fs::write(
         root.join(rel::STATE),
-        json!({ "schema": 1, "product": "", "mode": "new-product", "phase": names::phase::DISCOVERY, "active": true,
+        json!({ "schema": 2, "product": "", "mode": names::mode::DESIGN, "phase": names::phase::DISCOVERY, "active": true,
             "design": { "version": 1, "status": "draft", "locked": false, "approved": [] },
-            "gates": { "G1": null, "DS": null, "G2": null, "G3": null, "G4": null }, "waived": {}, "history": [] })
+            "gates": { "G1": null, "DS": null, "G2": null, "G4": null }, "waived": {}, "history": [] })
         .to_string(),
     )
     .unwrap();
@@ -132,7 +126,7 @@ fn mcp_server_initialize_guide_cli_tool_write_gate() {
             tool(mcp_tool::CLI, json!({ "args": ["install"] })),
             tool(
                 mcp_tool::CAN_WRITE,
-                json!({ "files": [APP_COMPONENT, &rel::screen(HTML_FILE)], "cwd": cwd }),
+                json!({ "files": [rel::STATE, &rel::screen(HTML_FILE)], "cwd": cwd }),
             ),
             ("nope/method", json!({})),
         ],
@@ -182,7 +176,7 @@ fn mcp_server_initialize_guide_cli_tool_write_gate() {
     assert!(is_error(6));
 
     assert!(is_error(7));
-    assert!(text(7).contains(&format!("DENIED  {APP_COMPONENT}")));
+    assert!(text(7).contains(&format!("DENIED  {}", rel::STATE)));
     assert!(text(7).contains(&format!("ALLOWED {}", rel::screen(HTML_FILE))));
 
     assert_eq!(replies[8]["error"]["code"], -32601);

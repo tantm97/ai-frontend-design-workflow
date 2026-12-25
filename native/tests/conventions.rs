@@ -1157,6 +1157,29 @@ fn binary_tests_start_dfw_through_the_home_helper() {
     );
 }
 
+/// Binary tests start every process that may live long through `home::start`, one at a time: on
+/// macOS a process started at the same moment can inherit another one's pipe and hold it open
+/// (`testing.md` T9).
+#[test]
+fn binary_tests_start_processes_one_at_a_time() {
+    let mut found = Vec::new();
+    for (rel, lines) in test_sources(&["tests/support/home.rs"]) {
+        if !rel.starts_with("tests/") {
+            continue;
+        }
+        for (i, line) in lines.iter().enumerate() {
+            if line.contains(".spawn()") || line.contains("cmd.output()") {
+                found.push(format!("{rel}:{}: {}", i + 1, line.trim()));
+            }
+        }
+    }
+    assert!(
+        found.is_empty(),
+        "binary tests start a process by themselves; use home::start (tests/support/home.rs) or run::run (tests/support/run.rs):\n{}",
+        found.join("\n")
+    );
+}
+
 /// A test makes its temporary folder only through `core::test_dir` (`testing.md` T9): its guard
 /// removes the folder when dropped. Folders made by hand under the system temporary directory
 /// were never removed and filled the disk (3.6 GB of `dfw-native-*` folders).
@@ -1543,6 +1566,37 @@ fn real_paths_are_compared_in_core_paths() {
     );
 }
 
+/// What in `design/` is no content has one home (`design-files.md`): `NOT_CONTENT` of
+/// core/paths/layout.rs, asked through `is_content` and `design_files`. Refused: product code
+/// that names one of its folders itself, outside the paths, the default config and the write gate.
+#[test]
+fn what_is_no_design_content_has_one_home() {
+    let homes = [
+        "src/core/paths.rs",
+        "src/core/config.rs",
+        "src/workflow/gates.rs",
+    ];
+    let mut found = Vec::new();
+    for (rel, lines) in product_sources(&homes) {
+        if rel.starts_with("src/core/paths/") {
+            continue;
+        }
+        for (i, line) in lines.iter().enumerate() {
+            if ["file::APPROVED", "file::HANDOFF"]
+                .iter()
+                .any(|name| line.contains(name))
+            {
+                found.push(format!("{rel}:{}: {}", i + 1, line.trim()));
+            }
+        }
+    }
+    assert!(
+        found.is_empty(),
+        "a folder that is no design content named by hand; use is_content or design_files:\n{}",
+        found.join("\n")
+    );
+}
+
 /// A file named after an id is built by the `*_file(&SafeName)` helper of its folder, so the id
 /// matched its whole pattern first (`security-privacy.md` S3). Refused: a `format!` that ends a
 /// name with `.json`, `.html` or `.svg` (or `.{}` with `file::JSON_EXT`) outside those helpers.
@@ -1597,14 +1651,14 @@ fn file_names_from_ids_go_through_the_file_helpers() {
     );
 }
 
-/// A version names a snapshot folder only through `freeze::snapshot_dir`, which checks it is
+/// A version names a snapshot folder only through `lock::snapshot_dir`, which checks it is
 /// `v<number>` first (`security-privacy.md` S3, 71e6fde, 04e1754).
 #[test]
 fn snapshot_folders_are_joined_in_snapshot_dir() {
     let mut found = Vec::new();
     for (rel, lines) in product_sources(&[]) {
         for (inside, n, line) in by_function(&lines) {
-            let allowed = rel == "src/workflow/freeze.rs" && inside.starts_with("fn snapshot_dir(");
+            let allowed = rel == "src/workflow/lock.rs" && inside.starts_with("fn snapshot_dir(");
             if line.contains("approved.join(") && !allowed {
                 found.push(format!("{rel}:{n}: {}", line.trim()));
             }
@@ -1612,7 +1666,7 @@ fn snapshot_folders_are_joined_in_snapshot_dir() {
     }
     assert!(
         found.is_empty(),
-        "a version joined onto design/approved by hand; use freeze::snapshot_dir:\n{}",
+        "a version joined onto design/approved by hand; use lock::snapshot_dir:\n{}",
         found.join("\n")
     );
 }
@@ -1720,7 +1774,7 @@ fn gate_state_fields() -> Vec<String> {
         .map(|n| n.trim().to_string())
         .filter(|n| !n.is_empty())
         .collect::<Vec<_>>();
-    let mut allowed: Vec<String> = names
+    names
         .iter()
         .map(|n| {
             field_of
@@ -1728,14 +1782,11 @@ fn gate_state_fields() -> Vec<String> {
                 .unwrap_or_else(|| panic!("rel::{n} of GATE_STATE has no ProjectPaths field"))
                 .clone()
         })
-        .collect();
-    // Frozen snapshots: immutable too, written only by the freeze.
-    allowed.push(field_of["APPROVED"].clone());
-    allowed
+        .collect()
 }
 
-/// The writers of gate state write only the files of `rel::GATE_STATE` (and the frozen
-/// snapshots of `design/approved`): every write in them names a `ProjectPaths` field whose rel
+/// The writers of gate state write only the files of `rel::GATE_STATE` (and the lock of the
+/// approved design): every write in them names a `ProjectPaths` field whose rel
 /// is in that list, or a local built from one (`design-files.md` D11, §0 row 32). The default
 /// `gate.immutable` is built from the same list, so a new gate file a writer writes must join it.
 #[test]
@@ -1761,7 +1812,6 @@ fn gate_state_writers_write_only_gate_state() {
         ("write_atomic", 0),
         ("fs::write", 0),
         ("fs::copy", 1),
-        ("copy_dir", 1),
         ("create_dir_all", 0),
         ("fs::rename", 1),
         ("remove_file", 0),
@@ -1783,9 +1833,9 @@ fn gate_state_writers_write_only_gate_state() {
     let mut writes = 0;
     for rel in writers {
         let text = product_text(rel);
-        // `freeze::snapshot_dir` is the one join of `approved/` (snapshot_folders_are_joined_...).
+        // The lock is in `rel::DESIGN_RECORDS`, immutable like the gate files.
         let names_allowed = |expr: &str| {
-            expr.contains("snapshot_dir(")
+            expr.contains("file::APPROVAL_LOCK")
                 || field
                     .captures_iter(expr)
                     .any(|c| allowed.contains(&c[1].to_string()))

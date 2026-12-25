@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { run, assertSame, skipReason, nativeBinary, NOW, MINIMAL_STATE, REPO, suite, expected } from './harness.mjs';
+import { run, assertSame, skipReason, nativeBinary, lockDesign, commitAll, MINIMAL_STATE, REPO, suite, expected } from './harness.mjs';
 
 const test = suite('misc');
 
@@ -87,35 +87,40 @@ describe('stack', { skip: skipReason() }, () => {
   test('detect --write records the proposal in .dfw/stack.json', () => {
     const r = detect((root) => write(root, 'package.json', { dependencies: { vue: '3.5.0' } }), ['--write']);
     const saved = JSON.parse(r.files['.dfw/stack.json']);
-    assert.equal(saved.status, 'proposed');
     assert.equal(saved.source, 'detected');
-    assert.deepEqual(Object.keys(saved).slice(-2), ['status', 'source']);
+    assert.equal('status' in saved, false, 'nothing approves a stack');
   });
 
-  test('set --json writes the proposal; a status given in the JSON keeps its place', () => {
-    const r = same(['stack', 'set', '--json', '{"status":"mine","framework":{"name":"Vue"},"n":1.50}']);
-    assert.equal(
-      r.files['.dfw/stack.json'],
-      `{\n  "status": "proposed",\n  "framework": {\n    "name": "Vue"\n  },\n  "n": 1.5,\n  "proposedAt": "${NOW}"\n}\n`,
-    );
-    assert.equal(r.files['.dfw/state.json'], undefined, 'G3 was not approved: the state is untouched');
+  test('set --json writes the stack without the approval words of 0.6', () => {
+    const r = same(['stack', 'set', '--json', '{"status":"approved","framework":{"name":"Vue"},"approvedAt":"x","n":1.50}']);
+    assert.equal(r.files['.dfw/stack.json'], `{\n  "framework": {\n    "name": "Vue"\n  },\n  "n": 1.5\n}\n`);
+    assert.equal(r.files['.dfw/state.json'], undefined, 'the state is untouched');
   });
 
-  test('set invalidates an approved G3', () => {
-    const state = st({ gates: { ...MINIMAL_STATE.gates, G3: { at: '2026-01-01T00:00:00.000Z', note: 'ok' } } });
+  test('set changes no gate, whatever is approved', () => {
+    const record = { approvedAt: '2026-01-01T00:00:00.000Z', note: 'ok' };
+    const state = st({ gates: { ...MINIMAL_STATE.gates, G1: record } });
     const r = same(['stack', 'set', '--json', '{"framework":{"name":"Vue"}}'], { state });
-    const saved = JSON.parse(r.files['.dfw/state.json']);
-    assert.equal(saved.gates.G3, null);
-    assert.deepEqual(saved.history.at(-1), { at: NOW, event: 'stack-changed', note: 'G3 invalidated by a new stack proposal' });
+    assert.deepEqual(Object.keys(r.files), ['.dfw/stack.json']);
   });
 
   test('set --file, set without input, set in a folder without a workflow, --json alone', () => {
     same(['stack', 'set', '--file', 'proposal.json'], {
       setup: (root) => write(root, 'proposal.json', { framework: { name: 'Astro' }, styling: ['css'] }),
     });
-    same(['stack', 'set']);
-    same(['stack', 'set', '--json', '[1,"a"]'], { state: null });
-    same(['stack', 'set', '--json']);
+    // Refused by the field that is wrong, and nothing is written.
+    for (const [json, named] of [
+      [[], 'framework'],
+      [['--json'], 'JSON object'],
+      [['--json', '[1,"a"]'], 'JSON object'],
+      [['--json', '{"framework":"React"}'], '"framework"'],
+      [['--json', '{"framework":{"name":"React"},"styling":"css"}'], '"styling"'],
+    ]) {
+      const r = same(['stack', 'set', ...json], { state: null });
+      assert.equal(r.code, 1);
+      assert.ok(r.stderr.includes(named), r.stderr);
+      assert.deepEqual(r.files, {});
+    }
   });
 
   test('errors: usage, broken JSON, a missing file', () => {
@@ -131,7 +136,7 @@ describe('stack', { skip: skipReason() }, () => {
 describe('handoff', { skip: skipReason() }, () => {
   const approved = (over = {}) =>
     st({
-      phase: 'stack',
+      phase: 'done',
       design: {
         version: 1,
         status: 'approved',
@@ -141,17 +146,22 @@ describe('handoff', { skip: skipReason() }, () => {
       gates: { ...MINIMAL_STATE.gates, G2: { at: '2026-01-01T00:00:00.000Z' } },
       ...over,
     });
-  const snapshot = (design) => (root) => {
-    write(root, 'design/approved/v1/design.json', design);
-    write(
-      root,
-      'design/approved/v1/tokens/tokens.css',
-      ':root {\n  --color-bg: #fff;\n  --space-1: 4px; --x:1;\n  color: var(--color-bg);\n}\n',
-    );
-    write(root, 'design/approved/v1/components/button.html', '<button></button>');
-    write(root, 'design/approved/v1/components/forms/input.html', '<input>');
-    write(root, 'design/approved/v1/components/notes.md', 'x');
-  };
+  /** A design of our own in place of the fixture's, and the lock that approves it as v1. */
+  const locked =
+    (manifest, after = () => {}) =>
+    (root) => {
+      fs.rmSync(path.join(root, 'design'), { recursive: true, force: true });
+      if (manifest) {
+        write(root, 'design/design.json', manifest);
+        write(root, 'design/tokens/tokens.css', ':root {\n  --color-bg: #fff;\n  --space-1: 4px; --x:1;\n  color: var(--color-bg);\n}\n');
+        write(root, 'design/system/components/button.html', '<button></button>');
+        write(root, 'design/system/components/forms/input.html', '<input>');
+        write(root, 'design/system/components/notes.md', 'x');
+      }
+      fs.mkdirSync(path.join(root, 'design'), { recursive: true });
+      lockDesign(root, 'v1');
+      after(root);
+    };
   const design = {
     product: 'Shop $& Co',
     breakpoints: [
@@ -181,11 +191,11 @@ describe('handoff', { skip: skipReason() }, () => {
     ],
   };
 
-  test('writes design/handoff/<version>.md from the approved snapshot, the stack and resolved comments', () => {
+  test('writes design/handoff/<version>.md from the approved design, the stack and resolved comments', () => {
     const r = same(['handoff'], {
-      state: approved({ gates: { ...MINIMAL_STATE.gates, G2: { at: 'x' }, G3: { at: 'y' } } }),
+      state: approved({ gates: { ...MINIMAL_STATE.gates, G2: { at: 'x' } } }),
       setup: (root) => {
-        snapshot(design)(root);
+        locked(design)(root);
         write(root, '.dfw/stack.json', {
           framework: { name: 'Next.js (React)' },
           styling: [{ name: 'Tailwind CSS' }, 'plain css'],
@@ -208,10 +218,15 @@ describe('handoff', { skip: skipReason() }, () => {
       /^# Handoff: Shop \{\{product\}\} Co design v1\n/,
       'a "$&" in the product name is a replacement pattern, as in Node',
     );
-    assert.match(body, /Stack: Next\.js \(React\); styling: Tailwind CSS, plain css; UI libraries: none \(approved\)/);
-    assert.match(body, /\| `cart` \| {2}\| `r` \(`design\/approved\/v1\/screens\/cart\/r\.html`\) \| TBD \|/);
+    assert.match(
+      body,
+      /Stack: Next\.js \(React\); styling: Tailwind CSS, plain css; UI libraries: none; guide: `stacks\/react\.md` in the dfw skill\n/,
+    );
+    assert.match(body, /\| `cart` \| {2}\| `r` \(`design\/screens\/cart\/r\.html`\) \| TBD \|/);
     assert.match(body, /\| `empty` \| {2}\| `undefined` /);
-    assert.match(body, /3 CSS custom properties/);
+    assert.match(body, /3 CSS custom properties in `design\/tokens\/tokens\.css`/);
+    assert.match(body, /\n- `design\/system\/components\/button\.html`\n- `design\/system\/components\/forms\/input\.html`\n/);
+    assert.match(body, /design: v1 \(sha256 starts with `[0-9a-f]{12}`, /);
     assert.match(body, /- fb_002: no note -> \n/);
     assert.equal(
       r.stdout,
@@ -220,22 +235,109 @@ describe('handoff', { skip: skipReason() }, () => {
   });
 
   test('without a stack, tokens, components, screens or comments: the fallbacks; breakpoints from the config', () => {
-    const r = same(['handoff'], { state: approved({ product: 'From state' }) });
+    const r = same(['handoff'], { state: approved({ product: 'From state' }), setup: locked() });
     const body = r.files['design/handoff/v1.md'];
-    assert.match(body, /Stack: NOT SET - gate G3 required/);
+    assert.match(body, /Stack: not recorded \("dfw stack set" records it\)/);
     assert.match(body, /No tokens found\./);
     assert.match(body, /- \(none extracted\)/);
     assert.match(body, /^# Handoff: From state design v1\n/);
-    same(['handoff'], { state: approved(), setup: (root) => write(root, '.dfw/stack.json', { framework: 'Vue' }) });
+    // A stack of the wrong shape, as 0.6 took it: what can be read is shown.
+    const old = { framework: 'Vue', styling: 'css', uiLibraries: [{}, 1, { name: 'Vuetify' }] };
+    const odd = same(['handoff'], { state: approved(), setup: locked(undefined, (root) => write(root, '.dfw/stack.json', old)) });
+    assert.match(odd.files['design/handoff/v1.md'], /Stack: Vue; styling: css; UI libraries: Vuetify; guide/);
+  });
+
+  test('a handoff that is there: only its stack line is written again, and next: says when', () => {
+    const FILE = 'design/handoff/v1.md';
+    const STACK = '.dfw/stack.json';
+    const text = (stack, end = '\n') => ['# Handoff', `- Stack: ${stack}`, '- mine: - Stack: x', ''].join(end);
+    const at = (stack, recorded, end) => ({
+      state: approved({ phase: 'concepts' }),
+      setup: locked(undefined, (root) => {
+        write(root, FILE, text(stack, end));
+        if (recorded) write(root, STACK, recorded);
+      }),
+    });
+    const vue = { framework: { name: 'Vue' } };
+    const line = 'Vue; styling: TBD; UI libraries: none; guide: `stacks/vue.md` in the dfw skill';
+    const next = (opts) => same(['status'], opts).stdout.split('\nnext: ')[1];
+
+    // As dfw 0.6 wrote it without a stack, with and without one recorded since.
+    const old = 'NOT SET - gate G3 required';
+    for (const end of ['\n', '\r\n']) {
+      const r = same(['handoff'], at(old, vue, end));
+      assert.equal(r.code, 0);
+      // The setup has no change log, so the entry of the approval is added.
+      assert.deepEqual(Object.keys(r.files), ['design/CHANGELOG.md', FILE]);
+      assert.equal(r.files[FILE], text(line, end));
+    }
+    assert.match(same(['handoff'], at(old)).files[FILE], /^- Stack: not recorded/m);
+    assert.match(next(at(old)), /"dfw handoff" updates its stack line/);
+
+    // Current, or written by hand while no stack is recorded: next: no longer names the command.
+    for (const [stack, recorded] of [
+      [line, vue],
+      ['our own words', undefined],
+    ]) {
+      assert.equal(same(['handoff'], at(stack, recorded)).code, 1);
+      assert.match(next(at(stack, recorded)), /^design approved; the handoff is written; "dfw phase done"/);
+    }
+    assert.match(next({ state: approved({ phase: 'concepts' }) }), /"dfw handoff" writes the handoff/);
+
+    // A stack recorded after the handoff says so at once.
+    const set = same(['stack', 'set', '--json', JSON.stringify(vue)], at('React'));
+    assert.match(set.stdout, /"dfw handoff" updates that line/);
+  });
+
+  test('an earlier version: from git, while the next one is a draft', () => {
+    /** v1 is committed with the screens of `design`; the draft of v2 has another component. */
+    const draft = (root) => {
+      locked(design)(root);
+      commitAll(root);
+      write(root, 'design/system/components/late.html', '<b></b>');
+      const s = JSON.parse(fs.readFileSync(path.join(root, '.dfw/state.json'), 'utf8'));
+      s.design = { ...s.design, version: 2, status: 'draft', locked: false };
+      write(root, '.dfw/state.json', s);
+    };
+    const opts = { state: approved({ phase: 'concepts' }), setup: draft };
+    const r = same(['handoff'], opts);
+    assert.equal(r.code, 0, r.stderr);
+    const body = r.files['design/handoff/v1.md'];
+    assert.match(body, /design: v1 \(sha256 starts with `[0-9a-f]{12}`, .*`dfw verify-snapshot v1`/);
+    assert.match(body, /`design\/screens\/cart\/r\.html`/);
+    assert.match(body, /button\.html/);
+    assert.doesNotMatch(body, /late\.html|cache/);
+    assert.match(r.stdout, /\nv2 is a draft: this handoff is of v1/);
+    assert.equal(same(['handoff', '1'], opts).files['design/handoff/v1.md'], body);
+    const unknown = same(['handoff', 'v7'], opts);
+    assert.equal(unknown.code, 1);
+    assert.match(unknown.stderr, /There is no approved design "v7"\. Approved: v1\./);
+    const nowhere = same(['handoff'], { ...opts, setup: (root) => (draft(root), fs.rmSync(path.join(root, '.git'), { recursive: true })) });
+    assert.equal(nowhere.code, 1);
+    assert.deepEqual(nowhere.files, {});
+    assert.match(nowhere.stderr, /needs git/);
   });
 
   test('errors: no workflow, no approved design, the file exists, a screen without variants', () => {
     assert.equal(same(['handoff'], { state: null }).code, 1);
     assert.equal(same(['handoff']).code, 1);
-    const exists = same(['handoff'], { state: approved(), setup: (root) => write(root, 'design/handoff/v1.md', 'mine') });
+    const exists = same(['handoff'], {
+      state: approved(),
+      setup: locked(undefined, (root) => write(root, 'design/handoff/v1.md', 'mine')),
+    });
     assert.equal(exists.code, 1);
-    assert.equal(exists.stderr, 'design/handoff/v1.md already exists.\n');
-    assert.equal(same(['handoff'], { state: approved(), setup: snapshot({ screens: [{ id: 'x' }] }) }, { stderr: false }).code, 1);
+    assert.match(exists.stderr, /^design\/handoff\/v1\.md already exists; dfw writes only its stack line again/);
+    const bare = same(['handoff'], { state: approved(), setup: locked({ screens: [{ id: 'x' }] }) });
+    assert.equal(bare.code, 1);
+    assert.match(bare.stderr, /design\/design\.json: screen "x" has no "variants" list\..*"dfw reopen/);
+    // The design is not the approved one any more.
+    const changed = same(['handoff'], {
+      state: approved(),
+      setup: locked(design, (root) => write(root, 'design/system/components/button.html', '<b></b>')),
+    });
+    assert.equal(changed.code, 1);
+    assert.match(changed.stderr, /\nmodified: system\/components\/button\.html\n.*dfw reopen/);
+    assert.deepEqual(changed.files, {});
   });
 });
 
@@ -422,7 +524,7 @@ describe('mcp server on stdio', { skip: skipReason() }, () => {
         call('dfw', { args: [] }),
         call('dfw', { args: 'status' }),
         call('dfw', { args: ['status', 1] }),
-        call('dfw_can_write', { files: ['src/App.tsx', 'design/screens/a.html', '../outside.txt', '.dfw/notes.md'] }),
+        call('dfw_can_write', { files: ['.dfw/state.json', 'src/App.tsx', 'design/screens/a.html', '../outside.txt', '.dfw/notes.md'] }),
         call('dfw_can_write', { files: ['design/screens/a.html'] }),
         call('dfw_can_write', { files: [] }),
         call('dfw_can_write', {}),
@@ -447,7 +549,8 @@ describe('mcp server on stdio', { skip: skipReason() }, () => {
     assert.equal(replies[9].result.isError, true, 'install is not available through MCP');
     const gate = replies[13].result;
     assert.equal(gate.isError, true);
-    assert.match(gate.content[0].text, /DENIED {2}src\/App\.tsx/);
+    assert.match(gate.content[0].text, /DENIED {2}\.dfw\/state\.json/);
+    assert.match(gate.content[0].text, /ALLOWED src\/App\.tsx/);
     assert.match(gate.content[0].text, /ALLOWED design\/screens\/a\.html/);
     assert.equal(replies[14].result.isError, false);
     assert.equal(replies[17].error.code, -32602);

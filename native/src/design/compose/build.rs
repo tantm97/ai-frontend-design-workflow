@@ -2,6 +2,7 @@
 //! `.dfw/build/` (`buildComposed`).
 
 use super::*;
+use crate::core::state::generated_files_are_frozen;
 use crate::core::util::write_atomic_inside;
 
 #[cfg(test)]
@@ -44,12 +45,13 @@ pub struct BuiltSystem {
     pub written: Vec<String>,
 }
 
-/// `buildSystem`: write `design/system/components.css` from the masters when it changed.
+/// `buildSystem`: write `design/system/components.css` from the masters when it changed. While the
+/// design is locked the file stays as it was approved, also when this dfw would generate other CSS.
 pub fn build_system(root: &Path) -> Result<BuiltSystem, DfwError> {
     let lib = load_components(root)?;
     let sys = system_dir(root);
     let mut written = Vec::new();
-    if !lib.is_empty() {
+    if !lib.is_empty() && !generated_files_are_frozen(root)? {
         fs::create_dir_all(&sys)?;
         let file = project_paths(root).components_css;
         let css = components_css(&lib);

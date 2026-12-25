@@ -1,0 +1,53 @@
+{
+  "test": "history: reopen > refused: a merge, a rebase, a cherry-pick or a revert is in progress, with the flag too",
+  "results": [
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "A merge is in progress, and design v1 is not in this branch yet. Nothing was changed. Finish or abort the merge, then run \"dfw reopen\" again.\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "A merge is in progress, and design v1 is not in this branch yet. Nothing was changed. Finish or abort the merge, then run \"dfw reopen\" again.\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "A cherry-pick is in progress, and design v1 is not in this branch yet. Nothing was changed. Finish or abort the cherry-pick, then run \"dfw reopen\" again.\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "A cherry-pick is in progress, and design v1 is not in this branch yet. Nothing was changed. Finish or abort the cherry-pick, then run \"dfw reopen\" again.\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "A rebase is in progress, and design v1 is not in this branch yet. Nothing was changed. Finish or abort the rebase, then run \"dfw reopen\" again.\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "A rebase is in progress, and design v1 is not in this branch yet. Nothing was changed. Finish or abort the rebase, then run \"dfw reopen\" again.\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "A revert is in progress, and design v1 is not in this branch yet. Nothing was changed. Finish or abort the revert, then run \"dfw reopen\" again.\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "A revert is in progress, and design v1 is not in this branch yet. Nothing was changed. Finish or abort the revert, then run \"dfw reopen\" again.\n",
+      "files": {}
+    }
+  ]
+}

@@ -18,7 +18,7 @@ use crate::core::paths::{
 use crate::core::util::{glob_to_regex, FoldedGlobs};
 
 use super::shell::{Kind, Reading, Target, MAX_TARGETS};
-use super::state::{current_approval, design_lock, field, gate, gate_passed};
+use super::state::{design_lock, field};
 
 /// The text of the gate's refusals and errors, named once (the golden tests record it).
 pub mod message {
@@ -34,26 +34,37 @@ pub mod message {
         format!("dfw gate: \"{file}\" is part of a frozen, approved design snapshot and is immutable. To change the approved design, ask the user, then run \"dfw reopen --reason <why>\" and edit the working copy in {}/.", rel::DESIGN)
     }
 
+    /// A write to the lock or the log of the approvals.
+    pub fn design_record(file: &str) -> String {
+        format!("dfw gate: \"{file}\" records the approvals of the design; only dfw writes it: \"dfw approve G2\" when the user approves the design, \"dfw reopen --reason <why>\" when they want it changed.")
+    }
+
+    /// A write to the project's settings of the host CLI.
+    pub fn host_settings(file: &str) -> String {
+        format!("dfw gate: \"{file}\" can switch off the hooks that protect the approved design; the agent may not change it. If the user wants a setting changed, they edit the file themselves.")
+    }
+
+    /// A write to git's store.
+    pub fn git_store(file: &str) -> String {
+        format!("dfw gate: \"{file}\" is git's own store; the history in it holds the approved design versions. Use git commands to change it.")
+    }
+
     /// Any write outside `.dfw/` in a review-only project.
     pub fn review_only() -> String {
         format!("dfw gate: this project is in review-only mode; no files may be modified except under {}/. Report findings instead.", rel::DFW)
     }
 
-    /// A write to the design while design `v{version}` is locked.
+    /// A write to the design while design `v{version}` is locked. The state can be another
+    /// project's: a version that is not a number, as dfw writes it, is not repeated.
     pub fn locked(version: &str) -> String {
-        format!("dfw gate: design v{version} is approved and locked. Visual changes to an approved design need user approval: ask the user, then run \"dfw reopen --reason <why>\".")
-    }
-
-    /// A write to implementation code before the gates; `missing` lists them, comma separated.
-    pub fn not_yet(file: &str, missing: &str) -> String {
-        format!("dfw gate: implementation files cannot be modified yet (\"{file}\"). Missing: {missing}. Continue the design workflow (/dfw status) or, if the user explicitly wants this edit outside the workflow, ask them to add the path to gate.allow (dfw config set gate.allow ...).")
-    }
-
-    /// The parts of [`not_yet`]'s list.
-    pub const MISSING_G2: &str = "G2 (approved, frozen design)";
-    pub const MISSING_G3: &str = "G3 (approved technology stack)";
-    pub fn missing_phase(current: &str) -> String {
-        format!("phase \"implement\" (current: \"{current}\")")
+        let number =
+            (1..=9).contains(&version.len()) && version.bytes().all(|b| b.is_ascii_digit());
+        let design = if number {
+            format!("design v{version}")
+        } else {
+            "the design".into()
+        };
+        format!("dfw gate: {design} is approved and locked. Visual changes to an approved design need user approval: ask the user, then run \"dfw reopen --reason <why>\".")
     }
 
     /// A write to a file in dfw's global folder that decides its behaviour.
@@ -68,7 +79,7 @@ pub mod message {
 
     /// A shell command that would remove, move or copy over the whole project folder.
     pub fn holds_project(folder: &str) -> String {
-        format!("dfw gate: \"{folder}\" holds this project, with its design and dfw's gate files; a shell command may not remove, move or replace it as a whole.")
+        format!("dfw gate: \"{folder}\" holds this project, with its design and dfw's gate files; a shell command may not remove, move or replace it as a whole. If the user wants that, they do it themselves in a terminal.")
     }
 
     /// A shell command that writes a refused path: what writes it, the gate's reason, the next
@@ -125,10 +136,14 @@ pub enum Why {
     GateState,
     /// A frozen snapshot or another `gate.immutable` path.
     Frozen,
+    /// The lock or the log of the approvals.
+    DesignRecord,
+    /// The project's settings of the host CLI.
+    HostSettings,
+    /// Git's objects and names.
+    GitStore,
     ReviewOnly,
     Locked,
-    /// Implementation code before the gates.
-    NotYet,
     /// A file in dfw's global folder that decides its behaviour.
     Global,
     /// A folder that holds the project.
@@ -165,12 +180,11 @@ impl Decision {
 /// The gate's globs, compiled once for every path one call decides. The protected ones
 /// (`gate.immutable`, and `gate.designPaths` while the design is locked) match without letter case
 /// on every operating system and volume (`security-privacy.md` S2): on a case-sensitive volume this
-/// only refuses more. `gate.allow` and an open design match with case.
+/// only refuses more. `gate.allow` matches with case.
 pub struct GateGlobs {
     /// `gate.immutable`, without case.
     immutable: FoldedGlobs,
     allow: Vec<Regex>,
-    design: Vec<Regex>,
     /// `gate.designPaths` without case: a locked design under any case of its name.
     design_any_case: FoldedGlobs,
     /// The literal folder or file before the first wildcard of each `gate.immutable` glob, and of
@@ -178,69 +192,64 @@ pub struct GateGlobs {
     /// written as a whole is refused under any case too.
     immutable_heads: FoldedGlobs,
     design_heads: FoldedGlobs,
-    /// The design paths' heads as written: what [`Self::holds_workspace`] allows, with case.
-    design_heads_as_written: Vec<String>,
-    /// The same for `gate.allow`, as written.
-    allow_heads: Vec<String>,
 }
 
 impl GateGlobs {
     pub fn new(config: &Value) -> Self {
-        let compile = |globs: &[String]| -> Vec<Regex> {
-            globs.iter().filter_map(|g| glob_to_regex(g).ok()).collect()
-        };
         let heads = |globs: &[String]| -> FoldedGlobs {
             let heads: Vec<String> = globs.iter().filter_map(|g| glob_head(g)).collect();
             FoldedGlobs::holding(&heads)
         };
         let immutable = gate_immutable(config);
         let design = gate_design_paths(config);
-        let allow = gate_allow(config);
         GateGlobs {
             immutable: FoldedGlobs::new(&immutable),
-            allow: compile(&allow),
-            design: compile(&design),
+            allow: gate_allow(config)
+                .iter()
+                .filter_map(|g| glob_to_regex(g).ok())
+                .collect(),
             design_any_case: FoldedGlobs::new(&design),
             immutable_heads: heads(&immutable),
             design_heads: heads(&design),
-            design_heads_as_written: design.iter().filter_map(|g| glob_head(g)).collect(),
-            allow_heads: allow.iter().filter_map(|g| glob_head(g)).collect(),
         }
     }
 
-    fn any(globs: &[Regex], rel: &str) -> bool {
-        globs.iter().any(|re| re.is_match(rel))
-    }
-
-    /// `rel` is a folder that design paths or allowed paths live in (`design`, `.dfw`): making or
-    /// naming the folder itself is design work, though the globs (`design/**`) do not match it.
-    /// This side allows, so it compares with case on the real path, as `gate.allow` does: on a
-    /// case-sensitive volume `Design` is not `design`.
-    fn holds_workspace(&self, rel: &str) -> bool {
-        let ancestor = |head: &String| head == rel || paths::rel::under(rel, head);
-        !rel.is_empty()
-            && (self.design_heads_as_written.iter().any(ancestor)
-                || self.allow_heads.iter().any(ancestor))
+    /// `rel` is a path `gate.allow` lets through.
+    fn allowed(&self, rel: &str) -> bool {
+        self.allow.iter().any(|re| re.is_match(rel))
     }
 
     /// The refusal for writing the folder `rel` as a whole: a protected path lies under it.
     /// The message names the protected folder as it is configured.
     fn folder_refusal(&self, state: &Value, rel: &str) -> Option<Decision> {
         if let Some(head) = self.immutable_heads.matching(rel) {
-            let lower = head.to_lowercase();
-            return Some(
-                if paths::rel::under(paths::rel::DFW, &lower) || lower == paths::rel::DFW {
-                    Decision::deny(Why::GateState, message::gate_state(head))
-                } else {
-                    Decision::deny(Why::Frozen, message::frozen(head))
-                },
-            );
+            return Some(immutable_refusal(head));
         }
         let version = design_lock(state)?;
         self.design_heads
             .matching(rel)
             .is_some()
             .then(|| Decision::deny(Why::Locked, message::locked(&version)))
+    }
+}
+
+/// The refusal for a path `gate.immutable` matched, by what the path is.
+fn immutable_refusal(path: &str) -> Decision {
+    let lower = path.to_lowercase();
+    let within = |dir: &str| lower == dir || paths::rel::under(dir, &lower);
+    if within(paths::rel::DFW) {
+        Decision::deny(Why::GateState, message::gate_state(path))
+    } else if paths::rel::DESIGN_RECORDS
+        .iter()
+        .any(|r| r.to_lowercase() == lower)
+    {
+        Decision::deny(Why::DesignRecord, message::design_record(path))
+    } else if within(paths::rel::GIT) {
+        Decision::deny(Why::GitStore, message::git_store(path))
+    } else if paths::rel::HOST_SETTINGS.contains(&lower.as_str()) {
+        Decision::deny(Why::HostSettings, message::host_settings(path))
+    } else {
+        Decision::deny(Why::Frozen, message::frozen(path))
     }
 }
 
@@ -379,7 +388,7 @@ pub fn decide_write(
     state: Option<&Value>,
     config: &Value,
     abs_file: &Path,
-) -> Result<Decision, DfwError> {
+) -> Decision {
     WriteGate::new(root, state, config).decide(abs_file)
 }
 
@@ -408,12 +417,12 @@ impl<'a> WriteGate<'a> {
     }
 
     /// Whether a write to `abs_file` is allowed, and why not.
-    pub fn decide(&self, abs_file: &Path) -> Result<Decision, DfwError> {
+    pub fn decide(&self, abs_file: &Path) -> Decision {
         if let Some(refused) = self.global.refusal(&self.root.join(abs_file), false) {
-            return Ok(refused);
+            return refused;
         }
         let Some((state, globs, snapshots)) = &self.active else {
-            return Ok(Decision::allow());
+            return Decision::allow();
         };
         // By real path: a symlink, a case variant or an alias of the root (`/tmp` and
         // `/private/tmp`) names the file it reaches.
@@ -459,7 +468,7 @@ fn decide_at(
     globs: &GateGlobs,
     place: Place,
     abs_file: &Path,
-) -> Result<Decision, DfwError> {
+) -> Decision {
     let written = relative(&resolve(root), &resolve(root.join(abs_file)));
     let spot = match place {
         Place::Inside { rel, .. } => {
@@ -475,7 +484,7 @@ fn decide_at(
                 resolved: true,
             }
         }
-        Place::Outside(_) => return Ok(Decision::allow()),
+        Place::Outside(_) => return Decision::allow(),
         Place::Unresolved => Spot {
             rel: written,
             written: None,
@@ -501,12 +510,13 @@ struct Spot {
 
 /// The decision for a path relative to the project. `gate.immutable` is decided first, on the real
 /// and the written path, then `gate.allow` and the locked design on the real path only (so
-/// `design/code -> src` stays app code while the design is locked).
-fn decide_rel(state: &Value, globs: &GateGlobs, spot: &Spot) -> Result<Decision, DfwError> {
+/// `design/code -> src` is no design file). Every other path is allowed: app code belongs to the
+/// project's own process.
+fn decide_rel(state: &Value, globs: &GateGlobs, spot: &Spot) -> Decision {
     let rel = spot.rel.as_str();
     // Outside the project; "..x.ts" is inside.
     if spot.resolved && (rel == ".." || rel.starts_with("../")) {
-        return Ok(Decision::allow());
+        return Decision::allow();
     }
     // A refusal names the path as it was written when that is in the project (E2): the shell
     // names its target the same way. The real path names it when only the real path matched.
@@ -519,51 +529,23 @@ fn decide_rel(state: &Value, globs: &GateGlobs, spot: &Spot) -> Result<Decision,
         .collect();
     // The reason comes from the path that matched.
     if let Some(hit) = globs.immutable.first_match(&names) {
-        if paths::rel::under(paths::rel::DFW, &hit.to_lowercase()) {
-            return Ok(Decision::deny(Why::GateState, message::gate_state(hit)));
-        }
-        return Ok(Decision::deny(Why::Frozen, message::frozen(hit)));
+        return immutable_refusal(hit);
     }
     if spot.in_approved {
-        return Ok(Decision::deny(Why::Frozen, message::frozen(shown)));
+        return Decision::deny(Why::Frozen, message::frozen(shown));
     }
-    if GateGlobs::any(&globs.allow, rel) {
-        return Ok(Decision::allow());
+    if globs.allowed(rel) {
+        return Decision::allow();
     }
     if state.get(field::MODE).and_then(Value::as_str) == Some("review-only") {
-        return Ok(Decision::deny(Why::ReviewOnly, message::review_only()));
+        return Decision::deny(Why::ReviewOnly, message::review_only());
     }
-    // A locked design is refused under any case of its name; an open one is allowed as written.
+    // A locked design is refused under any case of its name.
     let locked = design_lock(state).filter(|_| globs.design_any_case.first_match(&[rel]).is_some());
     if let Some(version) = locked {
-        return Ok(Decision::deny(Why::Locked, message::locked(&version)));
+        return Decision::deny(Why::Locked, message::locked(&version));
     }
-    if GateGlobs::any(&globs.design, rel) {
-        return Ok(Decision::allow());
-    }
-
-    // Everything else is implementation code.
-    let mut missing: Vec<String> = Vec::new();
-    if current_approval(state)?.is_none() {
-        missing.push(message::MISSING_G2.into());
-    }
-    if !gate_passed(state, gate::G3) {
-        missing.push(message::MISSING_G3.into());
-    }
-    let phase = state.get(field::PHASE);
-    if !matches!(
-        phase.and_then(Value::as_str),
-        Some("implement" | "verify" | "done")
-    ) {
-        missing.push(message::missing_phase(&js::to_string(phase)));
-    }
-    if !missing.is_empty() {
-        return Ok(Decision::deny(
-            Why::NotYet,
-            message::not_yet(shown, &missing.join(", ")),
-        ));
-    }
-    Ok(Decision::allow())
+    Decision::allow()
 }
 
 /// One path a shell target names, as the gate decides it.
@@ -769,6 +751,11 @@ impl ShellPaths {
         }
         ShellPaths { paths, capped }
     }
+
+    /// The paths, absolute.
+    pub fn written(&self) -> impl Iterator<Item = &Path> {
+        self.paths.iter().map(|(_, path)| path.abs.as_path())
+    }
 }
 
 /// The refusal of the first shell target that writes one of dfw's global settings files.
@@ -832,7 +819,7 @@ pub fn shell_refusal(
     reading: &Reading,
     paths: &ShellPaths,
     file_tools: &str,
-) -> Result<Option<String>, DfwError> {
+) -> Option<String> {
     let globs = GateGlobs::new(config);
     let mut reals = RealPaths::default();
     let real_root = real_path(root);
@@ -862,8 +849,8 @@ pub fn shell_refusal(
             };
             // A folder written whole and a path's own entry are refused for holding the project.
             let whole = matches!(p.kind, Kind::Folder | Kind::Entry);
-            let judge = |place: &Place| -> Result<Decision, DfwError> {
-                Ok(match (place, p.kind) {
+            let judge = |place: &Place| -> Decision {
+                match (place, p.kind) {
                     (Place::Inside { rel, .. }, _) if whole && rel.as_os_str().is_empty() => {
                         Decision::deny(Why::HoldsProject, message::holds_project("."))
                     }
@@ -883,7 +870,7 @@ pub fn shell_refusal(
                     (Place::Outside(_) | Place::Unresolved, kind) if kind != Kind::File => {
                         match by_written() {
                             Some(refused) => refused,
-                            None => decide(place, &p.abs)?,
+                            None => decide(place, &p.abs),
                         }
                     }
                     (Place::Inside { rel, .. }, kind) => {
@@ -903,38 +890,25 @@ pub fn shell_refusal(
                             });
                         match folder {
                             Some(refused) => refused,
-                            None => {
-                                let d = decide(place, &p.abs)?;
-                                // Making `design` (or changing its mode) is design work; removing
-                                // or replacing a whole folder is allowed only when everything
-                                // under it is.
-                                if d.why == Why::NotYet
-                                    && matches!(kind, Kind::File | Kind::Entry)
-                                    && globs.holds_workspace(&rel)
-                                {
-                                    Decision::allow()
-                                } else {
-                                    d
-                                }
-                            }
+                            None => decide(place, &p.abs),
                         }
                     }
-                    _ => decide(place, &p.abs)?,
-                })
+                    _ => decide(place, &p.abs),
+                }
             };
             let real = reals.of(&p.abs);
             let mut place = place_of(&real);
-            let mut decision = judge(&place)?;
+            let mut decision = judge(&place);
             // A refused target that exists is decided again by its real path, in the letter case
-            // stored on disk (macOS, Windows), as a file tool's path is: `design.md` beside
-            // `DESIGN.md` is design work there. Only refusals pay for the lookup (PF3).
+            // stored on disk (macOS, Windows), as a file tool's path is: `design/Handoff` is the
+            // allowed `design/handoff` there. Only refusals pay for the lookup (PF3).
             if !decision.allow {
                 let stored = Some(&p.abs)
                     .filter(|abs| fs::symlink_metadata(abs).is_ok())
                     .and_then(|abs| real_path(abs));
                 if stored.is_some() && stored != real {
                     place = place_of(&stored);
-                    decision = judge(&place)?;
+                    decision = judge(&place);
                 }
             }
             if decision.allow {
@@ -950,18 +924,18 @@ pub fn shell_refusal(
             let assumed_dir = p.assumed.as_ref().map(|dir| assumed_name(root, dir));
             let dfw_files = matches!(
                 decision.why,
-                Why::GateState | Why::Frozen | Why::Global | Why::HoldsProject
+                Why::GateState | Why::Frozen | Why::DesignRecord | Why::Global | Why::HoldsProject
             );
-            return Ok(Some(message::shell(
+            return Some(message::shell(
                 &word,
                 &target.how,
                 decision.reason.as_deref().unwrap_or_default(),
                 dfw_files,
                 assumed_dir.as_deref().map(|d| (d, file_tools)),
-            )));
+            ));
         }
     }
-    Ok(None)
+    None
 }
 
 /// `filesFromPatch(text)`: paths touched by an apply_patch body ("*** Update File: a/b.ts",
@@ -1020,6 +994,7 @@ mod tests {
         ADDED_APP_FILE, APP_COMPONENT, APP_FILE, APP_MODULE, ELSEWHERE_FILE, HANDOFF_NOTE,
         HTML_FILE, NOTES_FILE, OTHER_HTML_FILE, SIBLING_FILE,
     };
+    use crate::core::growth::assert_linear;
     use crate::core::host::normalize_hook_input;
     #[cfg(unix)]
     use crate::core::paths::real_path;
@@ -1031,26 +1006,22 @@ mod tests {
 
     /// The project root of the tests that need no folder on disk.
     const PROJ: &str = "/proj";
-    const NEW_PRODUCT: &str = "new-product";
+    const DESIGN_MODE: &str = "design";
+    const REVIEW_ONLY: &str = "review-only";
     const OUTSIDE: &str = "outside the project";
 
     /// write gate decisions (tests/unit/dfw.test.mjs)
     #[test]
     fn write_gate_decisions() {
         const SCREEN: &str = "a/a.html";
-        const PHASE: &str = "phase";
         let root = PathBuf::from(PROJ);
         let config = defaults();
-        let mut s = new_state(NEW_PRODUCT, "".into()).unwrap();
-        let w = |s: &Value, f: &str| {
-            decide_write(&root, Some(s), &config, &root.join(f))
-                .unwrap()
-                .allow
-        };
+        let s = new_state(DESIGN_MODE, "".into()).unwrap();
+        let w = |s: &Value, f: &str| decide_write(&root, Some(s), &config, &root.join(f)).allow;
         assert!(w(&s, &rel::screen(SCREEN)));
         assert!(w(&s, "PRODUCT.md"));
         assert!(w(&s, &rel::join(rel::DFW, NOTES_FILE)));
-        assert!(!w(&s, APP_COMPONENT));
+        assert!(w(&s, APP_COMPONENT), "app code before any gate");
         assert!(
             decide_write(
                 &root,
@@ -1058,7 +1029,6 @@ mod tests {
                 &config,
                 &Path::new("/").join(ELSEWHERE_FILE)
             )
-            .unwrap()
             .allow,
             "{OUTSIDE}"
         );
@@ -1066,67 +1036,63 @@ mod tests {
             !w(&s, &rel::approved("v1/screens/a.html")),
             "snapshots immutable"
         );
-        // After freeze: design locked, handoff allowed, code still blocked until G3 + implement phase.
-        s["design"] = json!({ "version": 1, "status": "approved", "locked": true, "approved": [{ "version": "v1" }] });
+        // After freeze: the design is locked; the handoff and the app code are not.
+        let mut s = locked_design();
         assert!(!w(&s, &rel::screen(SCREEN)));
         assert!(!w(&s, "DESIGN.md"));
         assert!(w(&s, &rel::join(rel::HANDOFF, HANDOFF_NOTE)));
-        assert!(!w(&s, APP_COMPONENT));
-        s["gates"]["G3"] = json!({ "approvedAt": "x" });
-        s[PHASE] = "implement".into();
         assert!(w(&s, APP_COMPONENT));
         // Paused workflow lets everything through.
         s["active"] = false.into();
-        s[PHASE] = "discovery".into();
-        assert!(w(&s, APP_COMPONENT));
+        assert!(w(&s, &rel::screen(SCREEN)));
         // Review-only blocks everything except .dfw.
-        let r = new_state("review-only", "".into()).unwrap();
+        let r = reviewing();
         assert!(!w(&r, &rel::design(OTHER_HTML_FILE)));
+        assert!(!w(&r, APP_COMPONENT));
         assert!(w(&r, &rel::join(rel::DFW, NOTES_FILE)));
     }
 
+    /// App code is refused in no mode but `review-only`, in no phase and with any gates.
     #[test]
-    fn refusals_say_what_is_missing() {
+    fn app_code_is_refused_in_review_only_alone() {
         let root = PathBuf::from(PROJ);
         let config = defaults();
-        let mut s = new_state(NEW_PRODUCT, "".into()).unwrap();
+        for mode in crate::workflow::state::MODES.map(|m| m.name) {
+            for phase in crate::workflow::state::PHASES {
+                for frozen in [false, true] {
+                    let mut s = new_state(mode, "".into()).unwrap();
+                    s["phase"] = phase.into();
+                    s["design"]["locked"] = frozen.into();
+                    let d = decide_write(&root, Some(&s), &config, &root.join(APP_FILE));
+                    let refused = (mode == REVIEW_ONLY).then(message::review_only);
+                    assert_eq!(d.reason, refused, "{mode} {phase} {frozen}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn refusals_say_why() {
+        let root = PathBuf::from(PROJ);
+        let config = defaults();
+        let mut s = new_state(DESIGN_MODE, "".into()).unwrap();
         let reason = |s: &Value, f: &str| {
             decide_write(&root, Some(s), &config, &root.join(f))
-                .unwrap()
                 .reason
                 .unwrap()
         };
-        assert_eq!(
-            reason(&s, APP_FILE),
-            message::not_yet(APP_FILE, &missing_in_draft())
-        );
         let frozen = rel::approved("v1/a.html");
         assert_eq!(reason(&s, &frozen), message::frozen(&frozen));
         s["design"]["locked"] = true.into();
         assert_eq!(reason(&s, &rel::design(HTML_FILE)), message::locked("1"));
-        assert!(
-            decide_write(&root, None, &config, &root.join(APP_FILE))
-                .unwrap()
-                .allow
-        );
+        let page = rel::design(HTML_FILE);
+        assert!(decide_write(&root, None, &config, &root.join(&page)).allow);
         // A relative path is taken from the project root; `..` is resolved before the check.
-        assert!(
-            !decide_write(
-                &root,
-                Some(&s),
-                &config,
-                &Path::new(rel::DESIGN)
-                    .join(Component::ParentDir)
-                    .join(APP_FILE)
-            )
-            .unwrap()
-            .allow
-        );
-        assert!(
-            decide_write(&root, Some(&s), &config, Path::new(SIBLING_FILE))
-                .unwrap()
-                .allow
-        );
+        let up = Path::new(crate::core::fixture::APP_DIR)
+            .join(Component::ParentDir)
+            .join(&page);
+        assert!(!decide_write(&root, Some(&s), &config, &up).allow);
+        assert!(decide_write(&root, Some(&s), &config, Path::new(SIBLING_FILE)).allow);
     }
 
     /// d: the write gate applies to a file whose name starts with two dots
@@ -1134,9 +1100,9 @@ mod tests {
     #[test]
     fn the_write_gate_applies_to_a_file_whose_name_starts_with_two_dots() {
         let root = crate::core::util::test_dir("gate-dots");
-        let s = new_state(NEW_PRODUCT, Value::Null).unwrap();
+        let s = reviewing();
         let config = defaults();
-        let allow = |f: &Path| decide_write(&root, Some(&s), &config, f).unwrap().allow;
+        let allow = |f: &Path| decide_write(&root, Some(&s), &config, f).allow;
         assert!(!allow(Path::new("..x.ts")));
         assert!(!allow(&root.join("..x").join("y.ts")));
         assert!(!allow(Path::new("...")));
@@ -1144,23 +1110,16 @@ mod tests {
         assert!(allow(Path::new("..")), "{OUTSIDE}");
     }
 
-    /// What a new project lacks before implementation code: the list of [`message::not_yet`].
-    fn missing_in_draft() -> String {
-        [
-            message::MISSING_G2,
-            message::MISSING_G3,
-            &message::missing_phase("discovery"),
-        ]
-        .join(", ")
+    /// A frozen design: v1 approved and locked.
+    fn locked_design() -> Value {
+        let mut s = new_state(DESIGN_MODE, "".into()).unwrap();
+        s["design"] = json!({ "version": 1, "status": "approved", "locked": true, "approved": [{ "version": "v1" }] });
+        s
     }
 
-    /// A frozen state: v1 approved and locked, G3 approved, phase implement.
-    fn implementing() -> Value {
-        let mut s = new_state(NEW_PRODUCT, "".into()).unwrap();
-        s["design"] = json!({ "version": 1, "status": "approved", "locked": true, "approved": [{ "version": "v1" }] });
-        s["gates"]["G3"] = json!({ "approvedAt": "x" });
-        s["phase"] = "implement".into();
-        s
+    /// Every path of the project but `.dfw/` is refused in this mode.
+    fn reviewing() -> Value {
+        new_state(REVIEW_ONLY, "".into()).unwrap()
     }
 
     /// The decision for a resolved path inside the project, written as it is named.
@@ -1171,7 +1130,7 @@ mod tests {
             in_approved: false,
             resolved: true,
         };
-        decide_rel(s, &GateGlobs::new(config), &spot).unwrap()
+        decide_rel(s, &GateGlobs::new(config), &spot)
     }
 
     /// CO-4: a case variant of a frozen, gate or locked path is refused on every operating system
@@ -1185,7 +1144,7 @@ mod tests {
         /// `design/screens/x.html` with another case.
         const DESIGN_UPPER: &str = "DESIGN/screens/x.html";
         let config = defaults();
-        let draft = new_state(NEW_PRODUCT, "".into()).unwrap();
+        let draft = new_state(DESIGN_MODE, "".into()).unwrap();
         let decide = |s: &Value, rel: &str| decide_text(s, &config, rel);
         let frozen = rel::design(FROZEN_VARIANT);
         for variant in [frozen.as_str(), "DESIGN/APPROVED/v1/a.html"] {
@@ -1202,12 +1161,9 @@ mod tests {
                 Some(message::gate_state(&variant).as_str())
             );
         }
-        // An open design: a case variant of a design path is app code, as before.
-        assert_eq!(
-            decide(&draft, DESIGN_UPPER).reason.unwrap(),
-            message::not_yet(DESIGN_UPPER, &missing_in_draft())
-        );
-        let s = implementing();
+        // An open design is refused under no name.
+        assert_eq!(decide(&draft, DESIGN_UPPER).reason, None);
+        let s = locked_design();
         for variant in [LOCKED_VARIANT, DESIGN_UPPER, "design.MD"] {
             let d = decide(&s, variant);
             assert_eq!(
@@ -1223,7 +1179,7 @@ mod tests {
         fs::write(root.join(rel::approved("v1/a.html")), "x").unwrap();
         let mut reopened = draft.clone();
         reopened["design"]["version"] = 2.into();
-        let written = decide_write(&root, Some(&reopened), &config, &root.join(&frozen)).unwrap();
+        let written = decide_write(&root, Some(&reopened), &config, &root.join(&frozen));
         assert!(!written.allow);
         assert_eq!(written.why, Why::Frozen);
     }
@@ -1249,20 +1205,26 @@ mod tests {
         let target = format!("../{LINKED_APP_FILE}");
         symlink(target, root.join(rel::design(DANGLING))).unwrap();
         symlink(root.join(APP_DIR), root.join(rel::design(CODE_LINK))).unwrap();
-        let s = new_state(NEW_PRODUCT, "".into()).unwrap();
-        let decide = |f: &str| decide_write(&root, Some(&s), &config, &root.join(f)).unwrap();
+        // The other way round: a link in the app's folder to the design.
+        fs::create_dir_all(root.join(rel::SCREENS)).unwrap();
+        let to_design = rel::join(APP_DIR, SNAP);
+        symlink(root.join(rel::SCREENS), root.join(&to_design)).unwrap();
+        let s = locked_design();
+        let decide = |f: &str| decide_write(&root, Some(&s), &config, &root.join(f));
         let snap = decide(&rel::design(THROUGH_SNAP));
         assert!(!snap.allow);
         assert_eq!(
             snap.reason.unwrap(),
             message::frozen(&rel::approved("v1/a.html"))
         );
+        let through = decide(&rel::join(&to_design, HTML_FILE));
+        assert_eq!(through.why, Why::Locked);
+        assert!(!decide(&rel::screen(HTML_FILE)).allow);
         assert!(
-            !decide(&rel::design(DANGLING)).allow,
+            decide(&rel::design(DANGLING)).allow,
             "a write through a dangling link creates {LINKED_APP_FILE}"
         );
-        assert!(!decide(&rel::design(THROUGH_CODE)).allow);
-        assert!(decide(&rel::screen(HTML_FILE)).allow);
+        assert!(decide(&rel::design(THROUGH_CODE)).allow);
     }
 
     /// A frozen snapshot or a gate file reached through a link inside the project is refused by
@@ -1284,12 +1246,9 @@ mod tests {
         symlink(SNAPSHOTS_DIR, root.join(rel::APPROVED)).unwrap();
         symlink(root.join(APP_DIR), root.join(rel::design(CODE_LINK))).unwrap();
         symlink(root.join(rel::STATE), root.join(rel::design(NOTES_FILE))).unwrap();
-        let draft = new_state(NEW_PRODUCT, "".into()).unwrap();
-        let reason = |s: &Value, f: &str| {
-            decide_write(&root, Some(s), &config, &root.join(f))
-                .unwrap()
-                .reason
-        };
+        let draft = new_state(DESIGN_MODE, "".into()).unwrap();
+        let reason =
+            |s: &Value, f: &str| decide_write(&root, Some(s), &config, &root.join(f)).reason;
         let page = crate::core::fixture::index_page("v1");
         let by_link = rel::approved(&page);
         assert_eq!(reason(&draft, &by_link), Some(message::frozen(&by_link)));
@@ -1301,16 +1260,16 @@ mod tests {
         // The real folder under another case: refused on every volume (on Linux the real path
         // keeps the case as written, also where the volume ignores case).
         let upper = rel::join(&rel::design(&SNAPSHOTS_DIR.to_uppercase()), &page);
-        let d = decide_write(&root, Some(&draft), &config, &root.join(&upper)).unwrap();
+        let d = decide_write(&root, Some(&draft), &config, &root.join(&upper));
         assert_eq!(d.why, Why::Frozen, "{upper}");
         assert_eq!(
             reason(&draft, &rel::design(NOTES_FILE)),
             Some(message::gate_state(rel::STATE))
         );
-        // Locked, G3 passed, phase implement: the app's code through a design link is app code.
+        // Locked: the app's code through a design link is no design file.
         assert_eq!(
             reason(
-                &implementing(),
+                &locked_design(),
                 &rel::design(&APP_FILE.replacen(APP_DIR, CODE_LINK, 1))
             ),
             None
@@ -1334,7 +1293,7 @@ mod tests {
         let root = crate::core::util::test_dir("gate-handoff-case");
         fs::create_dir_all(root.join(rel::HANDOFF)).unwrap();
         let variant = rel::join(&rel::HANDOFF.replacen("/h", "/H", 1), HANDOFF_NOTE);
-        let d = decide_write(&root, Some(&implementing()), &config, &root.join(&variant)).unwrap();
+        let d = decide_write(&root, Some(&locked_design()), &config, &root.join(&variant));
         let real = real_path(&root.join(&variant)).unwrap();
         let stored_case = real.ends_with(rel::join(rel::HANDOFF, HANDOFF_NOTE));
         if stored_case {
@@ -1351,7 +1310,7 @@ mod tests {
         use crate::core::fixture::SECRETS_FILE;
         let mut config = defaults();
         config["gate"]["immutable"] = json!([format!("**/{SECRETS_FILE}")]);
-        let draft = new_state(NEW_PRODUCT, "".into()).unwrap();
+        let draft = new_state(DESIGN_MODE, "".into()).unwrap();
         let in_dfw = rel::join(rel::DFW, SECRETS_FILE);
         let in_app = rel::join(crate::core::fixture::APP_DIR, SECRETS_FILE);
         assert_eq!(
@@ -1377,17 +1336,16 @@ mod tests {
         fs::create_dir_all(root.join(APP_DIR)).unwrap();
         let alias = base.join("alias");
         symlink(&root, &alias).unwrap();
-        let s = new_state(NEW_PRODUCT, "".into()).unwrap();
-        let reason = |r: &Path, f: PathBuf| decide_write(r, Some(&s), &config, &f).unwrap();
-        let missing = missing_in_draft();
-        for (r, f, file) in [
-            (&root, alias.join(APP_FILE), APP_FILE),
-            (&alias, root.join(APP_FILE), APP_FILE),
-            (&alias, alias.join(NEW_APP_FILE), NEW_APP_FILE),
+        let s = reviewing();
+        let reason = |r: &Path, f: PathBuf| decide_write(r, Some(&s), &config, &f);
+        for (r, f) in [
+            (&root, alias.join(APP_FILE)),
+            (&alias, root.join(APP_FILE)),
+            (&alias, alias.join(NEW_APP_FILE)),
         ] {
             let d = reason(r, f.clone());
             assert!(!d.allow, "{} in {}", f.display(), r.display());
-            assert_eq!(d.reason.unwrap(), message::not_yet(file, &missing));
+            assert_eq!(d.why, Why::ReviewOnly);
         }
         assert!(reason(&alias, base.join(ELSEWHERE_FILE)).allow, "{OUTSIDE}");
         // A path that cannot be resolved (a symlink loop) is never "outside".
@@ -1503,7 +1461,7 @@ mod tests {
     }
 
     fn draft() -> Value {
-        new_state(NEW_PRODUCT, "".into()).unwrap()
+        new_state(DESIGN_MODE, "".into()).unwrap()
     }
 
     /// The refusal of `cmd`; the test fails when it is allowed.
@@ -1514,32 +1472,7 @@ mod tests {
     fn shell(root: &Path, state: &Value, cmd: &str) -> Option<String> {
         let reading = crate::workflow::shell::read(cmd, HOME);
         let paths = ShellPaths::new(root, &reading);
-        shell_refusal(root, state, &defaults(), &reading, &paths, TOOLS).unwrap()
-    }
-
-    /// Making the design folder or a design file through the shell is design work under the case
-    /// it is written in only: that side allows, so it compares with case on the real path, as
-    /// `gate.allow` does. Here nothing exists, so the real path keeps the case as written on every
-    /// volume, as it does on Linux for any path.
-    #[test]
-    fn a_shell_write_of_a_workspace_name_in_another_case_is_app_code() {
-        let root = crate::core::util::test_dir("shell-case-allow");
-        let s = draft();
-        let redirect = |word: &str| format!("echo x > {word}");
-        for word in [
-            rel::DESIGN.replacen('d', "D", 1),
-            rel::DESIGN_DOC.to_lowercase(),
-        ] {
-            let cmd = redirect(&word);
-            let r = shell(&root, &s, &cmd).unwrap_or_else(|| panic!("allowed: {cmd}"));
-            assert!(
-                r.contains(&format!("(\"{word}\")")) && r.contains(message::MISSING_G2),
-                "{r}"
-            );
-        }
-        for word in [rel::DESIGN, rel::DESIGN_DOC] {
-            assert_eq!(shell(&root, &s, &redirect(word)), None, "{word}");
-        }
+        shell_refusal(root, state, &defaults(), &reading, &paths, TOOLS)
     }
 
     /// A shell command may not remove, move or replace the folder the snapshots really are in,
@@ -1605,8 +1538,7 @@ mod tests {
         let refusal = |cmd: &str| {
             let reading = crate::workflow::shell::read(cmd, HOME);
             let paths = ShellPaths::new(&root, &reading);
-            shell_refusal(&root, &implementing(), &config, &reading, &paths, TOOLS)
-                .unwrap()
+            shell_refusal(&root, &locked_design(), &config, &reading, &paths, TOOLS)
                 .unwrap_or_else(|| panic!("allowed: {cmd}"))
         };
         const FROZEN: &str = "is part of a frozen";
@@ -1751,7 +1683,7 @@ mod tests {
         fs::write(root.join(r#"dfwdata/state.json"#), "{}").unwrap();
         symlink(r#"../kept-reviews"#, root.join(r#"dfwdata/reviews"#)).unwrap();
         symlink(r#"dfwdata"#, root.join(rel::DFW)).unwrap();
-        let s = implementing();
+        let s = locked_design();
         for (cmd, name) in [
             (r#"rm .dfw"#, rel::DFW),
             (r#"unlink .dfw"#, rel::DFW),
@@ -1803,7 +1735,7 @@ mod tests {
             assert!(r.contains(PROJECT), "{cmd} -> {r}");
         };
         holds(&s, r#"chmod 000 .."#);
-        let s = implementing();
+        let s = locked_design();
         refused(&s, r#"chmod 000 ."#, r#"."#, PROJECT);
         holds(&s, r#"chmod 000 .."#);
         refused(&s, r#"chmod 644 *"#, rel::DESIGN, FROZEN);
@@ -1811,10 +1743,10 @@ mod tests {
         assert_eq!(shell(&root, &s, r#"rm -f *.log"#), None);
     }
 
-    /// A folder that design paths or `gate.allow` paths live in is not app code to an `Entry`
-    /// command, and a link from the design to the app code stays app code.
+    /// An `Entry` command on a folder that open design paths or `gate.allow` paths live in is
+    /// allowed, and so is one on a link from the locked design to the app code.
     #[test]
-    fn entry_commands_on_workspace_folders_and_app_code_stay_allowed() {
+    fn entry_commands_on_unprotected_folders_stay_allowed() {
         let root = shell_project(r#"shell-entry-allow"#);
         for dir in [r#"docs"#, r#"ui"#] {
             fs::create_dir_all(root.join(dir)).unwrap();
@@ -1829,7 +1761,7 @@ mod tests {
         let check = |s: &Value, cmd: &str| {
             let reading = crate::workflow::shell::read(cmd, HOME);
             let paths = ShellPaths::new(&root, &reading);
-            shell_refusal(&root, s, &config, &reading, &paths, TOOLS).unwrap()
+            shell_refusal(&root, s, &config, &reading, &paths, TOOLS)
         };
         for cmd in [
             r#"chmod 755 docs"#,
@@ -1843,28 +1775,27 @@ mod tests {
             let link = root.join(rel::design(crate::core::fixture::CODE_LINK));
             std::os::unix::fs::symlink(r#"../src"#, link).unwrap();
             for cmd in [r#"rm design/code"#, r#"ln -sfn ../src2 design/code"#] {
-                assert_eq!(check(&implementing(), cmd), None, "{cmd}");
+                assert_eq!(check(&locked_design(), cmd), None, "{cmd}");
             }
         }
     }
 
-    /// A shell write of a design file that exists is decided by its real path, in the letter case
-    /// stored on disk where the volume keeps one (macOS, Windows), as a file tool's write is: there
-    /// `design.md` is `DESIGN.md`, design work. Elsewhere the real path keeps the case as written
-    /// and the file is app code before the gates.
+    /// A refused shell write of a file that exists is decided again by its real path, in the letter
+    /// case stored on disk where the volume keeps one (macOS, Windows), as a file tool's write is:
+    /// there `design/Handoff` is the allowed `design/handoff`. Elsewhere the real path keeps the
+    /// case as written and the file is a locked design file.
     #[test]
-    fn a_shell_write_of_an_existing_design_file_follows_its_stored_case() {
+    fn a_shell_write_of_an_existing_allowed_file_follows_its_stored_case() {
         let root = crate::core::util::test_dir("shell-case-existing");
-        fs::write(root.join(rel::DESIGN_DOC), "x").unwrap();
-        let word = rel::DESIGN_DOC.to_lowercase();
-        let r = shell(&root, &draft(), &format!("echo x > {word}"));
-        let stored = real_path(&root.join(&word))
-            .unwrap()
-            .ends_with(rel::DESIGN_DOC);
-        if stored {
+        fs::create_dir_all(root.join(rel::HANDOFF)).unwrap();
+        let note = rel::join(rel::HANDOFF, HANDOFF_NOTE);
+        fs::write(root.join(&note), "x").unwrap();
+        let word = rel::join(&rel::HANDOFF.replacen("/h", "/H", 1), HANDOFF_NOTE);
+        let r = shell(&root, &locked_design(), &format!("echo x > {word}"));
+        if real_path(&root.join(&word)).unwrap().ends_with(&note) {
             assert_eq!(r, None);
         } else {
-            assert!(r.is_some_and(|r| r.contains(message::MISSING_G2)));
+            assert!(r.is_some_and(|r| r.contains("Design v1")));
         }
     }
 
@@ -1878,19 +1809,18 @@ mod tests {
             let reading = crate::workflow::shell::read(cmd, HOME);
             let paths = ShellPaths::new(&root, &reading);
             shell_refusal(&root, state, config, &reading, &paths, TOOLS)
-                .unwrap()
                 .unwrap_or_else(|| panic!("allowed: {cmd}"))
         };
         let config = defaults();
         // `deſign` holds the snapshots: frozen first; `deſign.md` is a locked design file.
         let design = long_s(rel::DESIGN);
         for cmd in [format!("rm -rf {design}"), format!("mv {design} old")] {
-            let r = refusal(&config, &implementing(), &cmd);
+            let r = refusal(&config, &locked_design(), &cmd);
             let frozen = format!("\"{}\" is part of", rel::APPROVED);
             assert!(r.contains(&frozen), "{r}");
         }
         let doc = long_s(&rel::DESIGN_DOC.to_lowercase());
-        let r = refusal(&config, &implementing(), &format!("rm -rf {doc}"));
+        let r = refusal(&config, &locked_design(), &format!("rm -rf {doc}"));
         assert!(r.contains("v1 is approved and locked"), "{r}");
         let reviews = long_s(rel::REVIEWS);
         let r = refusal(&config, &draft(), &format!("rm -rf {reviews}"));
@@ -1924,15 +1854,19 @@ mod tests {
     #[test]
     fn shell_writes_the_gate_refuses_are_denied() {
         let root = shell_project(r#"shell-deny"#);
+        fs::write(root.join(r#"design/screens/x.html"#), "x").unwrap();
         let s = draft();
         let deny = |cmd: &str| shell(&root, &s, cmd).unwrap_or_else(|| panic!(r#"allowed: {cmd}"#));
-        let r = deny(r#"echo x > src/App.tsx"#);
+        let locked = |cmd: &str| refused_to_shell(&root, &locked_design(), cmd);
+        let r = locked(r#"echo x > design/screens/a.html"#);
         assert!(
-            r.starts_with(r#"dfw gate: the shell command writes "src/App.tsx" (redirection)."#),
+            r.starts_with(
+                r#"dfw gate: the shell command writes "design/screens/a.html" (redirection)."#
+            ),
             r#"{r}"#
         );
         assert!(
-            r.contains(message::MISSING_G2) && r.contains(r#"gate.allow"#),
+            r.contains(r#"Design v1 is approved"#) && r.contains(r#"dfw reopen"#),
             r#"{r}"#
         );
         assert!(
@@ -1969,28 +1903,42 @@ mod tests {
             );
         }
         for (cmd, path) in [
-            (r#"cd src && touch a.ts"#, r#"src/a.ts"#),
-            (r#"sh -c 'printf x >> src/a.ts'"#, r#"src/a.ts"#),
-            (r#"x=$(echo y > src/a.ts)"#, r#"src/a.ts"#),
-            (r#"timeout 5 tee src/a.ts"#, r#"src/a.ts"#),
-            (r#"git --no-pager -C src checkout -- a.ts"#, r#"src/a.ts"#),
             (
-                r#"bash <<'EOF'
-echo x > src/a.ts
-EOF"#,
-                r#"src/a.ts"#,
+                r#"cd design/screens && touch a.html"#,
+                r#"design/screens/a.html"#,
             ),
-            (r#"rm *.log"#, r#"a.log"#),
             (
-                r##"echo y > src/b.ts
+                r#"sh -c 'printf x >> design/screens/a.html'"#,
+                r#"design/screens/a.html"#,
+            ),
+            (
+                r#"x=$(echo y > design/screens/a.html)"#,
+                r#"design/screens/a.html"#,
+            ),
+            (
+                r#"timeout 5 tee design/screens/a.html"#,
+                r#"design/screens/a.html"#,
+            ),
+            (
+                r#"git --no-pager -C design/screens checkout -- a.html"#,
+                r#"design/screens/a.html"#,
+            ),
+            (
+                r#"bash <<'EOF'|echo x > design/screens/a.html|EOF"#
+                    .replace('|', "\n")
+                    .as_str(),
+                r#"design/screens/a.html"#,
+            ),
+            (r#"rm design/screens/x*"#, r#"design/screens/x.html"#),
+            (
+                r##"echo y > design/screens/b.html
 echo ""##,
-                r#"src/b.ts"#,
+                r#"design/screens/b.html"#,
             ),
         ] {
-            let r = deny(cmd);
+            let r = locked(cmd);
             assert!(
-                r.starts_with(&format!(r##"dfw gate: the shell command writes "{path}""##))
-                    || (path == r#"a.log"# && r.contains(r##".log""##)),
+                r.starts_with(&format!(r##"dfw gate: the shell command writes "{path}""##)),
                 r#"{cmd}: {r}"#
             );
         }
@@ -2053,7 +2001,17 @@ EOF"#,
         ] {
             assert_eq!(shell(&root, &s, cmd), None, r#"{cmd}"#);
         }
-        let s = implementing();
+        let locked = locked_design();
+        for cmd in [
+            r#"cat design/screens/a.html"#,
+            r#"git rm --cached design/screens/a.html"#,
+            r#"cp -R design/screens /tmp/x"#,
+            r##"OUT=design/screens/a.html; echo x > "$OUT""##,
+            r#"echo "x > design/screens/a.html"#,
+        ] {
+            assert_eq!(shell(&root, &locked, cmd), None, r#"{cmd}"#);
+        }
+        // App code, before any gate and beside a locked design.
         for cmd in [
             r#"echo x > src/App.tsx"#,
             r#"rm *.log"#,
@@ -2068,14 +2026,17 @@ EOF"#,
             r#"ln -sfn dist current"#,
             r#"mv -T build dist"#,
         ] {
-            assert_eq!(shell(&root, &s, cmd), None, r#"{cmd}"#);
+            for state in [&s, &locked] {
+                assert_eq!(shell(&root, state, cmd), None, r#"{cmd}"#);
+            }
         }
     }
 
     #[test]
     fn a_refusal_that_assumed_a_folder_says_so() {
         let root = shell_project(r#"shell-assumed"#);
-        let r = shell(&root, &draft(), r#"cd /tmp/scratch; ls > files.txt"#).unwrap();
+        let s = locked_design();
+        let r = shell(&root, &s, r#"cd /tmp/scratch; ls > DESIGN.md"#).unwrap();
         assert!(
             r.contains(
                 r#"Decided under the project root, because the cd before it may not have happened"#
@@ -2083,9 +2044,9 @@ EOF"#,
             r#"{r}"#
         );
         assert!(r.contains(TOOLS), r#"{r}"#);
-        let r = shell(&root, &draft(), r#"pushd design; echo x > ../src/a.ts"#).unwrap();
+        let r = shell(&root, &s, r#"pushd src; echo x > ../design/a.html"#).unwrap();
         assert!(
-            r.starts_with(r##"dfw gate: the shell command writes "src/a.ts""##),
+            r.starts_with(r##"dfw gate: the shell command writes "design/a.html""##),
             r#"{r}"#
         );
     }
@@ -2108,7 +2069,7 @@ EOF"#,
             assert_eq!(reading.targets[0].dirs.len(), 8);
             let started = std::time::Instant::now();
             let paths = ShellPaths::new(&root, &reading);
-            let r = shell_refusal(&root, &draft(), &defaults(), &reading, &paths, TOOLS).unwrap();
+            let r = shell_refusal(&root, &draft(), &defaults(), &reading, &paths, TOOLS);
             // The release budget is 20 ms (tasks 2.4, 4.2: 12.0 ms measured); a debug build on a
             // CI runner is about ten times slower, so this asserts a bound with room for that.
             eprintln!(
@@ -2215,21 +2176,21 @@ EOF"#,
         config["gate"]["allow"]
             .as_array_mut()
             .unwrap()
-            .push(r#"src/legacy/**"#.into());
+            .push(r#"design/screens/legacy/**"#.into());
         let check = |cmd: &str| {
             let reading = crate::workflow::shell::read(cmd, HOME);
             let paths = ShellPaths::new(&root, &reading);
-            shell_refusal(&root, &draft(), &config, &reading, &paths, TOOLS).unwrap()
+            shell_refusal(&root, &locked_design(), &config, &reading, &paths, TOOLS)
         };
         for cmd in [
-            r#"rm -rf src"#,
-            r#"mv src /tmp/x"#,
-            r#"git checkout -- src"#,
+            r#"rm -rf design/screens"#,
+            r#"mv design/screens /tmp/x"#,
+            r#"git checkout -- design/screens"#,
         ] {
             assert!(check(cmd).is_some(), "{cmd}");
         }
         assert_eq!(check(r#"mkdir -p design"#), None);
-        assert_eq!(check(r#"touch src/legacy/a.ts"#), None);
+        assert_eq!(check(r#"touch design/screens/legacy/a.html"#), None);
     }
 
     /// A recursive copy into a folder writes `<folder>/<name>`, not the folder.
@@ -2237,16 +2198,16 @@ EOF"#,
     fn a_recursive_copy_writes_the_named_folder() {
         let root = shell_project("shell-copy-into");
         assert_eq!(
-            shell(&root, &implementing(), r#"cp -r ~/Downloads/icons ."#),
+            shell(&root, &locked_design(), r#"cp -r ~/Downloads/icons ."#),
             None
         );
         assert!(
-            shell(&root, &implementing(), r#"cp -R /tmp/x/ ."#).is_some(),
+            shell(&root, &locked_design(), r#"cp -R /tmp/x/ ."#).is_some(),
             "contents into the root"
         );
-        let r = shell(&root, &draft(), r#"echo x > src/App.tsx"#).unwrap();
+        let r = shell(&root, &locked_design(), r#"echo x > DESIGN.md"#).unwrap();
         assert!(
-            r.contains(". Implementation files cannot"),
+            r.contains(". Design v1 is approved"),
             "capitalised after the cut: {r}"
         );
     }
@@ -2267,10 +2228,10 @@ EOF"#,
             r#"ln -sf /tmp/evil/* .dfw/"#,
             r#"rsync /tmp/evil/* .dfw/"#,
         ] {
-            assert!(shell(&root, &implementing(), cmd).is_some(), "{cmd}");
+            assert!(shell(&root, &locked_design(), cmd).is_some(), "{cmd}");
         }
         assert_eq!(
-            shell(&root, &implementing(), r#"cp /tmp/x/*.png src/"#),
+            shell(&root, &locked_design(), r#"cp /tmp/x/*.png src/"#),
             None
         );
     }
@@ -2283,17 +2244,18 @@ EOF"#,
         let parent = root.parent().unwrap();
         fs::create_dir_all(parent.join("app-old-1")).unwrap();
         assert_eq!(
-            shell(&root, &implementing(), r#"rm -rf ../app-old-*"#),
+            shell(&root, &locked_design(), r#"rm -rf ../app-old-*"#),
             None
         );
-        assert!(shell(&root, &implementing(), r#"rm -rf .dfw/*"#).is_some());
+        assert!(shell(&root, &locked_design(), r#"rm -rf .dfw/*"#).is_some());
         assert!(
-            shell(&root, &implementing(), r#"rm -rf *"#).is_some(),
+            shell(&root, &locked_design(), r#"rm -rf *"#).is_some(),
             "design holds the snapshots"
         );
     }
 
-    /// Deciding has a bound too: concrete paths are capped, so huge commands end quickly.
+    /// Deciding has a bound too: concrete paths are capped, so the time of a huge command grows
+    /// with its length and no faster (`core::growth`).
     #[test]
     fn deciding_huge_commands_is_bounded() {
         let root = shell_project("shell-huge");
@@ -2302,25 +2264,30 @@ EOF"#,
             .map(|i| format!("d{i}"))
             .collect::<Vec<_>>()
             .join(",");
-        let cases = [
-            format!(r#"cp {}{{{dests}}}/"#, "a ".repeat((MB - 300) / 2)),
-            format!(r#"rm {}"#, "/usr/bin/* ".repeat(MB / 11)),
-            format!(r#"cp {}src/"#, "a ".repeat(MB / 2 - 10)),
-            format!(r#"touch {}"#, "{a,b}".repeat(MB / 5 - 2)),
-        ];
-        for cmd in &cases {
-            let started = std::time::Instant::now();
+        let decide = |cmd: &str| {
             let reading = crate::workflow::shell::read(cmd, HOME);
             let paths = ShellPaths::new(&root, &reading);
             let _ = shell_global_refusal(&reading, &paths);
-            let _ = shell_refusal(&root, &implementing(), &defaults(), &reading, &paths, TOOLS)
-                .unwrap();
-            assert!(paths.paths.len() <= MAX_TARGETS);
-            assert!(
-                started.elapsed().as_millis() < 2000,
-                "{:?}",
-                started.elapsed()
+            let _ = shell_refusal(
+                &root,
+                &locked_design(),
+                &defaults(),
+                &reading,
+                &paths,
+                TOOLS,
             );
+            assert!(paths.paths.len() <= MAX_TARGETS);
+        };
+        let into_many = format!("{{{dests}}}/");
+        for (program, part, end) in [
+            ("cp", "a ", into_many.as_str()),
+            ("rm", "/usr/bin/* ", ""),
+            ("cp", "a ", "src/"),
+            ("touch", "{a,b}", ""),
+        ] {
+            let command = |n| format!("{program} {}{end}", part.repeat(n));
+            let full = (MB - 300) / part.len(); // 300: room for the start and the end
+            assert_linear(&format!("{program} {part}"), full, command, decide);
         }
     }
 
@@ -2339,10 +2306,10 @@ EOF"#,
             r#"cp -t . /tmp/x/*.png"#,
             r#"ln -s /tmp/x/* ."#,
         ] {
-            assert_eq!(shell(&root, &implementing(), cmd), None, "{cmd}");
+            assert_eq!(shell(&root, &locked_design(), cmd), None, "{cmd}");
         }
         for cmd in [r#"cp /tmp/*.json .dfw/"#, r#"cp {x,.dfw/state.json}"#] {
-            assert!(shell(&root, &implementing(), cmd).is_some(), "{cmd}");
+            assert!(shell(&root, &locked_design(), cmd).is_some(), "{cmd}");
         }
         // Without a project: only the global folder itself refuses.
         let home = crate::core::util::test_dir("global-into");
@@ -2372,9 +2339,9 @@ EOF"#,
             r#"chmod +x *.[sS][hH]"#,
             r#"echo x > report[1].txt"#,
         ] {
-            assert_eq!(shell(&root, &implementing(), cmd), None, "{cmd}");
+            assert_eq!(shell(&root, &locked_design(), cmd), None, "{cmd}");
         }
-        assert!(shell(&root, &implementing(), r#"rm .dfw/[s]tate.json"#).is_some());
+        assert!(shell(&root, &locked_design(), r#"rm .dfw/[s]tate.json"#).is_some());
         let re = name_glob(r#"*.[!a-c]x"#).unwrap();
         assert!(re.is_match(r#"f.dx"#) && !re.is_match(r#"f.bx"#));
         assert!(name_glob(r#"a[b"#).unwrap().is_match(r#"a[b"#));

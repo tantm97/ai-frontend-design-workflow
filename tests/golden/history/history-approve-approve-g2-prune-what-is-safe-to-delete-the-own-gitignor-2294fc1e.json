@@ -1,0 +1,4 @@
+{
+  "test": "history: approve > approve G2 --prune: what is safe to delete > the own .gitignore of the cache stays, and nothing is written through a link",
+  "results": []
+}

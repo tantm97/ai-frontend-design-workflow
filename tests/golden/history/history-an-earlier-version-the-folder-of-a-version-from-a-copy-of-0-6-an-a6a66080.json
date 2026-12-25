@@ -1,0 +1,17 @@
+{
+  "test": "history: an earlier version > the folder of a version: from a copy of 0.6, and a file git keeps through a filter",
+  "results": [
+    {
+      "code": 0,
+      "stdout": "Design v1 is intact: its copy in design/approved/ is as it was approved.\nIts files: <root>/.dfw/cache/approved/v1-446e7099336a\n",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "Design v1 is intact: commit cd26c7daad04 holds it.\ndfw starts no filter of git, and git keeps these files of design v1 through one:\n  design/screens/items/a.html\n  design/system/components/button.html\nTo get them, let git write the commit into a folder of its own: git worktree add <folder> cd26c7daad040d735231cb13dd17c8f793332576\n",
+      "stderr": "",
+      "files": {}
+    }
+  ]
+}

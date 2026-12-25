@@ -33,7 +33,7 @@ fn kept(line: &str) -> Calls {
 /// A folder with a workflow, by its real path.
 fn project(dir: &Path) -> PathBuf {
     fs::create_dir_all(dir).unwrap();
-    let mut state = new_state(mode_name::NEW_PRODUCT, "".into()).unwrap();
+    let mut state = new_state(mode_name::DESIGN, "".into()).unwrap();
     save_state(dir, &mut state).unwrap();
     real_path(dir).unwrap()
 }
@@ -52,7 +52,7 @@ fn asked(cwd: &Path, command: &str) -> Answer {
 }
 
 fn in_session(session: &Session, command: &str) -> Answer {
-    answer(&read(command, HOME).calls, session).unwrap()
+    answer(&read(command, HOME).calls, session)
 }
 
 fn ask_reason(answer: Answer) -> String {
@@ -76,19 +76,38 @@ fn names(reason: &str, root: &Path) -> bool {
 
 #[test]
 fn every_row_of_the_list_and_every_form_outside_it() {
-    let approve = |g: &str| Some(GateCommand::Approve(g.into()));
+    let approve = |g: &str| {
+        Some(GateCommand::Approve {
+            gate: g.into(),
+            prune: false,
+        })
+    };
     for (line, want) in [
         (
             r#"approve G2 --note v1 --accept-unverified --accept-findings"#,
             approve("G2"),
         ),
+        (
+            r#"approve G2 --prune --note a"#,
+            Some(GateCommand::Approve {
+                gate: "G2".into(),
+                prune: true,
+            }),
+        ),
         (r#"approve ds --note a"#, approve("DS")),
         (r#"--root web approve G1"#, approve("G1")),
         (r#"approve G1 help --note a"#, approve("G1")),
-        (r#"reopen --reason x"#, Some(GateCommand::Reopen)),
         (
-            r#"phase implement --force --reason x"#,
-            Some(GateCommand::Phase("implement".into())),
+            r#"reopen --reason x"#,
+            Some(GateCommand::Reopen { accept_lost: false }),
+        ),
+        (
+            r#"--root x reopen --accept-lost=true --reason x"#,
+            Some(GateCommand::Reopen { accept_lost: true }),
+        ),
+        (
+            r#"phase verify --force --reason x"#,
+            Some(GateCommand::Phase("verify".into())),
         ),
         ("pause", Some(GateCommand::Pause)),
         (
@@ -106,7 +125,7 @@ fn every_row_of_the_list_and_every_form_outside_it() {
     }
     for line in [
         r#"resume"#,
-        r#"phase implement"#,
+        r#"phase verify"#,
         r#"decide --level 3 x"#,
         r#"decide x"#,
         r#"stack set"#,
@@ -128,7 +147,7 @@ fn every_row_of_the_list_and_every_form_outside_it() {
 fn a_hidden_word_makes_a_possible_gate_command() {
     for line in [
         r#"$CMD G1 --note a"#,
-        r#"phase implement $FLAGS"#,
+        r#"phase verify $FLAGS"#,
         r#"decide --level $L x"#,
         r#"approve $GATE --note a"#,
         r#"approve G1 --note=$N"#,
@@ -171,11 +190,11 @@ fn each_gate_command_has_its_sentence() {
         ),
         (r#"reopen --reason a"#, r#"again as a new version"#),
         (
-            r#"phase stack --force"#,
-            r#"to phase stack past the checks"#,
+            r#"phase audit --force"#,
+            r#"to phase audit past the checks"#,
         ),
         ("pause", r#"gates and hooks off"#),
-        (r#"mode design-only --reason a"#, r#"mode to design-only"#),
+        (r#"mode design --reason a"#, r#"mode to design"#),
         (r#"decide --level 1 a"#, r#"a decision as yours"#),
     ] {
         let words: Vec<String> = line.split(' ').map(str::to_string).collect();
@@ -400,7 +419,7 @@ fn what_one_call_may_hold() {
     );
     says(&plain, r#"dfw pause; dfw pause; dfw pause; dfw pause"#, one);
     assert_eq!(asked(&plain, r#"dfw pause; dfw pause"#), Answer::Nothing);
-    let init = r#"dfw init --mode new-product --canvas studio"#;
+    let init = r#"dfw init --mode design --canvas studio"#;
     let first = r#"run "dfw init" first"#;
     says(
         &plain,
@@ -442,7 +461,12 @@ fn a_command_dfw_would_refuse_or_cannot_read_is_denied() {
         (r#"dfw approve G1"#, r#"--note "<"#),
         (r#"dfw approve --note a"#, r#"needs a gate"#),
         (r#"dfw approve G9 --note a"#, r#"needs a gate"#),
-        (r#"dfw phase --force implement"#, r#"needs a phase"#),
+        (r#"dfw phase --force verify"#, r#"needs a phase"#),
+        (
+            r#"dfw phase stack --force --reason x"#,
+            r#"Phase "stack" was removed"#,
+        ),
+        (r#"dfw approve G3 --note a"#, r#"Gate "G3" was removed"#),
         (r#"dfw mode --reason x"#, r#"needs a mode"#),
         (r#"dfw mode nope --reason x"#, r#"needs a mode"#),
         (r#"dfw decide --level 1"#, r#"needs a text"#),
@@ -451,7 +475,7 @@ fn a_command_dfw_would_refuse_or_cannot_read_is_denied() {
         (r#"dfw approve G2 --note "$NOTE""#, r#"written out"#),
         (r#"dfw approve G1 $ARGS"#, r#"written out"#),
         (r#"CMD=approve; dfw $CMD G1 --note a"#, r#"written out"#),
-        (r#"dfw phase implement $FLAGS"#, r#"written out"#),
+        (r#"dfw phase verify $FLAGS"#, r#"written out"#),
         (r#"dfw decide --level "$L" keep it"#, r#"written out"#),
         (r#"dfw approve {G1,DS} --note a"#, r#"written out"#),
         (r#"dfw approve G1 --note option-*"#, r#"written out"#),
@@ -529,16 +553,20 @@ fn a_gate_command_in_a_part_that_is_not_read_is_denied() {
     ask_reason(asked(&web, &format!("{commit} && dfw pause")));
 }
 
+/// Every folder a `cd` may lead to counts: a broken project among them is named.
 #[test]
-fn a_state_that_cannot_be_read_is_an_error() {
+fn a_state_that_cannot_be_read_is_a_refusal() {
     let dir = test_dir("gate-ask-broken");
-    let root = project(&dir);
-    fs::write(crate::core::paths::project_paths(&root).state, r#"{ nope"#).unwrap();
-    let session = Session {
-        cwd: &root,
-        project_dir: None,
-        prompts: true,
-        windows: false,
-    };
-    assert!(answer(&read(r#"dfw pause"#, HOME).calls, &session).is_err());
+    let (good, bad) = (project(&dir.join("good")), project(&dir.join("bad")));
+    fs::write(crate::core::paths::project_paths(&bad).state, r#"{ nope"#).unwrap();
+    for (cwd, command) in [
+        (&bad, r#"dfw pause"#),
+        (&good, r#"cd ../bad; dfw pause"#),
+        (&good, r#"dfw pause --root ../bad"#),
+    ] {
+        let reason = deny_reason(asked(cwd, command));
+        assert!(reason.contains(r#"cannot read the state"#), "{reason}");
+        assert!(reason.contains(&bad.display().to_string()), "{reason}");
+    }
+    assert_eq!(asked(&bad, r#"dfw status"#), Answer::Nothing);
 }

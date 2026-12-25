@@ -22,7 +22,7 @@ use super::wire;
 use crate::core::error::DfwError;
 use crate::core::js;
 use crate::core::paths::{file, project_paths};
-use crate::core::util::{list_files, read_json};
+use crate::core::util::{design_files, read_json};
 
 use crate::review::comments::all_comments;
 use crate::review::status::{self, Status};
@@ -213,12 +213,12 @@ fn epoch_ms(time: SystemTime) -> f64 {
     }
 }
 
-/// When the newest file under `design/` (outside the frozen snapshots and the handoff) changed,
+/// When the newest file under `design/` (of the design's content) changed,
 /// in milliseconds since 1970; `None` when there is no such file.
 fn design_newest_ms(root: &Path) -> Result<Option<f64>, DfwError> {
     let design = project_paths(root).design;
     let mut newest: Option<f64> = None;
-    for rel in list_files(&design, &[file::APPROVED, file::HANDOFF])? {
+    for rel in design_files(&design)? {
         let Ok(modified) = fs::metadata(design.join(&rel)).and_then(|m| m.modified()) else {
             continue;
         };

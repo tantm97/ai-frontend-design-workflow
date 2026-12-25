@@ -1,7 +1,7 @@
 <!-- Vendored from vercel-labs/web-interface-guidelines@434b7f91364665f2f733b310ec54809bf8f37937 AGENTS.md (MIT). Do not edit: "npm run knowledge -- sync" regenerates it from the pin in registry/skills.json. -->
 # Web Interface Guidelines (Vercel Labs): Performance and Hydration
 
-How dfw uses this list: only after G3, during implement and verify, check the implementation against these sections; they do not apply to the static HTML designs. When a rule conflicts with the approved stack or a recorded decision, the decision wins; say so once.
+How dfw uses this list: in the verify phase, check the app against these sections; they do not apply to the static HTML designs. When a rule conflicts with the recorded stack or a recorded decision, the decision wins; say so once.
 
 <!-- upstream:begin -->
 ## Performance

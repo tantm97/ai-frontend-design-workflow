@@ -60,25 +60,25 @@
     {
       "code": 1,
       "stdout": "",
-      "stderr": "Unknown snapshot \"../../snap\". A snapshot is named v<number>, for example v1.\n",
+      "stderr": "No approved design.\n",
       "files": {}
     },
     {
       "code": 1,
       "stdout": "",
-      "stderr": "Unknown snapshot \"v\". A snapshot is named v<number>, for example v1.\n",
+      "stderr": "No approved design.\n",
       "files": {}
     },
     {
       "code": 1,
       "stdout": "",
-      "stderr": "Unknown snapshot \"1\". A snapshot is named v<number>, for example v1.\n",
+      "stderr": "No approved design.\n",
       "files": {}
     },
     {
       "code": 1,
       "stdout": "",
-      "stderr": "Unknown snapshot \"v1/../x\". A snapshot is named v<number>, for example v1.\n",
+      "stderr": "No approved design.\n",
       "files": {}
     }
   ]

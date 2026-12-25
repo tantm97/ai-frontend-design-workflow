@@ -387,9 +387,9 @@ describe('edit: every op', { skip: skipReason() }, () => {
 
 describe('edit: refusals', { skip: skipReason() }, () => {
   const locked = {
-    schema: 1,
-    mode: 'new-product',
-    phase: 'stack',
+    schema: 2,
+    mode: 'design',
+    phase: 'done',
     active: true,
     design: { version: 3, status: 'approved', locked: true, approved: [] },
   };
@@ -401,12 +401,12 @@ describe('edit: refusals', { skip: skipReason() }, () => {
     refused(edit(roots, T), /Design v3 is approved and locked \(G2\)/);
     refused(edit(roots, { file: A, op: 'layout', id: 'items.panel', prop: 'width', value: '50%' }), /locked/);
     refused(undo(roots), /locked/);
-    roots = pair(state({ schema: 1, mode: 'review-only', design: { version: 1, locked: false } }));
+    roots = pair(state({ schema: 2, mode: 'review-only', design: { version: 1, locked: false } }));
     refused(edit(roots, T), /review-only mode/);
     refused(undo(roots), /review-only/);
     roots = pair(state({ ...locked, active: false }));
     ok(edit(roots, T));
-    roots = pair(state({ schema: 1, mode: 'new-product', design: { version: 2, locked: false } }));
+    roots = pair(state({ schema: 2, mode: 'design', design: { version: 2, locked: false } }));
     ok(edit(roots, T));
     ok(undo(roots));
   });

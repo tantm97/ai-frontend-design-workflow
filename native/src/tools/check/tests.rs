@@ -23,6 +23,7 @@ use crate::core::fixture::{
 #[cfg(unix)]
 use crate::core::fixture::{APP_MODULE, DESIGN_PAGE};
 use crate::core::fixture::{CHIP_MASTER, HTML_FILE_B, OUTSIDE_PAGE};
+use crate::core::paths::file;
 use crate::core::util::test_dir;
 #[cfg(unix)]
 use field::STATUS;
@@ -514,12 +515,15 @@ fn targets_are_made_project_relative() {
 fn the_design_walk_skips_snapshots_handoff_and_masters() {
     /// A page of the handoff.
     const HANDOFF_PAGE: &str = "v1.html";
+    let named_so = rel::join(file::APPROVED, HTML_FILE);
     let root = test_dir("check-walk");
     for rel in [
         &rel::screen(INDEX_PAGE_B),
         &rel::screen(INDEX_PAGE),
         &rel::screen(&rel::join(INDEX_SCREEN, NOTES_FILE)),
         &rel::approved("v1/screens/a/index.html"),
+        // A screen may have the name of a folder that is no content at the top.
+        &rel::screen(&named_so),
         &rel::join(rel::HANDOFF, HANDOFF_PAGE),
         &rel::component(BUTTON_MASTER),
         rel::COMPONENTS_CSS,
@@ -535,6 +539,7 @@ fn the_design_walk_skips_snapshots_handoff_and_masters() {
         [
             &rel::design(DESIGN_VUE),
             &rel::screen(INDEX_PAGE),
+            &rel::screen(&named_so),
             &rel::screen(INDEX_PAGE_B),
             rel::COMPONENTS_CSS,
             rel::SYSTEM_PAGE,

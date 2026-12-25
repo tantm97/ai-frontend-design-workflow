@@ -12,6 +12,7 @@ use crate::assets::{self, Folder};
 use crate::core::error::DfwError;
 use crate::core::js;
 use crate::core::paths::{file, project_paths};
+use crate::core::state::refuse_locked_design;
 use crate::core::util::write_atomic_inside;
 
 /// The keys of the icon library (`assets/icons/lucide.json`).
@@ -113,6 +114,7 @@ pub struct AddedIcons {
 
 /// `addIcons`: copy icons from the library into `design/system/icons/`.
 pub fn add_icons(root: &Path, names: &[String]) -> Result<AddedIcons, DfwError> {
+    refuse_locked_design(root)?;
     let dir = project_paths(root).icons;
     fs::create_dir_all(&dir)?;
     let bundle = icon_bundle()?;

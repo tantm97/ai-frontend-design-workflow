@@ -25,12 +25,16 @@ use wire::{patch, reply, tool};
 use word::{command, flag, hook_name, sub};
 
 use fixture::{
-    APP_ENTRY, APP_FILE, APP_MODULE, BUTTON_MASTER, DEMO_PAGE, HANDOFF_NOTE, HTML_FILE,
-    OTHER_HTML_FILE, SCREEN, SCREEN_PAGE,
+    APP_ENTRY, BUTTON_MASTER, DEMO_PAGE, HANDOFF_NOTE, HTML_FILE, OTHER_HTML_FILE, SCREEN,
+    SCREEN_PAGE,
 };
 
 #[path = "support/home.rs"]
 mod home;
+#[path = "support/repo.rs"]
+mod repo;
+#[path = "support/run.rs"]
+mod run;
 
 const DFW: &str = env!("CARGO_BIN_EXE_dfw");
 /// The component the CLI test copies and lists (its master is [`BUTTON_MASTER`]).
@@ -103,16 +107,8 @@ fn dfw_command(root: &Path, args: &[&str]) -> Command {
     cmd
 }
 
-fn run(mut cmd: Command, stdin: &str) -> Ran {
-    let mut child = cmd
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    // A command that does not read its stdin may have closed it already.
-    let _ = child.stdin.take().unwrap().write_all(stdin.as_bytes());
-    let out = child.wait_with_output().unwrap();
+fn run(cmd: Command, stdin: &str) -> Ran {
+    let out = run::run(cmd, stdin);
     Ran {
         code: out.status.code().unwrap_or(-1),
         stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
@@ -122,6 +118,107 @@ fn run(mut cmd: Command, stdin: &str) -> Ran {
 
 fn cli(root: &Path, args: &[&str]) -> Ran {
     run(dfw_command(root, args), "")
+}
+
+/// A host that never closes the hook's stdin: the hook ends by itself, and its answer is the one of
+/// every failing hook.
+#[test]
+fn a_hook_that_waits_too_long_lets_the_session_go_on() {
+    let root = fixture_project("hook-limit");
+    let started = std::time::Instant::now();
+    let hooks: Vec<_> = [hook_name::PRE_TOOL_USE, hook_name::STOP]
+        .into_iter()
+        .map(|name| {
+            let mut child = home::start(
+                dfw_command(&root, &[command::HOOK, name])
+                    .stdin(Stdio::piped())
+                    .stdout(Stdio::piped())
+                    .stderr(Stdio::piped()),
+            );
+            let open = child.stdin.take().unwrap();
+            (child, open)
+        })
+        .collect();
+    for (child, open) in hooks {
+        let out = child.wait_with_output().unwrap();
+        drop(open);
+        assert_eq!(out.status.code(), Some(0));
+        assert!(out.stdout.is_empty());
+        let said = String::from_utf8_lossy(&out.stderr);
+        assert!(said.contains("no answer within 8 seconds"), "{said}");
+    }
+    assert!(started.elapsed().as_secs() >= 8);
+}
+
+/// The whole payload arrived but stdin stays open, as when a process the host started at the same
+/// moment inherited the pipe: the refusal is given, not lost at the limit.
+#[test]
+fn a_payload_is_answered_while_stdin_stays_open() {
+    let root = fixture_project("open-stdin");
+    cli(&root, &[command::INIT]).ok();
+    let input = json!({ "tool_name": tool::WRITE, "tool_input": { "file_path": root.join(rel::STATE) }, "cwd": root.as_path() });
+    let asked = |hook: &str, payload: &str| {
+        let mut child = home::start(
+            dfw_command(&root, &[command::HOOK, hook])
+                .env("CLAUDE_PROJECT_DIR", &*root)
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped()),
+        );
+        let mut open = child.stdin.take().unwrap();
+        open.write_all(payload.as_bytes()).unwrap();
+        (child, open)
+    };
+    let runs = [input.to_string(), format!(" {input:#}\n")]
+        .map(|payload| asked(hook_name::PRE_TOOL_USE, &payload));
+    for (child, open) in runs {
+        let out = child.wait_with_output().unwrap();
+        drop(open);
+        let said = String::from_utf8_lossy(&out.stderr);
+        // Empty when the hook waited for the end of stdin until its limit.
+        let answer: Value =
+            serde_json::from_slice(&out.stdout).unwrap_or_else(|_| panic!("{said}"));
+        assert_eq!(
+            answer[reply::HOOK_SPECIFIC_OUTPUT][reply::PERMISSION_DECISION],
+            reply::DENY
+        );
+    }
+}
+
+/// The host closed stdin, and the hook waits for a file nobody writes: the limit holds there, too.
+#[cfg(unix)]
+#[test]
+fn a_hook_that_waits_for_a_file_lets_the_session_go_on() {
+    let root = fixture_project("hook-limit-file");
+    cli(&root, &[command::INIT]).ok();
+    let page = root.join(rel::design(OTHER_HTML_FILE));
+    let made = Command::new("mkfifo").arg(&page).status().unwrap();
+    assert!(made.success());
+    let input = json!({ "tool_name": tool::EDIT, "tool_input": { "file_path": path_str(&page), "old_string": "x" } });
+    let mut child = home::start(
+        dfw_command(&root, &[command::HOOK, hook_name::PRE_TOOL_USE])
+            .env("CLAUDE_PROJECT_DIR", &*root)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped()),
+    );
+    let mut stdin = child.stdin.take().unwrap();
+    stdin.write_all(input.to_string().as_bytes()).unwrap();
+    drop(stdin);
+    let started = std::time::Instant::now();
+    while child.try_wait().unwrap().is_none() {
+        if started.elapsed().as_secs() > 20 {
+            child.kill().unwrap();
+            break;
+        }
+        // T12: polls a process this test started.
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    let out = child.wait_with_output().unwrap();
+    assert_eq!(out.status.code(), Some(0), "it did not end by itself");
+    assert!(out.stdout.is_empty());
+    let said = String::from_utf8_lossy(&out.stderr);
+    assert!(said.contains("no answer within 8 seconds"), "{said}");
 }
 
 /// `dfw hook <name>` with a payload, the project given the way Claude Code gives it.
@@ -142,9 +239,9 @@ fn path_str(p: &Path) -> String {
     p.to_string_lossy().into_owned()
 }
 
-/// hooks: pre-tool-use denies code before gates, fails open on bad input (tests/unit/dfw.test.mjs)
+/// hooks: pre-tool-use denies a gate file, allows app code, fails open on bad input (tests/unit/dfw.test.mjs)
 #[test]
-fn hooks_pre_tool_use_denies_code_before_gates_fails_open_on_bad_input() {
+fn hooks_pre_tool_use_denies_gate_files_fails_open_on_bad_input() {
     let root = fixture_project("pre");
     cli(&root, &[command::INIT]).ok();
     let run_hook = |tool: &str, file: &str| {
@@ -154,13 +251,14 @@ fn hooks_pre_tool_use_denies_code_before_gates_fails_open_on_bad_input() {
             &json!({ "tool_name": tool, "tool_input": { "file_path": root.join(file) }, "cwd": root.as_path() }),
         )
     };
-    let deny: Value = serde_json::from_str(&run_hook(tool::WRITE, APP_ENTRY)).unwrap();
+    let deny: Value = serde_json::from_str(&run_hook(tool::WRITE, rel::STATE)).unwrap();
     assert_eq!(
         deny[reply::HOOK_SPECIFIC_OUTPUT][reply::PERMISSION_DECISION],
         reply::DENY
     );
     assert_eq!(run_hook(tool::WRITE, &rel::design(OTHER_HTML_FILE)), "");
-    assert_eq!(run_hook("Read", APP_ENTRY), "");
+    assert_eq!(run_hook(tool::WRITE, APP_ENTRY), "", "app code");
+    assert_eq!(run_hook("Read", rel::STATE), "");
     let mut bad = dfw_command(&root, &[command::HOOK, hook_name::PRE_TOOL_USE]);
     bad.env("CLAUDE_PROJECT_DIR", &root);
     let bad = run(bad, "not json");
@@ -227,14 +325,14 @@ fn hook_cli_host_copilot_denies_in_copilot_format() {
     };
     let create = |path: &str| json!({ "cwd": root.as_path(), "toolName": tool::alias::CREATE, "toolArgs": json!({ "path": path }).to_string() });
     let out: Value =
-        serde_json::from_str(&run_hook(create(APP_FILE), Some(host_id::COPILOT))).unwrap();
+        serde_json::from_str(&run_hook(create(rel::STATE), Some(host_id::COPILOT))).unwrap();
     assert_eq!(out[reply::PERMISSION_DECISION], reply::DENY);
     assert_eq!(
         run_hook(create(&rel::design(HTML_FILE)), Some(host_id::COPILOT)),
         ""
     );
     let claude: Value = serde_json::from_str(&run_hook(
-        json!({ "cwd": root.as_path(), "tool_name": tool::WRITE, "tool_input": { "file_path": root.join(APP_FILE) } }),
+        json!({ "cwd": root.as_path(), "tool_name": tool::WRITE, "tool_input": { "file_path": root.join(rel::STATE) } }),
         None,
     ))
     .unwrap();
@@ -242,16 +340,16 @@ fn hook_cli_host_copilot_denies_in_copilot_format() {
         claude[reply::HOOK_SPECIFIC_OUTPUT][reply::PERMISSION_DECISION],
         reply::DENY
     );
-    // Relative patch paths resolve against the session cwd (here design/), not the project root.
+    // Relative patch paths resolve against the session cwd (here .dfw/), not the project root.
     let patch = |cwd: &Path, file: &str| {
         run_hook(
             json!({ "cwd": cwd, "toolName": tool::alias::APPLY_PATCH, "toolArgs": patch::body(&[(patch::ADD, file)]) }),
             Some(host_id::COPILOT),
         )
     };
-    let page = rel::join(file::SCREENS, HTML_FILE);
-    assert_eq!(patch(&root.join(rel::DESIGN), &page), "");
-    let denied: Value = serde_json::from_str(&patch(&root, &page)).unwrap();
+    let in_dfw = root.join(rel::DFW);
+    assert_eq!(patch(&root, file::STATE), "");
+    let denied: Value = serde_json::from_str(&patch(&in_dfw, file::STATE)).unwrap();
     assert_eq!(denied[reply::PERMISSION_DECISION], reply::DENY);
 }
 
@@ -312,7 +410,7 @@ fn presence_written_only_for_an_edit_the_gate_allows() {
     fs::create_dir_all(root.join(rel::REVIEWS)).unwrap();
     fs::write(
         root.join(rel::STATE),
-        json!({ "mode": "new-product", "phase": "concepts", "active": true, "design": { "version": 1, "status": "draft", "locked": false, "approved": [] }, "gates": {} }).to_string(),
+        json!({ "mode": names::mode::DESIGN, "phase": "concepts", "active": true, "design": { "version": 1, "status": "draft", "locked": false, "approved": [] }, "gates": {} }).to_string(),
     )
     .unwrap();
     let file = root.join(rel::screen(DEMO_PAGE));
@@ -326,13 +424,94 @@ fn presence_written_only_for_an_edit_the_gate_allows() {
         run(cmd, &input.to_string()).ok()
     };
     assert!(
-        edit(&root.join(APP_MODULE)).contains("\"permissionDecision\":\"deny\""),
-        "implementation is gated"
+        edit(&root.join(rel::approved(HTML_FILE))).contains("\"permissionDecision\":\"deny\""),
+        "a snapshot is frozen"
     );
     assert!(!note.exists());
     assert_eq!(edit(&file), "");
     let written: Value = serde_json::from_str(&fs::read_to_string(&note).unwrap()).unwrap();
     assert_eq!(written["dfwId"], "demo.title");
+}
+
+/// Reading a state of 0.6 converts it in memory only: `dfw status` and every hook leave the file's
+/// bytes. The first command that saves writes schema 2 and one `upgrade` event.
+#[test]
+fn reading_an_old_state_writes_nothing() {
+    let root = fixture_project("old-state");
+    let old = r#"{"schema":1,"product":"Shop","mode":"implement-approved","phase":"implement","active":true,"design":{"version":2,"status":"approved","locked":true,"approved":[{"version":"v2"}]},"gates":{"G1":null,"DS":null,"G2":{"note":"ok"},"G3":{"note":"Vue"},"G4":null},"waived":{},"history":[],"mine":1}"#;
+    let state = root.join(rel::STATE);
+    fs::create_dir_all(root.join(rel::DFW)).unwrap();
+    fs::write(&state, old).unwrap();
+    let unchanged = |by: &str| assert_eq!(fs::read_to_string(&state).unwrap(), old, "{by}");
+
+    let status = cli(&root, &[command::STATUS]).ok();
+    assert!(status.contains("mode=design phase=verify"), "{status}");
+    unchanged(command::STATUS);
+    let screen = root.join(rel::screen(DEMO_PAGE));
+    for name in [
+        hook_name::SESSION_START,
+        hook_name::USER_PROMPT_SUBMIT,
+        hook_name::PRE_TOOL_USE,
+        hook_name::POST_TOOL_USE,
+        hook_name::STOP,
+    ] {
+        let input = json!({ "cwd": root.as_path(), "session_id": "old", "tool_name": tool::WRITE, "tool_input": { "file_path": screen } });
+        let answer = hook(&root, name, &input);
+        if name == hook_name::PRE_TOOL_USE {
+            assert!(answer.contains(reply::DENY), "still locked: {answer}");
+        }
+        unchanged(name);
+    }
+
+    cli(&root, &[command::PAUSE]).ok();
+    let saved: Value = serde_json::from_str(&fs::read_to_string(&state).unwrap()).unwrap();
+    assert_eq!((&saved["schema"], &saved["mine"]), (&json!(2), &json!(1)));
+    let upgrades = saved["history"].as_array().unwrap().iter();
+    assert_eq!(upgrades.filter(|e| e["event"] == "upgrade").count(), 1);
+}
+
+/// Every file under `dir` with its bytes, in order.
+fn tree(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+    let mut out = Vec::new();
+    for entry in fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            out.extend(tree(&path));
+        } else {
+            out.push((path.clone(), fs::read(&path).unwrap()));
+        }
+    }
+    out.sort();
+    out
+}
+
+/// What dfw generates on the way of a check, a hook or a Studio edit stays as it was approved
+/// while the design is locked, also while the workflow is paused; an open design gets it again.
+#[test]
+fn generated_css_of_a_locked_design_is_left_alone() {
+    let root = fixture_project("frozen-css");
+    fs::create_dir_all(root.join(rel::DFW)).unwrap();
+    let state = |locked: bool, active: bool| {
+        let state = json!({ "active": active, "design": { "version": 3, "locked": locked } });
+        fs::write(root.join(rel::STATE), state.to_string()).unwrap();
+    };
+    let css = root.join(rel::COMPONENTS_CSS);
+    // What another version of dfw generated.
+    fs::write(&css, "/* another dfw */\n").unwrap();
+    let design = root.join(rel::DESIGN);
+    let master = fs::read_dir(root.join(rel::COMPONENTS)).unwrap().next();
+    let master = master.unwrap().unwrap().path();
+    let edited = json!({ "cwd": root.as_path(), "session_id": "css", "tool_name": tool::WRITE, "tool_input": { "file_path": master } });
+    let approved = tree(&design);
+    for active in [true, false] {
+        state(true, active);
+        cli(&root, &[command::CHECK]);
+        hook(&root, hook_name::POST_TOOL_USE, &edited);
+        assert!(tree(&design) == approved, "active: {active}");
+    }
+    state(false, true);
+    hook(&root, hook_name::POST_TOOL_USE, &edited);
+    assert!(fs::read_to_string(&css).unwrap().contains(rel::COMPONENTS));
 }
 
 /// comments from concurrent processes are all stored with unique ids (tests/unit/studio-guard.test.mjs)
@@ -361,12 +540,12 @@ fn comments_from_concurrent_processes_are_all_stored_with_unique_ids() {
         .iter()
         .map(|tag| {
             let args = [command::DEBUG, "hot", "add-comments", &root_arg, tag, "40"];
-            dfw_command(&root, &args)
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::piped())
-                .spawn()
-                .unwrap()
+            home::start(
+                dfw_command(&root, &args)
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::piped()),
+            )
         })
         .collect();
     for writer in writers {
@@ -432,7 +611,7 @@ const ENGINE_NOT_VERIFIED: [&str; 2] = [
 
 /// cli: init, gates, approve G2 blocked by MUST findings (tests/unit/dfw.test.mjs)
 ///
-/// The native commands (phase, approve G1/G3, status, decisions) run between the ones still
+/// The native commands (phase, approve G1, status, decisions) run between the ones still
 /// forwarded to Node (init of an empty folder, system, approve DS/G2, stack, handoff), on the
 /// same state file.
 #[test]
@@ -514,6 +693,7 @@ fn cli_init_gates_approve_g2_blocked_by_must_findings() {
     m["screens"] =
         json!([{ "id": "home", "variants": [{ "id": "a", "file": "screens/home/a.html" }] }]);
     fs::write(&manifest, m.to_string()).unwrap();
+    repo::init(&root);
     fails(&[command::APPROVE, "G2", flag::NOTE, "v1"], "MUST finding");
     fs::write(
         root.join(rel::screen(SCREEN_PAGE)),
@@ -541,23 +721,46 @@ fn cli_init_gates_approve_g2_blocked_by_must_findings() {
             && frozen.contains("; axe (axe-core not downloaded"),
         "{frozen}"
     );
-    fails(&[command::PHASE, names::phase::IMPLEMENT], "G3");
     ok(&[
         command::STACK,
         sub::SET,
         flag::JSON,
         r#"{"framework":{"name":"Vue"}}"#,
     ]);
-    ok(&[command::APPROVE, "G3", flag::NOTE, "Vue 3 + plain CSS"]);
-    ok(&[command::PHASE, names::phase::IMPLEMENT]);
-    assert!(ok(&[command::STATUS]).contains("phase=implement"));
+    ok(&[command::PHASE, names::phase::DONE]);
+    let status = ok(&[command::STATUS]);
+    assert!(status.contains("phase=done") && status.contains("stack: Vue"));
     assert!(ok(&[command::HANDOFF]).contains(&rel::join(rel::HANDOFF, HANDOFF_NOTE)));
     let decisions = ok(&[command::DECISIONS]);
     assert!(decisions.contains("gate:G1"));
-    assert!(decisions.contains("gate:G3"));
     assert!(decisions.contains("gate:G2:accepted-unverified"));
-    // The snapshot the Node side froze is intact for the native check.
-    assert_eq!(ok(&[command::VERIFY_SNAPSHOT]), "Snapshot v1 intact.\n");
+    assert!(ok(&[command::VERIFY_SNAPSHOT]).starts_with("Design v1 matches its lock.\nIts files: "));
+}
+
+/// The coding is not dfw's any more: the old words say so, with `--force` too, and write nothing.
+#[test]
+fn the_removed_words_are_refused() {
+    let root = tmp_dir("removed-words");
+    cli(&root, &[command::INIT, flag::PRODUCT, "Test"]).ok();
+    let before = fs::read(root.join(rel::STATE)).unwrap();
+    for (args, said) in [
+        (
+            &[command::PHASE, names::old::IMPLEMENT, flag::FORCE][..],
+            "Phase \"implement\" was removed",
+        ),
+        (
+            &[command::APPROVE, names::old::G3, flag::NOTE, "Vue"],
+            "Gate \"G3\" was removed",
+        ),
+    ] {
+        let r = cli(&root, args);
+        assert!(
+            r.code == 1 && r.stderr.contains(said),
+            "{args:?}: {}",
+            r.stderr
+        );
+    }
+    assert_eq!(fs::read(root.join(rel::STATE)).unwrap(), before);
 }
 
 /// Every override of a gate check is a decision in the log (AGENTS.md rule 1): at DS
@@ -616,6 +819,7 @@ fn every_gate_override_is_recorded_as_a_decision() {
         flag::ACCEPT_FINDINGS,
         flag::ACCEPT_UNVERIFIED,
     ];
+    repo::init(&root);
     let refused = cli(&root, &g2);
     assert!(
         refused.stderr.contains(flag::ACCEPT_OPEN_COMMENTS),

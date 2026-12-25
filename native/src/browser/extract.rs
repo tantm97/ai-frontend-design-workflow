@@ -4,14 +4,15 @@
 //! and changes nothing else.
 
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde_json::{json, Map, Value};
 
 use super::launch::{fonts_ready, open_renderer_with, LaunchOptions};
 use crate::core::error::DfwError;
 use crate::core::js;
-use crate::core::paths::{rel, resolve};
+use crate::core::paths::{inside, project_paths, rel, resolve, Place};
+use crate::core::state::refuse_locked_design;
 use crate::core::util::{ensure_inside, now_iso, to_json_pretty, write_atomic};
 use crate::design::color::{hex_to_oklch, hex_to_rgb, Oklch};
 use crate::design::tokens::{relative_path, TYPE_KEY};
@@ -244,6 +245,20 @@ pub fn extract_tokens_with(url: &str, launch: &LaunchOptions) -> Result<Value, D
     Ok(tokens_from(url, &data?))
 }
 
+/// The file `dfw tokens extract` writes: `--out`, else the seed in the design system's folder.
+fn target(root: &Path, out: Option<&str>) -> PathBuf {
+    resolve(root.join(out.unwrap_or(rel::EXTRACTED_TOKENS)))
+}
+
+/// Refused while the design is locked, when the file (its real path) is inside the design; one
+/// that cannot be resolved counts as inside.
+pub fn refuse_locked_target(root: &Path, out: Option<&str>) -> Result<(), DfwError> {
+    match inside(&project_paths(root).design, &target(root, out)) {
+        Place::Outside(_) => Ok(()),
+        Place::Inside { .. } | Place::Unresolved => refuse_locked_design(root),
+    }
+}
+
 /// `extractTokensToFile(root, url, out)`: write the seed (default
 /// `design/system/extracted.tokens.json`) and return the line to print.
 pub fn extract_tokens_to_file(
@@ -253,7 +268,7 @@ pub fn extract_tokens_to_file(
 ) -> Result<String, DfwError> {
     // As in Node, `--out` may name any file the user can write, also outside the project. The
     // default is a project file: a link must not send it out (checked before the browser runs).
-    let file = resolve(root.join(out.unwrap_or(rel::EXTRACTED_TOKENS)));
+    let file = target(root, out);
     if out.is_none() {
         ensure_inside(root, &file)?;
     }

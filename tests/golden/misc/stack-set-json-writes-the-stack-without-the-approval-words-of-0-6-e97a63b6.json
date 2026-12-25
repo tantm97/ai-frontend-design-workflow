@@ -1,0 +1,13 @@
+{
+  "test": "stack > set --json writes the stack without the approval words of 0.6",
+  "results": [
+    {
+      "code": 0,
+      "stdout": "Stack written to .dfw/stack.json.\n",
+      "stderr": "",
+      "files": {
+        ".dfw/stack.json": "{\n  \"framework\": {\n    \"name\": \"Vue\"\n  },\n  \"n\": 1.5\n}\n"
+      }
+    }
+  ]
+}

@@ -1,0 +1,279 @@
+//! `design/CHANGELOG.md`: one entry per approval and per reopening of the design, written by dfw and
+//! only ever added to. What is there stays, whoever wrote it: a merge may have put the entries of
+//! two branches one after the other, or left its markers.
+
+use std::fs;
+use std::path::Path;
+
+use serde_json::Value;
+
+use super::lock::{field, own_lock, short_hash, Lock};
+use super::state::{approved_versions, field as state_key};
+use crate::core::error::DfwError;
+use crate::core::js;
+use crate::core::paths::{project_paths, rel};
+use crate::core::util::write_atomic_inside;
+
+/// The line that says dfw started the file.
+const HEADER: &str =
+    "<!-- Written by dfw: one entry per approval and per reopening, added at the end. -->";
+const TITLE: &str = "# Design change log";
+
+/// The word in the heading of an approval (`## v3 approved, <time>`).
+const APPROVED: &str = "approved";
+
+/// The history event of a reopening.
+pub const REOPEN_EVENT: &str = "reopen";
+
+/// The log as it is; `None` when there is none.
+fn read(root: &Path) -> Result<Option<String>, DfwError> {
+    let file = root.join(rel::CHANGELOG);
+    if !file.exists() {
+        return Ok(None);
+    }
+    Ok(Some(String::from_utf8_lossy(&fs::read(file)?).into_owned()))
+}
+
+fn is_ours(text: &str) -> bool {
+    text.lines().any(|line| line.trim_end() == HEADER)
+}
+
+/// Refuse a file of that name dfw did not start.
+pub fn refuse_foreign(root: &Path) -> Result<(), DfwError> {
+    match read(root)? {
+        Some(text) if !is_ours(&text) => Err(DfwError::new(format!(
+            "{0} is not the change log dfw writes. Rename your file and run the command again: dfw writes its own {0}.",
+            rel::CHANGELOG
+        ))),
+        _ => Ok(()),
+    }
+}
+
+fn heading(version: &str, word: &str, at: &str) -> String {
+    format!("## {version} {word}, {at}")
+}
+
+/// The versions the log has an approval of.
+pub fn approved_in(root: &Path) -> Result<Vec<String>, DfwError> {
+    let text = read(root)?.filter(|text| is_ours(text)).unwrap_or_default();
+    Ok(text
+        .lines()
+        .filter_map(|line| {
+            let mut words = line.strip_prefix("## ")?.split(' ');
+            let version = words.next()?;
+            let word = words.next()?.strip_suffix(',')?;
+            (word == APPROVED).then(|| version.to_string())
+        })
+        .collect())
+}
+
+/// The user's words, each line quoted, so none of them is a heading.
+fn quoted(words: Option<&Value>) -> Vec<String> {
+    let Some(words) = js::truthy_value(words) else {
+        return Vec::new();
+    };
+    let words = js::to_string(Some(words)).replace("\r\n", "\n");
+    let lines = words.split(['\n', '\r']).map(|line| format!("> {line}"));
+    lines.chain([String::new()]).collect()
+}
+
+/// The entry of the approval that made `lock`.
+fn approval_entry(lock: &Lock) -> (String, Vec<String>) {
+    let at = lock.approved_at.as_deref().unwrap_or_default();
+    let mut lines = quoted(lock.note.as_ref());
+    let hash = short_hash(&lock.hash);
+    let count = lock.files.len();
+    let changes = lock.changes.as_ref();
+    let since = changes.and_then(|c| c.get(field::SINCE)?.as_str());
+    let files = |key: &str| -> Option<Vec<String>> {
+        let list = changes?.get(key)?.as_array()?;
+        Some(
+            list.iter()
+                .filter_map(|f| f.as_str().map(str::to_string))
+                .collect(),
+        )
+    };
+    let pruned = files(field::PRUNED).unwrap_or_default();
+    let kinds = [field::ADDED, field::CHANGED, field::REMOVED];
+    let lists: Option<Vec<Vec<String>>> = kinds.iter().map(|key| files(key)).collect();
+    match (since, lists) {
+        (None, _) => lines.push(format!("sha256 `{hash}`, the first approval, {count} files.")),
+        (Some(since), None) => lines.push(format!(
+            "sha256 `{hash}`, {count} files. What changed is not known: the lock of {since} could not be read."
+        )),
+        (Some(since), Some(lists)) if lists.iter().all(Vec::is_empty) => {
+            lines.push(format!("sha256 `{hash}`, no file changed since {since}."));
+        }
+        (Some(since), Some(lists)) => {
+            lines.push(format!("sha256 `{hash}`, changed since {since}:"));
+            lines.push(String::new());
+            for (kind, files) in kinds.iter().zip(lists) {
+                let files = files.iter().filter(|f| !pruned.contains(f));
+                lines.extend(files.map(|f| format!("- {kind}: `{f}`")));
+            }
+        }
+    }
+    if !pruned.is_empty() {
+        lines.extend(["", "Deleted, because they were not chosen:", ""].map(String::from));
+        lines.extend(pruned.iter().map(|f| format!("- `{f}`")));
+    }
+    (heading(&lock.version, APPROVED, at), lines)
+}
+
+/// The entry of a reopening, from its event in the state's history.
+fn reopening_entry(event: &Value) -> (String, Vec<String>) {
+    let text = |key: &str| event.get(key).and_then(Value::as_str).unwrap_or_default();
+    let mut lines = quoted(event.get(state_key::REASON));
+    lines.push(match event.get(state_key::LOST).and_then(Value::as_str) {
+        Some(why) => format!(
+            "The approved version was given up: git did not hold it ({why}, sha256 `{}`).",
+            text(state_key::HASH)
+        ),
+        None => format!("The design is a draft of {}.", text(state_key::TO)),
+    });
+    (
+        heading(
+            text(state_key::FROM),
+            &format!("{REOPEN_EVENT}ed"),
+            text(state_key::AT),
+        ),
+        lines,
+    )
+}
+
+/// Add an entry at the end, unless the log has its heading.
+fn add(root: &Path, (heading, lines): (String, Vec<String>)) -> Result<(), DfwError> {
+    refuse_foreign(root)?;
+    let mut text = match read(root)? {
+        // The bytes that are there stay: they are read again, not taken from the text.
+        Some(text) if text.lines().any(|line| line.trim_end() == heading) => return Ok(()),
+        Some(_) => fs::read(root.join(rel::CHANGELOG))?,
+        None => format!("{HEADER}\n{TITLE}\n").into_bytes(),
+    };
+    if !text.ends_with(b"\n") {
+        text.push(b'\n');
+    }
+    let entry = format!("\n{heading}\n\n{}\n", lines.join("\n"));
+    text.extend(entry.into_bytes());
+    write_atomic_inside(root, &root.join(rel::CHANGELOG), text)
+}
+
+/// Add the entry of the approval whose lock is beside the design.
+pub fn add_approval(root: &Path) -> Result<(), DfwError> {
+    match own_lock(&project_paths(root))? {
+        Some(lock) => add(root, approval_entry(&lock)),
+        None => Ok(()),
+    }
+}
+
+/// Add the entry of the last reopening in the state's history.
+pub fn add_reopening(root: &Path, state: &Value) -> Result<(), DfwError> {
+    match last_reopening(state) {
+        Some(event) => add(root, reopening_entry(event)),
+        None => Ok(()),
+    }
+}
+
+fn last_reopening(state: &Value) -> Option<&Value> {
+    let history = state.get(state_key::HISTORY)?.as_array()?;
+    let is =
+        |event: &&Value| event.get(state_key::EVENT).and_then(Value::as_str) == Some(REOPEN_EVENT);
+    history.iter().rev().find(is)
+}
+
+/// Add the entry an interruption left out: of the last approval, and of the reopening after it. A
+/// project of 0.6 has no lock beside its design and gets no entries for what it did before.
+pub fn catch_up(root: &Path, state: &Value) -> Result<(), DfwError> {
+    let Some(lock) = own_lock(&project_paths(root))? else {
+        return Ok(());
+    };
+    let same =
+        |a: &Value, key: &str, value: &str| a.get(key).and_then(Value::as_str) == Some(value);
+    let approved = approved_versions(state).and_then(Value::as_array);
+    // A lock the state does not know is an approval that was not recorded yet.
+    let recorded = approved.into_iter().flatten().any(|a| {
+        same(a, state_key::VERSION, &lock.version) && same(a, state_key::HASH, &lock.hash)
+    });
+    if !recorded {
+        return Ok(());
+    }
+    add(root, approval_entry(&lock))?;
+    match last_reopening(state).filter(|event| same(event, state_key::FROM, &lock.version)) {
+        Some(event) => add(root, reopening_entry(event)),
+        None => Ok(()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::util::test_dir;
+    use serde_json::json;
+
+    fn log(root: &Path) -> String {
+        fs::read_to_string(root.join(rel::CHANGELOG)).unwrap()
+    }
+
+    fn reopened(from: &str, reason: &str) -> Value {
+        json!({ (state_key::AT): "t", (state_key::EVENT): REOPEN_EVENT, (state_key::FROM): from, (state_key::TO): "v9", (state_key::REASON): reason })
+    }
+
+    fn lock(version: &str, changes: Value) -> Lock {
+        let doc = json!({ (field::VERSION): version, (field::HASH): "0123456789abcdef", (field::APPROVED_AT): "t", (field::FILES): [], (field::CHANGES): changes });
+        Lock::parse(doc.to_string().as_bytes()).unwrap()
+    }
+
+    #[test]
+    fn a_note_cannot_look_like_an_entry() {
+        let root = test_dir("log-note");
+        fs::create_dir_all(root.join(rel::DESIGN)).unwrap();
+        let mut one = lock("v1", json!({ (field::SINCE): null }));
+        one.note = Some("ok\r\n## v9 approved, t\r## v8 approved, t\n\nend".into());
+        add(&root, approval_entry(&one)).unwrap();
+        add(&root, approval_entry(&one)).unwrap();
+        assert_eq!(approved_in(&root).unwrap(), ["v1"]);
+        assert!(
+            log(&root).contains("\n> ok\n> ## v9 approved, t\n> ## v8 approved, t\n> \n> end\n")
+        );
+    }
+
+    #[test]
+    fn an_entry_says_what_the_lock_knows() {
+        let said = |changes: Value| approval_entry(&lock("v3", changes)).1.join("\n");
+        let since = |added: Value| json!({ (field::SINCE): "v2", (field::ADDED): added, (field::CHANGED): [], (field::REMOVED): [] });
+        assert!(said(json!({ (field::SINCE): null })).contains("the first approval"));
+        assert!(said(json!({ (field::SINCE): "v2" })).contains("the lock of v2 could not be read"));
+        assert!(said(since(json!([]))).ends_with("no file changed since v2."));
+        assert!(said(since(json!(["a.css"]))).ends_with("changed since v2:\n\n- added: `a.css`"));
+    }
+
+    /// Conflict markers, a last line without its end, bytes that are no text: all of it stays.
+    #[test]
+    fn what_is_there_stays_and_the_entry_comes_last() {
+        let root = test_dir("log-merged");
+        fs::create_dir_all(root.join(rel::DESIGN)).unwrap();
+        let mut before = format!("<<<<<<< HEAD\r\n{HEADER}\r\n## v3 approved, a\r\n=======\n## v4 approved, b\n>>>>>>> x").into_bytes();
+        before.push(0xff);
+        fs::write(root.join(rel::CHANGELOG), &before).unwrap();
+        assert_eq!(approved_in(&root).unwrap(), ["v3", "v4"]);
+        add(&root, reopening_entry(&reopened("v4", "x"))).unwrap();
+        let after = fs::read(root.join(rel::CHANGELOG)).unwrap();
+        assert!(after.starts_with(&before));
+        assert_eq!(
+            String::from_utf8_lossy(&after[before.len()..]),
+            "\n\n## v4 reopened, t\n\n> x\n\nThe design is a draft of v9.\n"
+        );
+    }
+
+    #[test]
+    fn a_file_dfw_did_not_start_is_not_touched() {
+        let root = test_dir("log-foreign");
+        fs::create_dir_all(root.join(rel::DESIGN)).unwrap();
+        const MINE: &str = "# Mine\n## v7 approved, t\n";
+        fs::write(root.join(rel::CHANGELOG), MINE).unwrap();
+        assert!(approved_in(&root).unwrap().is_empty());
+        let err = add(&root, reopening_entry(&reopened("v1", "x"))).unwrap_err();
+        assert!(err.message().contains("Rename your file"));
+        assert_eq!(log(&root), MINE);
+    }
+}

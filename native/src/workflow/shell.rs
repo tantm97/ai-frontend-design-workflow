@@ -1032,6 +1032,7 @@ impl<'a> Reader<'a> {
     }
 
     fn add(&mut self, t: Target) {
+        self.out.calls.others = true;
         if self.out.targets.len() >= MAX_TARGETS {
             self.out.capped = true;
             return;
@@ -1109,10 +1110,15 @@ impl<'a> Reader<'a> {
             // Only assignments: they stay for the commands that follow.
             if words.iter().all(is_assignment) {
                 self.at.project_set |= words.iter().any(sets_project);
+            } else {
+                self.out.calls.others = true;
             }
             return;
         };
-        let Some(program) = words.get(i).and_then(Word::literal).map(|p| basename(&p)) else {
+        let program = words.get(i).and_then(Word::literal).map(|p| basename(&p));
+        let known = |p: &String| is_dfw(p) || matches!(p.as_str(), "cd" | "pushd" | "popd");
+        self.out.calls.others |= !program.as_ref().is_some_and(known);
+        let Some(program) = program else {
             return;
         };
         let args = &words[i + 1..];
@@ -2112,6 +2118,8 @@ fn first_brace(w: &[(char, bool)], from: usize) -> Option<(usize, usize, Vec<usi
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::fixture::APP_FILE;
+    use crate::core::growth::assert_linear;
 
     const HOME: &str = r#"/home/u"#;
 
@@ -2894,77 +2902,87 @@ echo ""##,
     }
 
     /// No input crashes the reader or makes it slow: every kind of nesting past the cap, a long
-    /// run of operators, odd characters.
+    /// run of operators, odd characters. Slow is growth faster than the input's, not seconds
+    /// (`core::growth`), so a loaded machine does not fail it.
     #[test]
     fn hostile_input() {
-        let deep = |open: &str, close: &str| {
-            format!(
-                r#"echo x > src/a.ts; {} true {}"#,
-                open.repeat(10_000),
-                close.repeat(10_000)
-            )
-        };
-        let cases = [
-            deep("( ", " )"),
-            deep("{ ", r#" ; }"#),
-            deep("$(", ")"),
-            deep("`", "`"),
-            deep(r#"[[ "#, r#" ]]"#),
-            deep(r#"(( "#, r#" ))"#),
-            deep(r#"if true; then "#, r#" fi; "#),
-            deep(r#"case x in x) "#, r#" ;; esac; "#),
-            deep(r#"for a in b; do "#, r#" done; "#),
-            deep(r#"while true; do "#, r#" done; "#),
-            deep(r#"f() { "#, r#" }; "#),
-            ";|".repeat(500_000),
-            r#"<< "#.repeat(100_000),
-            format!(r#"touch {}"#, "{}".repeat(500_000)),
-            format!(r#"touch {}"#, "{a,b}".repeat(200_000)),
-            format!(r#"touch {}"#, "{".repeat(1_000_000)),
-            format!(r#"touch {}"#, "'x' ".repeat(250_000)),
-            format!(r#"touch {}"#, "\"x\" ".repeat(250_000)),
-            format!(r#"touch {}"#, "a\\ ".repeat(330_000)),
-            format!(r#"touch {}"#, "$x ".repeat(330_000)),
-            format!(r#"touch {}"#, "*".repeat(1_000_000)),
-            r#"cat << 1<< 1<< 1<<"#.repeat(10_000),
-            format!(r#"echo x > src/a.ts; echo {}"#, "$(<<".repeat(250_000)),
-            format!(r#"echo x > src/a.ts; echo {}"#, "$(${".repeat(250_000)),
-            "echo x > src/a.ts; cat <<EOF \\".to_string(),
-            (0..400)
-                .map(|i| format!("if x; then cd p{i} && y; fi\n"))
-                .collect(),
-            (0..400)
-                .map(|i| format!("f{i}() {{ cd p{i} && y; }}\n"))
-                .collect(),
-            (0..400)
-                .map(|i| format!("if x; then cd /p{i} && y; fi\n"))
-                .collect(),
-            format!(r#"echo {}"#, "$(echo #a) ".repeat(60_000)),
-            "echo x > src/a.ts; bash -c 'cat <<E\nx\nE'; echo \"unclosed".to_string(),
-            "echo x > src/a.ts\r\ntouch b\r\n".to_string(),
-            "echo x > src/a.ts\u{2028}touch b".to_string(),
-            "echo 'a\0b' > src/a.ts".to_string(),
-            r#"echo x > src/a.ts; y=$(touch z"#.to_string(),
-            r#"echo x > src/a.ts; cat <<EOF
-no end"#
-                .to_string(),
-        ];
-        for case in &cases {
-            let started = std::time::Instant::now();
+        // The write that must be found whatever follows it.
+        const WRITE: &str = "echo x > src/a.ts";
+        const DONE: &str = " done; ";
+        let check = |case: &str| {
             let r = read(case, HOME);
-            assert!(
-                started.elapsed().as_millis() < 2000,
-                "{}",
-                case.chars().take(20).collect::<String>()
-            );
-            if case.starts_with(r#"echo x > src/a.ts"#) {
-                let first = r
-                    .targets
-                    .first()
-                    .map(|t| t.word.clone())
-                    .unwrap_or_default();
-                assert!(first.starts_with(r#"src/a.ts"#), r#"{first:?}"#);
+            if case.starts_with(WRITE) {
+                let first = r.targets.first().map(|t| t.word.as_str());
+                assert!(
+                    first.is_some_and(|word| word.starts_with(APP_FILE)),
+                    "{first:?}"
+                );
             }
+        };
+        let nested = [
+            ("( ", " )"),
+            ("{ ", " ; }"),
+            ("$(", ")"),
+            ("`", "`"),
+            ("[[ ", " ]]"),
+            ("(( ", " ))"),
+            ("if true; then ", " fi; "),
+            ("case x in x) ", " ;; esac; "),
+            ("for a in b; do ", DONE),
+            ("while true; do ", DONE),
+            ("f() { ", " }; "),
+        ];
+        for (open, close) in nested {
+            let deep = |n| format!("{WRITE}; {} true {}", open.repeat(n), close.repeat(n));
+            assert_linear(open, 10_000, deep, check);
+        }
+        let operands = [
+            ("{}", 500_000),
+            ("{a,b}", 200_000),
+            ("{", 1_000_000),
+            ("'x' ", 250_000),
+            ("\"x\" ", 250_000),
+            ("a\\ ", 330_000),
+            ("$x ", 330_000),
+            ("*", 1_000_000),
+        ];
+        for (part, full) in operands {
+            let touch = |n| format!("touch {}", part.repeat(n));
+            assert_linear(part, full, touch, check);
+        }
+        for (part, full) in [
+            (";|", 500_000),
+            ("<< ", 100_000),
+            ("cat << 1<< 1<< 1<<", 10_000),
+        ] {
+            assert_linear(part, full, |n| part.repeat(n), check);
+        }
+        for part in ["$(<<", "$(${"] {
+            let echo = |n| format!("{WRITE}; echo {}", part.repeat(n));
+            assert_linear(part, 250_000, echo, check);
+        }
+        let comments = |n| format!("echo {}", "$(echo #a) ".repeat(n));
+        assert_linear("$(echo #a)", 60_000, comments, check);
+        let lines = |what, line: fn(usize) -> String| {
+            assert_linear(what, 6_400, |n| (0..n).map(line).collect(), check);
+        };
+        lines("cd in an if", |i| format!("if x; then cd p{i} && y; fi\n"));
+        lines("cd in a function", |i| {
+            format!("f{i}() {{ cd p{i} && y; }}\n")
+        });
+        lines("cd /p in an if", |i| {
+            format!("if x; then cd /p{i} && y; fi\n")
+        });
+        for case in [
+            "echo x > src/a.ts; cat <<EOF \\",
+            "echo x > src/a.ts; bash -c 'cat <<E\nx\nE'; echo \"unclosed",
+            "echo x > src/a.ts\r\ntouch b\r\n",
+            "echo x > src/a.ts\u{2028}touch b",
+            "echo 'a\0b' > src/a.ts",
+            "echo x > src/a.ts; y=$(touch z",
+            "echo x > src/a.ts; cat <<EOF\nno end",
+        ] {
+            check(case);
         }
         assert!(read("echo x\0 > a", HOME).nul);
         assert!(!read("echo 'x\0' > a", HOME).nul);

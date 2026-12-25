@@ -1,5 +1,5 @@
 //! Workflow commands: init, status, mode, phase, approve, reopen, pause, resume, decide,
-//! decisions, config, lang, verify-snapshot.
+//! decisions, config, lang, verify-snapshot, migrate.
 //! Every branch runs here; `approve DS` and `approve G2` run their gate's checks first (G2 with
 //! the rendered accessibility check).
 
@@ -35,20 +35,28 @@ use crate::review::comments::{add_comment, all_comments};
 use crate::review::inbox::{is_listening, WAIT_COMMAND};
 use crate::review::status::{self, field as comment, Status};
 use crate::tools::check::{format_report, run_checks, CheckOptions};
+use crate::tools::handoff::{handoff_state, Handoff};
+use crate::tools::prune::{deleted_so_far, forget_deleted, not_chosen};
+use crate::workflow::approved_tree::{approved_tree, ApprovedTree};
+use crate::workflow::committed::{commit_reminder, listed, History};
 use crate::workflow::decisions::{
     decide, format_decisions, read_decisions, record_change, record_override, topic, Accepted,
     Change, Override, Place, MAX_FINDINGS,
 };
-use crate::workflow::freeze::{freeze_design, reopen_design, verify_snapshot};
+use crate::workflow::freeze::{
+    approve_design, drafted, reopen_approved, require_git_takes_design, Frozen,
+};
+use crate::workflow::gate_command::{accepts_loss, prunes};
 use crate::workflow::lang::{language_status, set_language};
+use crate::workflow::lock::{approved_differences, short_hash};
+use crate::workflow::names::word_kind;
+use crate::workflow::old_copies::advice;
 use crate::workflow::server::field as record;
-use crate::workflow::stack::detect_stack;
-use crate::workflow::stack::field as stack_key;
+use crate::workflow::stack::{detect_stack, framework_name};
 use crate::workflow::state::{
-    approve_gate, approved_versions, arg_raw, arg_truthy, current_approval, field, gate,
-    gate_title, load_state, mode_info, new_state, push_history, require_checked_state,
-    require_state, save_state, set_field, set_mode, set_phase, state_field_error, summarize,
-    type_error,
+    approve_gate, arg_raw, arg_truthy, current_approval, field, gate, gate_title, load_state,
+    mode_name, new_state, push_history, refuse_removed, require_checked_state, require_state,
+    save_state, set_field, set_mode, set_phase, state_field_error, summarize,
 };
 
 /// The commands of this group.
@@ -67,6 +75,7 @@ pub fn commands() -> Vec<(&'static str, Handler)> {
         (command::CONFIG, config as Handler),
         (command::LANG, lang as Handler),
         (command::VERIFY_SNAPSHOT, verify_snapshot_cmd as Handler),
+        (command::MIGRATE, migrate as Handler),
     ]
 }
 
@@ -85,7 +94,8 @@ fn init(ctx: &Ctx) -> Result<i32, DfwError> {
             p.state.display()
         )));
     }
-    let mode = arg_truthy(a, "mode").map_or("new-product".to_string(), |m| js::to_string(Some(&m)));
+    let mode =
+        arg_truthy(a, "mode").map_or(mode_name::DESIGN.to_string(), |m| js::to_string(Some(&m)));
     let product = arg_truthy(a, "product").unwrap_or_else(|| "".into());
     // Checked before anything is written: a refused canvas leaves no half-made project.
     let canvas = match a.text("canvas") {
@@ -100,9 +110,6 @@ fn init(ctx: &Ctx) -> Result<i32, DfwError> {
     };
     let mut state = new_state(&mode, product)?;
     let mode = js::to_string(state.get(field::MODE));
-    if mode_info(&mode).is_some_and(|m| m.requires_approved_design) {
-        return Err(DfwError::new(format!("Mode \"{mode}\" needs an existing approved design; initialize with another mode first.")));
-    }
     save_state(&root, &mut state)?;
     fs::create_dir_all(&p.reviews)?;
     if !p.config.exists() {
@@ -272,35 +279,21 @@ fn status(ctx: &Ctx) -> Result<i32, DfwError> {
         lines.push(format!("{CANVAS_LINE}{}", canvas.name()));
         lines.push(format!(
             "stack: {}",
-            if js::truthy(&stack) {
-                let name = js::truthy_value(
-                    stack
-                        .get(stack_key::FRAMEWORK)
-                        .and_then(|f| f.get(stack_key::NAME)),
-                );
-                format!(
-                    "{}{}",
-                    name.map_or("?".to_string(), |n| js::to_string(Some(n))),
-                    if gate(gate::G3) {
-                        " (approved)"
-                    } else {
-                        " (proposed)"
-                    }
-                )
-            } else {
-                "not set".to_string()
-            }
+            framework_name(&stack).unwrap_or("not set")
         ));
+        let handoff = match &approved {
+            Some(appr) => Some(handoff_state(&root, appr, &stack)?),
+            None => None,
+        };
         let next = next_step(
             state,
             Gates {
                 g1: gate(gate::G1),
                 ds: gate(gate::DS),
-                g3: gate(gate::G3),
             },
             load_components(&root)?.len(),
             (active, fixed),
-            approved.is_some(),
+            handoff,
             canvas,
         );
         if let Some(next) = next {
@@ -315,21 +308,21 @@ fn status(ctx: &Ctx) -> Result<i32, DfwError> {
 struct Gates {
     g1: bool,
     ds: bool,
-    g3: bool,
 }
 
 /// `nextStep(state, data)`: what the agent does next in this phase. `components` is the number
 /// of component masters; `comments` the active and the fixed ones; `canvas` where the user
-/// reviews the screens (the design system is reviewed in the Studio either way).
+/// reviews the screens; `handoff` where the handoff of the approved design stands, `None` for a
+/// draft (the design system is reviewed in the Studio either way).
 fn next_step(
     state: &Value,
     gates: Gates,
     components: usize,
     comments: (usize, usize),
-    approved: bool,
+    handoff: Option<Handoff>,
     canvas: Canvas,
 ) -> Option<String> {
-    let Gates { g1, ds, g3 } = gates;
+    let Gates { g1, ds } = gates;
     let (active, fixed) = comments;
     let penpot = canvas == Canvas::Penpot;
     let step = match state.get(field::PHASE).and_then(Value::as_str)? {
@@ -342,19 +335,18 @@ fn next_step(
         "concepts" if active > 0 => return Some(format!("apply {active} open review comment(s)")),
         "concepts" if fixed > 0 && penpot => "ask the user to verify fixed comments in Penpot (resolving the thread accepts the fix)",
         "concepts" if fixed > 0 => "ask the user to verify fixed comments in the studio",
-        "concepts" if approved => "design approved; \"dfw phase stack\"",
+        "concepts" if handoff.is_some() => {
+            let step = match handoff {
+                Some(Handoff::StackChanged) => "\"dfw handoff\" updates its stack line, then ",
+                Some(Handoff::Current) => "the handoff is written; ",
+                _ => "\"dfw handoff\" writes the handoff, then ",
+            };
+            return Some(format!("design approved; {step}\"dfw phase done\"; \"dfw phase verify\" checks an app against the design, now or later"));
+        }
         "concepts" if penpot => return Some(format!("review in Penpot: keep the studio running (\"dfw studio start\"), give the user the plugin manifest URL (\"dfw penpot plugin\" prints it) and ask them to keep the dfw bridge panel open (it updates the boards), and start \"{WAIT_COMMAND}\" in the background; when the user approves: \"dfw approve G2 --note ...\"")),
         "concepts" => return Some(format!("review in the studio: write its link in your reply (\"dfw studio start\" prints it) and start \"{WAIT_COMMAND}\" in the background; when the user approves: \"dfw approve G2 --note ...\"")),
-        "stack" if g3 => "\"dfw phase implement\"",
-        "stack" => "propose/confirm the stack; \"dfw approve G3 --note ...\"",
-        "implement" => {
-            return Some(format!(
-                "implement from {}; then \"dfw phase verify\"",
-                rel::HANDOFF
-            ))
-        }
         "verify" => {
-            "compare against the approved design; when accepted: \"dfw approve G4 --note ...\""
+            "compare the app with the approved design; when accepted: \"dfw approve G4 --note ...\", then \"dfw phase done\""
         }
         "audit" => "review-only: report findings, change nothing",
         _ => return None,
@@ -410,6 +402,7 @@ fn record_overrides(
                 count: o.count,
                 items: o.items,
                 note: Some(note),
+                details: Vec::new(),
             },
         )?;
     }
@@ -484,10 +477,17 @@ fn approve_ds(root: &Path, a: &Args) -> Result<Vec<Overridden>, DfwError> {
     ])
 }
 
-/// Gate G2: every check, the rendered accessibility check with states included, must pass (or
+/// Gate G2: git can hold the design; every check, the rendered accessibility check with states included, must pass (or
 /// the user accepts the findings, which is recorded); no review comment may be left open; then
 /// the design is frozen.
 fn approve_g2(root: &Path, a: &Args, state: &mut Value, note: Value) -> Result<i32, DfwError> {
+    require_git_takes_design(root)?;
+    let prune = prunes(a);
+    let unchosen = not_chosen(root)?;
+    if prune {
+        drafted(root, state)?;
+        unchosen.require_committed(root)?;
+    }
     let config = load_config(Some(root))?;
     let opts = CheckOptions {
         timeout_ms: Some(60000),
@@ -501,9 +501,12 @@ fn approve_g2(root: &Path, a: &Args, state: &mut Value, note: Value) -> Result<i
         themes: false,
     };
     results.push(a11y_check(root, &a11y)?.to_json());
+    if prune {
+        unchosen.leave_out(&mut results);
+    }
     let report = format_report(&results, 30);
     if report.errors > 0 && !a.truthy(Override::Findings.flag()) {
-        return Err(DfwError::new(format!("G2 blocked: {} MUST finding(s) in the design.\n{}\nFix them, or if the user explicitly accepts them, re-run with --accept-findings (it is recorded).", report.errors, report.text)));
+        return Err(DfwError::new(format!("G2 blocked: {} MUST finding(s) in the design.\n{}\nFix them, or if the user explicitly accepts them, re-run with --accept-findings (it is recorded).{}", report.errors, report.text, unchosen.after_a_stop())));
     }
     // A configured check that did not run is not a pass: freezing without it is the user's call.
     let not_verified: Vec<&str> = report
@@ -516,21 +519,23 @@ fn approve_g2(root: &Path, a: &Args, state: &mut Value, note: Value) -> Result<i
     }
     let open: Vec<String> = all_comments(root)?
         .iter()
-        // A comment whose status is not one of the statuses (or that is not an object) is not
-        // known to be closed: it blocks the freeze like an open one (`errors.md` E7).
-        .filter(|c| status::of(c).is_none_or(|s| s.is_active() || s == Status::Fixed))
+        .filter(|c| !status::is_closed(c))
         .map(|c| js::to_string(c.get(comment::ID)))
         .collect();
     if !open.is_empty() && !a.truthy(Override::OpenComments.flag()) {
         return Err(DfwError::new(format!("G2 blocked: {} review comment(s) are not resolved or dismissed ({}). Resolve them with the user, or pass --accept-open-comments if the user says so (it is recorded).", open.len(), open.join(", "))));
     }
-    freeze_design(root, state, Some(note.clone()))?;
-    let last = approved_versions(state)
-        .and_then(Value::as_array)
-        .and_then(|list| list.last())
-        .ok_or_else(|| type_error("version"))?;
-    let hash = js::to_string(last.get(field::HASH));
-    let version = js::to_string(last.get(field::VERSION));
+    let Frozen {
+        version,
+        hash,
+        said,
+    } = approve_design(root, state, Some(note.clone()), || {
+        if prune {
+            unchosen.delete(root)?;
+        }
+        Ok(deleted_so_far(root))
+    })?;
+    forget_deleted(root);
     // Recorded only once the design is frozen: a refusal after the checks records nothing.
     let unverified: Vec<Value> = report
         .unverified
@@ -562,9 +567,12 @@ fn approve_g2(root: &Path, a: &Args, state: &mut Value, note: Value) -> Result<i
     )?;
     let mut lines = vec![format!(
         "Design frozen as {version} (sha256 {}).",
-        js::slice16(&hash, 0, 12)
+        short_hash(&hash)
     )];
+    lines.extend(said);
     lines.extend(not_verified.iter().map(|l| l.to_string()));
+    lines.extend(unchosen.lines(prune));
+    lines.extend(commit_reminder(root, state)?);
     lines.push(summarize(Some(state))?);
     out(&lines.join("\n"));
     Ok(0)
@@ -574,10 +582,16 @@ fn approve(ctx: &Ctx) -> Result<i32, DfwError> {
     let a = &ctx.args;
     let root = ctx.root();
     let gate = a.pos(1).unwrap_or_default().to_uppercase();
+    refuse_removed(word_kind::GATE, &gate)?;
     let mut state = require_checked_state(&root)?;
     let Some(note) = arg_truthy(a, "note") else {
         return Err(DfwError::new("Approvals record what the user approved: pass --note \"<summary of what was approved>\"."));
     };
+    if prunes(a) && gate != gate::G2 {
+        return Err(DfwError::new(
+            "--prune is for \"dfw approve G2\", which locks the design.",
+        ));
+    }
     let overridden = if gate == gate::DS {
         approve_ds(&root, a)?
     } else {
@@ -586,22 +600,8 @@ fn approve(ctx: &Ctx) -> Result<i32, DfwError> {
     if gate == gate::G2 {
         return approve_g2(&root, a, &mut state, note);
     }
-    let file = project_paths(&root).stack;
-    let mut stack = Value::Null;
-    if gate == gate::G3 {
-        stack = read_json(&file, Some(Value::Null))?;
-        if file.exists() && !stack.is_object() {
-            return Err(DfwError::new(format!("G3 needs a stack proposal: {} must hold a JSON object (run: dfw stack set ... or dfw stack detect --write).", rel::STACK)));
-        }
-    }
     approve_gate(&root, &mut state, &gate, Some(note.clone()), Map::new())?;
     record_overrides(&root, &gate, &note, overridden)?;
-    // The stack is marked approved only once the gate is recorded.
-    if let Value::Object(map) = &mut stack {
-        map.insert(stack_key::STATUS.into(), "approved".into());
-        map.insert(stack_key::APPROVED_AT.into(), now_iso().into());
-        write_json_inside(&root, &file, &stack)?;
-    }
     out(&format!(
         "{gate} approved: {}.\n{}",
         gate_title(&gate).unwrap_or_default(),
@@ -613,7 +613,8 @@ fn approve(ctx: &Ctx) -> Result<i32, DfwError> {
 fn reopen(ctx: &Ctx) -> Result<i32, DfwError> {
     let root = ctx.root();
     let mut state = require_checked_state(&root)?;
-    reopen_design(&root, &mut state, arg_raw(&ctx.args, "reason"))?;
+    let reason = arg_raw(&ctx.args, "reason");
+    reopen_approved(&root, &mut state, reason, accepts_loss(&ctx.args))?;
     out(&summarize(Some(&state))?);
     Ok(0)
 }
@@ -742,43 +743,57 @@ fn lang(ctx: &Ctx) -> Result<i32, DfwError> {
 fn verify_snapshot_cmd(ctx: &Ctx) -> Result<i32, DfwError> {
     let root = ctx.root();
     let state = require_state(&root)?;
-    let version_of = |v: Option<&Value>| {
-        js::truthy_value(v.and_then(|v| v.get(field::VERSION))).map(|v| js::to_string(Some(v)))
-    };
-    let named = ctx
-        .args
-        .pos(1)
-        .filter(|v| !v.is_empty())
-        .map(str::to_string);
-    let version = match named.or(version_of(current_approval(&state)?.as_ref())) {
-        Some(v) => Some(v),
-        None => {
-            let approved = approved_versions(&state)
-                .and_then(Value::as_array)
-                .ok_or_else(|| state_field_error("design.approved", "a list"))?;
-            version_of(approved.last())
+    let history = History::open(&root, &state);
+    let appr = history.approval(ctx.args.pos(1).filter(|v| !v.is_empty()))?;
+    let version = js::to_string(appr.get(field::VERSION));
+    if current_approval(&state)?.as_ref() != Some(&appr) {
+        let (source, lock) = history.read_back(&appr)?;
+        let files = match approved_tree(&root, &history, &source, &lock)? {
+            ApprovedTree::At(folder) => files_in(&folder),
+            ApprovedTree::Filtered(message) => message,
+        };
+        let links = history.links(&source)?;
+        if links.is_empty() {
+            out(&format!("Design {version} is intact: {source}.\n{files}"));
+            return Ok(0);
         }
-    };
-    let Some(version) = version else {
-        return Err(DfwError::new("No approved snapshot."));
-    };
-    let problems = verify_snapshot(&root, &version)?;
-    if problems.is_empty() {
-        out(&format!("Snapshot {version} intact."));
+        out(&format!(
+            "Design {version} had links, and the approval does not cover what they lead to:\n{}\nEverything else is intact: {source}.\n{files}",
+            listed(&links)
+        ));
+        return Ok(exit::PROBLEMS);
+    }
+    let found = approved_differences(&root, &state)?.unwrap_or_default();
+    if found.is_empty() {
+        out(&format!(
+            "Design {version} matches its lock.\n{}",
+            files_in(&root)
+        ));
         return Ok(0);
     }
+    let lines: Vec<String> = found.iter().map(ToString::to_string).collect();
     out(&format!(
-        "Snapshot {version} was modified:\n{}",
-        problems.join("\n")
+        "Design {version} is not as it was approved:\n{}\nRestore the approved files from git, or, if the user wants the change, run \"dfw reopen --reason <why>\".",
+        lines.join("\n")
     ));
     Ok(exit::PROBLEMS)
+}
+
+fn migrate(ctx: &Ctx) -> Result<i32, DfwError> {
+    let root = ctx.root();
+    out(&advice(&root, &require_state(&root)?)?);
+    Ok(0)
+}
+
+/// The line that names the folder with the files of an approved version.
+fn files_in(folder: &Path) -> String {
+    format!("Its files: {}", folder.display())
 }
 
 /// `__debug hot <what> ...`: what the modules without a native command of their own compute,
 /// for the golden tests and the tests that need several processes.
 /// - `add-comments <root> <tag> <count>`: `addComment(root, { comment: tag + i })` in a loop;
-/// - `stack-detect <root>`: `JSON.stringify(detectStack(root))`;
-/// - `freeze <root> [note]`: `freezeDesign(root, loadState(root), { note })`, prints the state.
+/// - `stack-detect <root>`: `JSON.stringify(detectStack(root))`.
 pub(super) fn debug_hot(ctx: &Ctx) -> Result<i32, DfwError> {
     let a = &ctx.args;
     let root = PathBuf::from(a.pos(3).unwrap_or_default());
@@ -795,14 +810,8 @@ pub(super) fn debug_hot(ctx: &Ctx) -> Result<i32, DfwError> {
             out(&to_json_compact(&detect_stack(&root)?));
             Ok(0)
         }
-        Some("freeze") => {
-            let mut state = require_state(&root)?;
-            freeze_design(&root, &mut state, a.pos(4).map(Value::from))?;
-            out(&to_json_compact(&state));
-            Ok(0)
-        }
         other => Err(DfwError::new(format!(
-            "Unknown __debug hot subcommand \"{}\". Known: add-comments, stack-detect, freeze",
+            "Unknown __debug hot subcommand \"{}\". Known: add-comments, stack-detect",
             other.unwrap_or_default()
         ))),
     }
@@ -819,14 +828,13 @@ mod tests {
     const NO_GATES: Gates = Gates {
         g1: false,
         ds: false,
-        g3: false,
     };
 
     /// The review steps tell the agent to give the Studio link and start the wait.
     #[test]
     fn review_steps_name_the_link_and_the_wait() {
         let system = in_phase("system");
-        let ds = next_step(&system, NO_GATES, 3, (0, 0), false, Canvas::Studio).unwrap();
+        let ds = next_step(&system, NO_GATES, 3, (0, 0), None, Canvas::Studio).unwrap();
         assert!(
             ds.contains(WAIT_COMMAND) && ds.contains("dfw studio start"),
             "{ds}"
@@ -837,7 +845,7 @@ mod tests {
             NO_GATES,
             3,
             (0, 0),
-            false,
+            None,
             Canvas::Studio,
         )
         .unwrap();
@@ -845,7 +853,7 @@ mod tests {
             g2.contains(WAIT_COMMAND) && g2.contains("your reply"),
             "{g2}"
         );
-        let build = next_step(&system, NO_GATES, 0, (0, 0), false, Canvas::Studio).unwrap();
+        let build = next_step(&system, NO_GATES, 0, (0, 0), None, Canvas::Studio).unwrap();
         assert!(
             !build.contains(WAIT_COMMAND),
             "nothing to review yet: {build}"
@@ -859,7 +867,7 @@ mod tests {
         /// The word the Penpot hints name.
         const PENPOT: &str = "Penpot";
         let concepts = in_phase("concepts");
-        let g2 = next_step(&concepts, NO_GATES, 3, (0, 0), false, Canvas::Penpot).unwrap();
+        let g2 = next_step(&concepts, NO_GATES, 3, (0, 0), None, Canvas::Penpot).unwrap();
         for part in [
             PENPOT,
             "dfw penpot plugin",
@@ -869,12 +877,12 @@ mod tests {
             assert!(g2.contains(part), "{part}: {g2}");
         }
         assert!(g2.ends_with("\"dfw approve G2 --note ...\""), "{g2}");
-        let fixed = next_step(&concepts, NO_GATES, 3, (0, 1), false, Canvas::Penpot).unwrap();
+        let fixed = next_step(&concepts, NO_GATES, 3, (0, 1), None, Canvas::Penpot).unwrap();
         assert!(fixed.contains(PENPOT), "{fixed}");
-        let studio = next_step(&concepts, NO_GATES, 3, (0, 0), false, Canvas::Studio).unwrap();
+        let studio = next_step(&concepts, NO_GATES, 3, (0, 0), None, Canvas::Studio).unwrap();
         assert!(!studio.contains(PENPOT), "{studio}");
         let system = in_phase("system");
-        let ds = |canvas| next_step(&system, NO_GATES, 3, (0, 0), false, canvas);
+        let ds = |canvas| next_step(&system, NO_GATES, 3, (0, 0), None, canvas);
         assert_eq!(ds(Canvas::Penpot), ds(Canvas::Studio));
     }
 }

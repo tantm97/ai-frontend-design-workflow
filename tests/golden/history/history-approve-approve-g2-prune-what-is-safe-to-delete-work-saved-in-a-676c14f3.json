@@ -1,0 +1,4 @@
+{
+  "test": "history: approve > approve G2 --prune: what is safe to delete > work saved in a file while the approval runs is not deleted",
+  "results": []
+}

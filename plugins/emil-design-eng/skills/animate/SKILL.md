@@ -1,6 +1,6 @@
 ---
 name: animate
-description: "Build an animation from scratch, deciding purpose, tool, properties, curve, duration, interruption and exit. Use when the user asks to animate something or the dfw workflow delegates motion work. Implements only in the approved stack (or plain CSS in dfw design files)."
+description: "Build an animation from scratch, deciding purpose, tool, properties, curve, duration, interruption and exit. Use when the user asks to animate something or the dfw workflow delegates motion work. Implements only in the recorded stack (or plain CSS in dfw design files)."
 ---
 
 # Building Animations

@@ -4,6 +4,7 @@
 //! lacks a field or holds one of the wrong type is an error that names the field
 //! ([`state_field_error`]): a command exits with 1, a hook fails open.
 
+use std::fs;
 use std::path::Path;
 
 use serde_json::{json, Map, Value};
@@ -12,7 +13,7 @@ use crate::core::error::DfwError;
 use crate::core::js;
 use crate::core::paths::{project_paths, rel};
 use crate::core::util::{
-    append_jsonl_inside, now_iso, read_json, write_json_inside, ArgValue, Args,
+    append_jsonl_inside, now_iso, read_json, require_regular, write_json_inside, ArgValue, Args,
 };
 
 use super::decisions::{
@@ -24,6 +25,8 @@ use super::decisions::{
 /// tests include).
 pub use super::names::{mode as mode_name, phase};
 
+use super::names::{old, removed, word_kind};
+
 /// The keys of `.dfw/state.json` and the two gate facts read from it live in `core::state`, so
 /// `design` (Studio edits, layer 1) asks the same function as the write gate.
 pub use crate::core::state::{approved_versions, design_lock, field};
@@ -33,7 +36,6 @@ pub mod gate {
     pub const G1: &str = "G1";
     pub const DS: &str = "DS";
     pub const G2: &str = "G2";
-    pub const G3: &str = "G3";
     pub const G4: &str = "G4";
 }
 
@@ -41,68 +43,53 @@ use self::mode_name::*;
 use self::phase::*;
 
 /// Phases in workflow order.
-pub const PHASES: [&str; 9] = phase::ALL;
+pub const PHASES: [&str; 7] = phase::ALL;
 
 /// Approval gates and what each one records.
-pub const GATES: [(&str, &str); 5] = [
+pub const GATES: [(&str, &str); 4] = [
     (gate::G1, "Design direction approved"),
     (
         gate::DS,
         "Design system (foundations + components) approved",
     ),
     (gate::G2, "Design frozen (approved version)"),
-    (gate::G3, "Technology stack and major dependencies approved"),
-    (gate::G4, "Implementation verified; deviations accepted"),
+    (
+        gate::G4,
+        "App checked against the design; deviations accepted",
+    ),
 ];
 
-/// A workflow mode: where it starts, which gates it waives and whether it reaches code.
+/// The version of the state's shape this dfw writes. An older one is converted when it is read
+/// ([`upgrade`]); a later one is refused.
+pub const SCHEMA: u64 = 2;
+
+/// A workflow mode: where it starts and which gates it waives.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Mode {
     pub name: &'static str,
     pub entry: &'static str,
     pub waive: &'static [&'static str],
-    pub writes_code: bool,
-    pub requires_approved_design: bool,
 }
 
-const fn mode(
-    name: &'static str,
-    entry: &'static str,
-    waive: &'static [&'static str],
-    writes_code: bool,
-) -> Mode {
-    Mode {
-        name,
-        entry,
-        waive,
-        writes_code,
-        requires_approved_design: false,
-    }
+const fn mode(name: &'static str, entry: &'static str, waive: &'static [&'static str]) -> Mode {
+    Mode { name, entry, waive }
 }
 
-/// `MODES`, in the order of the Node table.
-pub const MODES: [Mode; 7] = [
-    mode(NEW_PRODUCT, DISCOVERY, &[], true),
-    mode(EXISTING_PROJECT, DISCOVERY, &[], true),
-    mode(DESIGN_ONLY, DISCOVERY, &[], false),
-    Mode {
-        name: IMPLEMENT_APPROVED,
-        entry: STACK,
-        waive: &[],
-        writes_code: true,
-        requires_approved_design: true,
-    },
-    mode(UI_REFINEMENT, CONCEPTS, &[gate::G1, gate::DS], true),
-    mode(QUICK_CHANGE, CONCEPTS, &[gate::G1, gate::DS], true),
-    mode(REVIEW_ONLY, AUDIT, &[], false),
+/// The modes, the default of `dfw init` first.
+pub const MODES: [Mode; 5] = [
+    mode(DESIGN, DISCOVERY, &[]),
+    mode(EXISTING_PROJECT, DISCOVERY, &[]),
+    mode(UI_REFINEMENT, CONCEPTS, &[gate::G1, gate::DS]),
+    mode(QUICK_CHANGE, CONCEPTS, &[gate::G1, gate::DS]),
+    mode(REVIEW_ONLY, AUDIT, &[]),
 ];
 
-/// Short names of the modes.
+/// Short names of the modes, and the names of 0.6 that mean `design` now.
 pub const MODE_ALIASES: [(&str, &str); 8] = [
-    ("new", NEW_PRODUCT),
+    ("new", DESIGN),
+    (old::NEW_PRODUCT, DESIGN),
+    (old::DESIGN_ONLY, DESIGN),
     ("existing", EXISTING_PROJECT),
-    ("design", DESIGN_ONLY),
-    ("implement", IMPLEMENT_APPROVED),
     ("refine", UI_REFINEMENT),
     ("refinement", UI_REFINEMENT),
     ("quick", QUICK_CHANGE),
@@ -143,13 +130,6 @@ pub fn arg_raw(args: &Args, key: &str) -> Option<Value> {
 /// A flag when it is truthy (`a.key || undefined`): given alone, or with a non-empty text.
 pub fn arg_truthy(args: &Args, key: &str) -> Option<Value> {
     arg_raw(args, key).filter(|v| js::truthy(v))
-}
-
-/// The `TypeError` JavaScript throws when a property is read from `undefined`.
-pub fn type_error(property: &str) -> DfwError {
-    DfwError::internal(format!(
-        "Cannot read properties of undefined (reading '{property}')"
-    ))
 }
 
 /// A field of `.dfw/state.json` that is missing or not of the `kind` the workflow needs ("an
@@ -207,10 +187,165 @@ pub fn set_field(state: &mut Value, key: &str, value: Option<Value>) -> Result<(
 // State
 // ---------------------------------------------------------------------------------------------
 
-/// `loadState(root)`: the state, or `None` when the project has no workflow.
+/// `loadState(root)`: the state in this version's shape, or `None` when the project has no
+/// workflow. Reading converts ([`upgrade`]) and never writes: the next command that saves the
+/// state writes the new shape.
 pub fn load_state(root: &Path) -> Result<Option<Value>, DfwError> {
-    let state = read_json(&project_paths(root).state, Some(Value::Null))?;
-    Ok(Some(state).filter(|v| js::truthy(v)))
+    let state = read_state(root)?;
+    Some(state)
+        .filter(|v| js::truthy(v))
+        .map(upgrade)
+        .transpose()
+}
+
+/// The state as the write gate reads it.
+pub struct GateState {
+    pub state: Value,
+    /// Why a command would refuse this state: a later dfw wrote it. The files it protects stay
+    /// protected by what this version knows of it.
+    pub later: Option<DfwError>,
+}
+
+/// [`load_state`] for the write gate: a state of a later dfw is given as it is, with its refusal.
+pub fn load_gate_state(root: &Path) -> Result<Option<GateState>, DfwError> {
+    let raw = read_state(root)?;
+    if !js::truthy(&raw) {
+        return Ok(None);
+    }
+    Ok(Some(match later_schema(&raw) {
+        Some(later) => GateState {
+            state: raw,
+            later: Some(later),
+        },
+        None => GateState {
+            state: upgrade(raw)?,
+            later: None,
+        },
+    }))
+}
+
+/// The state file as it is. One with the conflict markers of a merge is named as such.
+fn read_state(root: &Path) -> Result<Value, DfwError> {
+    let path = project_paths(root).state;
+    require_regular(&path)?;
+    read_json(&path, Some(Value::Null)).map_err(|err| {
+        let merged = fs::read_to_string(&path).is_ok_and(|text| {
+            text.lines().any(|line| line.starts_with("<<<<<<< "))
+        });
+        if !merged {
+            return err;
+        }
+        DfwError::new(format!(
+            "{0} has the conflict markers of a merge. Take one side whole: \"git checkout --ours {0}\" (this branch) or \"git checkout --theirs {0}\" (the merged one), then run the command again.",
+            rel::STATE
+        ))
+    })
+}
+
+/// The refusal of a state with a schema later than [`SCHEMA`].
+fn later_schema(state: &Value) -> Option<DfwError> {
+    let schema = state.get(field::SCHEMA);
+    let later = schema
+        .and_then(Value::as_f64)
+        .is_some_and(|n| n > SCHEMA as f64);
+    later.then(|| {
+        DfwError::new(format!(
+            "{} was written by a later dfw (schema {}; this dfw reads up to {SCHEMA}). Update the dfw plugin in your AI tool, then run \"dfw setup --binary\".",
+            rel::STATE,
+            js::to_string(schema)
+        ))
+    })
+}
+
+/// The mode of this version for a mode of 0.6.
+fn upgraded_mode(mode: &str) -> Option<&'static str> {
+    [old::NEW_PRODUCT, old::DESIGN_ONLY, old::IMPLEMENT_APPROVED]
+        .contains(&mode)
+        .then_some(DESIGN)
+}
+
+/// The phase of this version for a coding phase of 0.6: a review goes back to its one phase, an
+/// approved design is past the work, and without one the work is at the earliest open gate.
+fn upgraded_phase(state: &Value) -> Option<&'static str> {
+    let done = match state.get(field::PHASE)?.as_str()? {
+        old::STACK => DONE,
+        old::IMPLEMENT => VERIFY,
+        _ => return None,
+    };
+    let review = state.get(field::MODE).and_then(Value::as_str) == Some(REVIEW_ONLY);
+    Some(if review {
+        AUDIT
+    } else if matches!(current_approval(state), Ok(Some(_))) {
+        done
+    } else if !gate_passed(state, gate::G1) {
+        DISCOVERY
+    } else if !gate_passed(state, gate::DS) {
+        SYSTEM
+    } else {
+        CONCEPTS
+    })
+}
+
+/// A state of an earlier dfw in the shape of this one. The old names decide, not the number alone:
+/// dfw 0.6 keeps the number it finds and can write its own names into a converted file. A field of
+/// the wrong type stays as it is, so [`check_state`] still names it. A schema later than [`SCHEMA`]
+/// is refused.
+fn upgrade(mut state: Value) -> Result<Value, DfwError> {
+    if let Some(later) = later_schema(&state) {
+        return Err(later);
+    }
+    let Value::Object(map) = &state else {
+        return Ok(state);
+    };
+    let schema = map.get(field::SCHEMA);
+    let mode = map
+        .get(field::MODE)
+        .and_then(Value::as_str)
+        .and_then(upgraded_mode);
+    let phase = upgraded_phase(&state);
+    let g3 = map
+        .get(field::GATES)
+        .and_then(Value::as_object)
+        .is_some_and(|gates| gates.contains_key(old::G3));
+    let current = schema.is_some_and(|n| n.as_u64() != Some(1));
+    if current && mode.is_none() && phase.is_none() && !g3 {
+        return Ok(state);
+    }
+    let names = |state: &Value| {
+        js::object(vec![
+            (field::MODE, state.get(field::MODE).cloned()),
+            (field::PHASE, state.get(field::PHASE).cloned()),
+        ])
+    };
+    let from = names(&state);
+    let Value::Object(map) = &mut state else {
+        return Ok(state);
+    };
+    match map.get_mut(field::SCHEMA) {
+        Some(number) => *number = SCHEMA.into(),
+        None => {
+            map.shift_insert(0, field::SCHEMA.into(), SCHEMA.into());
+        }
+    }
+    if let Some(mode) = mode {
+        map.insert(field::MODE.into(), mode.into());
+    }
+    if let Some(phase) = phase {
+        map.insert(field::PHASE.into(), phase.into());
+    }
+    if let Some(Value::Object(gates)) = map.get_mut(field::GATES) {
+        gates.shift_remove(old::G3);
+    }
+    let to = names(&state);
+    if let Some(Value::Array(history)) = state.get_mut(field::HISTORY) {
+        history.push(json!({ (field::AT): now_iso(), (field::EVENT): "upgrade", (field::FROM): from, (field::TO): to }));
+    }
+    Ok(state)
+}
+
+/// The error for a word 0.7.0 removed ([`removed`]); nothing for any other word.
+pub fn refuse_removed(kind: &str, word: &str) -> Result<(), DfwError> {
+    removed(kind, word).map_or(Ok(()), |text| Err(DfwError::new(text)))
 }
 
 /// `requireState(root)`: the state, or the error that says to run `dfw init`.
@@ -321,11 +456,12 @@ fn waived_by(mode: &Mode) -> Value {
 /// `newState({ mode, product })`: the state `dfw init` writes.
 pub fn new_state(mode: &str, product: Value) -> Result<Value, DfwError> {
     let mode = normalize_mode(mode);
+    refuse_removed(word_kind::MODE, mode)?;
     let info = mode_info(mode).ok_or_else(|| unknown_mode(mode))?;
     let at = now_iso();
-    use self::gate::{DS, G1, G2, G3, G4};
+    use self::gate::{DS, G1, G2, G4};
     Ok(json!({
-        (field::SCHEMA): 1,
+        (field::SCHEMA): SCHEMA,
         (field::PRODUCT): product,
         (field::MODE): mode,
         (field::PHASE): info.entry,
@@ -338,7 +474,7 @@ pub fn new_state(mode: &str, product: Value) -> Result<Value, DfwError> {
             (field::LOCKED): false,
             (field::APPROVED): [],
         },
-        (field::GATES): { (G1): null, (DS): null, (G2): null, (G3): null, (G4): null },
+        (field::GATES): { (G1): null, (DS): null, (G2): null, (G4): null },
         (field::WAIVED): waived_by(info),
         (field::HISTORY): [{ (field::AT): at, (field::EVENT): "init", (field::MODE): mode }],
     }))
@@ -389,14 +525,8 @@ pub fn transition_blockers(state: &Value, to: Option<&str>) -> Result<Vec<String
     };
     let mut reasons = Vec::new();
     let mode = state_mode(state)?;
-    let phase = state.get(field::PHASE).and_then(Value::as_str);
-    if [STACK, IMPLEMENT, VERIFY].contains(&to) && !mode.writes_code && mode.name != REVIEW_ONLY {
-        reasons.push(format!(
-            "Mode \"{}\" does not include implementation; switch mode first (dfw mode <mode> --reason \"<why>\").",
-            mode.name
-        ));
-    }
     const NO_G1: &str = "G1 (design direction) is not approved yet.";
+    const NO_G2: &str = "G2: there is no approved, frozen design for the current version.";
     match to {
         SYSTEM => {
             if !gate_passed(state, gate::G1) {
@@ -411,32 +541,11 @@ pub fn transition_blockers(state: &Value, to: Option<&str>) -> Result<Vec<String
                 reasons.push("DS (design system) is not approved yet: build foundations and components first (phase \"system\").".into());
             }
         }
-        IMPLEMENT => {
-            if current_approval(state)?.is_none() {
-                reasons.push(
-                    "G2: there is no approved, frozen design for the current version.".into(),
-                );
-            }
-            if !gate_passed(state, gate::G3) {
-                reasons.push("G3: the technology stack is not approved yet.".into());
-            }
-        }
-        VERIFY => {
-            let after_implement = matches!(phase, Some(IMPLEMENT | VERIFY));
-            if !after_implement && mode.name != IMPLEMENT_APPROVED {
-                reasons.push(format!(
-                    "Verification follows implementation (current phase is {}).",
-                    js::to_string(state.get(field::PHASE))
-                ));
-            }
-        }
-        DONE => {
-            if mode.writes_code && !gate_passed(state, gate::G4) {
-                reasons.push("G4 (verification accepted) is not approved yet.".into());
-            }
-            if !mode.writes_code && mode.name == DESIGN_ONLY && current_approval(state)?.is_none() {
-                reasons.push("Design-only work finishes with an approved design (G2).".into());
-            }
+        // An app is compared with an approved design, whoever wrote it and whenever.
+        VERIFY if current_approval(state)?.is_none() => reasons.push(NO_G2.into()),
+        // The work of dfw ends with the approved design; a review ends without one.
+        DONE if mode.name != REVIEW_ONLY && current_approval(state)?.is_none() => {
+            reasons.push(NO_G2.into());
         }
         _ => {}
     }
@@ -452,6 +561,7 @@ pub fn set_phase(
     force: bool,
     reason: Option<Value>,
 ) -> Result<(), DfwError> {
+    refuse_removed(word_kind::PHASE, to.unwrap_or_default())?;
     let blockers = transition_blockers(state, to)?;
     // --force overrides gate blockers, never an unknown or missing phase.
     let known = to.is_some_and(|t| PHASES.contains(&t));
@@ -488,6 +598,7 @@ pub fn set_phase(
             kind: Override::Blockers,
             place: Place::Phase(to_name),
             count: blockers.len(),
+            details: Vec::new(),
             items: blockers,
             note: reason.as_ref(),
         },
@@ -516,15 +627,15 @@ pub fn approve_gate(
     if gate == gate::G1 && phase == Some(DISCOVERY) && note.is_none() {
         return Err(DfwError::new("G1 is normally approved during the direction phase. Pass --note to record what was approved."));
     }
-    if gate == gate::G3 && !p.stack.exists() {
-        return Err(DfwError::new(format!(
-            "G3 needs {} (run: dfw stack set ... or dfw stack detect --write).",
-            rel::STACK
-        )));
-    }
     if gate == gate::G4 && phase != Some(VERIFY) {
         return Err(DfwError::new(
             "G4 is approved at the end of the verify phase.",
+        ));
+    }
+    // `dfw phase verify --force` gets here with a draft: there is nothing to compare an app with.
+    if gate == gate::G4 && current_approval(state)?.is_none() {
+        return Err(DfwError::new(
+            "G4 says that the app matches the approved design, and no design is approved (G2). Approve the design first: \"dfw phase concepts\", then \"dfw approve G2 --note ...\".",
         ));
     }
     let at = now_iso();
@@ -559,12 +670,8 @@ pub fn set_mode(
     reason: Option<Value>,
 ) -> Result<(), DfwError> {
     let mode = normalize_mode(mode.unwrap_or("undefined"));
+    refuse_removed(word_kind::MODE, mode)?;
     let info = mode_info(mode).ok_or_else(|| unknown_mode(mode))?;
-    if info.requires_approved_design && current_approval(state)?.is_none() {
-        return Err(DfwError::new(format!(
-            "Mode \"{mode}\" needs an approved design (G2). None exists for the current version."
-        )));
-    }
     let Some(reason) = reason.filter(|v| js::truthy(v)) else {
         return Err(DfwError::new(
             "Changing the mode changes the gates that apply: pass --reason \"<why the mode changes>\" (it is recorded as a decision).",
@@ -641,11 +748,10 @@ pub fn summarize(state: Option<&Value>) -> Result<String, DfwError> {
             )),
         ),
         format!(
-            "gates: G1={} DS={} G2={} G3={} G4={}",
+            "gates: G1={} DS={} G2={} G4={}",
             g(gate::G1),
             g(gate::DS),
             if appr.is_some() { "approved" } else { "open" },
-            g(gate::G3),
             g(gate::G4)
         ),
     ]
@@ -691,31 +797,29 @@ mod tests {
         new_state(mode, Value::String(String::new())).unwrap()
     }
 
-    /// state machine: system needs G1, concepts needs G1+DS, implement needs G2+G3
-    /// (tests/unit/dfw.test.mjs)
     /// E2: a broken state names the field and the fix, never a JavaScript TypeError.
     #[test]
     fn a_broken_state_names_the_field() {
-        let mut s = fresh(NEW_PRODUCT);
+        let mut s = fresh(DESIGN);
         s.as_object_mut().unwrap().shift_remove(field::GATES);
         assert_eq!(
             summarize(Some(&s)).unwrap_err().report(),
             format!("{}: \"gates\" is missing or is not an object. Restore the file from version control, or fix that field by hand.", rel::STATE)
         );
-        let mut s = fresh(NEW_PRODUCT);
+        let mut s = fresh(DESIGN);
         s[field::DESIGN][field::APPROVED] = json!("v1");
         s[field::DESIGN]["status"] = "approved".into();
         assert!(current_approval(&s)
             .unwrap_err()
             .message()
             .contains("\"design.approved\" is missing or is not a list"));
-        let mut s = fresh(NEW_PRODUCT);
+        let mut s = fresh(DESIGN);
         s["mode"] = "nope".into();
-        assert!(transition_blockers(&s, Some("stack"))
+        assert!(transition_blockers(&s, Some(CONCEPTS))
             .unwrap_err()
             .message()
             .contains("\"mode\" is missing or is not a known mode"));
-        let mut s = fresh(NEW_PRODUCT);
+        let mut s = fresh(DESIGN);
         s[field::HISTORY] = json!({});
         assert!(push_history(&mut s, json!({}))
             .unwrap_err()
@@ -727,8 +831,8 @@ mod tests {
     /// of the right type (a gate record `null` or an object) pass.
     #[test]
     fn check_state_names_each_field_of_the_wrong_type() {
-        assert!(check_state(&fresh(NEW_PRODUCT)).is_ok());
-        let mut approved = fresh(NEW_PRODUCT);
+        assert!(check_state(&fresh(DESIGN)).is_ok());
+        let mut approved = fresh(DESIGN);
         approved[field::GATES][gate::G1] = json!({ (field::APPROVED_AT): "x" });
         approved[field::DESIGN][field::VERSION] = json!(2.5);
         assert!(check_state(&approved).is_ok());
@@ -740,7 +844,6 @@ mod tests {
             "gates.G1",
             "gates.DS",
             "gates.G2",
-            "gates.G3",
             "gates.G4",
             field::DESIGN,
             "design.version",
@@ -760,7 +863,7 @@ mod tests {
                 kinds.push(Value::Null);
             }
             for wrong in kinds {
-                let mut s = fresh(NEW_PRODUCT);
+                let mut s = fresh(DESIGN);
                 let right = s.pointer(&format!("/{}", path.replace('.', "/"))).cloned();
                 if right.as_ref().map(std::mem::discriminant)
                     == Some(std::mem::discriminant(&wrong))
@@ -776,7 +879,7 @@ mod tests {
                 );
             }
             // A missing field fails too (a gate record may be missing: it is open).
-            let mut s = fresh(NEW_PRODUCT);
+            let mut s = fresh(DESIGN);
             match path.split_once('.') {
                 Some((a, b)) => s[a].as_object_mut().unwrap().shift_remove(b),
                 None => s.as_object_mut().unwrap().shift_remove(path),
@@ -806,7 +909,7 @@ mod tests {
             field::WAIVED,
         ] {
             for v in &values {
-                let mut s = fresh(NEW_PRODUCT);
+                let mut s = fresh(DESIGN);
                 s[key] = v.clone();
                 let _ = summarize(Some(&s));
                 for inner in [
@@ -815,7 +918,7 @@ mod tests {
                     field::LOCKED,
                     field::APPROVED,
                 ] {
-                    let mut s = fresh(NEW_PRODUCT);
+                    let mut s = fresh(DESIGN);
                     s[field::DESIGN][inner] = v.clone();
                     s[field::DESIGN][field::STATUS] = "approved".into();
                     let _ = summarize(Some(&s));
@@ -827,15 +930,34 @@ mod tests {
         }
     }
 
+    /// The published schema names the phases, modes and gates of this file. That whole states fit
+    /// it is tests/unit/state-schema.test.mjs.
     #[test]
-    fn state_machine_system_needs_g1_concepts_needs_g1_ds_implement_needs_g2_g3() {
-        let mut s = fresh(NEW_PRODUCT);
+    fn the_schema_lists_the_phases_modes_and_gates() {
+        /// The JSON Schema words read here.
+        const PROPERTIES: &str = "properties";
+        const ENUM: &str = "enum";
+        let schema: Value =
+            serde_json::from_str(include_str!("../../../core/schemas/state.schema.json")).unwrap();
+        let known = &schema[PROPERTIES];
+        assert_eq!(known[field::PHASE][ENUM], json!(PHASES));
+        assert_eq!(known[field::MODE][ENUM], json!(MODES.map(|m| m.name)));
+        let gates: Vec<&String> = known[field::GATES][PROPERTIES]
+            .as_object()
+            .unwrap()
+            .keys()
+            .collect();
+        assert_eq!(gates, GATES.map(|(g, _)| g));
+    }
+
+    #[test]
+    fn state_machine_system_needs_g1_concepts_needs_g1_ds() {
+        let mut s = fresh(DESIGN);
         assert_eq!(
             transition_blockers(&s, Some("system")).unwrap(),
             ["G1 (design direction) is not approved yet."]
         );
         assert_eq!(transition_blockers(&s, Some(CONCEPTS)).unwrap().len(), 2);
-        assert_eq!(transition_blockers(&s, Some(IMPLEMENT)).unwrap().len(), 2);
         s[field::GATES]["G1"] = json!({ "approvedAt": "x" });
         assert!(transition_blockers(&s, Some(CONCEPTS)).unwrap()[0].starts_with("DS"));
         s[field::GATES]["DS"] = json!({ "approvedAt": "x" });
@@ -846,11 +968,37 @@ mod tests {
             transition_blockers(&q, Some(CONCEPTS)).unwrap().is_empty(),
             "quick-change waives G1 and DS"
         );
-        let d = fresh(DESIGN_ONLY);
-        assert!(transition_blockers(&d, Some(IMPLEMENT))
-            .unwrap()
-            .iter()
-            .any(|r| r.contains("does not include implementation")));
+    }
+
+    /// Every mode and target phase, with a draft and with an approved design whose G4 is open:
+    /// `verify` and `done` need the approved design, and nothing else needs it.
+    #[test]
+    fn verify_and_done_need_an_approved_design_only() {
+        for mode in MODES {
+            for to in PHASES {
+                for from in [CONCEPTS, VERIFY, DONE] {
+                    let case = format!("{} {from} -> {to}", mode.name);
+                    let mut s = fresh(mode.name);
+                    s[field::PHASE] = from.into();
+                    let g2 = |s: &Value| {
+                        let blockers = transition_blockers(s, Some(to)).unwrap();
+                        blockers.iter().any(|b| b.starts_with("G2"))
+                    };
+                    let needs = match to {
+                        VERIFY => true,
+                        DONE => mode.name != REVIEW_ONLY,
+                        _ => false,
+                    };
+                    assert_eq!(g2(&s), needs, "{case}");
+                    s[field::DESIGN] = json!({ (field::VERSION): 1, (field::STATUS): "approved", (field::LOCKED): true, (field::APPROVED): [{ (field::VERSION): "v1" }] });
+                    assert!(!g2(&s), "{case}, approved");
+                    if [VERIFY, DONE].contains(&to) {
+                        let left = transition_blockers(&s, Some(to)).unwrap();
+                        assert!(left.is_empty(), "{case}: {left:?}");
+                    }
+                }
+            }
+        }
     }
 
     #[test]
@@ -878,13 +1026,13 @@ mod tests {
         assert_eq!(s[field::WAIVED], json!({ "G1": note, "DS": note }));
         assert_eq!(note, "waived by mode ui-refinement");
         let err = new_state("nope", Value::Null).unwrap_err();
-        assert_eq!(err.message(), "Unknown mode \"nope\". Modes: new-product, existing-project, design-only, implement-approved, ui-refinement, quick-change, review-only");
+        assert_eq!(err.message(), "Unknown mode \"nope\". Modes: design, existing-project, ui-refinement, quick-change, review-only");
     }
 
     #[test]
     fn phase_mode_and_gate_changes_are_recorded() {
         let root = test_dir("state");
-        let mut s = fresh(NEW_PRODUCT);
+        let mut s = fresh(DESIGN);
         let err = set_phase(&root, &mut s, Some(CONCEPTS), false, None).unwrap_err();
         assert!(err
             .message()
@@ -896,30 +1044,22 @@ mod tests {
         assert!(approve_gate(&root, &mut s, "G9", None, Map::new())
             .unwrap_err()
             .message()
-            .starts_with("Unknown gate \"G9\". Gates: G1, DS, G2, G3, G4"));
-        assert!(approve_gate(&root, &mut s, "G3", None, Map::new())
-            .unwrap_err()
-            .message()
-            .starts_with(&format!("G3 needs {}", rel::STACK)));
+            .starts_with("Unknown gate \"G9\". Gates: G1, DS, G2, G4"));
         assert!(approve_gate(&root, &mut s, "G4", None, Map::new())
             .unwrap_err()
             .message()
             .starts_with("G4 is approved at the end"));
         // A forced move records what it skipped.
         const REASON: &str = "user said so";
-        set_phase(&root, &mut s, Some(IMPLEMENT), true, Some(REASON.into())).unwrap();
+        set_phase(&root, &mut s, Some(VERIFY), true, Some(REASON.into())).unwrap();
         let last = s[field::HISTORY]
             .as_array()
             .unwrap()
             .last()
             .unwrap()
             .clone();
-        assert_eq!(last["forced"].as_array().unwrap().len(), 2);
+        assert_eq!(last["forced"].as_array().unwrap().len(), 1);
         assert_eq!(last["reason"], REASON);
-        assert!(set_mode(&root, &mut s, Some("implement"), None)
-            .unwrap_err()
-            .message()
-            .contains("needs an approved design"));
         set_mode(&root, &mut s, Some("quick"), Some(REASON.into())).unwrap();
         assert_eq!(s[field::WAIVED]["DS"], "waived by mode quick-change");
         let saved = load_state(&root).unwrap().unwrap();
@@ -928,7 +1068,7 @@ mod tests {
         assert!(log.contains("\"topic\":\"gate:G1\",\"decision\":\"Design direction approved - Direction A\",\"by\":\"cli\""));
         assert_eq!(
             summarize(Some(&s)).unwrap(),
-            "dfw: product=\"(unnamed)\" mode=quick-change phase=implement\ndesign: v1 draft\ngates: G1=approved DS=waived G2=open G3=open G4=open"
+            "dfw: product=\"(unnamed)\" mode=quick-change phase=verify\ndesign: v1 draft\ngates: G1=approved DS=waived G2=open G4=open"
         );
         assert_eq!(
             summarize(None).unwrap(),
@@ -953,10 +1093,7 @@ mod tests {
         assert!(unknown.message().starts_with("Unknown mode"), "{unknown}");
         assert_eq!(s, before);
         assert!(read_decisions(&root).unwrap().is_empty());
-        for (to, waived) in [
-            (DESIGN_ONLY, json!([])),
-            (QUICK_CHANGE, json!(["G1", "DS"])),
-        ] {
+        for (to, waived) in [(DESIGN, json!([])), (QUICK_CHANGE, json!(["G1", "DS"]))] {
             let from = s[field::MODE].clone();
             set_mode(&root, &mut s, Some(to), Some(r#"one button"#.into())).unwrap();
             let last = read_decisions(&root).unwrap().pop().unwrap();
@@ -980,7 +1117,7 @@ mod tests {
     #[test]
     fn phase_force_never_writes_a_missing_or_unknown_phase() {
         let root = test_dir("state-force");
-        let mut s = fresh(NEW_PRODUCT);
+        let mut s = fresh(DESIGN);
         for to in [None, Some("bogus")] {
             let err = set_phase(&root, &mut s, to, true, None).unwrap_err();
             assert!(
@@ -1004,7 +1141,7 @@ mod tests {
     fn a_forced_phase_move_is_recorded_as_a_decision() {
         use crate::workflow::decisions::{field as decision, read_decisions};
         let root = test_dir("state-forced");
-        let mut s = fresh(NEW_PRODUCT);
+        let mut s = fresh(DESIGN);
         set_phase(&root, &mut s, Some(DIRECTION), true, None).unwrap();
         assert!(set_phase(&root, &mut s, Some("bogus"), true, None).is_err());
         assert!(
@@ -1043,7 +1180,7 @@ mod tests {
     #[test]
     fn prototype_names_are_not_modes_or_gates() {
         let root = test_dir("state-proto");
-        let mut s = fresh(NEW_PRODUCT);
+        let mut s = fresh(DESIGN);
         for name in ["constructor", "toString", "__proto__", "hasOwnProperty"] {
             let unknown = format!("Unknown mode \"{name}\".");
             assert!(set_mode(&root, &mut s, Some(name), None)
@@ -1058,6 +1195,184 @@ mod tests {
             assert!(gate
                 .message()
                 .starts_with(&format!("Unknown gate \"{name}\".")));
+        }
+    }
+
+    /// The gate record 0.6 wrote.
+    fn record() -> Value {
+        json!({ (field::APPROVED_AT): "x" })
+    }
+
+    /// A state as 0.6 wrote it: `schema` missing, 1 or (after a conversion) 2.
+    fn state_of_0_6(mode: &str, phase: &str, approved: bool, schema: Option<u64>) -> Value {
+        let mut s = fresh(DESIGN);
+        s[field::MODE] = mode.into();
+        s[field::PHASE] = phase.into();
+        s[field::GATES] = json!({ "G1": null, "DS": null, "G2": null, "G3": record(), "G4": null });
+        if approved {
+            s[field::DESIGN] = json!({ (field::VERSION): 1, (field::STATUS): "approved", (field::LOCKED): true, (field::APPROVED): [{ (field::VERSION): "v1" }] });
+        }
+        set_field(&mut s, field::SCHEMA, schema.map(Value::from)).unwrap();
+        s
+    }
+
+    /// Every mode and phase of 0.6, with an approved design or a draft, G1 and DS open, approved
+    /// or waived, and each schema number: the whole table of the conversion.
+    #[test]
+    fn every_state_of_0_6_becomes_one_of_this_version() {
+        const OLD_MODES: [&str; 7] = [
+            old::NEW_PRODUCT,
+            EXISTING_PROJECT,
+            old::DESIGN_ONLY,
+            old::IMPLEMENT_APPROVED,
+            UI_REFINEMENT,
+            QUICK_CHANGE,
+            REVIEW_ONLY,
+        ];
+        const OLD_PHASES: [&str; 9] = [
+            DISCOVERY,
+            DIRECTION,
+            SYSTEM,
+            CONCEPTS,
+            old::STACK,
+            old::IMPLEMENT,
+            VERIFY,
+            AUDIT,
+            DONE,
+        ];
+        /// How a gate stands: open, approved or waived.
+        const STANDS: [Option<&str>; 3] = [None, Some(field::GATES), Some(field::WAIVED)];
+        let mut seen = 0;
+        for mode in OLD_MODES {
+            for phase in OLD_PHASES {
+                for approved in [true, false] {
+                    for (g1, ds) in STANDS.iter().flat_map(|a| STANDS.map(|b| (*a, b))) {
+                        for schema in [None, Some(1), Some(2)] {
+                            let mut before = state_of_0_6(mode, phase, approved, schema);
+                            for (id, stands) in [(gate::G1, g1), (gate::DS, ds)] {
+                                if let Some(place) = stands {
+                                    before[place][id] = record();
+                                }
+                            }
+                            let after = upgrade(before.clone()).unwrap();
+                            let case =
+                                format!("{mode} {phase} {approved} {g1:?} {ds:?} {schema:?}");
+                            let new_mode = match mode {
+                                old::NEW_PRODUCT | old::DESIGN_ONLY | old::IMPLEMENT_APPROVED => {
+                                    DESIGN
+                                }
+                                other => other,
+                            };
+                            let new_phase = match phase {
+                                old::STACK | old::IMPLEMENT if mode == REVIEW_ONLY => AUDIT,
+                                old::STACK if approved => DONE,
+                                old::IMPLEMENT if approved => VERIFY,
+                                old::STACK | old::IMPLEMENT if g1.is_none() => DISCOVERY,
+                                old::STACK | old::IMPLEMENT if ds.is_none() => SYSTEM,
+                                old::STACK | old::IMPLEMENT => CONCEPTS,
+                                other => other,
+                            };
+                            assert_eq!(after[field::MODE], new_mode, "{case}");
+                            assert_eq!(after[field::PHASE], new_phase, "{case}");
+                            assert_eq!(after[field::SCHEMA], SCHEMA, "{case}");
+                            assert_eq!(after[field::GATES].get(old::G3), None, "{case}");
+                            check_state(&after).unwrap();
+                            summarize(Some(&after)).unwrap();
+                            // The rest is as it was, and the change is one event of the history.
+                            for key in [field::PRODUCT, field::ACTIVE, field::DESIGN, field::WAIVED]
+                            {
+                                assert_eq!(after[key], before[key], "{case} {key}");
+                            }
+                            let events = after[field::HISTORY].as_array().unwrap();
+                            assert_eq!(events.len(), 2, "{case}");
+                            assert_eq!(events[1][field::EVENT], "upgrade");
+                            assert_eq!(
+                                events[1][field::FROM],
+                                json!({ (field::MODE): mode, (field::PHASE): phase })
+                            );
+                            assert_eq!(
+                                events[1][field::TO],
+                                json!({ (field::MODE): new_mode, (field::PHASE): new_phase })
+                            );
+                            assert_eq!(upgrade(after.clone()).unwrap(), after, "{case}: twice");
+                            seen += 1;
+                        }
+                    }
+                }
+            }
+        }
+        assert_eq!(seen, 7 * 9 * 2 * 9 * 3);
+    }
+
+    /// What the four readers that go around `load_state` read is the same before and after.
+    #[test]
+    fn upgrade_leaves_what_the_direct_readers_read() {
+        /// A key of the user's own.
+        const MINE: &str = "mine";
+        let mut before = state_of_0_6(REVIEW_ONLY, old::STACK, true, Some(1));
+        before[field::ACTIVE] = false.into();
+        before[MINE] = json!({ "b": 1, "a": 2 });
+        let after = upgrade(before.clone()).unwrap();
+        for key in [field::ACTIVE, field::DESIGN, field::MODE, MINE] {
+            assert_eq!(after[key], before[key], "{key}");
+        }
+        let keys = |s: &Value| s.as_object().unwrap().keys().cloned().collect::<Vec<_>>();
+        assert_eq!(keys(&after), keys(&before));
+    }
+
+    /// Any JSON: a state of this version is left alone, a wrong type stays for `check_state` to
+    /// name, and only a later schema is refused.
+    #[test]
+    fn upgrade_takes_any_json() {
+        let now = fresh(DESIGN);
+        assert_eq!(upgrade(now.clone()).unwrap(), now);
+        for odd in [json!(5), json!("x"), json!([]), Value::Null] {
+            assert_eq!(upgrade(odd.clone()).unwrap(), odd);
+        }
+        for key in [field::MODE, field::PHASE, field::GATES, field::DESIGN] {
+            for v in [json!(5), Value::Null, json!([])] {
+                let mut s = state_of_0_6(old::NEW_PRODUCT, old::STACK, false, Some(1));
+                s[key] = v.clone();
+                let after = upgrade(s).unwrap();
+                assert_eq!(after[key], v, "{key}");
+                let err = check_state(&after).unwrap_err();
+                assert!(err.message().contains(&format!("\"{key}\"")), "{err}");
+            }
+        }
+        let mut later = fresh(DESIGN);
+        later[field::SCHEMA] = 3.into();
+        let err = upgrade(later).unwrap_err();
+        assert!(
+            err.message().contains("written by a later dfw (schema 3;"),
+            "{err}"
+        );
+    }
+
+    /// A removed word says what replaced it, on every command that takes it, and changes nothing.
+    #[test]
+    fn removed_words_say_what_replaced_them() {
+        let root = test_dir("state-removed");
+        let mut s = fresh(DESIGN);
+        let before = s.clone();
+        let reason = || Some(Value::from("x"));
+        for phase in [old::STACK, old::IMPLEMENT] {
+            let err = set_phase(&root, &mut s, Some(phase), true, reason()).unwrap_err();
+            assert_eq!(
+                Some(err.message()),
+                removed(word_kind::PHASE, phase).as_deref()
+            );
+        }
+        for mode in [old::IMPLEMENT, old::IMPLEMENT_APPROVED] {
+            let text = removed(word_kind::MODE, mode);
+            let err = set_mode(&root, &mut s, Some(mode), reason()).unwrap_err();
+            assert_eq!(Some(err.message()), text.as_deref());
+            let err = new_state(mode, Value::Null).unwrap_err();
+            assert_eq!(Some(err.message()), text.as_deref());
+        }
+        assert_eq!(s, before);
+        assert!(!root.join(rel::STATE).exists() && !root.join(rel::DECISIONS).exists());
+        for alias in ["new", old::NEW_PRODUCT, old::DESIGN_ONLY] {
+            assert_eq!(fresh(alias)[field::MODE], DESIGN);
         }
     }
 

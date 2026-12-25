@@ -1,9 +1,9 @@
 # Handoff: {{product}} design {{version}}
 
-- Approved design: `design/approved/{{version}}/` (sha256 `{{hash}}`, approved {{approvedAt}})
+- Approved design: {{version}} (sha256 starts with `{{hash}}`, approved {{approvedAt}}). `dfw verify-snapshot {{version}}` says whether its files are as they were approved and prints the folder that has them; the paths below are relative to that folder.
 - Stack: {{stack}}
 - Breakpoints: {{breakpoints}}
-- Rule: implementation must match the approved design. Any material visual deviation needs user approval (dfw reopen) before it ships.
+- Rule: the app must match the approved design. Any material visual deviation needs user approval (dfw reopen) before it ships.
 
 ## 1. Screens
 | Screen | Title | Approved variant (source of truth) | Route / location in app |
@@ -13,23 +13,8 @@
 ## 2. Components
 {{components}}
 
-TODO: map each design component to an existing component in the codebase (reuse first) or a new one, with its states.
-
-| Design component | Implementation (existing/new, path) | States to implement |
-|---|---|---|
-| | | |
-
 ## 3. Tokens
 {{tokens}}
-
-TODO: token mapping. Prefer generating platform outputs from the DTCG file (Style Dictionary) over copying values.
-
-| Token group | Implementation target (CSS vars / theme object / Tailwind theme / SCSS) | Notes |
-|---|---|---|
-| color | | |
-| font | | |
-| space | | |
-| radius | | |
 
 ## 4. Behavior the design does not show (TODO, confirm with the user)
 - Validation rules and messages:
@@ -47,11 +32,30 @@ TODO: what changes between breakpoints (navigation, tables, density).
 TODO: logos, icons (library + license), images, fonts (license, hosting).
 
 ## 7. Acceptance criteria
-- Visual: each screen at each breakpoint matches `design/approved/{{version}}` (the verify phase compares screenshots with `dfw shoot` and `dfw diff`).
+- Visual: each screen at each breakpoint matches design {{version}} in `design/` (`dfw phase verify` compares screenshots with `dfw shoot` and `dfw diff`).
 - Accessibility: WCAG 2.2 AA; no MUST findings from dfw check.
 - Tokens: no hard-coded colors/sizes outside the token outputs.
 - Interactions listed in section 4 implemented and tested.
 
-## 8. Review history
+## 8. For the implementation
+Filled by whoever writes the code, in the project's own process; dfw needs none of it.
+
+- Map each design component to an existing component of the codebase (reuse first) or a new one, with every state the design has: default, hover, focus-visible, active, disabled, loading, empty, error. Props mirror the design system's explicit variants.
+- Generate the platform's tokens from the DTCG file (Style Dictionary or the stack guide's way), or map its names to the existing theme. No raw values in components.
+- When the design cannot be built as drawn, do not improvise a new look: say what differs, propose the closest option and ask the user. A material change goes through `dfw reopen`.
+- When the app runs, `dfw phase verify` checks it against this version.
+
+| Design component | Implementation (existing/new, path) | States to implement |
+|---|---|---|
+| | | |
+
+| Token group | Implementation target (CSS vars / theme object / Tailwind theme / SCSS) | Notes |
+|---|---|---|
+| color | | |
+| font | | |
+| space | | |
+| radius | | |
+
+## 9. Review history
 Resolved review comments for this version:
 {{resolved}}

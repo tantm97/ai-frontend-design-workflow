@@ -1,0 +1,35 @@
+{
+  "test": "hot: workflow commands > approve G2: refused before its checks when no commit could hold the design",
+  "results": [
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "This project is in no git repository. The approved design versions live in its history: run \"git init\" in the project's folder and run the command again.\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "git was not found on PATH. The approved design versions live in the history of your git repository: install git and run the command again.\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "git does not take these files, so no commit could hold the approved version:\n  design/assets/logo.png\n\"git check-ignore -v <file>\" prints the rule that ignores a file: change it, or move the file out of design/. A file it says nothing about is in another repository or behind a link: put the file itself there.\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "git does not take these files, so no commit could hold the approved version:\n  design/approval.lock.json\n\"git check-ignore -v <file>\" prints the rule that ignores a file: change it, or move the file out of design/. A file it says nothing about is in another repository or behind a link: put the file itself there.\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "PRODUCT.md and design/docs/PRODUCT.md would have the same place in the approved version. Rename design/docs/PRODUCT.md and run the command again.\n",
+      "files": {}
+    }
+  ]
+}

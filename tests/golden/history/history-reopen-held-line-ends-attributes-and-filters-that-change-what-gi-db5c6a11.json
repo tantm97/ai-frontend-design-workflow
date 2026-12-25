@@ -1,0 +1,25 @@
+{
+  "test": "history: reopen > held: line ends, attributes and filters that change what git stores",
+  "results": [
+    {
+      "code": 0,
+      "stdout": "dfw: product=\"Fixture\" mode=design phase=concepts\ndesign: v2 draft\ngates: G1=open DS=open G2=open G4=open\n",
+      "stderr": "",
+      "files": {
+        ".dfw/decisions.jsonl": "{\"at\":\"2026-01-02T03:04:05.678Z\",\"level\":1,\"topic\":\"design:reopen\",\"decision\":\"Design v1 re-opened - x\",\"version\":\"v1\",\"by\":\"cli\"}\n",
+        ".dfw/state.json": "{\n  \"schema\": 2,\n  \"product\": \"Fixture\",\n  \"mode\": \"design\",\n  \"phase\": \"concepts\",\n  \"active\": true,\n  \"createdAt\": \"2026-01-02T03:04:05.678Z\",\n  \"updatedAt\": \"2026-01-02T03:04:05.678Z\",\n  \"design\": {\n    \"version\": 2,\n    \"status\": \"draft\",\n    \"locked\": false,\n    \"approved\": [\n      {\n        \"version\": \"v1\",\n        \"hash\": \"a2d5049d90bee5cd50501f6dae42d04aad547799ce6969d66341b13e72a845de\",\n        \"at\": \"2026-01-02T03:04:05.678Z\"\n      }\n    ]\n  },\n  \"gates\": {\n    \"G1\": null,\n    \"DS\": null,\n    \"G2\": null,\n    \"G4\": null\n  },\n  \"waived\": {},\n  \"history\": [\n    {\n      \"at\": \"2026-01-02T03:04:05.678Z\",\n      \"event\": \"init\",\n      \"mode\": \"design\"\n    },\n    {\n      \"at\": \"2026-01-02T03:04:05.678Z\",\n      \"event\": \"reopen\",\n      \"from\": \"v1\",\n      \"to\": \"v2\",\n      \"reason\": \"x\"\n    }\n  ]\n}\n",
+        "design/CHANGELOG.md": "<!-- Written by dfw: one entry per approval and per reopening, added at the end. -->\n# Design change log\n\n## v1 approved, 2026-01-02T03:04:05.678Z\n\nsha256 `a2d5049d90be`, the first approval, 4 files.\n\n## v1 reopened, 2026-01-02T03:04:05.678Z\n\n> x\n\nThe design is a draft of v2.\n"
+      }
+    },
+    {
+      "code": 0,
+      "stdout": "dfw: product=\"Fixture\" mode=design phase=concepts\ndesign: v2 draft\ngates: G1=open DS=open G2=open G4=open\n",
+      "stderr": "",
+      "files": {
+        ".dfw/decisions.jsonl": "{\"at\":\"2026-01-02T03:04:05.678Z\",\"level\":1,\"topic\":\"design:reopen\",\"decision\":\"Design v1 re-opened - x\",\"version\":\"v1\",\"by\":\"cli\"}\n",
+        ".dfw/state.json": "{\n  \"schema\": 2,\n  \"product\": \"Fixture\",\n  \"mode\": \"design\",\n  \"phase\": \"concepts\",\n  \"active\": true,\n  \"createdAt\": \"2026-01-02T03:04:05.678Z\",\n  \"updatedAt\": \"2026-01-02T03:04:05.678Z\",\n  \"design\": {\n    \"version\": 2,\n    \"status\": \"draft\",\n    \"locked\": false,\n    \"approved\": [\n      {\n        \"version\": \"v1\",\n        \"hash\": \"a0e8c8f83185fd8e89387c8ae26628863d3a326b9a347b0f4dfc2fcd82b02e81\",\n        \"at\": \"2026-01-02T03:04:05.678Z\"\n      }\n    ]\n  },\n  \"gates\": {\n    \"G1\": null,\n    \"DS\": null,\n    \"G2\": null,\n    \"G4\": null\n  },\n  \"waived\": {},\n  \"history\": [\n    {\n      \"at\": \"2026-01-02T03:04:05.678Z\",\n      \"event\": \"init\",\n      \"mode\": \"design\"\n    },\n    {\n      \"at\": \"2026-01-02T03:04:05.678Z\",\n      \"event\": \"reopen\",\n      \"from\": \"v1\",\n      \"to\": \"v2\",\n      \"reason\": \"x\"\n    }\n  ]\n}\n",
+        "design/CHANGELOG.md": "<!-- Written by dfw: one entry per approval and per reopening, added at the end. -->\n# Design change log\n\n## v1 approved, 2026-01-02T03:04:05.678Z\n\nsha256 `a0e8c8f83185`, the first approval, 4 files.\n\n## v1 reopened, 2026-01-02T03:04:05.678Z\n\n> x\n\nThe design is a draft of v2.\n"
+      }
+    }
+  ]
+}

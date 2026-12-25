@@ -47,7 +47,7 @@ fn dfw(root: &Path, args: &[&str]) -> Command {
 }
 
 fn spawn_with(root: &Path, args: &[&str], stdin: &str) -> Child {
-    let mut child = dfw(root, args).spawn().unwrap();
+    let mut child = home::start(&mut dfw(root, args));
     child
         .stdin
         .take()

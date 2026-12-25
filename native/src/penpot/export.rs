@@ -1062,8 +1062,8 @@ pub fn export_penpot(root: &Path, opts: &ExportOptions) -> Result<(PathBuf, Valu
     Ok((file, doc))
 }
 
-/// The timings of the export lock: a render of many screens takes minutes, so a live holder is
-/// only taken over after 10 minutes (a hung export); a dead one after 5 s of waiting.
+/// The timings of the export lock: a render of many screens takes minutes, so another
+/// one waits up to 10 minutes for it; an export that is gone is taken over after 5 s of waiting.
 const EXPORT_LOCK: LockTimes = LockTimes {
     wait: Duration::from_secs(5),
     stale: Duration::from_secs(600),

@@ -117,7 +117,7 @@ mod tests {
     #[test]
     fn session_start_names_the_studio_and_the_listener() {
         let root = test_dir("session-studio");
-        save_state(&root, &mut new_state("new-product", "".into()).unwrap()).unwrap();
+        save_state(&root, &mut new_state("design", "".into()).unwrap()).unwrap();
         assert!(!context(&root).contains("studio:"), "no Studio, no line");
         let url = "http://127.0.0.1:4601/";
         let studio = json!({ (record::PID): std::process::id(), (record::URL): url });

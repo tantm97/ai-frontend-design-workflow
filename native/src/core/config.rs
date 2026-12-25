@@ -18,7 +18,8 @@ use super::error::DfwError;
 use super::paths::rel::all_under;
 use super::paths::{file, global_dir, project_paths, rel};
 use super::util::{
-    deep_merge, get_path, read_json, set_path, to_json_compact, write_json, write_json_inside,
+    deep_merge, get_path, read_json, require_regular, set_path, to_json_compact, write_json,
+    write_json_inside,
 };
 
 /// The sections of the config the code reads by name, and the dotted keys of single values.
@@ -113,7 +114,8 @@ pub mod key {
     }
 }
 
-/// The default `gate.immutable`: the frozen snapshots and every [`rel::GATE_STATE`] file.
+/// The default `gate.immutable`: the frozen snapshots, the records of the approvals, every
+/// [`rel::GATE_STATE`] file, and what the gate itself stands on, the host's settings and git's store.
 fn default_immutable() -> Vec<String> {
     let gate_state = rel::GATE_STATE.iter().map(|r| {
         if rel::GATE_STATE_DIRS.contains(r) {
@@ -123,7 +125,10 @@ fn default_immutable() -> Vec<String> {
         }
     });
     std::iter::once(all_under(rel::APPROVED))
+        .chain(rel::DESIGN_RECORDS.map(String::from))
         .chain(gate_state)
+        .chain(rel::HOST_SETTINGS.map(String::from))
+        .chain(rel::GIT_STORE.map(String::from))
         .collect()
 }
 
@@ -324,6 +329,7 @@ fn project_layer(file: &Path, warn: &mut dyn FnMut(String)) -> Result<Value, Dfw
 /// `readLayer(file)`: a config file's content (`{}` when missing); anything but a JSON object is
 /// the user's error to fix.
 fn read_layer(file: &Path) -> Result<Value, DfwError> {
+    require_regular(file)?;
     let data = read_json(file, Some(Value::Object(Map::new())))?;
     if !data.is_object() {
         return Err(DfwError::new(format!(
@@ -850,14 +856,14 @@ mod tests {
             Some(r#"{"gate":{"immutable":null}}"#),
         );
         let c = load(&root).unwrap();
-        let state = new_state("new-product", "".into()).unwrap();
+        let state = new_state("design", "".into()).unwrap();
         for gate_file in rel::GATE_STATE {
             let file = if rel::GATE_STATE_DIRS.contains(&gate_file) {
                 rel::join(gate_file, REVIEW_SESSION)
             } else {
                 gate_file.to_string()
             };
-            let d = decide_write(&root, Some(&state), &c, &root.join(&file)).unwrap();
+            let d = decide_write(&root, Some(&state), &c, &root.join(&file));
             assert!(!d.allow, "{file}");
             assert!(
                 d.reason.unwrap().contains("only dfw commands change it"),
@@ -869,8 +875,7 @@ mod tests {
             Some(&state),
             &c,
             &root.join(rel::join(rel::DFW, NOTES_FILE)),
-        )
-        .unwrap();
+        );
         assert!(notes.allow, "the rest of {}/ stays writable", rel::DFW);
         fs::remove_dir_all(&root).unwrap();
     }
@@ -973,8 +978,10 @@ mod tests {
             json!([all_under(rel::DFW), all_under(rel::HANDOFF), "docs/**"])
         );
         assert_eq!(
-            to_json_compact(&gate["immutable"]),
-            r#"["design/approved/**",".dfw/state.json",".dfw/config.json",".dfw/config.local.json",".dfw/decisions.jsonl",".dfw/stack.json",".dfw/reviews/**",1,{"a":1},null,{"a":1}]"#
+            to_json_compact(&json!(
+                gate["immutable"].as_array().unwrap()[default_immutable().len()..]
+            )),
+            r#"[1,{"a":1},null,{"a":1}]"#
         );
         assert_eq!(
             to_json_compact(&c["skills"]),

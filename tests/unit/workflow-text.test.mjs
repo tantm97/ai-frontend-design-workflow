@@ -208,30 +208,22 @@ test('texts: a new request in a project with a workflow has its commands', () =>
   assert.match(design, /any mode except `review-only`/);
   inOrder(design, ['ask the user', 'dfw reopen --reason']);
   assert.match(row(/`draft`/), /`dfw phase <phase>`/);
-  const code = row(/code only/);
-  assert.match(code, /`G3=approved`/);
-  inOrder(code, ['dfw phase implement', 'dfw approve G4 --note', 'dfw phase done']);
+  const verify = row(/compare a running app/);
+  assert.match(verify, /any mode except `review-only`/);
+  inOrder(verify, ['dfw phase verify', "earlier round's", 'dfw approve G4 --note', 'dfw phase done']);
 
   assert.match(s, /G2 and G4 open again/);
-  assert.match(s, /G1, DS and G3 kept/);
-  inOrder(line(s, '- **After the new G2.**'), [
-    '`G3=approved`',
-    'adds no dependency',
-    '`dfw phase implement`',
-    'without a stack question',
-    '`next:`',
-  ]);
+  assert.match(s, /G1 and DS kept/);
+  inOrder(line(s, '- **App code.**'), ['no dfw command and no gate', '`dfw handoff`', "project's own process", '`dfw phase verify`']);
   assert.match(s, /Not covered here/);
   assert.match(s, /ask the user which way to go before you run a command/);
   assert.doesNotMatch(s, /`dfw mode [<\w]/, 'the section runs no mode switch');
 
-  const stackTop = read('references/phase-stack.md').split('\n## ')[0];
-  const afterG2 = line(section(read('references/phase-review.md'), 'Approval (gate G2)'), '5. Next:');
-  for (const text of [stackTop, afterG2]) {
-    assert.match(text, /`G3=approved`/);
-    assert.match(text, /no (new )?dependency/);
-    assert.match(text, /`dfw phase implement`/);
-  }
+  inOrder(line(section(read('references/phase-review.md'), 'Approval (gate G2)'), '5. Next:'), [
+    '`dfw phase done`',
+    'handoff',
+    '`dfw phase verify`',
+  ]);
 });
 
 test('texts: the modes that waive DS say what happens to the design system', () => {
@@ -256,7 +248,7 @@ test('texts: the modes that waive DS say what happens to the design system', () 
   const report = line(read('references/phase-review.md'), '3. Deliver a report');
   assert.match(report, /quick-change only when the project has an approved design system/);
 
-  const modeList = line(read('SKILL.md'), '- `new` -> new-product');
+  const modeList = line(read('SKILL.md'), '- `new` -> design');
   inOrder(modeList, ['`quick` with no workflow', 'no approved design system', '`refine`', 'before `dfw init`']);
 });
 
@@ -300,6 +292,17 @@ test('texts: one skill budget, and every phase fits it', () => {
   assert.match(read('references/phase-direction.md'), /^- Lead: none in the main thread/m);
 });
 
+test('texts: nothing asks for the phases, the gate or the modes 0.7.0 removed', () => {
+  const gone = /\bG3\b|phase (stack|implement)\b|new-product|design-only|implement-approved/;
+  const files = [...guideFiles().map((f) => [f, read(f)]), ['handoff.md', readRepo('core/templates/handoff.md')]];
+  assert.deepEqual(
+    files.filter(([, text]) => gone.test(text)).map(([f]) => f),
+    [],
+  );
+  // The question comes before the command that adds the dependency.
+  inOrder(line(read('references/phase-verify.md'), '3. Live review'), ['`dfw inspector setup`', 'ask', '`dfw inspector setup --write`']);
+});
+
 test('texts: a refusal and an exception have a next step', () => {
   const skill = read('SKILL.md');
   const exit = line(read('references/phase-discovery.md'), '8. **Exit check.**');
@@ -314,14 +317,9 @@ test('texts: a refusal and an exception have a next step', () => {
   const redirect = line(direction, '- **The user rejects them all:**');
   inOrder(redirect, ['dfw decide --level 1 --topic direction', 'step 3', 'dfw system options <new ids>', 'not `dfw system init`', 'no G1']);
 
-  const stack = read('references/phase-stack.md');
-  inOrder(section(stack, 'Doing the stack phase early'), [
-    '`dfw phase stack`',
-    "user's explicit approval",
-    '`dfw approve G3 --note',
-    '`dfw phase <the phase you left>`',
-  ]);
-  inOrder(section(stack, 'Record'), ['`dfw stack set` after G3', 'opens G3 again', 'ask the user again']);
+  // A stack the user names limits the design; recording it moves nothing.
+  const named = line(skill, '- **Never choose the frontend stack silently.**');
+  inOrder(named, ['`dfw stack set`', 'no gate and no phase', 'PRODUCT.md']);
 });
 
 test('texts: review-only says the same in its three places', () => {
@@ -342,6 +340,9 @@ test('texts: the skeleton, the target size and the handoff point at what exists'
 
   const handoff = line(section(read('references/phase-review.md'), 'Approval (gate G2)'), '4. `dfw handoff`');
   assert.doesNotMatch(handoff, /component mapping/);
-  assert.match(handoff, /implement phase/);
-  assert.match(line(read('references/phase-implement.md'), 'Inputs:'), /you fill the component and token mapping/);
+  assert.match(handoff, /mapping to whoever implements/);
+  assert.match(handoff, /"For the implementation"/);
+  const template = readRepo('core/templates/handoff.md');
+  const mapping = section(template, '8. For the implementation');
+  inOrder(mapping, ['Map each design component', 'No raw values', 'ask the user', '`dfw phase verify`']);
 });

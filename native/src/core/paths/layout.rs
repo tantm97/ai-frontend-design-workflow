@@ -31,6 +31,10 @@ pub mod file {
     pub const HANDOFF: &str = "handoff";
     /// The hashes of a snapshot's files.
     pub const APPROVAL_LOCK: &str = "approval.lock.json";
+    /// The history of the approvals, in [`DESIGN`].
+    pub const CHANGELOG: &str = "CHANGELOG.md";
+    /// Kept for a later version: no design content, so its arrival changes no hash.
+    pub const TRACKING: &str = "tracking.json";
 
     /// The workflow folder.
     pub const DFW: &str = ".dfw";
@@ -125,6 +129,33 @@ pub mod in_design {
     pub const BASE_CSS: &str = "styles/base.css";
 }
 
+/// What lies in `design/` and is not design content, by the first part of its path: what dfw
+/// writes about the design. Its one home (`design-files.md`): the hash of an approval, the
+/// checks, the Studio and the hooks ask [`is_content`].
+pub const NOT_CONTENT: [&str; 5] = [
+    file::APPROVED,
+    file::HANDOFF,
+    file::APPROVAL_LOCK,
+    file::CHANGELOG,
+    file::TRACKING,
+];
+
+/// Files an operating system drops into any folder.
+pub const OS_FILES: [&str; 3] = [".DS_Store", "Thumbs.db", "desktop.ini"];
+
+/// Whether `rel`, a path relative to `design/` with `/`, belongs to the design's content.
+pub fn is_content(rel: &str) -> bool {
+    let first = rel.split('/').next().unwrap_or_default();
+    let name = rel.rsplit('/').next().unwrap_or_default();
+    !NOT_CONTENT.contains(&first) && !OS_FILES.contains(&name)
+}
+
+/// [`is_content`] for a project-relative path: `false` only for a file of `design/` that is no
+/// content of it.
+pub fn is_content_or_elsewhere(rel: &str) -> bool {
+    rel::inside(rel::DESIGN, rel).is_none_or(is_content)
+}
+
 /// Project paths relative to the project root, with `/` as messages, output and
 /// project-relative targets write them. `ProjectPaths` has the same places as paths.
 pub mod rel {
@@ -139,6 +170,9 @@ pub mod rel {
     pub const ASSETS: &str = "design/assets";
     pub const HANDOFF: &str = "design/handoff";
     pub const DFW: &str = ".dfw";
+    /// What dfw can make again: approved versions read back from git, one folder each.
+    pub const CACHE: &str = ".dfw/cache";
+    pub const APPROVED_CACHE: &str = ".dfw/cache/approved";
     pub const STATE: &str = ".dfw/state.json";
     pub const CONFIG: &str = ".dfw/config.json";
     pub const CONFIG_LOCAL: &str = ".dfw/config.local.json";
@@ -181,6 +215,20 @@ pub mod rel {
     pub const GATE_STATE: [&str; 6] = [STATE, CONFIG, CONFIG_LOCAL, DECISIONS, STACK, REVIEWS];
     /// The folders of [`GATE_STATE`].
     pub const GATE_STATE_DIRS: [&str; 1] = [REVIEWS];
+    /// Claude Code's settings of a project: `hooks` and `disableAllHooks` in them decide whether
+    /// the write gate runs at all.
+    pub const HOST_SETTINGS: [&str; 2] = [".claude/settings.json", ".claude/settings.local.json"];
+    /// Git's folder of a project.
+    pub const GIT: &str = ".git";
+    /// Where git keeps the history, which holds the approved versions: its objects and names. The
+    /// rest of [`GIT`] (hooks, `info/exclude`, a stale `index.lock`) is not dfw's business.
+    pub const GIT_STORE: [&str; 3] = [".git/objects/**", ".git/refs/**", ".git/packed-refs"];
+    /// The lock of the approved version: which files it has, with their hashes.
+    pub const APPROVAL_LOCK: &str = "design/approval.lock.json";
+    /// The history of the approvals.
+    pub const CHANGELOG: &str = "design/CHANGELOG.md";
+    /// The records of the approvals: dfw writes them, nobody else.
+    pub const DESIGN_RECORDS: [&str; 2] = [APPROVAL_LOCK, CHANGELOG];
     /// The product brief at the project root.
     pub const PRODUCT_DOC: &str = "PRODUCT.md";
     /// The design notes at the project root.

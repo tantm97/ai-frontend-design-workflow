@@ -1,0 +1,4 @@
+{
+  "test": "history: approve > approve G2 --prune: what is safe to delete > stopped before the lock was written: the next approval names the deleted files",
+  "results": []
+}

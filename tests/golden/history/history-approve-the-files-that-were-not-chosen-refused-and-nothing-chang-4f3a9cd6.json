@@ -1,0 +1,35 @@
+{
+  "test": "history: approve > the files that were not chosen > refused, and nothing changed: not committed, changed since, already approved, another gate",
+  "results": [
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "Nothing was deleted or approved: --prune deletes only files the last commit holds as they are, and it does not hold these:\n  design/screens/items/b.html\nCommit them, then run the command again: git add design .dfw && git commit.\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "Nothing was deleted or approved: --prune deletes only files the last commit holds as they are, and it does not hold these:\n  design/screens/_dir/a.html\nCommit them, then run the command again: git add design .dfw && git commit.\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "This clone does not have the contents of every file in the history, and dfw fetches nothing. Run \"git fetch --refetch --filter=blob:limit=1g\", then run the command again. If that does not help, \"git fsck\" names what is missing.\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "Version v1 is already approved. Use \"dfw reopen\" to start a new version.\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "--prune is for \"dfw approve G2\", which locks the design.\n",
+      "files": {}
+    }
+  ]
+}

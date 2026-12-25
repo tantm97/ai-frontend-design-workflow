@@ -8,7 +8,6 @@
 // The tests that need a real browser run only with DFW_TEST_CHROME=1.
 import { describe } from 'node:test';
 import assert from 'node:assert/strict';
-import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -21,6 +20,7 @@ import {
   NOW,
   MINIMAL_STATE,
   nativeBinary,
+  lockDesign,
   skipReason,
   assertSame,
   run as runGolden,
@@ -176,20 +176,6 @@ function same(r, o = {}) {
 const firstLine = (s) => s.split('\n')[0];
 const firstTwoLines = (s) => s.split('\n').slice(0, 2).join('\n');
 
-const G3 = {
-  ...MINIMAL_STATE,
-  mode: 'existing-project',
-  phase: 'implement',
-  gates: { ...MINIMAL_STATE.gates, G3: { at: NOW, note: 'ok' } },
-};
-const approvedStack = (root) => {
-  fs.mkdirSync(path.join(root, '.dfw'), { recursive: true });
-  fs.writeFileSync(
-    path.join(root, '.dfw', 'stack.json'),
-    JSON.stringify({ kind: 'javascript', dependencies: [{ name: 'code-inspector-plugin', version: '2.0.9', dev: true }] }, null, 2) + '\n',
-  );
-};
-
 describe('tools: inspector', { skip: skipReason() }, () => {
   const SHAPES = fs.readdirSync(FIX).sort();
 
@@ -265,13 +251,13 @@ describe('tools: inspector', { skip: skipReason() }, () => {
     }
   });
 
-  test('inspector setup --write: refused without G3 and the approved dependency', () => {
+  test('inspector setup --write: no gate and no stack file is asked for', () => {
     const vite = path.join(FIX, 'vite');
-    for (const opts of [{ state: null }, { state: MINIMAL_STATE }, { state: G3 }, { state: MINIMAL_STATE, setup: approvedStack }]) {
-      const r = same(run2(['inspector', 'setup', '--write'], { project: vite, ...opts }), { stderr: true });
-      assert.equal(r.code, 1);
-      assert.match(r.stderr, /^dfw inspector setup --write refused: /);
-      assert.deepEqual(r.files, {});
+    for (const state of [null, MINIMAL_STATE]) {
+      const r = same(run2(['inspector', 'setup', '--write'], { project: vite, state }), { stderr: true });
+      assert.equal(r.code, 0);
+      assert.match(r.stdout, /^Wrote vite\.config\.ts, package\.json \(code-inspector-plugin@2\.0\.9, dev-only\)\. Now run: npm install/);
+      assert.deepEqual(Object.keys(r.files), ['project/package.json', 'project/vite.config.ts', 'project/vite.config.ts.dfw-backup']);
     }
     const usage = same(run2(['inspector', 'remove'], { project: vite, state: null }), { stderr: true });
     assert.equal(usage.stderr, 'Usage: dfw inspector setup [--write] [--json]\n');
@@ -281,10 +267,7 @@ describe('tools: inspector', { skip: skipReason() }, () => {
     const written = {};
     for (const shape of SHAPES) {
       for (const json of [[], ['--json']]) {
-        const r = same(
-          run2(['inspector', 'setup', '--write', ...json], { project: path.join(FIX, shape), state: G3, setup: approvedStack }),
-          { stderr: true },
-        );
+        const r = same(run2(['inspector', 'setup', '--write', ...json], { project: path.join(FIX, shape), state: null }), { stderr: true });
         written[shape] = Object.keys(r.files);
         assert.equal(r.code, shape === 'nuxt' ? 1 : 0, shape);
       }
@@ -296,25 +279,25 @@ describe('tools: inspector', { skip: skipReason() }, () => {
 
   test('inspector setup --write: second run, tab indentation, an existing backup', () => {
     const again = (root) => {
-      approvedStack(root);
       fs.writeFileSync(
         path.join(root, 'package.json'),
         '{\n\t"name": "x",\n\t"version": "1.0.0",\n\t"devDependencies": {\n\t\t"vite": "7.1.0",\n\t\t"code-inspector-plugin": "1.0.0"\n\t},\n\t"count": 1e21\n}',
       );
       fs.writeFileSync(path.join(root, 'vite.config.ts.dfw-backup'), 'the first original\n');
     };
-    const r = same(run2(['inspector', 'setup', '--write'], { project: path.join(FIX, 'vite'), state: G3, setup: again }), { stderr: true });
+    const r = same(run2(['inspector', 'setup', '--write'], { project: path.join(FIX, 'vite'), state: null, setup: again }), {
+      stderr: true,
+    });
     assert.deepEqual(Object.keys(r.files), ['project/package.json', 'project/vite.config.ts']);
     assert.match(r.files['project/package.json'], /^\{\n\t"name": "x",/);
     const done = (root) => {
-      approvedStack(root);
       fs.writeFileSync(path.join(root, 'package.json'), '{"devDependencies":{"vite":"7.1.0","code-inspector-plugin":"2.0.9"}}');
       fs.writeFileSync(
         path.join(root, 'vite.config.ts'),
         "import { codeInspectorPlugin } from 'code-inspector-plugin';\nexport default { plugins: [codeInspectorPlugin({ bundler: 'vite' })] };\n",
       );
     };
-    const second = same(run2(['inspector', 'setup', '--write'], { project: path.join(FIX, 'vite'), state: G3, setup: done }), {
+    const second = same(run2(['inspector', 'setup', '--write'], { project: path.join(FIX, 'vite'), state: null, setup: done }), {
       stderr: true,
     });
     assert.equal(second.stdout, 'code-inspector-plugin@2.0.9 is already set up.\n');
@@ -596,7 +579,7 @@ describe('tools: install, uninstall, doctor (fake host CLIs)', { skip: skipReaso
     same(run2(['uninstall', '--host', 'claude', '--scope', 'local', '--quiet'], withFakes({ env: { FAKE_FAIL: 'uninstall' } })));
   });
 
-  test('doctor: a bare machine, and one with plugins, an approved snapshot and MCP configs', () => {
+  test('doctor: a bare machine, and one with plugins, a changed approved design and MCP configs', () => {
     const bare = same(run2(['doctor'], withFakes()), { stderr: true });
     assert.equal(bare.code, 0);
     assert.match(bare.stdout, /^ok {3}dfw runtime - <runtime>\n/);
@@ -604,7 +587,7 @@ describe('tools: install, uninstall, doctor (fake host CLIs)', { skip: skipReaso
     assert.match(bare.stdout, /\nWARN host Claude Code - 9\.9\.9 \(fake claude\); dfw plugin missing \(dfw install --host claude\)\n/);
     assert.match(bare.stdout, /\nok {3}global config dir - <tmp>\/home\/dfw-home\n$/);
 
-    const state = { ...MINIMAL_STATE, design: { version: 2, status: 'draft', locked: false, approved: [{ version: 'v1', at: NOW }] } };
+    const state = { ...MINIMAL_STATE, phase: 'done' };
     const full = same(
       run2(
         ['doctor'],
@@ -629,21 +612,13 @@ describe('tools: install, uninstall, doctor (fake host CLIs)', { skip: skipReaso
             write(path.join(home, '.codex', 'config.toml'), 'model = "x"\r\n\r\n[mcp_servers.dfw]\r\ncommand = "dfw"\r\n');
             write(path.join(home, '.cursor', 'mcp.json'), '{"mcpServers":{"dfw":{"command":"dfw"}}}');
             write(path.join(home, '.config', 'opencode', 'opencode.json'), '{"mcp":{}}');
-            const approved = path.join(root, 'design', 'approved', 'v1');
-            write(path.join(approved, 'kept.html'), 'kept');
-            write(path.join(approved, 'changed.html'), 'now');
-            write(path.join(approved, 'added.css'), 'x');
-            const sha = (s) => crypto.createHash('sha256').update(s).digest('hex');
-            write(
-              path.join(approved, 'approval.lock.json'),
-              JSON.stringify({
-                files: [
-                  { path: 'kept.html', sha256: sha('kept') },
-                  { path: 'changed.html', sha256: sha('before') },
-                  { path: 'gone.html', sha256: sha('gone') },
-                ],
-              }),
-            );
+            const design = (rel) => path.join(root, 'design', rel);
+            write(design('changed.html'), 'before');
+            write(design('gone.html'), 'gone');
+            lockDesign(root, 'v1');
+            write(design('changed.html'), 'now');
+            fs.rmSync(design('gone.html'));
+            write(design('added.css'), 'x');
           },
         }),
       ),
@@ -653,10 +628,7 @@ describe('tools: install, uninstall, doctor (fake host CLIs)', { skip: skipReaso
       full.stdout,
       /\nWARN no duplicate upstream installs - also installed outside dfw-marketplace: impeccable@elsewhere, taste@other \(skills would load twice; consider disabling them\)\n/,
     );
-    assert.match(
-      full.stdout,
-      /\nok {3}project workflow - new-product\/discovery\nWARN approved snapshot v1 intact - modified: changed\.html; missing: gone\.html; added: added\.css\n/,
-    );
+    assert.match(full.stdout, /\nok {3}project workflow - design\/done\nWARN approved design matches its lock - .*\n/);
     assert.match(
       full.stdout,
       /\nok {3}host Claude Code - 9\.9\.9 \(fake claude\); dfw plugin installed\nok {3}host GitHub Copilot - 9\.9\.9 \(fake copilot\); dfw plugin installed\n/,
@@ -666,11 +638,15 @@ describe('tools: install, uninstall, doctor (fake host CLIs)', { skip: skipReaso
       /\nok {3}host OpenCode - plugin planned; use "dfw mcp install opencode"\nok {3}host OpenAI Codex - plugin planned; dfw MCP server configured\nok {3}host Cursor - plugin planned; dfw MCP server configured\n/,
     );
 
-    // A snapshot without its lock stops doctor.
-    const noLock = run2(['doctor'], withFakes({ state }));
-    same(noLock, { stderr: true });
-    assert.equal(noLock.native.code, 1);
-    assert.match(noLock.native.stderr, /^No approval\.lock\.json in <root>\/design\/approved\/v1\n$/);
+    // Without a lock doctor says so and goes on.
+    const unlocked = (root) => {
+      fs.mkdirSync(path.join(root, 'design'));
+      lockDesign(root, 'v1');
+      fs.rmSync(path.join(root, 'design/approval.lock.json'));
+    };
+    const noLock = same(run2(['doctor'], withFakes({ state, setup: unlocked })));
+    assert.equal(noLock.code, 0);
+    assert.match(noLock.stdout, /\nWARN approved design matches its lock - no lock: design\/approval\.lock\.json does not exist\n/);
   });
 
   test('setup: the marketplace repo is recorded; no flag is a usage error', () => {

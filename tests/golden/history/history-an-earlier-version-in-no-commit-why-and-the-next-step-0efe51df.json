@@ -1,0 +1,59 @@
+{
+  "test": "history: an earlier version > in no commit: why, and the next step",
+  "results": [
+    {
+      "code": 3,
+      "stdout": "",
+      "stderr": "Design v1 is in no commit: it was never committed, or its commit was dropped (a squash merge, an amended commit).\n",
+      "files": {}
+    },
+    {
+      "code": 3,
+      "stdout": "",
+      "stderr": "No commit holds design v1 as it was approved. Commit 07dd82049f50 has its lock, but there these files are missing or different:\n  design/screens/items/a.html\nThe approved files were never committed, their commit was dropped (a squash merge, an amended commit), or an attribute or a filter set after the approval changed what git stores.\n",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "Design v2 matches its lock.\nIts files: <root>\n",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 3,
+      "stdout": "",
+      "stderr": "Design v1 is in no commit: it was never committed, or its commit was dropped (a squash merge, an amended commit).\n",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "Design v2 matches its lock.\nIts files: <root>\n",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 3,
+      "stdout": "",
+      "stderr": "No commit in this clone holds design v1, and the clone has only a part of the history. Run \"git fetch --unshallow\", then run the command again.\n",
+      "files": {}
+    },
+    {
+      "code": 3,
+      "stdout": "",
+      "stderr": "Reading design v1 back needs git, and this project is in no git repository.\n",
+      "files": {}
+    },
+    {
+      "code": 3,
+      "stdout": "",
+      "stderr": "No commit holds design v1 as it was approved. Commit 8f5505778c32 has its lock, but there these files are missing or different:\n  design/screens/items/a.html\n  design/system/components/button.html\nThe approved files were never committed, their commit was dropped (a squash merge, an amended commit), or an attribute or a filter set after the approval changed what git stores.\n",
+      "files": {}
+    },
+    {
+      "code": 3,
+      "stdout": "",
+      "stderr": "Design v1 is in no commit: it was given up at 2026-01-02T03:04:05.678Z (\"dfw reopen --accept-lost\").\n",
+      "files": {}
+    }
+  ]
+}

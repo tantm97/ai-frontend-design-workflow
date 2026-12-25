@@ -174,7 +174,7 @@ mod tests {
                 ],
             }),
             at(Event::Workflow {
-                mode: ModeName::new("new-product").unwrap(),
+                mode: ModeName::new("design").unwrap(),
                 phase: PhaseName::new("concepts").unwrap(),
             }),
         ];

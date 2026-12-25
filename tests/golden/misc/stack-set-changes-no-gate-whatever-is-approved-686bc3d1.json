@@ -1,0 +1,13 @@
+{
+  "test": "stack > set changes no gate, whatever is approved",
+  "results": [
+    {
+      "code": 0,
+      "stdout": "Stack written to .dfw/stack.json.\n",
+      "stderr": "",
+      "files": {
+        ".dfw/stack.json": "{\n  \"framework\": {\n    \"name\": \"Vue\"\n  }\n}\n"
+      }
+    }
+  ]
+}

@@ -1,0 +1,35 @@
+{
+  "test": "history: approve > refused: a link in the design, or one for a document",
+  "results": [
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "These are links, and an approval covers only files that are in the design itself:\n  design/screens/cart\nPut a copy of the file or folder in the place of each link, or remove the link, and run the command again.\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "These are links, and an approval covers only files that are in the design itself:\n  design/styles/theme.css\nPut a copy of the file or folder in the place of each link, or remove the link, and run the command again.\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "These are links, and an approval covers only files that are in the design itself:\n  design/assets/gone.png\nPut a copy of the file or folder in the place of each link, or remove the link, and run the command again.\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "These are links, and an approval covers only files that are in the design itself:\n  PRODUCT.md\nPut a copy of the file or folder in the place of each link, or remove the link, and run the command again.\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "These are links, and an approval covers only files that are in the design itself:\n  DESIGN.md\nPut a copy of the file or folder in the place of each link, or remove the link, and run the command again.\n",
+      "files": {}
+    }
+  ]
+}

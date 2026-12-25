@@ -1,0 +1,127 @@
+{
+  "test": "hot: hooks > the lock and the log of the approvals are refused in every phase, a draft included",
+  "results": [
+    {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: \\\"design/approval.lock.json\\\" records the approvals of the design; only dfw writes it: \\\"dfw approve G2\\\" when the user approves the design, \\\"dfw reopen --reason <why>\\\" when they want it changed.\"}}",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\"design/approval.lock.json\\\" (redirection). \\\"design/approval.lock.json\\\" records the approvals of the design; only dfw writes it: \\\"dfw approve G2\\\" when the user approves the design, \\\"dfw reopen --reason <why>\\\" when they want it changed. Do not write dfw's files through the shell.\"}}",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: \\\"design/CHANGELOG.md\\\" records the approvals of the design; only dfw writes it: \\\"dfw approve G2\\\" when the user approves the design, \\\"dfw reopen --reason <why>\\\" when they want it changed.\"}}",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\"design/CHANGELOG.md\\\" (redirection). \\\"design/CHANGELOG.md\\\" records the approvals of the design; only dfw writes it: \\\"dfw approve G2\\\" when the user approves the design, \\\"dfw reopen --reason <why>\\\" when they want it changed. Do not write dfw's files through the shell.\"}}",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: \\\"design/Changelog.md\\\" records the approvals of the design; only dfw writes it: \\\"dfw approve G2\\\" when the user approves the design, \\\"dfw reopen --reason <why>\\\" when they want it changed.\"}}",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\"design/Changelog.md\\\" (redirection). \\\"design/Changelog.md\\\" records the approvals of the design; only dfw writes it: \\\"dfw approve G2\\\" when the user approves the design, \\\"dfw reopen --reason <why>\\\" when they want it changed. Do not write dfw's files through the shell.\"}}",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: \\\"design/approval.lock.json\\\" records the approvals of the design; only dfw writes it: \\\"dfw approve G2\\\" when the user approves the design, \\\"dfw reopen --reason <why>\\\" when they want it changed.\"}}",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\"design/approval.lock.json\\\" (redirection). \\\"design/approval.lock.json\\\" records the approvals of the design; only dfw writes it: \\\"dfw approve G2\\\" when the user approves the design, \\\"dfw reopen --reason <why>\\\" when they want it changed. Do not write dfw's files through the shell.\"}}",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: \\\"design/CHANGELOG.md\\\" records the approvals of the design; only dfw writes it: \\\"dfw approve G2\\\" when the user approves the design, \\\"dfw reopen --reason <why>\\\" when they want it changed.\"}}",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\"design/CHANGELOG.md\\\" (redirection). \\\"design/CHANGELOG.md\\\" records the approvals of the design; only dfw writes it: \\\"dfw approve G2\\\" when the user approves the design, \\\"dfw reopen --reason <why>\\\" when they want it changed. Do not write dfw's files through the shell.\"}}",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: \\\"design/Changelog.md\\\" records the approvals of the design; only dfw writes it: \\\"dfw approve G2\\\" when the user approves the design, \\\"dfw reopen --reason <why>\\\" when they want it changed.\"}}",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\"design/Changelog.md\\\" (redirection). \\\"design/Changelog.md\\\" records the approvals of the design; only dfw writes it: \\\"dfw approve G2\\\" when the user approves the design, \\\"dfw reopen --reason <why>\\\" when they want it changed. Do not write dfw's files through the shell.\"}}",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: \\\"design/approval.lock.json\\\" records the approvals of the design; only dfw writes it: \\\"dfw approve G2\\\" when the user approves the design, \\\"dfw reopen --reason <why>\\\" when they want it changed.\"}}",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\"design/approval.lock.json\\\" (redirection). \\\"design/approval.lock.json\\\" records the approvals of the design; only dfw writes it: \\\"dfw approve G2\\\" when the user approves the design, \\\"dfw reopen --reason <why>\\\" when they want it changed. Do not write dfw's files through the shell.\"}}",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: \\\"design/CHANGELOG.md\\\" records the approvals of the design; only dfw writes it: \\\"dfw approve G2\\\" when the user approves the design, \\\"dfw reopen --reason <why>\\\" when they want it changed.\"}}",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\"design/CHANGELOG.md\\\" (redirection). \\\"design/CHANGELOG.md\\\" records the approvals of the design; only dfw writes it: \\\"dfw approve G2\\\" when the user approves the design, \\\"dfw reopen --reason <why>\\\" when they want it changed. Do not write dfw's files through the shell.\"}}",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: \\\"design/Changelog.md\\\" records the approvals of the design; only dfw writes it: \\\"dfw approve G2\\\" when the user approves the design, \\\"dfw reopen --reason <why>\\\" when they want it changed.\"}}",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\"design/Changelog.md\\\" (redirection). \\\"design/Changelog.md\\\" records the approvals of the design; only dfw writes it: \\\"dfw approve G2\\\" when the user approves the design, \\\"dfw reopen --reason <why>\\\" when they want it changed. Do not write dfw's files through the shell.\"}}",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: \\\"design/approval.lock.json\\\" records the approvals of the design; only dfw writes it: \\\"dfw approve G2\\\" when the user approves the design, \\\"dfw reopen --reason <why>\\\" when they want it changed.\"}}",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "",
+      "stderr": "",
+      "files": {
+        ".dfw/presence.json": "{\n  \"file\": \"design.json\",\n  \"dfwId\": null,\n  \"at\": \"2026-01-02T03:04:05.678Z\"\n}\n"
+      }
+    }
+  ]
+}
