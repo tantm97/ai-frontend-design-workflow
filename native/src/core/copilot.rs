@@ -56,6 +56,15 @@ pub fn user_settings() -> Option<Settings> {
     Settings::read(&home().join(SETTINGS), Dialect::Relaxed)
 }
 
+/// Whether the user's settings name the marketplace `market`; settings that cannot be read do not
+/// deny it.
+pub fn is_known(market: &str) -> bool {
+    user_settings().is_some_and(|s| {
+        let known = s.value.get(key::EXTRA_KNOWN_MARKETPLACES);
+        s.broken.is_some() || known.and_then(|k| k.get(market)).is_some()
+    })
+}
+
 fn settings_in(home: &Path) -> Value {
     Settings::read(&home.join(SETTINGS), Dialect::Relaxed).map_or(Value::Null, |s| s.value)
 }

@@ -9,6 +9,7 @@ use crate::browser::download::install_browser;
 use crate::core::config::{set_config_value, Scope};
 use crate::core::error::DfwError;
 use crate::core::js;
+use crate::core::marketplace::scope;
 use crate::core::paths::{project_paths, rel, resolve};
 use crate::core::util::{out, read_json, to_json_compact, to_json_pretty, ArgValue, Args};
 use crate::tools::binary::install_binary;
@@ -98,7 +99,8 @@ fn cmd_uninstall(ctx: &Ctx) -> Result<i32, DfwError> {
     let a = &ctx.args;
     uninstall(
         &flag_or(a, "host", "auto"),
-        &flag_or(a, "scope", "user"),
+        // An empty one is a mistake, not the default, which reaches further.
+        a.text("scope").unwrap_or(scope::USER),
         a.text("marketplace"),
         a.truthy("quiet"),
     )?;
