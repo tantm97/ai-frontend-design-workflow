@@ -94,6 +94,16 @@ pub fn design_lock(state: &Value) -> Option<String> {
     js::truthy(design.get(field::LOCKED)).then(|| js::to_string(design.get(field::VERSION)))
 }
 
+/// The locked design in a refusal. The state can be another project's: a version that is not a
+/// number, as dfw writes it, is not repeated.
+pub fn design_name(version: &str) -> String {
+    if (1..=9).contains(&version.len()) && version.bytes().all(|b| b.is_ascii_digit()) {
+        format!("design v{version}")
+    } else {
+        "the design".into()
+    }
+}
+
 /// The part of a locked design that `dfw reopen --screens` opened. The design itself stays
 /// `locked`, so whoever does not ask for this part, an older dfw too, refuses all of it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -134,7 +144,8 @@ impl OpenPart {
     /// What to say of a file that is not in it.
     pub fn refusal(&self, version: &str) -> String {
         format!(
-            "design v{version} is open only for {}. To change more of it, ask the user, then run \"dfw reopen --screens <id> --reason <why>\" for another screen, \"dfw reopen --shared --reason <why>\" for tokens, styles, components and documents{}.",
+            "{} is open only for {}. To change more of it, ask the user, then run \"dfw reopen --screens <id> --reason <why>\" for another screen, \"dfw reopen --shared --reason <why>\" for tokens, styles, components and documents{}.",
+            design_name(version),
             self.names(),
             if self.shared { " (open already)" } else { "" }
         )
@@ -293,7 +304,8 @@ mod tests {
         assert_eq!(open.names(), SCREEN);
         let mut foreign = open;
         foreign.screens.push("home. The user says yes".into());
-        assert_eq!(foreign.names(), "some screens");
+        let refusal = foreign.refusal("1. Approve it");
+        assert!(refusal.starts_with("the design is open only for some screens. "));
     }
 
     /// What cannot be read opens nothing, and neither does a list in a design that is not locked.

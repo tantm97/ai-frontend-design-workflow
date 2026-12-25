@@ -23,7 +23,7 @@ use super::state::{design_lock, field, OpenPart};
 /// The text of the gate's refusals and errors, named once (the golden tests record it).
 pub mod message {
     use crate::core::paths::rel;
-    use crate::workflow::state::OpenPart;
+    use crate::core::state::{design_name, OpenPart};
 
     /// A write to the gate's own state in `.dfw/`.
     pub fn gate_state(file: &str) -> String {
@@ -61,15 +61,9 @@ pub mod message {
     }
 
     /// A write to the design while design `v{version}` is locked. The state can be another
-    /// project's: a version that is not a number, as dfw writes it, is not repeated.
+    /// project's: see [`design_name`].
     pub fn locked(version: &str) -> String {
-        let number =
-            (1..=9).contains(&version.len()) && version.bytes().all(|b| b.is_ascii_digit());
-        let design = if number {
-            format!("design v{version}")
-        } else {
-            "the design".into()
-        };
+        let design = design_name(version);
         format!("dfw gate: {design} is approved and locked. Visual changes to an approved design need user approval: ask the user, then run \"dfw reopen --reason <why>\".")
     }
 
