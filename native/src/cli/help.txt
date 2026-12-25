@@ -56,8 +56,9 @@ Design workspace
         [--selector <css>] [--viewport]
                                                 Screenshots in one browser run (your Chrome/Edge, headless); --url <u> --out <file> for any URL; --selector: one element; --viewport: the visible part only, not the whole page
   dfw diff <a.png|dirA> <b.png|dirB> [--out] [--threshold 0.1] [--json]   Pixel diff (pixelmatch): % changed + a diff image (red = changed)
-  dfw verify-snapshot [<version>]               Check the approved design was not modified
-  dfw handoff                                   Generate design/handoff/v<N>.md skeleton
+  dfw verify-snapshot [<version>]               Check an approved design (the last one without a version) and print the folder with its files; exit 2: the
+                                                design was changed; exit 3: an earlier version that git cannot give back
+  dfw handoff [<version>]                       Generate design/handoff/v<N>.md skeleton of an approved version (the last one without a version)
 
 Feedback (contract: schemas/feedback.schema.json)
   dfw comments [list] [--status open|fixed|...|active] [--json]

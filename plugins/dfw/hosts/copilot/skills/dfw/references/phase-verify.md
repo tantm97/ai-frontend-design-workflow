@@ -4,7 +4,7 @@ Goal: evidence that the app matches the approved design and the quality floor; t
 
 It needs an approved design (G2) and an app that runs, whoever wrote it. Enter with `dfw phase verify`, from `concepts` or `done`; `dfw phase done` does not need it.
 
-1. Run the app locally (ask the user for the command if unknown). Spawn `visual-reviewer` with: the approved version, the list of screens with their routes (handoff section 1), breakpoints, and the dev server URL. When the routes column of the handoff is empty, ask the user for the routes and fill it.
+1. Run the app locally (ask the user for the command if unknown). Spawn `visual-reviewer` with: the approved version (when `design/` is already the draft of the next one, also the folder `dfw verify-snapshot <version>` prints: it has the files to compare with), the list of screens with their routes (handoff section 1), breakpoints, and the dev server URL. When the routes column of the handoff is empty, ask the user for the routes and fill it.
 2. The reviewer produces, per screen and breakpoint:
    - design screenshot (`dfw shoot --screen <id> --variant <approved>`, with the Studio running: `dfw studio start`) vs implementation screenshot (`dfw shoot --url <app url of the route> --out .dfw/shots/impl/<screen>__{bp}.png`), and a side-by-side assessment (layout, spacing, typography, color, components, states);
    - `dfw check --url <app url of the route>` (Impeccable rendered rules, and axe on the live page, which also clicks stateful controls: `dead-control` = a toggle/tab/sort that announces a state but changes nothing) and dfw lint on changed CSS;
