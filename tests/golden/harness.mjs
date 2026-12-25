@@ -205,7 +205,7 @@ export function designFiles(root) {
     .filter((f) => f.isFile())
     .map((f) => path.join(f.parentPath, f.name))
     .map((abs) => ({ path: path.relative(at, abs).split(path.sep).join('/'), sha256: sha256(fs.readFileSync(abs)) }))
-    .filter((f) => !/^(approved\/|handoff\/|approval\.lock\.json$|CHANGELOG\.md$)/.test(f.path))
+    .filter((f) => !/^(approved\/|handoff\/|approval\.lock\.json$|CHANGELOG\.md$|tracking\.json$)/.test(f.path))
     .sort((a, b) => (a.path < b.path ? -1 : 1));
   for (const doc of ['PRODUCT.md', 'DESIGN.md'])
     if (fs.existsSync(path.join(root, doc))) files.push({ path: `docs/${doc}`, sha256: sha256(fs.readFileSync(path.join(root, doc))) });
@@ -252,6 +252,9 @@ export function dfw(root, ...args) {
   return r.stdout;
 }
 
+/** How the system says that the program closed its stdin before all of it was written (EOF: Windows). */
+const PIPE_CLOSED = ['EPIPE', 'EOF'];
+
 /**
  * Run `dfw <args>` with the given program on a copy of a fixture project; what a user observes,
  * with the temporary paths, the runtime name and the version masked.
@@ -259,7 +262,9 @@ export function dfw(root, ...args) {
  * state (object for .dfw/state.json; default MINIMAL_STATE; null = no workflow), setup(root)
  * (prepare the copy before the run), git (true: the prepared copy is a repository with everything
  * committed), env (extra variables), normalize(text) (mask ids or other
- * values that legitimately differ per run; applied to file names as well), timeout (ms).
+ * values that legitimately differ per run; applied to file names as well), timeout (ms),
+ * unread (true: the command answers without reading its stdin, so the end of the pipe may be gone
+ * before the text is written; anywhere else that is an error).
  */
 export function runWith(cmd, cmdArgs, args, opts = {}) {
   const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dfw-golden-')));
@@ -301,7 +306,7 @@ export function runWith(cmd, cmdArgs, args, opts = {}) {
       encoding: 'utf8',
       timeout: opts.timeout ?? 180_000,
     });
-    if (r.error) throw r.error;
+    if (r.error && !(opts.unread && PIPE_CLOSED.includes(r.error.code))) throw r.error;
 
     // Temp paths differ per run and the checkout differs per machine; JSON output carries them
     // escaped (Windows backslashes).

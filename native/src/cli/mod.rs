@@ -15,6 +15,7 @@ mod screen;
 mod studio;
 mod telemetry;
 mod tools;
+mod tracking;
 pub use crate::core::word;
 mod workflow;
 
@@ -31,6 +32,7 @@ pub(crate) mod flag_key {
     pub const HOST: &str = "host";
     pub const GLOBAL: &str = "global";
     pub const JSON: &str = "json";
+    pub const SCREENS: &str = "screens";
     pub const STRICT: &str = "strict";
     pub const ACCENT: &str = "accent";
     pub const SIGNATURE: &str = "signature";
@@ -133,8 +135,8 @@ pub fn command_help(cmd: &str) -> Option<String> {
     })
 }
 
-/// The flags and the number of words after the command name that a command with effects outside
-/// the project takes; `None` for every other command.
+/// The flags and the number of words after the command name that a command takes which has effects
+/// outside the project, or is newer than 0.7.0; `None` for every other command.
 fn strict_form(args: &Args) -> Option<(&'static [&'static str], usize)> {
     let form: (&[&str], usize) = match (args.pos(0)?, args.pos(1)) {
         (command::INSTALL, _) => (
@@ -168,6 +170,11 @@ fn strict_form(args: &Args) -> Option<(&'static [&'static str], usize)> {
         (command::CONFIG, _) if args.get(flag_key::GLOBAL).is_some() => {
             (&["global", "project", "local", "root"], 3)
         }
+        (command::SCREEN, Some(sub::LINK | sub::UNLINK)) => (&tracking::FLAGS_OF_LINK, 2),
+        (command::SCREEN, Some(sub::MARK)) => (&tracking::FLAGS_OF_MARK, 2),
+        (command::STATUS, _) if args.get(flag_key::SCREENS).is_some() => {
+            (&["screens", "json", "root"], 0)
+        }
         _ => return None,
     };
     Some(form)
@@ -195,8 +202,8 @@ fn typed_flags(argv: &[String]) -> Vec<&str> {
 }
 
 /// A command with effects outside the project (install, uninstall, setup, mcp install and
-/// uninstall, telemetry, config --global) refuses a flag it does not know and a stray word: a
-/// typo must not run it with defaults.
+/// uninstall, telemetry, config --global), and one newer than 0.7.0, refuses a flag it does not know
+/// and a stray word: a typo must not run it with defaults.
 pub fn check_strict(ctx: &Ctx) -> Result<(), DfwError> {
     let Some((flags, words)) = strict_form(&ctx.args) else {
         return Ok(());
@@ -336,7 +343,7 @@ mod tests {
     /// TR-3: commands with effects outside the project refuse unknown flags and stray words.
     #[test]
     fn commands_outside_the_project_refuse_unknown_flags_and_words() {
-        use command::{CONFIG, INSTALL, MCP, SETUP, TELEMETRY, UNINSTALL};
+        use command::{CONFIG, INSTALL, MCP, SCREEN, SETUP, TELEMETRY, UNINSTALL};
         use flag::{GLOBAL, HOST, RAW};
         use sub::{ENDPOINT, SET};
         /// A stray word after a command.
@@ -368,6 +375,10 @@ mod tests {
         assert!(
             refused(&[CONFIG, SET, "a", "1", GLOBAL, TYPO]).starts_with("Unknown option --forse")
         );
+        assert!(refused(&[SCREEN, sub::LINK, "a", "--tickets", "x"])
+            .starts_with("Unknown option --tickets for \"dfw screen\"."));
+        assert!(refused(&[SCREEN, sub::MARK, "a", "b"]).starts_with("Unexpected word \"b\""));
+        assert!(refused(&[command::STATUS, flag::SCREENS, "--jsn"]).starts_with("Unknown option"));
         for good in [
             &[
                 INSTALL,
@@ -386,6 +397,9 @@ mod tests {
             &[TELEMETRY, ENDPOINT, ENDPOINT_URL],
             &[TELEMETRY, sub::SHOW, RAW],
             &[CONFIG, SET, "a", "1", GLOBAL],
+            &[SCREEN, sub::LINK, "a,b", "--ticket", "x"],
+            &[SCREEN, sub::MARK, "a", "--status=verified", flag::JSON],
+            &[command::STATUS, flag::SCREENS, flag::JSON],
             // Inside the project: not checked here.
             &[CONFIG, SET, "a", "1", "2", TYPO],
             &[command::STATUS, "--whatever", "x", "y"],

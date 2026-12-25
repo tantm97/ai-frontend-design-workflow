@@ -148,6 +148,38 @@ fn a_hook_that_waits_too_long_lets_the_session_go_on() {
     assert!(started.elapsed().as_secs() >= 8);
 }
 
+/// A host may not expect that the hook ends before all of the payload is written (a broken pipe): each
+/// hook reads it first, whatever it answers. The payload is larger than what a pipe holds.
+#[test]
+fn every_hook_reads_the_whole_payload() {
+    let root = fixture_project("whole-payload");
+    cli(&root, &[command::INIT]).ok();
+    let payload = json!({ "cwd": root.as_path(), "text": "x".repeat(1 << 20) }).to_string();
+    let read = |args: &[&str]| {
+        let mut child = home::start(
+            dfw_command(&root, args)
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped()),
+        );
+        let written = child.stdin.take().unwrap().write_all(payload.as_bytes());
+        let out = child.wait_with_output().unwrap();
+        assert!(written.is_ok(), "{args:?}: {written:?}");
+        assert_eq!(out.status.code(), Some(0), "{args:?}");
+    };
+    for name in [
+        hook_name::SESSION_START,
+        hook_name::PRE_TOOL_USE,
+        hook_name::POST_TOOL_USE,
+        hook_name::USER_PROMPT_SUBMIT,
+        hook_name::STOP,
+    ] {
+        read(&[command::HOOK, name]);
+        // A flag without its value is refused after the payload is read, too.
+        read(&[command::HOOK, name, flag::HOST]);
+    }
+}
+
 /// The whole payload arrived but stdin stays open, as when a process the host started at the same
 /// moment inherited the pipe: the refusal is given, not lost at the limit.
 #[test]

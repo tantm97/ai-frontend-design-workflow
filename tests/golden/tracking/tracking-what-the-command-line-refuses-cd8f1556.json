@@ -1,0 +1,93 @@
+{
+  "test": "tracking > what the command line refuses",
+  "results": [
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "Usage: dfw screen add <id> --page <page> [--after <screen>] [--from <screen>[,<screen>...]] [--title <text>] [--route <path>] [--json]\n   or: dfw screen link|unlink|mark <id>[,<id>...] (\"dfw help screen\")\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "Usage: dfw screen link <id>[,<id>...] [--requirement <r>[,...]] [--ticket <t>[,...]] [--change <c>[,...]] [--json]\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "Usage: dfw screen link <id>[,<id>...] [--requirement <r>[,...]] [--ticket <t>[,...]] [--change <c>[,...]] [--json]\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "Usage: dfw screen link <id>[,<id>...] [--requirement <r>[,...]] [--ticket <t>[,...]] [--change <c>[,...]] [--json]\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "Unknown option --tickets for \"dfw screen\".\n  dfw screen add <id> --page <page> [--after <screen>] [--from <screen>[,...]] [--title <t>] [--route <r>] [--json]\n                                                Add a screen to a page next to its siblings: manifest entry + skeleton framed like its nearest sibling (refused while frozen); prints the --from files to link from\n  dfw screen link|unlink <id>[,...] [--requirement <r>[,...]] [--ticket <t>[,...]] [--change <c>[,...]] [--json]\n                                                Say which requirements, tickets and changes a screen belongs to (design/tracking.json; also while the design is locked)\n  dfw screen mark <id>[,...] --status in-progress|implemented|verified|none [--route <path>] [--json]\n                                                Say where the implementation of a screen stands; verified = compared with the approved design (G4 names the screens that are not)\n\nRun \"dfw help\" for every command.\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "Unexpected word \"more\" for \"dfw screen\".\n  dfw screen add <id> --page <page> [--after <screen>] [--from <screen>[,...]] [--title <t>] [--route <r>] [--json]\n                                                Add a screen to a page next to its siblings: manifest entry + skeleton framed like its nearest sibling (refused while frozen); prints the --from files to link from\n  dfw screen link|unlink <id>[,...] [--requirement <r>[,...]] [--ticket <t>[,...]] [--change <c>[,...]] [--json]\n                                                Say which requirements, tickets and changes a screen belongs to (design/tracking.json; also while the design is locked)\n  dfw screen mark <id>[,...] --status in-progress|implemented|verified|none [--route <path>] [--json]\n                                                Say where the implementation of a screen stands; verified = compared with the approved design (G4 names the screens that are not)\n\nRun \"dfw help\" for every command.\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "--ticket is given twice. Give it once, several values separated by commas.\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "No screen \"itmes\" in design/design.json. Screens: items.\n",
+      "files": {
+        ".dfw/cache/.gitignore": "*\n"
+      }
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "No screen \"__proto__\" in design/design.json. Screens: items.\n",
+      "files": {
+        ".dfw/cache/.gitignore": "*\n"
+      }
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "Usage: dfw screen mark <id>[,<id>...] --status in-progress|implemented|verified|none [--route <path>] [--json]\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "\"Verified\" is no status. Usage: dfw screen mark <id>[,<id>...] --status in-progress|implemented|verified|none [--route <path>] [--json]\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "Usage: dfw screen mark <id>[,<id>...] --status in-progress|implemented|verified|none [--route <path>] [--json]\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "--screens takes no value.\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "Unknown option --ticket for \"dfw status\".\n  dfw status [--screens] [--json]               Phase, gates, design version, comments; --screens: every screen with its implementation status and links\n\nRun \"dfw help\" for every command.\n",
+      "files": {}
+    }
+  ]
+}
