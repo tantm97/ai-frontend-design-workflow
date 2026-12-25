@@ -182,17 +182,40 @@ pub struct Source {
     /// The folder, `owner/repo` or address.
     pub place: String,
     pub is_folder: bool,
+    /// The branch or tag it is pinned to.
+    pub pin: Option<String>,
+    /// The commit it is pinned to.
+    pub sha: Option<String>,
 }
 
-/// The source in an entry `{ source: { source: "directory" | "github" | ..., path | repo | url } }`,
-/// which both hosts write.
+impl Source {
+    /// As it is written after `marketplace add`.
+    pub fn written(&self) -> String {
+        match self.pin.as_ref().or(self.sha.as_ref()) {
+            Some(pin) => format!("{}#{pin}", self.place),
+            None => self.place.clone(),
+        }
+    }
+}
+
+/// The source in an entry `{ source: { source: "directory" | "github" | ..., path | repo | url, ref,
+/// sha } }`, which both hosts write.
 pub fn source_of(entry: &Value) -> Option<Source> {
     let source = entry.get(manifest::SOURCE)?;
     let text = |key: &str| source.get(key).and_then(Value::as_str);
-    let place = [manifest::PATH, "repo", "url"].into_iter().find_map(text)?;
+    let is_folder = text(manifest::SOURCE) == Some(DIRECTORY);
+    // The path of a repository is the marketplace's place inside it.
+    let keys = if is_folder {
+        [manifest::PATH, "repo", "url"]
+    } else {
+        ["repo", "url", manifest::PATH]
+    };
+    let place = keys.into_iter().find_map(text)?;
     Some(Source {
         place: place.to_string(),
-        is_folder: text(manifest::SOURCE) == Some(DIRECTORY),
+        is_folder,
+        pin: text("ref").map(str::to_string),
+        sha: text("sha").map(str::to_string),
     })
 }
 

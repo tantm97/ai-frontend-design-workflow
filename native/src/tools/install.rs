@@ -589,7 +589,7 @@ fn use_other_marketplace(
 fn use_own_marketplace(run: &Runner, asked: &Asked, plan: &Plan) -> Result<(), DfwError> {
     let (scope, source) = (asked.scope, asked.source.unwrap_or(RELEASE_REPO));
     let from = match plan {
-        Plan::Keep(old) => stays::shown(&old.place),
+        Plan::Keep(old) => stays::shown(&old.written()),
         _ => source.to_string(),
     };
     step(&format!("Claude Code: marketplace {MARKET} from {from}"));
@@ -618,9 +618,7 @@ fn use_own_marketplace(run: &Runner, asked: &Asked, plan: &Plan) -> Result<(), D
         && action == market::UPDATE
         && no_json
     {
-        out(&warn(&format!(
-            "Claude Code: dfw cannot tell whether {MARKET} comes from {source} now, this version does not say where it is from."
-        )));
+        out(&warn(&source::cannot_tell("Claude Code", asked)));
     }
     if action == market::UPDATE {
         run.run(
@@ -701,7 +699,12 @@ fn is_old_dfw(path: &str) -> bool {
 
 /// Installs dfw and its skills in Claude Code, from a marketplace it knows; returns what the user
 /// does next.
-fn install_in_claude(run: &Runner, asked: &Asked, market: &str) -> Result<&'static str, DfwError> {
+fn install_in_claude(
+    run: &Runner,
+    asked: &Asked,
+    market: &str,
+    needed: &[String],
+) -> Result<&'static str, DfwError> {
     let (scope, plugins) = (asked.scope, asked.plugins);
     step(&format!(
         "Claude Code plugins ({scope} scope): {}",
@@ -712,15 +715,16 @@ fn install_in_claude(run: &Runner, asked: &Asked, market: &str) -> Result<&'stat
     // version, so `plugin update` follows it (both exit 0 when nothing changes).
     for p in plugins {
         let plugin = format!("{p}@{market}");
+        let may_fail = p != "dfw" && !needed.contains(p);
         run.run(
             "claude",
             &["plugin", "install", &plugin, "--scope", scope],
-            p != "dfw",
+            may_fail,
         )?;
         run.run(
             "claude",
             &["plugin", "update", &plugin, "--scope", scope],
-            p != "dfw",
+            may_fail,
         )?;
     }
     Ok("Restart Claude Code (or run /reload-plugins), open a project and type /dfw.")
@@ -741,7 +745,7 @@ fn install_in_host(
     if h.id == host::id::CLAUDE {
         if let Plan::Change(change) = plan {
             return use_own_marketplace(run, asked, plan)
-                .and_then(|()| install_in_claude(run, asked, market))
+                .and_then(|()| install_in_claude(run, asked, market, &change.installed))
                 .map_err(|why| change.take_back(run, asked, &why));
         }
         if market == MARKET {
@@ -749,7 +753,7 @@ fn install_in_host(
         } else {
             use_other_marketplace(h, run, scope, source, market)?;
         }
-        return install_in_claude(run, asked, market);
+        return install_in_claude(run, asked, market, &[]);
     }
     if h.id == host::id::COPILOT {
         let replaced;
@@ -759,7 +763,7 @@ fn install_in_host(
             replaced = remove_old_copilot(run)?;
         } else {
             let from = match plan {
-                Plan::Keep(old) => stays::shown(&old.place),
+                Plan::Keep(old) => stays::shown(&old.written()),
                 _ => own_source.to_string(),
             };
             step(&format!("GitHub Copilot: marketplace {MARKET} from {from}"));
@@ -776,12 +780,11 @@ fn install_in_host(
                 )?;
             }
             // Already added -> update below. One that stays is not added: a host may take that as a move.
+            let mut refusal = None;
             if !matches!(plan, Plan::Same | Plan::Keep(_)) {
-                run.run(
-                    "copilot",
-                    &["plugin", "marketplace", "add", own_source],
-                    true,
-                )?;
+                let args = ["plugin", "marketplace", "add", own_source];
+                let ran = run.run("copilot", &args, true)?;
+                refusal = (ran.status != Some(0)).then(|| host_words(&ran));
             }
             run.run(
                 "copilot",
@@ -789,7 +792,7 @@ fn install_in_host(
                 true,
             )?;
             if matches!(plan, Plan::Change(_)) || source.is_some() {
-                source::copilot_kept(h, own_source)?;
+                source::after_copilot(h, run, asked, plan, refusal)?;
             }
         }
         step(&format!("GitHub Copilot plugins: {}", plugins.join(", ")));

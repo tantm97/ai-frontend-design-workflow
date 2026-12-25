@@ -27,7 +27,7 @@ pub enum Plan {
     Same,
     /// No source is asked for, and it is from somewhere else than the release repository.
     Keep(Source),
-    Change(Change),
+    Change(Box<Change>),
 }
 
 /// A source that may change: nothing else comes from it.
@@ -35,8 +35,8 @@ pub struct Change {
     old: Source,
     /// Folders that do not exist any more, for which something is still recorded.
     gone: Vec<PathBuf>,
-    /// Whether dfw or a skill of it is installed from the old source for what is asked.
-    installed: bool,
+    /// What of dfw and its skills is installed from the old source for what is asked.
+    pub installed: Vec<String>,
     /// The scopes that declare the marketplace.
     declared: Vec<&'static str>,
     /// The settings files of the current folder among them.
@@ -59,10 +59,26 @@ impl Asked<'_> {
         self.source.unwrap_or(RELEASE_REPO)
     }
 
+    /// The place without the branch or tag it names: `owner/repo#v1`, `owner/repo@v1`, `<url>#v1`.
+    fn pinned(&self) -> (&str, Option<&str>) {
+        let asked = self.place();
+        let is_url = asked.contains(':');
+        let cut = asked
+            .split_once('#')
+            .or_else(|| asked.split_once('@').filter(|_| !is_url));
+        cut.map_or((asked, None), |(place, pin)| (place, Some(pin)))
+    }
+
     fn is_from(&self, old: &Source) -> bool {
         let asked = self.place();
-        norm(&old.place) == norm(asked)
-            || old.is_folder && is_path(asked) && same_place(Path::new(&old.place), &resolve(asked))
+        if is_path(asked) {
+            return norm(&old.place) == norm(asked)
+                || old.is_folder && same_place(Path::new(&old.place), &resolve(asked));
+        }
+        let (place, pin) = self.pinned();
+        // Without --source, the release that somebody pinned to a version is the release.
+        let is_pin = pin == old.pin.as_deref().or(old.sha.as_deref());
+        norm(&old.place) == norm(place) && (self.source.is_none() || is_pin)
     }
 }
 
@@ -77,7 +93,20 @@ fn described(source: &Source) -> String {
     } else {
         ""
     };
-    format!("{}{gone}", shown(&source.place))
+    format!("{}{gone}", shown(&source.written()))
+}
+
+/// The settings files that declare the marketplace, with their scopes.
+fn declared_in(claude: &Path, here: &Path) -> Vec<(&'static str, PathBuf)> {
+    let declares = |file: &PathBuf| {
+        Settings::read(file, Dialect::Json)
+            .and_then(|s| s.value.get(EXTRA_KNOWN_MARKETPLACES)?.get(MARKET).cloned())
+            .is_some()
+    };
+    settings_files(claude, here)
+        .into_iter()
+        .filter(|(_, file)| declares(file))
+        .collect()
 }
 
 /// The plan for one host, from its files alone; an error says why nothing may be changed.
@@ -149,29 +178,33 @@ fn look_claude(claude: &Path, asked: &Asked) -> Result<Plan, String> {
                 shown(source)
             ));
         }
+        let lacks: Vec<&str> = own
+            .iter()
+            .map(|u| u.name.as_str())
+            .filter(|name| folder_in(&dir, name).is_none())
+            .collect();
+        if !lacks.is_empty() {
+            return Err(format!(
+                "{comes}: {} lacks what you have installed: {}. Nothing was changed.",
+                shown(source),
+                lacks.join(", ")
+            ));
+        }
     }
-    let declares = |file: &PathBuf| {
-        Settings::read(file, Dialect::Json)
-            .and_then(|s| s.value.get(EXTRA_KNOWN_MARKETPLACES)?.get(MARKET).cloned())
-            .is_some()
-    };
-    let declared: Vec<(&'static str, PathBuf)> = settings_files(claude, asked.here)
-        .into_iter()
-        .filter(|(_, file)| declares(file))
-        .collect();
+    let declared = declared_in(claude, asked.here);
     let mut gone: Vec<PathBuf> = gone.into_iter().filter_map(|u| u.project).collect();
     gone.dedup();
-    Ok(Plan::Change(Change {
+    Ok(Plan::Change(Box::new(Change {
         old,
         gone,
-        installed: !own.is_empty(),
+        installed: own.into_iter().map(|u| u.name).collect(),
         files: declared
             .iter()
             .filter(|(s, _)| *s != scope::USER)
             .map(|(_, file)| file.clone())
             .collect(),
         declared: declared.into_iter().map(|(s, _)| s).collect(),
-    }))
+    })))
 }
 
 /// Stops when something else comes from the marketplace, for a host whose files do not say where that
@@ -206,13 +239,13 @@ fn look_copilot(home: &Path, asked: &Asked) -> Result<Plan, String> {
     };
     let used = copilot::plugins_from(home, MARKET);
     if used.is_empty() {
-        return Ok(Plan::Change(Change {
+        return Ok(Plan::Change(Box::new(Change {
             old,
             gone: Vec::new(),
-            installed: false,
+            installed: Vec::new(),
             declared: Vec::new(),
             files: Vec::new(),
-        }));
+        })));
     }
     let others: Vec<String> = used
         .iter()
@@ -233,23 +266,67 @@ fn look_copilot(home: &Path, asked: &Asked) -> Result<Plan, String> {
     ))
 }
 
-/// Whether Copilot has another source than the asked one after dfw added that.
-pub fn copilot_kept(h: &Host, source: &str) -> Result<(), DfwError> {
-    let asked = Asked {
-        source: Some(source),
-        scope: scope::USER,
-        here: Path::new(""),
-        plugins: &[],
-    };
-    match copilot::source_in(&copilot::home(), MARKET) {
-        Some(now) if !asked.is_from(&now) => Err(DfwError::new(format!(
+/// What Copilot's settings say after dfw added a source; `refusal` is what the host said to that.
+/// Copilot drops the old registration before it looks at the new one.
+pub fn after_copilot(
+    h: &Host,
+    run: &Runner,
+    asked: &Asked,
+    plan: &Plan,
+    refusal: Option<String>,
+) -> Result<(), DfwError> {
+    let now = || copilot::source_in(&copilot::home(), MARKET);
+    match (now(), plan) {
+        (Some(now), _) if asked.is_from(&now) => Ok(()),
+        (Some(now), _) => Err(DfwError::new(format!(
             "{} still has {MARKET} from {}, not from {}.",
             h.name,
             described(&now),
-            shown(source)
+            shown(asked.place())
         ))),
-        _ => Ok(()),
+        (None, Plan::Change(change)) => {
+            let why = refusal.unwrap_or_else(|| "its settings do not name it".to_string());
+            let old = change.old.written();
+            let args = ["plugin", "marketplace", "add", &old];
+            if !is_gone(&change.old) {
+                // Whether it is back, the settings say.
+                let _ = run.run(id::COPILOT, &args, true);
+            }
+            let end = if now().as_ref() == Some(&change.old) {
+                format!("It comes from {} again.", described(&change.old))
+            } else if is_gone(&change.old) {
+                format!(
+                    "It came from {}, so there is nothing to go back to.",
+                    described(&change.old)
+                )
+            } else {
+                format!(
+                    "The old source is not back either. By hand:\n  copilot {}",
+                    shown(&args.join(" "))
+                )
+            };
+            Err(DfwError::new(format!(
+                "{} did not take {MARKET} from {}: {why}\n{end}",
+                h.name,
+                shown(asked.place())
+            )))
+        }
+        (None, _) => {
+            // Without settings there is nothing that could say it.
+            if copilot::user_settings().is_some() {
+                out(&warn(&cannot_tell(h.name, asked)));
+            }
+            Ok(())
+        }
     }
+}
+
+/// For a host that does not say where the marketplace is from.
+pub fn cannot_tell(host: &str, asked: &Asked) -> String {
+    format!(
+        "{host}: dfw cannot tell whether {MARKET} comes from {} now, this version does not say where it is from.",
+        shown(asked.place())
+    )
 }
 
 /// Where dfw comes from, when that is not the release repository.
@@ -280,7 +357,7 @@ impl Change {
                 folder(file)
             )
         }));
-        if self.installed {
+        if !self.installed.is_empty() {
             lines.push(format!(
                 "Claude Code: dfw and its skills are uninstalled from {} and installed again; options saved for them are lost.",
                 described(&self.old)
@@ -293,70 +370,121 @@ impl Change {
         self.warnings().iter().for_each(|l| out(&warn(l)));
     }
 
-    /// The calls that put the old source back, with dfw from it.
-    fn way_back(&self, asked: &Asked) -> Vec<Vec<String>> {
-        let call = |args: &[&str]| args.iter().map(|a| a.to_string()).collect();
+    /// The calls that put the old source back, each with its scope, and those that install what came
+    /// from it, each with its plugin.
+    fn way_back(&self, asked: &Asked) -> (Vec<Call>, Vec<Call>) {
+        let call = |what: &str, args: &[&str]| Call {
+            what: what.to_string(),
+            args: args.iter().map(|a| a.to_string()).collect(),
+        };
         let scopes = if self.declared.is_empty() {
             vec![asked.scope]
         } else {
             self.declared.clone()
         };
-        let mut calls: Vec<Vec<String>> = scopes
+        let old = self.old.written();
+        let source = scopes
             .iter()
-            .map(|s| {
-                call(&[
-                    "plugin",
-                    "marketplace",
-                    "add",
-                    &self.old.place,
-                    "--scope",
-                    s,
-                ])
+            .map(|s| call(s, &["plugin", "marketplace", "add", &old, "--scope", s]))
+            .collect();
+        let plugins = self
+            .installed
+            .iter()
+            .map(|p| {
+                let id = format!("{p}@{MARKET}");
+                call(p, &["plugin", "install", &id, "--scope", asked.scope])
             })
             .collect();
-        if self.installed {
-            calls.extend(asked.plugins.iter().map(|p| {
-                let id = format!("{p}@{MARKET}");
-                call(&["plugin", "install", &id, "--scope", asked.scope])
-            }));
-        }
-        calls
+        (source, plugins)
     }
 
-    /// After a change that failed with `why`: the old source again, and dfw from it.
+    /// What of `installed` Claude Code does not have now. A list that cannot be read proves nothing,
+    /// so everything counts as missing.
+    fn missing(&self, claude: &Path, asked: &Asked) -> Vec<&String> {
+        let reach = Reach::Scope(asked.scope, asked.here);
+        let has = plugins_from(claude, MARKET).unwrap_or_default();
+        let is_there = |p: &str| has.iter().any(|u| u.name == p && u.counts(reach));
+        self.installed.iter().filter(|p| !is_there(p)).collect()
+    }
+
+    /// After a change that failed with `why`: the old source again, and from it what was installed.
+    /// The host's files say afterwards what is back.
     pub fn take_back(&self, run: &Runner, asked: &Asked, why: &DfwError) -> DfwError {
+        let claude = claude_dir();
         if is_gone(&self.old) {
-            return DfwError::new(format!(
-                "{why}\n{MARKET} came from {}, so there is nothing to go back to. Run this command again when that is solved.",
-                described(&self.old)
-            ));
+            return self.nothing_to_go_back_to(&claude, asked, why);
         }
         // What the new source left behind; a refusal says that there is nothing.
         let _ = run.run(id::CLAUDE, &super::stays::removal(scope::USER), true);
-        let calls = self.way_back(asked);
-        for call in &calls {
-            let args: Vec<&str> = call.iter().map(String::as_str).collect();
-            if run.run(id::CLAUDE, &args, false).is_err() {
-                let commands: Vec<String> = calls
-                    .iter()
-                    .map(|c| format!("  claude {}", shown(&c.join(" "))))
-                    .collect();
-                return DfwError::new(format!(
-                    "{why}\nThe old source could not be put back either. By hand:\n{}",
-                    commands.join("\n")
-                ));
-            }
+        let (source, plugins) = self.way_back(asked);
+        for call in source.iter().chain(&plugins) {
+            let args: Vec<&str> = call.args.iter().map(String::as_str).collect();
+            let _ = run.run(id::CLAUDE, &args, true);
         }
-        let dfw = if self.installed {
-            ", and dfw is installed from it"
+        DfwError::new(format!("{why}\n{}", self.after(&claude, asked)))
+    }
+
+    fn nothing_to_go_back_to(&self, claude: &Path, asked: &Asked, why: &DfwError) -> DfwError {
+        let missing: Vec<&str> = self
+            .missing(claude, asked)
+            .iter()
+            .map(|p| p.as_str())
+            .collect();
+        let lost = if missing.is_empty() {
+            String::new()
         } else {
-            ""
+            format!(
+                " Not installed in Claude Code any more: {}. For the release: dfw install --host claude{} --source {RELEASE_REPO}",
+                missing.join(", "),
+                super::stays::options(asked.scope, MARKET)
+            )
         };
         DfwError::new(format!(
-            "{why}\n{MARKET} comes from {} again{dfw}.",
+            "{why}\n{MARKET} came from {}, so there is nothing to go back to.{lost}",
             described(&self.old)
         ))
     }
+
+    /// What is back and what is not, from the host's files.
+    fn after(&self, claude: &Path, asked: &Asked) -> String {
+        let now = marketplace_source(claude, MARKET);
+        let is_back = now.as_ref() == Some(&self.old);
+        let declared = declared_in(claude, asked.here);
+        let is_declared =
+            |scope: &str| self.declared.is_empty() || declared.iter().any(|(s, _)| *s == scope);
+        let missing = self.missing(claude, asked);
+        let (source, plugins) = self.way_back(asked);
+        let commands: Vec<String> = source
+            .iter()
+            .filter(|c| !is_back || !is_declared(&c.what))
+            .chain(plugins.iter().filter(|c| missing.contains(&&c.what)))
+            .map(|c| format!("  claude {}", shown(&c.args.join(" "))))
+            .collect();
+        let from = if is_back {
+            format!("{MARKET} comes from {} again", described(&self.old))
+        } else {
+            let now = now.map_or("nowhere".to_string(), |now| described(&now));
+            format!(
+                "{MARKET} comes from {now} now, not from {} as before",
+                described(&self.old)
+            )
+        };
+        if !commands.is_empty() {
+            return format!("{from}. What is missing, by hand:\n{}", commands.join("\n"));
+        }
+        let dfw = if self.installed.is_empty() {
+            ""
+        } else {
+            ", and what was installed from it is installed again"
+        };
+        format!("{from}{dfw}.")
+    }
+}
+
+/// A call of the way back, and the scope or plugin it is for.
+struct Call {
+    what: String,
+    args: Vec<String>,
 }
 
 #[cfg(test)]
@@ -455,7 +583,7 @@ mod tests {
 
     fn change(plan: Result<Plan, String>) -> Change {
         match plan {
-            Ok(Plan::Change(change)) => change,
+            Ok(Plan::Change(change)) => *change,
             Ok(_) => panic!("another plan"),
             Err(why) => panic!("{why}"),
         }
@@ -474,6 +602,42 @@ mod tests {
         s.known(RELEASE_REPO);
         assert!(matches!(s.claude(None), Ok(Plan::Same)));
         let address = format!("https://github.com/{RELEASE_REPO}.git");
+        assert!(matches!(s.claude(Some(&address)), Ok(Plan::Same)));
+    }
+
+    #[test]
+    fn a_pinned_source_is_another_one_and_comes_back_pinned() {
+        let s = Setup::new("source-pinned");
+        let file = s.tmp.join("plugins").join("known_marketplaces.json");
+        let known = |pin: &str, value: &str| {
+            let mut source = json!({ "source": "github", "repo": RELEASE_REPO, "path": "x" });
+            source[pin] = json!(value);
+            write(&file, &json!({ (MARKET): { "source": source } }));
+        };
+        s.has(&[(PLUGIN, scope::USER, None)]);
+        let at = |pin: &str| format!("{RELEASE_REPO}#{pin}");
+        let address = format!("https://github.com/{RELEASE_REPO}.git#v1");
+        let branch = "ref";
+        for (key, pin) in [(branch, "v1"), ("sha", "c0ffee")] {
+            known(key, pin);
+            for same in [None, Some(at(pin)), Some(at(pin).replace('#', "@"))] {
+                assert!(matches!(s.claude(same.as_deref()), Ok(Plan::Same)));
+            }
+            for other in [RELEASE_REPO.to_string(), at("v2")] {
+                let asked = s.asked(Some(&other), scope::USER);
+                let change = change(s.claude(Some(&other)));
+                assert_eq!(change.way_back(&asked).0[0].args[3], at(pin));
+                // The same repository without the pin is not the old source.
+                s.known(RELEASE_REPO);
+                let said = change.after(&s.tmp, &asked);
+                assert!(
+                    said.contains(&format!("not from {} as before", at(pin))),
+                    "{said}"
+                );
+                known(key, pin);
+            }
+        }
+        known(branch, "v1");
         assert!(matches!(s.claude(Some(&address)), Ok(Plan::Same)));
     }
 
@@ -501,7 +665,7 @@ mod tests {
         let why = refusal(s.claude(None));
         assert!(why.contains("does not exist any more"), "{why}");
         s.has(&[user]);
-        assert!(change(s.claude(None)).installed);
+        assert_eq!(change(s.claude(None)).installed, [PLUGIN]);
     }
 
     #[test]
@@ -526,15 +690,30 @@ mod tests {
             assert!(said.contains(part), "{part}: {said}");
         }
         assert!(!said.contains('\u{1b}'));
-        let back = change.way_back(&s.asked(Some(&new), scope::USER));
+        let asked = s.asked(Some(&new), scope::USER);
+        let (source, plugins) = change.way_back(&asked);
         let add = |scope: &str| {
             let old = s.at(OLD);
             ["plugin", "marketplace", "add", &old, "--scope", scope].map(String::from)
         };
-        assert_eq!(back[0], add(scope::PROJECT));
-        assert_eq!(back[1], add(scope::USER));
-        assert_eq!(back.len(), 2 + s.plugins.len());
-        assert_eq!(back[2][2], format!("{PLUGIN}@{MARKET}"));
+        assert_eq!(source[0].args, add(scope::PROJECT));
+        assert_eq!(source[1].args, add(scope::USER));
+        // Only what was installed, not every skill of dfw.
+        assert_eq!(plugins.len(), 1);
+        assert_eq!(plugins[0].args[2], format!("{PLUGIN}@{MARKET}"));
+        // The host's files say what is back, not its answers.
+        let after = || change.after(&s.tmp, &asked);
+        assert!(after().contains("is installed again."), "{}", after());
+        s.has(&[(PLUGIN, scope::LOCAL, Some(OLD))]);
+        fs::remove_file(&shared).unwrap();
+        let said = after();
+        assert!(said.contains("old again. What is missing"), "{said}");
+        assert_eq!(said.matches("\n  claude plugin").count(), 2, "{said}");
+        assert!(said.contains("--scope project\n"), "{said}");
+        s.known(&new);
+        let said = after();
+        assert!(said.contains("new now, not from"), "{said}");
+        assert_eq!(said.matches("marketplace add").count(), 2, "{said}");
     }
 
     #[test]
@@ -544,12 +723,17 @@ mod tests {
         s.known(&s.at(OLD));
         let missing = s.at("missing");
         s.has(&[]);
-        assert!(
-            !change(s.claude(Some(&missing))).installed,
-            "nothing to lose"
-        );
+        let nothing = change(s.claude(Some(&missing))).installed;
+        assert!(nothing.is_empty(), "nothing to lose");
         s.has(&[(PLUGIN, scope::USER, None)]);
         lacks(refusal(s.claude(Some(&missing))));
+        s.has(&[(PLUGIN, scope::USER, None), ("hallmark", scope::USER, None)]);
+        let why = refusal(s.claude(Some(&s.at(NEW))));
+        assert!(
+            why.contains("lacks what you have installed: hallmark."),
+            "{why}"
+        );
+        s.has(&[(PLUGIN, scope::USER, None)]);
         fs::remove_dir_all(s.tmp.join(NEW).join("plugins")).unwrap();
         lacks(refusal(s.claude(Some(&s.at(NEW)))));
     }
