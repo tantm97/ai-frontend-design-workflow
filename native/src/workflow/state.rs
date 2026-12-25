@@ -13,7 +13,7 @@ use crate::core::error::DfwError;
 use crate::core::js;
 use crate::core::paths::{project_paths, rel};
 use crate::core::util::{
-    append_jsonl_inside, now_iso, read_json, write_json_inside, ArgValue, Args,
+    append_jsonl_inside, now_iso, read_json, require_regular, write_json_inside, ArgValue, Args,
 };
 
 use super::decisions::{
@@ -227,6 +227,7 @@ pub fn load_gate_state(root: &Path) -> Result<Option<GateState>, DfwError> {
 /// The state file as it is. One with the conflict markers of a merge is named as such.
 fn read_state(root: &Path) -> Result<Value, DfwError> {
     let path = project_paths(root).state;
+    require_regular(&path)?;
     read_json(&path, Some(Value::Null)).map_err(|err| {
         let merged = fs::read_to_string(&path).is_ok_and(|text| {
             text.lines().any(|line| line.starts_with("<<<<<<< "))

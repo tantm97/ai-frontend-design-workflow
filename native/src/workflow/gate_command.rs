@@ -504,17 +504,20 @@ fn with_root(words: &[String], start: &Path) -> Vec<String> {
     out
 }
 
+/// `word` as a POSIX shell reads it back: one argument, and nothing in it runs.
+pub fn quoted(word: &str) -> String {
+    let plain = |c: char| c.is_ascii_alphanumeric() || "_-./:=,@%+".contains(c);
+    if !word.is_empty() && word.chars().all(plain) {
+        word.to_string()
+    } else {
+        format!("'{}'", word.replace('\'', r"'\''"))
+    }
+}
+
 /// The command line as a POSIX shell reads it back: pasting it runs the same arguments.
 fn shown(words: &[String]) -> String {
-    let plain = |c: char| c.is_ascii_alphanumeric() || "_-./:=,@%+".contains(c);
     std::iter::once("dfw".to_string())
-        .chain(words.iter().map(|word| {
-            if !word.is_empty() && word.chars().all(plain) {
-                word.clone()
-            } else {
-                format!("'{}'", word.replace('\'', r"'\''"))
-            }
-        }))
+        .chain(words.iter().map(|word| quoted(word)))
         .collect::<Vec<_>>()
         .join(" ")
 }

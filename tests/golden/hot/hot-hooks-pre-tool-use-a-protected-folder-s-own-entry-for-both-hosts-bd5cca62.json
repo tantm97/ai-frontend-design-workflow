@@ -219,7 +219,7 @@
     },
     {
       "code": 0,
-      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\".\\\" (chmod). \\\".\\\" holds this project, with its design and dfw's gate files; a shell command may not remove, move or replace it as a whole. Do not write dfw's files through the shell.\"}}",
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\".\\\" (chmod). \\\".\\\" holds this project, with its design and dfw's gate files; a shell command may not remove, move or replace it as a whole. If the user wants that, they do it themselves in a terminal. Do not write dfw's files through the shell.\"}}",
       "stderr": "",
       "files": {}
     }
