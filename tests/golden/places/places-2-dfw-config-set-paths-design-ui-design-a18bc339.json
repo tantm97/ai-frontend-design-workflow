@@ -1,0 +1,13 @@
+{
+  "test": "places > 2: dfw config set paths.design ui/design",
+  "results": [
+    {
+      "code": 0,
+      "stdout": "Set paths.design in <root>/.dfw/config.json\nEvery machine that works on this project needs dfw 0.9.0 or later: an older dfw stops in its commands, and its hook does not protect the design at this place.\n",
+      "stderr": "",
+      "files": {
+        ".dfw/config.json": "{\n  \"paths\": {\n    \"docs\": \"docs\",\n    \"design\": \"ui/design\"\n  }\n}\n"
+      }
+    }
+  ]
+}

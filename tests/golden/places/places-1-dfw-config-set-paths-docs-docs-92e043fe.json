@@ -1,0 +1,14 @@
+{
+  "test": "places > 1: dfw config set paths.docs docs",
+  "results": [
+    {
+      "code": 0,
+      "stdout": "Set paths.docs in <root>/.dfw/config.json\nEvery machine that works on this project needs dfw 0.9.0 or later: an older dfw stops in its commands, and its hook does not protect the design at this place.\n",
+      "stderr": "",
+      "files": {
+        ".dfw/config.json": "{\n  \"paths\": {\n    \"docs\": \"docs\"\n  }\n}\n",
+        ".dfw/state.json": "{\n  \"schema\": 3,\n  \"product\": \"Fixture\",\n  \"mode\": \"design\",\n  \"phase\": \"discovery\",\n  \"active\": true,\n  \"createdAt\": \"2026-01-02T03:04:05.678Z\",\n  \"updatedAt\": \"2026-01-02T03:04:05.678Z\",\n  \"design\": {\n    \"version\": 1,\n    \"status\": \"draft\",\n    \"locked\": false,\n    \"approved\": []\n  },\n  \"gates\": {\n    \"G1\": null,\n    \"DS\": null,\n    \"G2\": null,\n    \"G4\": null\n  },\n  \"waived\": {},\n  \"history\": [\n    {\n      \"at\": \"2026-01-02T03:04:05.678Z\",\n      \"event\": \"init\",\n      \"mode\": \"design\"\n    }\n  ]\n}\n"
+      }
+    }
+  ]
+}
