@@ -13,6 +13,7 @@ use serde_json::Value;
 use super::binary::{binary_path, RELEASE_REPO};
 use crate::core::host::{Host, HOSTS};
 use crate::core::js;
+use crate::core::marketplace::{installed, ENABLED_PLUGINS, PLUGIN};
 use crate::core::paths::{
     canonicalize, claude_dir, file as names, global_dir, same_place, MANIFEST_VERSION,
 };
@@ -20,20 +21,10 @@ use crate::core::process::{find_executable, is_program, plan_for, run_timed, PAT
 use crate::core::util::plugin_manifest;
 use crate::core::word::command;
 
-/// The plugin, its command and the folder of its launcher.
-const PLUGIN: &str = "dfw";
 /// The second line of the script `install.sh` writes where it cannot make a link (Windows).
 const SCRIPT_MARK: &str = "# dfw: written by install.sh, replaced by the next install";
 /// How long a `dfw` that files say nothing about has to give its version.
 const PATIENCE: Duration = Duration::from_secs(5);
-/// The keys read from Claude Code's settings and from its `installed_plugins.json`.
-mod key {
-    pub const ENABLED_PLUGINS: &str = "enabledPlugins";
-    pub const PLUGINS: &str = "plugins";
-    /// The folder of an install for one project.
-    pub const PROJECT_PATH: &str = "projectPath";
-    pub const INSTALL_PATH: &str = "installPath";
-}
 
 /// The script is a few lines; anything longer is not it.
 const SCRIPT_LIMIT: u64 = 4096;
@@ -222,11 +213,11 @@ fn claude_plugins(claude: &Path, project: &Path) -> Vec<PathBuf> {
     let off = |id: &str| {
         let named = settings
             .iter()
-            .find_map(|s| s.get(key::ENABLED_PLUGINS)?.get(id));
+            .find_map(|s| s.get(ENABLED_PLUGINS)?.get(id));
         named == Some(&Value::Bool(false))
     };
     let list = json(claude.join("plugins").join("installed_plugins.json"));
-    let installs = list.get(key::PLUGINS).and_then(Value::as_object);
+    let installs = list.get(installed::PLUGINS).and_then(Value::as_object);
     installs
         .into_iter()
         .flatten()
@@ -234,13 +225,13 @@ fn claude_plugins(claude: &Path, project: &Path) -> Vec<PathBuf> {
         .filter_map(|(_, entries)| entries.as_array())
         .flatten()
         .filter(|entry| {
-            let place = entry.get(key::PROJECT_PATH).filter(|p| js::truthy(p));
+            let place = entry.get(installed::PROJECT_PATH).filter(|p| js::truthy(p));
             place.is_none_or(|p| {
                 p.as_str()
                     .is_some_and(|p| same_place(Path::new(p), project))
             })
         })
-        .filter_map(|entry| Some(PathBuf::from(entry.get(key::INSTALL_PATH)?.as_str()?)))
+        .filter_map(|entry| Some(PathBuf::from(entry.get(installed::INSTALL_PATH)?.as_str()?)))
         .filter(|dir| dir.join("dfw.json").is_file())
         .collect()
 }

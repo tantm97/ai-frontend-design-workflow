@@ -31,7 +31,7 @@ const MANAGED_HOOKS_ONLY: &str = "allowManagedHooksOnly";
 
 /// The keys of Claude Code's `installed_plugins.json`:
 /// `{ plugins: { "<plugin>@<marketplace>": [{ scope, projectPath, installPath }] } }`.
-mod installed {
+pub mod installed {
     pub const PLUGINS: &str = "plugins";
     pub const SCOPE: &str = "scope";
     /// The folder of a `project` or `local` install.
