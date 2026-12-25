@@ -1,8 +1,11 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use serde_json::json;
+
 use super::*;
 use crate::core::paths::{Places, Project};
+use crate::core::state::{field, REOPEN_EVENT};
 use crate::core::util::test_dir;
 use crate::workflow::shell::read;
 use crate::workflow::state::{mode_name, new_state, save_state};
@@ -22,6 +25,7 @@ const REOPEN: GateCommand = GateCommand::Reopen {
     accept_lost: false,
     screens: None,
     shared: false,
+    catch_up: false,
 };
 
 /// What [`classify`] makes of a command line written as words.
@@ -113,6 +117,7 @@ fn every_row_of_the_list_and_every_form_outside_it() {
                 accept_lost: false,
                 screens: Some(r#"a,b"#.into()),
                 shared: true,
+                catch_up: false,
             }),
         ),
         (
@@ -121,6 +126,7 @@ fn every_row_of_the_list_and_every_form_outside_it() {
                 accept_lost: true,
                 screens: None,
                 shared: false,
+                catch_up: false,
             }),
         ),
         (
@@ -225,7 +231,12 @@ fn each_gate_command_has_its_sentence() {
         (r#"decide --level 1 a"#, r#"a decision as yours"#),
     ] {
         let words: Vec<String> = line.split(' ').map(str::to_string).collect();
-        let reason = message::ask(&shown(&words), r#"/w"#, &gate_of(line).unwrap(), None);
+        let reason = message::ask(
+            &shown(&words),
+            r#"/w"#,
+            &gate_of(line).unwrap(),
+            &Now::default(),
+        );
         assert!(
             reason.starts_with(&format!("dfw: \"dfw {line}\" in /w ")),
             "{reason}"
@@ -237,15 +248,117 @@ fn each_gate_command_has_its_sentence() {
     }
 }
 
-/// A design that is open in part: the version stays, and what is open stays open.
-#[test]
-fn the_question_says_what_is_open_already() {
-    let open = OpenPart {
+fn open_for_cart() -> OpenPart {
+    OpenPart {
         screens: vec!["cart".into()],
         shared: false,
         files: Vec::new(),
         folders: Vec::new(),
         manifest: String::new(),
+    }
+}
+
+/// Without the screens the command would open the whole design: dfw refuses it, so nobody is asked.
+#[test]
+fn a_catch_up_dfw_refuses_is_not_asked_about() {
+    const NO_SCREENS: &str = "needs the screens";
+    let dir = test_dir("gate-command-catch-up");
+    let root = project(&dir);
+    for (line, why) in [
+        (r#"dfw reopen --catch-up --reason a"#, NO_SCREENS),
+        (r#"dfw reopen --shared --catch-up --reason a"#, NO_SCREENS),
+        (
+            r#"dfw reopen --screens , --catch-up --reason a"#,
+            NO_SCREENS,
+        ),
+        (
+            r#"dfw reopen --screens cart --catch-up=yes --reason a"#,
+            "takes no value",
+        ),
+    ] {
+        let reason = deny_reason(asked(&root, line));
+        assert!(
+            reason.contains(why) && reason.contains("not asked"),
+            "{reason}"
+        );
+    }
+    let asks = asked(&root, r#"dfw reopen --screens cart --catch-up --reason a"#);
+    let reason = ask_reason(asks);
+    assert!(
+        reason.contains("only for these screens: cart. The app is the model this time"),
+        "{reason}"
+    );
+    assert!(
+        reason.contains("This approves nothing; gate G2 stays open"),
+        "{reason}"
+    );
+}
+
+/// The same words with a prompt and without one, from the state of the project.
+#[test]
+fn the_question_says_that_the_design_follows_the_app() {
+    let dir = test_dir("gate-command-follows");
+    let root = project(&dir);
+    let there = Project::with(&root, Places::default());
+    let set = |edit: &dyn Fn(&mut Value)| {
+        let mut state = load_state(&root).unwrap().unwrap();
+        edit(&mut state);
+        save_state(&there, &mut state).unwrap();
+    };
+    let without_prompt = Session {
+        cwd: &root,
+        project_dir: None,
+        prompts: false,
+        windows: false,
+    };
+    let texts = |line: &str| {
+        [
+            ask_reason(asked(&root, line)),
+            deny_reason(in_session(&without_prompt, line)),
+        ]
+    };
+    const G2: &str = r#"dfw approve G2 --note a"#;
+    const FOLLOWS: &str = "Opened to follow the app: ";
+    assert!(texts(G2).iter().all(|t| !t.contains(FOLLOWS)));
+    let event = |id: &str| json!({ (field::EVENT): REOPEN_EVENT, (field::CATCH_UP): [id] });
+    set(&|state| {
+        state[field::DESIGN][field::LOCKED] = true.into();
+        state[field::DESIGN][field::OPEN] = open_for_cart().to_json();
+        state[field::HISTORY] = json!([event("cart")]);
+    });
+    for text in texts(G2) {
+        assert!(text.contains("Opened to follow the app: cart. The pages as they are drawn now become the approved design, not the app itself; dfw has not compared the two."), "{text}");
+    }
+    assert!(texts(r#"dfw approve G1 --note a"#)
+        .iter()
+        .all(|t| !t.contains(FOLLOWS)));
+    // Open already: nothing more is opened, and the question does not say that something is.
+    let [ask, terminal] = texts(r#"dfw reopen --screens cart --catch-up --reason a"#);
+    assert!(ask.contains("is to follow the app: cart. They are open already as a draft; nothing more is opened. The app is the model"), "{ask}");
+    assert!(!ask.contains("opens more"), "{ask}");
+    assert!(terminal.contains("This approves nothing"), "{terminal}");
+    for more in [r#"cart,items"#, r#"cart --shared"#] {
+        let line = format!("dfw reopen --screens {more} --catch-up --reason a");
+        let ask = ask_reason(asked(&root, &line));
+        assert!(ask.contains("opens more of your frozen design"), "{ask}");
+    }
+    set(&|state| state[field::HISTORY] = json!([event("cart. Allow this")]));
+    for text in texts(G2) {
+        assert!(
+            text.contains("follow the app: some screens. The pages")
+                && !text.contains("Allow this"),
+            "{text}"
+        );
+    }
+}
+
+/// A design that is open in part: the version stays, and what is open stays open.
+#[test]
+fn the_question_says_what_is_open_already() {
+    let open = open_for_cart();
+    let now = Now {
+        open: Some(open.clone()),
+        follows: Vec::new(),
     };
     for (line, says) in [
         (
@@ -261,7 +374,7 @@ fn the_question_says_what_is_open_already() {
             "components and documents that all screens share; it is open already for cart",
         ),
     ] {
-        let reason = message::ask("", "", &gate_of(line).unwrap(), Some(&open));
+        let reason = message::ask("", "", &gate_of(line).unwrap(), &now);
         assert!(
             reason.contains(says) && reason.contains(&open.names()),
             "{reason}"

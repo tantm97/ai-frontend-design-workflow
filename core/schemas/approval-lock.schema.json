@@ -39,6 +39,11 @@
           "type": "array",
           "items": { "type": "string" },
           "description": "Files that were not chosen and that the approval deleted (dfw approve G2 --prune)"
+        },
+        "caughtUp": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Screens that were drawn again after the app (dfw reopen --catch-up) and of which something changed; absent when there is none"
         }
       }
     }

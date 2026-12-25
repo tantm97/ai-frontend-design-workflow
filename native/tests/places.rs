@@ -651,6 +651,15 @@ impl Twins {
     }
 }
 
+/// Files of the design a tool tries to write: a page, a page of another screen, dfw's records.
+const WRITTEN: [&str; 6] = [
+    PAGE,
+    "screens/cart/a.html",
+    file::APPROVAL_LOCK,
+    "approved/v1/x",
+    "handoff/v1.md",
+    file::TRACKING,
+];
 /// The master of a component.
 const BUTTON: &str = "<dfw-component name=\"button\" variants=\"primary\">\n<style>.btn{color:var(--color-text-primary)}</style>\n<template><button class=\"btn\"><dfw-slot></dfw-slot></button></template>\n</dfw-component>\n";
 const OF_THE_APP: &str = "export const app = true;";
@@ -742,15 +751,7 @@ fn every_command_does_the_same_at_other_places() {
             json!({ (input::COMMAND): format!("echo x > @/{below}") }),
         );
     };
-    let files = [
-        PAGE,
-        "screens/cart/a.html",
-        file::APPROVAL_LOCK,
-        "approved/v1/x",
-        "handoff/v1.md",
-        file::TRACKING,
-    ];
-    files.into_iter().for_each(writes);
+    WRITTEN.into_iter().for_each(writes);
     for shell in ["mv @ old", "rm -rf @", "rm -rf @/screens"] {
         hook(
             hook_name::PRE_TOOL_USE,
@@ -758,8 +759,11 @@ fn every_command_does_the_same_at_other_places() {
             json!({ (input::COMMAND): shell }),
         );
     }
-    run(&["reopen --screens home --reason x"]);
-    files.into_iter().for_each(writes);
+    run(&[
+        "reopen --screens home --catch-up --reason x",
+        command::STATUS,
+    ]);
+    WRITTEN.into_iter().for_each(writes);
     hook("session-start", "", json!({}));
     twins.write(PAGE, "<main data-dfw-id=\"m\">two</main>");
     run(&[approve]);

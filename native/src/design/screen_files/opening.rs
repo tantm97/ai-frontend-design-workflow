@@ -89,6 +89,23 @@ impl Design {
         })
     }
 
+    /// For each of the screens `ids` the design has, all it shows: its files, its folders and what
+    /// its pages load, shared or not. Not the manifest: it has every screen.
+    pub fn looks(&self, ids: &[String]) -> Result<Vec<OpenPart>, DfwError> {
+        let mut looks = Vec::new();
+        for (id, screen) in self.screens() {
+            if ids.iter().any(|asked| asked == id) {
+                let own = self.opening(&[id.to_string()], false)?.part;
+                let shown = self.files_with(screen, true)?.files;
+                looks.push(OpenPart {
+                    files: shown.iter().map(|path| Recorded::design(path)).collect(),
+                    ..own
+                });
+            }
+        }
+        Ok(looks)
+    }
+
     /// The hash of the manifest without the entries of the screens `ids`.
     pub fn manifest_without(&self, ids: &[String]) -> String {
         let mut rest = self.manifest.clone();

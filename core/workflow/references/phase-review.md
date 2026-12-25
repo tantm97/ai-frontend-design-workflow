@@ -36,6 +36,18 @@ Only with the user's approval: `dfw reopen --reason "<why>"` (it refuses while t
 
 When the change is about known screens, open only those: `dfw reopen --screens <id>[,<id>] --reason "<why>"`. The phase stays, everything else stays locked, and G2 refuses when anything else changed. `--shared` also opens tokens, styles, components, PRODUCT.md and DESIGN.md; the command then lists the other screens that use the same components, so tell the user which ones the change can touch. When more turns out to be needed, ask, then run it again with the other screens, with `--shared`, or without both for the whole design: the version stays the same. A new screen needs the whole design open, and so do the files in `design/assets/` that are not a picture of the opened screens alone; put a new picture for an opened screen into its own folder.
 
+### The app was changed first
+A small fix is in the app and the approved design does not show it. The design catches up; dfw draws nothing and compares nothing here, so what the user sees is the check.
+1. Ask in chat before you open anything: which screens, and what the app does differently. After a yes: `dfw reopen --screens <id>[,<id>] --catch-up --reason "<what changed>"` (through dfw's MCP tool the user runs it). After a no: put the code back, or leave the design and record the deviation (`dfw decide`).
+2. Take pictures of the app: `dfw shoot --url <page>` (one per breakpoint, in `.dfw/shots/url/`). For a page behind a login, or an app without an address, ask the user for them.
+3. Compare the app with the last approved version and list every difference: wanted, or a mistake of the code. Draw only what is wanted, with the tokens and masters there are. A mistake is mended in the code, never drawn. A value the design system lacks is a question to the user (then `--shared`), not a number in the page. States and themes you did not see stay as they were approved; name them.
+4. `dfw check`, `dfw shoot --screen <id>`, then `dfw diff <picture of the app> <picture of the page>` per breakpoint. The share says where to look; it is no proof.
+5. Show the user, for each screen: the app beside the redrawn page at every breakpoint, the Studio link, the list of step 3, what still differs, and what nobody saw. Then ask in one line, for example "Approve v2: cart as drawn now, with the larger button; the label the app lost stays in the design and is mended in the code?"
+6. After the yes: `dfw approve G2 --note "<that line>"`, as for any draft: every check runs, and the user confirms the command. It approves the drawn pages, not the app. Then the commit, and a new `dfw handoff` when one is in use.
+7. `dfw verify --screens <id> --url <address the app starts at>` compares the app with the version approved now; mark the screen by `references/phase-verify.md` step 5.
+
+In a later session, `design.catchUp` in `dfw status --json` lists the screens that follow the app.
+
 ## Audit (review-only mode)
 `dfw init` creates `.dfw/`, `PRODUCT.md`, `DESIGN.md` and `design/`. After that dfw writes only under `.dfw/` (the hook refuses file writes elsewhere), and the only other files are the records Impeccable `critique`/`audit` save under `.impeccable/`.
 1. Determine the target: design files, a local URL, or screenshots provided by the user.

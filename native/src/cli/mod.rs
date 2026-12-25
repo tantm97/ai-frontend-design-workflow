@@ -40,6 +40,7 @@ pub(crate) mod flag_key {
     pub const APP: &str = "app";
     pub const SCREENS: &str = "screens";
     pub const SHARED: &str = "shared";
+    pub const CATCH_UP: &str = "catch-up";
     /// The document of requirements a project starts from (`dfw init`).
     pub const FROM: &str = "from";
     pub const STRICT: &str = "strict";
@@ -255,11 +256,21 @@ fn strict_form(args: &Args) -> Option<(&'static [&'static str], usize)> {
         (command::STATUS, _) if of_screens(args) => (&["screens", "app", "json", "root"], 0),
         (command::VERIFY, _) => (&browser::FLAGS_OF_VERIFY, 0),
         (command::REOPEN, _)
-            if [flag_key::SCREENS, flag_key::SHARED]
+            if [flag_key::SCREENS, flag_key::SHARED, flag_key::CATCH_UP]
                 .iter()
                 .any(|flag| args.get(flag).is_some()) =>
         {
-            (&["screens", "shared", "reason", "accept-lost", "root"], 0)
+            (
+                &[
+                    "screens",
+                    "shared",
+                    "catch-up",
+                    "reason",
+                    "accept-lost",
+                    "root",
+                ],
+                0,
+            )
         }
         (command::HANDOFF, _) if of_screens(args) => (&["screens", "app", "json", "root"], 0),
         _ => return None,
@@ -467,6 +478,8 @@ mod tests {
             .starts_with("Unknown option --tickets for \"dfw screen\"."));
         assert!(refused(&[SCREEN, sub::MARK, "a", "b"]).starts_with("Unexpected word \"b\""));
         assert!(refused(&[command::STATUS, flag::SCREENS, "--jsn"]).starts_with("Unknown option"));
+        assert!(refused(&[command::REOPEN, "--catch-up", "--screen", "a"])
+            .starts_with("Unknown option --screen"));
         for good in [
             &[
                 INSTALL,

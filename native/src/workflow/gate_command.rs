@@ -8,9 +8,12 @@
 
 use std::path::{Path, PathBuf};
 
+use serde_json::Value;
+
 use crate::core::js;
 use crate::core::paths::{env_nonempty, find_project_root, project_env, real_path, resolve};
-use crate::core::util::{parse_args, require_flag_values, wants_help, Args};
+use crate::core::state::catching_up;
+use crate::core::util::{listed, parse_args, require_flag_values, wants_help, Args};
 use crate::core::word::command;
 use crate::workflow::names::{removed, word_kind};
 use crate::workflow::state::{gate_title, load_state, mode_info, normalize_mode, OpenPart, PHASES};
@@ -27,6 +30,7 @@ mod key {
     pub const PRUNE: &str = "prune";
     pub const SCREENS: &str = "screens";
     pub const SHARED: &str = "shared";
+    pub const CATCH_UP: &str = "catch-up";
 }
 
 /// Whether a `dfw reopen` with these arguments gives the approved version up when git does not
@@ -72,6 +76,8 @@ pub enum GateCommand {
         screens: Option<String>,
         /// `--shared`: also what all screens share.
         shared: bool,
+        /// `--catch-up`: the design of these screens follows the app.
+        catch_up: bool,
     },
     /// `phase <phase> --force`.
     Phase(String),
@@ -223,6 +229,7 @@ fn classify(words: &[String], args: &Args) -> Option<GateCommand> {
                 .get(key::SCREENS)
                 .map(|_| args.text(key::SCREENS).unwrap_or_default().to_string()),
             shared: args.get(key::SHARED).is_some(),
+            catch_up: args.get(key::CATCH_UP).is_some(),
         },
         command::PHASE if args.truthy(key::FORCE) => GateCommand::Phase(named()),
         command::PAUSE => GateCommand::Pause,
@@ -241,6 +248,19 @@ fn possible(args: &[Arg], words: &[String], parsed: &Args) -> bool {
     cmd == HIDDEN
         || (hidden && GATE_WORDS.contains(&cmd) && runs(words, parsed).is_some())
         || classify(words, parsed).is_some()
+}
+
+/// Why `dfw reopen` refuses `--catch-up` as it was typed: without the screens it would open the
+/// whole design. Asked by the command and by the hook, so that nobody is asked in vain.
+pub fn catch_up_fault(args: &Args) -> Option<&'static str> {
+    args.get(key::CATCH_UP)?;
+    if args.text(key::CATCH_UP).is_some() {
+        return Some("--catch-up takes no value.");
+    }
+    let named = args
+        .text(key::SCREENS)
+        .is_some_and(|ids| !listed(ids).is_empty());
+    (!named).then_some("--catch-up needs the screens whose design follows the app. Usage: dfw reopen --screens <id>[,<id>...] --catch-up [--shared] --reason <text>.")
 }
 
 /// Why dfw would refuse the command whatever the user answers: it names no gate, phase or mode
@@ -266,7 +286,8 @@ fn incomplete(gate: &GateCommand, args: &Args) -> Option<String> {
             "a text for the decision",
             args.pos(1).is_some() || args.text(key::TEXT).is_some_and(|t| !t.is_empty()),
         ),
-        GateCommand::Reopen { .. } | GateCommand::Pause => return None,
+        GateCommand::Reopen { .. } => return catch_up_fault(args).map(str::to_string),
+        GateCommand::Pause => return None,
     };
     let command = args.pos(0).unwrap_or_default();
     (!known).then(|| format!("\"dfw {command}\" needs {what} dfw knows."))
@@ -399,13 +420,39 @@ fn answer_one(call: &DfwCall, target: Target, prompts: bool) -> Answer {
     if let Some(why) = incomplete(&gate, &parsed) {
         return Answer::Deny(message::incomplete(&why));
     }
+    let state = load_state(&project.root).ok().flatten();
+    let now = state.as_ref().map(Now::of).unwrap_or_default();
     if prompts {
-        let state = load_state(&project.root).ok().flatten();
-        let open = state.as_ref().and_then(OpenPart::of);
-        Answer::Ask(message::ask(&shown(&words), &folder, &gate, open.as_ref()))
+        Answer::Ask(message::ask(&shown(&words), &folder, &gate, &now))
     } else {
         let pasted = shown(&with_root(&words, &project.start));
-        Answer::Deny(message::in_a_terminal(&pasted, &folder, &gate))
+        Answer::Deny(message::in_a_terminal(&pasted, &folder, &gate, &now))
+    }
+}
+
+/// What the question says of the design as it is.
+#[derive(Debug, Default)]
+struct Now {
+    /// The part that is open already.
+    open: Option<OpenPart>,
+    /// The screens whose design follows the app.
+    follows: Vec<String>,
+}
+
+impl Now {
+    fn of(state: &Value) -> Now {
+        Now {
+            open: OpenPart::of(state),
+            follows: catching_up(state),
+        }
+    }
+
+    /// The screens as typed and the shared files are open already.
+    fn holds(&self, screens: &str, shared: bool) -> bool {
+        self.open.as_ref().is_some_and(|open| {
+            let is_open = |id: &String| open.screens.contains(id);
+            (open.shared || !shared) && listed(screens).iter().all(is_open)
+        })
     }
 }
 
@@ -555,12 +602,13 @@ fn shown(words: &[String]) -> String {
 
 /// What the hook says. Each refusal names the next step.
 mod message {
-    use super::{command, GateCommand};
+    use super::{command, GateCommand, Now};
     use crate::core::paths::rel;
+    use crate::core::state::screen_names;
     use crate::workflow::state::{gate, OpenPart};
 
-    /// The question, in the host's own prompt. `open`: the part of the design that is open already.
-    pub fn ask(shown: &str, folder: &str, gate: &GateCommand, open: Option<&OpenPart>) -> String {
+    /// The question, in the host's own prompt.
+    pub fn ask(shown: &str, folder: &str, gate: &GateCommand, now: &Now) -> String {
         let (does, only_if) = match gate {
             GateCommand::Approve { gate: name, .. } if name == gate::G2 => (
                 format!("records your approval of gate {name} and freezes the design"),
@@ -571,9 +619,18 @@ mod message {
                 "you approve this",
             ),
             GateCommand::Reopen {
+                screens: Some(screens),
+                shared,
+                catch_up: true,
+                ..
+            } if now.holds(screens, *shared) => (
+                format!("records that the design of these screens is to follow the app: {screens}. They are open already as a draft; nothing more is opened"),
+                "you asked for this",
+            ),
+            GateCommand::Reopen {
                 screens, shared, ..
             } => (
-                reopening(screens.as_deref(), *shared, open),
+                reopening(screens.as_deref(), *shared, now.open.as_ref()),
                 "you asked for this",
             ),
             GateCommand::Phase(name) => (
@@ -594,8 +651,9 @@ mod message {
             ),
         };
         format!(
-            "dfw: \"{shown}\" in {folder} {does}. {}Allow it only if {only_if}.",
-            loss(gate)
+            "dfw: \"{shown}\" in {folder} {does}. {}{}Allow it only if {only_if}.",
+            loss(gate),
+            model(gate, now)
         )
     }
 
@@ -649,10 +707,22 @@ mod message {
         }
     }
 
+    /// The sentence that says that the app is the model for the design, else nothing.
+    fn model(gate: &GateCommand, now: &Now) -> String {
+        match gate {
+            GateCommand::Reopen { catch_up: true, .. } => "The app is the model this time: the design of these screens is drawn again as the app shows them. This approves nothing; gate G2 stays open until you approve the new pages. ".into(),
+            GateCommand::Approve { gate: name, .. } if name == gate::G2 && !now.follows.is_empty() => format!(
+                "Opened to follow the app: {}. The pages as they are drawn now become the approved design, not the app itself; dfw has not compared the two. ",
+                screen_names(&now.follows)
+            ),
+            _ => String::new(),
+        }
+    }
+
     /// The host or the session shows no prompt.
-    pub fn in_a_terminal(shown: &str, folder: &str, gate: &GateCommand) -> String {
-        let loss = loss(gate);
-        format!("dfw: this command records the user's decision, and dfw cannot ask them here. {loss}Ask the user to run it themselves in a terminal, from {folder}: {shown}")
+    pub fn in_a_terminal(shown: &str, folder: &str, gate: &GateCommand, now: &Now) -> String {
+        let (loss, model) = (loss(gate), model(gate, now));
+        format!("dfw: this command records the user's decision, and dfw cannot ask them here. {loss}{model}Ask the user to run it themselves in a terminal, from {folder}: {shown}")
     }
 
     pub fn missing(gate: &GateCommand, flag: &str, folder: &str) -> String {

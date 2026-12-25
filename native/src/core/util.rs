@@ -830,6 +830,15 @@ impl Args {
     }
 }
 
+/// The words of a list written with commas.
+pub fn listed(text: &str) -> Vec<String> {
+    let words = text.split(',').map(str::trim);
+    words
+        .filter(|w| !w.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
 /// `parseArgs(argv)`: `--k v`, `--k=v`, `--k` alone (true; also when the next argument starts
 /// with `--`), everything else positional. A later flag replaces an earlier one of the same name.
 pub fn parse_args<S: AsRef<str>>(argv: &[S]) -> Args {

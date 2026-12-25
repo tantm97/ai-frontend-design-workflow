@@ -12,7 +12,8 @@ pub const KEPT: usize = 10;
 
 /// Drop the older events of `history` that nothing reads. Kept besides the last [`KEPT`]: every
 /// version the user gave up (`committed::given_up`), and the reopenings of the draft in work
-/// (the change log makes up its entry from them).
+/// (the change log makes up its entry from them, `state::catching_up` the screens that follow the
+/// app).
 pub fn shorten(state: &mut Value) {
     let draft = draft_start(state);
     let Some(Value::Array(history)) = state.get_mut(field::HISTORY) else {
@@ -57,6 +58,7 @@ fn opens(event: &Value) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::state::catching_up;
     use serde_json::json;
 
     const PHASE: &str = "phase";
@@ -140,5 +142,24 @@ mod tests {
         let mut s = state(false, events.into_iter().chain(phases(KEPT)).collect());
         shorten(&mut s);
         assert_eq!(names(&s).len(), KEPT + 2);
+    }
+
+    #[test]
+    fn the_screens_that_follow_the_app_outlive_a_long_draft() {
+        const FOLLOWING: [&str; 2] = ["items", "cart"];
+        let event = |name: &str, from: u8, screen: &str| {
+            let versions = [from, from + 1].map(|v| format!("v{v}"));
+            json!({ "event": name, "from": versions[0], "to": versions[1], "catchUp": [screen] })
+        };
+        let [first, second] = FOLLOWING;
+        let mut history = vec![event(REOPEN_EVENT, 0, "old"), event(REOPEN_EVENT, 1, first)];
+        history.extend(phases(KEPT + 2));
+        history.push(event(WIDEN_EVENT, 1, second));
+        history.extend(phases(KEPT + 2));
+        let mut draft = state(false, history);
+        assert_eq!(catching_up(&draft), FOLLOWING);
+        shorten(&mut draft);
+        assert_eq!(names(&draft).len(), KEPT + 2, "really shortened");
+        assert_eq!(catching_up(&draft), FOLLOWING);
     }
 }
