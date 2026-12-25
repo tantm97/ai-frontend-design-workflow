@@ -1,5 +1,6 @@
 //! Which files of `design/` a screen consists of: its page, what the page uses, and what all
-//! screens share. The one answer, for the status of a screen (`tools::tracking`).
+//! screens share. The one answer, for the status of a screen (`tools::tracking`) and for opening
+//! some screens of an approved design (`dfw reopen --screens`).
 //!
 //! The page is read as the Studio shows it, so a master inside another master or a slot counts.
 //! A file counts when the page, a master or a stylesheet loads it; a link to another screen
@@ -18,7 +19,8 @@ use crate::core::error::DfwError;
 use crate::core::js;
 use crate::core::js::regex::fixed_regex;
 use crate::core::paths::{file, in_design, percent_decoded, project_paths, rel};
-use crate::core::util::{design_files, read_json};
+use crate::core::state::OpenPart;
+use crate::core::util::{design_files, read_json, sha256, to_json_compact};
 use crate::design::compose::{
     attr, compose_html, design_base_for, load_components, ComposeOptions, Library,
 };
@@ -141,6 +143,11 @@ impl Design {
 
     /// The files of `screen`.
     pub fn files_of(&self, screen: Screen) -> Result<ScreenFiles, DfwError> {
+        self.files_with(screen, false)
+    }
+
+    /// The files of `screen`; `all`: of every variant, also when one is approved.
+    fn files_with(&self, screen: Screen, all: bool) -> Result<ScreenFiles, DfwError> {
         let mut reading = Reading {
             design: self,
             found: ScreenFiles {
@@ -153,7 +160,7 @@ impl Design {
             |v: &Value| approved.is_some_and(|id| !id.is_null() && v.get(key::ID) == Some(id));
         let marked = screen.variants().any(|v| is_approved(v.value()));
         for variant in screen.variants() {
-            if marked && !is_approved(variant.value()) {
+            if marked && !all && !is_approved(variant.value()) {
                 continue;
             }
             if let Some(page) = variant.file().and_then(|file| reading.add("", file)) {
@@ -161,6 +168,91 @@ impl Design {
             }
         }
         Ok(reading.found)
+    }
+}
+
+/// What a reopening for some screens opens.
+pub struct Opening {
+    pub part: OpenPart,
+    /// The masters these screens use, each with the other screens that use it.
+    pub masters: Vec<(String, Vec<String>)>,
+}
+
+/// Where the files lie that the screens share.
+const SHARED_FOLDERS: [&str; 4] = [file::TOKENS, file::STYLES, file::SYSTEM, file::ASSETS];
+
+impl Design {
+    /// What to open for the screens `ids`: the files of all their variants, their folder, and what
+    /// only they load. `shared`: also what all screens share.
+    pub fn opening(&self, ids: &[String], shared: bool) -> Result<Opening, DfwError> {
+        let names: Vec<&str> = self.screens().map(|(id, _)| id).collect();
+        if let Some(id) = ids.iter().find(|id| !names.contains(&id.as_str())) {
+            return Err(DfwError::new(format!(
+                "No screen \"{id}\" in {}. Screens: {}.",
+                rel::MANIFEST,
+                names.join(", ")
+            )));
+        }
+        let is_opened = |id: &str| ids.iter().any(|opened| opened == id);
+        let mut own = BTreeSet::new();
+        let mut folders = BTreeSet::new();
+        let mut others = BTreeMap::new();
+        for (id, screen) in self.screens() {
+            let found = self.files_with(screen, true)?.files;
+            if !is_opened(id) {
+                others.insert(id.to_string(), found);
+                continue;
+            }
+            let pages = screen.variants();
+            let pages = pages.filter_map(|v| place("", v.file()?));
+            folders.extend(pages.map(|page| folder_of(&page).to_string()));
+            own.extend(found);
+        }
+        let in_shared = |path: &str| is_shared(path) || rel::under(file::SYSTEM, path);
+        let masters = own
+            .iter()
+            .map(|path| (rel::design(path), path))
+            .filter(|(place, _)| rel::under(rel::COMPONENTS, place))
+            .map(|(place, path)| {
+                let users = others.iter().filter(|(_, files)| files.contains(path));
+                (place, users.map(|(id, _)| id.clone()).collect())
+            })
+            .collect();
+        // A folder with a page of another screen, or the folder of all screens, is not theirs.
+        folders.retain(|dir| {
+            rel::under(file::SCREENS, dir)
+                && !others.values().flatten().any(|path| rel::under(dir, path))
+        });
+        own.retain(|path| !in_shared(path) && !others.values().any(|files| files.contains(path)));
+        let mut files: Vec<String> = own.iter().map(|path| rel::design(path)).collect();
+        files.push(rel::MANIFEST.to_string());
+        let mut folders: Vec<String> = folders.iter().map(|dir| rel::design(dir)).collect();
+        if shared {
+            files.extend([rel::PRODUCT_DOC, rel::DESIGN_DOC].map(String::from));
+            folders.extend(SHARED_FOLDERS.map(rel::design));
+        }
+        Ok(Opening {
+            part: OpenPart {
+                screens: ids.to_vec(),
+                shared,
+                files,
+                folders,
+                manifest: self.manifest_without(ids),
+            },
+            masters,
+        })
+    }
+
+    /// The hash of the manifest without the entries of the screens `ids`.
+    pub fn manifest_without(&self, ids: &[String]) -> String {
+        let mut rest = self.manifest.clone();
+        if let Some(Value::Array(screens)) = rest.get_mut(key::SCREENS) {
+            screens.retain(|screen| {
+                let id = screen.get(key::ID).and_then(Value::as_str);
+                !id.is_some_and(|id| ids.iter().any(|opened| opened == id))
+            });
+        }
+        sha256(to_json_compact(&rest).as_bytes())
     }
 }
 
@@ -494,5 +586,64 @@ mod tests {
         remove(BUTTON_FILE);
         assert!(files(&root, SCREEN).misses(BUTTON_FILE));
         assert!(!files(&root, CART).misses(BUTTON_FILE));
+    }
+
+    /// Opened: the page, its folder and a picture nobody else shows; not the masters, not a
+    /// picture of two screens, and no folder another screen has a page in.
+    #[test]
+    fn an_opening_has_what_belongs_to_its_screens_alone() {
+        let root = project(
+            r#"<dfw-use c="card"></dfw-use><img src="../../assets/c.png"><img src="../../assets/d.png">"#,
+        );
+        write(
+            &root,
+            &page(CART),
+            r#"<dfw-use c="button"></dfw-use><img src="../../assets/d.png">"#,
+        );
+        let ids = [SCREEN.to_string()];
+        let open = |shared| Design::read(&root).unwrap().opening(&ids, shared).unwrap();
+        let Opening { part, masters } = open(false);
+        assert!(part.holds(&rel::design(&page(SCREEN))) && part.holds(&rel::design(PICTURE)));
+        assert!(part.holds(rel::MANIFEST));
+        for path in [
+            OTHER_PICTURE,
+            CARD_FILE,
+            in_design::TOKENS_JSON,
+            &page(CART),
+        ] {
+            assert!(!part.holds(&rel::design(path)), "{path}");
+        }
+        let users = |file: &str| {
+            let place = rel::design(file);
+            let found = masters.iter().find(|(name, _)| *name == place);
+            found.map(|(_, users)| users.clone())
+        };
+        assert_eq!(users(CARD_FILE), Some(Vec::new()));
+        assert_eq!(users(BUTTON_FILE), Some(vec![CART.to_string()]));
+        let shared = open(true).part;
+        assert!(shared.holds(&rel::design(CARD_FILE)) && shared.holds(rel::DESIGN_DOC));
+        assert!(!shared.holds(&rel::design(&page(CART))));
+    }
+
+    #[test]
+    fn the_rest_of_the_manifest_has_its_own_hash() {
+        let root = project("<p>x</p>");
+        let ids = [SCREEN.to_string()];
+        let hash = || Design::read(&root).unwrap().manifest_without(&ids);
+        let before = hash();
+        let change = |id: &str| {
+            let place = root.join(rel::MANIFEST);
+            let mut manifest = read_json(&place, None).unwrap();
+            for screen in manifest[key::SCREENS].as_array_mut().unwrap() {
+                if screen[key::ID] == id {
+                    screen["route"] = "/x".into();
+                }
+            }
+            write_json(&place, &manifest).unwrap();
+        };
+        change(SCREEN);
+        assert_eq!(hash(), before);
+        change(CART);
+        assert_ne!(hash(), before);
     }
 }

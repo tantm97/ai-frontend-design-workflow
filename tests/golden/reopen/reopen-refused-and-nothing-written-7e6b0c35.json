@@ -1,0 +1,59 @@
+{
+  "test": "reopen > refused, and nothing written",
+  "results": [
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "No screen \"crat\" in design/design.json. Screens: items, cart.\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "Usage: dfw reopen --screens <id>[,<id>...] [--shared] --reason <text>. --shared alone opens the shared files of a design that is open for some screens already.\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "Re-opening an approved design needs --reason (it is recorded as a change proposal).\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "Unknown option --reson for \"dfw reopen\".\n  dfw reopen --reason <text>                    Re-open an approved design as a new version\n             [--screens <id,...>] [--shared]    ... only for these screens; also what all screens share\n        [--accept-lost]                         Give up an approved version that is in no commit (only when the user says so; recorded)\n\nRun \"dfw help\" for every command.\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "--shared takes no value.\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "Usage: dfw reopen --screens <id>[,<id>...] [--shared] --reason <text>. --shared alone opens the shared files of a design that is open for some screens already.\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "These files are not as they were approved, so the design cannot be opened for cart alone:\n  design/screens/items/a.html\nPut them back (\"git checkout -- <file>\"), or open the whole design: \"dfw reopen --reason <why>\". Nothing was changed.\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "These files are not as they were approved, so the design cannot be opened for cart alone:\n  design/design.json\nPut them back (\"git checkout -- <file>\"), or open the whole design: \"dfw reopen --reason <why>\". Nothing was changed.\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "--prune deletes files of every screen, and the design is open only for some. Approve without it, or open the whole design first: \"dfw reopen --reason <why>\".\n",
+      "files": {}
+    }
+  ]
+}

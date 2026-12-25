@@ -29,7 +29,7 @@ use super::names::{old, removed, word_kind};
 
 /// The keys of `.dfw/state.json` and the two gate facts read from it live in `core::state`, so
 /// `design` (Studio edits, layer 1) asks the same function as the write gate.
-pub use crate::core::state::{approved_versions, design_lock, field};
+pub use crate::core::state::{approved_versions, design_lock, field, shared_lock, OpenPart};
 
 /// The gates, as `gates` and `waived` name them.
 pub mod gate {
@@ -414,6 +414,12 @@ pub fn check_state(state: &Value) -> Result<(), DfwError> {
             return Err(state_field_error(&at(key), want));
         }
     }
+    if design.contains_key(field::OPEN) && OpenPart::of(state).is_none() {
+        return Err(state_field_error(
+            &at(field::OPEN),
+            "what \"dfw reopen --screens\" writes, in a locked design",
+        ));
+    }
     Ok(())
 }
 
@@ -744,10 +750,10 @@ pub fn summarize(state: Option<&Value>) -> Result<String, DfwError> {
             "design: v{} {}{}{}",
             js::to_string(design.get(field::VERSION)),
             js::to_string(design.get(field::STATUS)),
-            if js::truthy_value(design.get(field::LOCKED)).is_some() {
-                " (locked)"
-            } else {
-                ""
+            match OpenPart::of(state) {
+                Some(open) => format!(" (open only for {})", open.names()),
+                None if design_lock(state).is_some() => " (locked)".into(),
+                None => String::new(),
             },
             appr.as_ref().map_or(String::new(), |a| format!(
                 ", approved {}",

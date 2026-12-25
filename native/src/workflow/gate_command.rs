@@ -26,6 +26,8 @@ mod key {
     pub const TEXT: &str = "text";
     pub const ACCEPT_LOST: &str = "accept-lost";
     pub const PRUNE: &str = "prune";
+    pub const SCREENS: &str = "screens";
+    pub const SHARED: &str = "shared";
 }
 
 /// Whether a `dfw reopen` with these arguments gives the approved version up when git does not
@@ -67,6 +69,10 @@ pub enum GateCommand {
     Reopen {
         /// With `--accept-lost`: also when git does not hold the approved version.
         accept_lost: bool,
+        /// `--screens`: the only screens to open, as typed.
+        screens: Option<String>,
+        /// `--shared`: also what all screens share.
+        shared: bool,
     },
     /// `phase <phase> --force`.
     Phase(String),
@@ -211,6 +217,10 @@ fn classify(words: &[String], args: &Args) -> Option<GateCommand> {
         },
         command::REOPEN => GateCommand::Reopen {
             accept_lost: accepts_loss(args),
+            screens: args
+                .get(key::SCREENS)
+                .map(|_| args.text(key::SCREENS).unwrap_or_default().to_string()),
+            shared: args.get(key::SHARED).is_some(),
         },
         command::PHASE if args.truthy(key::FORCE) => GateCommand::Phase(named()),
         command::PAUSE => GateCommand::Pause,
@@ -535,10 +545,9 @@ mod message {
                 format!("records your approval of gate {name}"),
                 "you approve this",
             ),
-            GateCommand::Reopen { .. } => (
-                "opens your approved, frozen design again as a new version".into(),
-                "you asked for this",
-            ),
+            GateCommand::Reopen {
+                screens, shared, ..
+            } => (reopening(screens.as_deref(), *shared), "you asked for this"),
             GateCommand::Phase(name) => (
                 format!("moves the project to phase {name} past the checks that block it"),
                 "you asked for this",
@@ -562,10 +571,31 @@ mod message {
         )
     }
 
+    /// How much a reopening opens.
+    fn reopening(screens: Option<&str>, shared: bool) -> String {
+        let more = if shared {
+            "the tokens, styles, components and documents that all screens share"
+        } else {
+            ""
+        };
+        match (screens, shared) {
+            (None, false) => "opens your approved, frozen design again as a new version".into(),
+            (None, true) => format!("opens more of your approved, frozen design: {more}"),
+            (Some(screens), false) => {
+                format!(
+                    "opens your approved, frozen design again, only for these screens: {screens}"
+                )
+            }
+            (Some(screens), true) => format!(
+                "opens your approved, frozen design again, for these screens: {screens}, and {more}"
+            ),
+        }
+    }
+
     /// The sentence for a command that can lose the approved version or deletes files, else nothing.
     fn loss(gate: &GateCommand) -> &'static str {
         match gate {
-            GateCommand::Reopen { accept_lost: true } => {
+            GateCommand::Reopen { accept_lost: true, .. } => {
                 "The approved version may be lost for good: with --accept-lost the design is opened also when git cannot give that version back. "
             }
             GateCommand::Approve { prune: true, .. } => {

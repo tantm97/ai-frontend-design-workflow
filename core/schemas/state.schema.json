@@ -19,7 +19,19 @@
         "version": { "type": "integer", "minimum": 1 },
         "status": { "enum": ["draft", "approved"] },
         "locked": { "type": "boolean" },
-        "approved": { "type": "array", "items": { "type": "object", "required": ["version", "hash", "at"], "properties": { "version": { "type": "string" }, "hash": { "type": "string" }, "at": { "type": "string" }, "note": { "type": "string" } } } }
+        "approved": { "type": "array", "items": { "type": "object", "required": ["version", "hash", "at"], "properties": { "version": { "type": "string" }, "hash": { "type": "string" }, "at": { "type": "string" }, "note": { "type": "string" } } } },
+        "open": {
+          "type": "object",
+          "description": "Only while a locked design is open for some screens (dfw reopen --screens); files and folders relative to the project",
+          "required": ["screens", "shared", "files", "folders", "manifest"],
+          "properties": {
+            "screens": { "type": "array", "items": { "type": "string" } },
+            "shared": { "type": "boolean" },
+            "files": { "type": "array", "items": { "type": "string" } },
+            "folders": { "type": "array", "items": { "type": "string" } },
+            "manifest": { "type": "string", "description": "sha256 of design.json without the entries of these screens" }
+          }
+        }
       }
     },
     "gates": {

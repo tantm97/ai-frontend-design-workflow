@@ -14,6 +14,7 @@ Workflow
                                                 "_" explorations), when the last commit has them and nothing kept links to them
         [--force]                               DS only: approve while preset option themes are still active (recorded)
   dfw reopen --reason <text>                    Re-open an approved design as a new version
+             [--screens <id,...>] [--shared]    ... only for these screens; also what all screens share
         [--accept-lost]                         Give up an approved version that is in no commit (only when the user says so; recorded)
   dfw decide --level <1-5> --topic <t> <text> [--overrides <what lost>]
                                                 Record a decision (1=user ... 5=external skill)

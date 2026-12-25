@@ -30,6 +30,7 @@ use crate::design::compose::{build_system, load_components};
 use crate::design::dsaudit::audit_design_system;
 use crate::design::inventory::DS_GATE_RULES;
 use crate::design::manifest::key as manifest_key;
+use crate::design::screen_files::{Design, Opening};
 use crate::design::tokens::{build_tokens, dir_names, option};
 use crate::review::comments::{add_comment, all_comments};
 use crate::review::inbox::{is_listening, WAIT_COMMAND};
@@ -45,7 +46,8 @@ use crate::workflow::decisions::{
     Change, Override, Place, MAX_FINDINGS,
 };
 use crate::workflow::freeze::{
-    approve_design, drafted, reopen_approved, require_git_takes_design, Frozen,
+    approve_design, drafted, refuse_outside_changes, reopen_approved, require_git_takes_design,
+    Frozen,
 };
 use crate::workflow::gate_command::{accepts_loss, prunes};
 use crate::workflow::lang::{language_status, set_language};
@@ -58,7 +60,7 @@ use crate::workflow::state::{
     approve_gate, arg_raw, arg_truthy, current_approval, field, g4_can_be_approved, gate,
     gate_title, load_state, mode_name, new_state, push_history, refuse_removed,
     require_checked_state, require_state, save_state, set_field, set_mode, set_phase,
-    state_field_error, summarize,
+    state_field_error, summarize, OpenPart,
 };
 
 /// The commands of this group.
@@ -344,6 +346,9 @@ fn next_step(
     handoff: Option<Handoff>,
     canvas: Canvas,
 ) -> Option<String> {
+    if let Some(open) = OpenPart::of(state) {
+        return Some(format!("change the design of {} and nothing else, show it to the user; when they approve: \"dfw approve G2 --note ...\"", open.names()));
+    }
     let Gates { g1, ds } = gates;
     let (active, fixed) = comments;
     let penpot = canvas == Canvas::Penpot;
@@ -524,6 +529,11 @@ fn approve_g4(root: &Path, a: &Args, state: &Value) -> Result<Vec<Overridden>, D
 fn approve_g2(root: &Path, a: &Args, state: &mut Value, note: Value) -> Result<i32, DfwError> {
     require_git_takes_design(root)?;
     let prune = prunes(a);
+    if prune && OpenPart::of(state).is_some() {
+        return Err(DfwError::new("--prune deletes files of every screen, and the design is open only for some. Approve without it, or open the whole design first: \"dfw reopen --reason <why>\"."));
+    }
+    let manifest_now = |open: &OpenPart| Ok(Design::read(root)?.manifest_without(&open.screens));
+    refuse_outside_changes(root, state, manifest_now)?;
     let unchosen = not_chosen(root)?;
     if prune {
         drafted(root, state)?;
@@ -566,11 +576,14 @@ fn approve_g2(root: &Path, a: &Args, state: &mut Value, note: Value) -> Result<i
     if !open.is_empty() && !a.truthy(Override::OpenComments.flag()) {
         return Err(DfwError::new(format!("G2 blocked: {} review comment(s) are not resolved or dismissed ({}). Resolve them with the user, or pass --accept-open-comments if the user says so (it is recorded).", open.len(), open.join(", "))));
     }
+    let before = state.clone();
     let Frozen {
         version,
         hash,
         said,
     } = approve_design(root, state, Some(note.clone()), || {
+        // Again: the checks took their time.
+        refuse_outside_changes(root, &before, manifest_now)?;
         if prune {
             unchosen.delete(root)?;
         }
@@ -651,12 +664,62 @@ fn approve(ctx: &Ctx) -> Result<i32, DfwError> {
     Ok(0)
 }
 
+/// What `--screens` and `--shared` ask to open, with what is open already; `None` for the whole
+/// design.
+fn opening(ctx: &Ctx, root: &Path, state: &Value) -> Result<Option<Opening>, DfwError> {
+    let a = &ctx.args;
+    let shared = a.get(flag_key::SHARED).is_some();
+    if a.get(flag_key::SCREENS).is_none() && !shared {
+        return Ok(None);
+    }
+    tracking::check_flags(ctx, &[flag_key::SHARED, "accept-lost"])?;
+    let before = OpenPart::of(state);
+    let typed = tracking::listed(a.text(flag_key::SCREENS).unwrap_or_default());
+    if typed.is_empty() && (a.get(flag_key::SCREENS).is_some() || before.is_none()) {
+        return Err(DfwError::new("Usage: dfw reopen --screens <id>[,<id>...] [--shared] --reason <text>. --shared alone opens the shared files of a design that is open for some screens already."));
+    }
+    let design = Design::read(root)?;
+    let mut ids = Vec::new();
+    if let Some(before) = &before {
+        if design.manifest_without(&before.screens) != before.manifest {
+            return Err(DfwError::new(format!(
+                "{} changed outside the entries of {}, and opening more would hide that. Put it back, or open the whole design: \"dfw reopen --reason <why>\".",
+                rel::MANIFEST,
+                before.screens.join(", ")
+            )));
+        }
+        ids.clone_from(&before.screens);
+    }
+    for id in typed {
+        if !ids.contains(&id) {
+            ids.push(id);
+        }
+    }
+    let shared = shared || before.is_some_and(|before| before.shared);
+    design.opening(&ids, shared).map(Some)
+}
+
 fn reopen(ctx: &Ctx) -> Result<i32, DfwError> {
     let root = ctx.root();
     let mut state = require_checked_state(&root)?;
     let reason = arg_raw(&ctx.args, "reason");
-    reopen_approved(&root, &mut state, reason, accepts_loss(&ctx.args))?;
-    out(&summarize(Some(&state))?);
+    let lost = accepts_loss(&ctx.args);
+    let opening = opening(ctx, &root, &state)?;
+    let part = opening.as_ref().map(|opening| opening.part.clone());
+    reopen_approved(&root, &mut state, reason, lost, part)?;
+    let mut lines = vec![summarize(Some(&state))?];
+    if let Some(opening) = opening.filter(|opening| opening.part.shared) {
+        lines.push("Tokens, styles and the head touch every screen. The components of the opened screens, and the other screens that use them:".into());
+        lines.extend(opening.masters.iter().map(|(file, users)| {
+            let users = if users.is_empty() {
+                "no other screen".into()
+            } else {
+                users.join(", ")
+            };
+            format!("  {file}: {users}")
+        }));
+    }
+    out(&lines.join("\n"));
     Ok(0)
 }
 

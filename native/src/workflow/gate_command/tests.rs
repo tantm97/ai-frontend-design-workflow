@@ -16,6 +16,13 @@ fn args(words: &[&str]) -> Vec<Arg> {
     words.iter().map(arg).collect()
 }
 
+/// `dfw reopen` with its reason alone.
+const REOPEN: GateCommand = GateCommand::Reopen {
+    accept_lost: false,
+    screens: None,
+    shared: false,
+};
+
 /// What [`classify`] makes of a command line written as words.
 fn gate_of(line: &str) -> Option<GateCommand> {
     let words: Vec<String> = line.split(' ').map(str::to_string).collect();
@@ -97,13 +104,22 @@ fn every_row_of_the_list_and_every_form_outside_it() {
         (r#"approve ds --note a"#, approve("DS")),
         (r#"--root web approve G1"#, approve("G1")),
         (r#"approve G1 help --note a"#, approve("G1")),
+        (r#"reopen --reason x"#, Some(REOPEN)),
         (
-            r#"reopen --reason x"#,
-            Some(GateCommand::Reopen { accept_lost: false }),
+            r#"reopen --screens a,b --shared --reason x"#,
+            Some(GateCommand::Reopen {
+                accept_lost: false,
+                screens: Some(r#"a,b"#.into()),
+                shared: true,
+            }),
         ),
         (
             r#"--root x reopen --accept-lost=true --reason x"#,
-            Some(GateCommand::Reopen { accept_lost: true }),
+            Some(GateCommand::Reopen {
+                accept_lost: true,
+                screens: None,
+                shared: false,
+            }),
         ),
         (
             r#"phase verify --force --reason x"#,
@@ -189,6 +205,15 @@ fn each_gate_command_has_its_sentence() {
             r#"gate G2 and freezes the design"#,
         ),
         (r#"reopen --reason a"#, r#"again as a new version"#),
+        (
+            r#"reopen --screens a,b --reason x"#,
+            r#"only for these screens: a,b"#,
+        ),
+        (
+            r#"reopen --screens a --shared --reason x"#,
+            r#"these screens: a, and the tokens, styles"#,
+        ),
+        (r#"reopen --shared --reason x"#, r#"more of your approved"#),
         (
             r#"phase audit --force"#,
             r#"to phase audit past the checks"#,

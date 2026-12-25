@@ -34,6 +34,8 @@ The user reviews in the Studio (`dfw studio start`), or in Penpot when `dfw stat
 ### Changing an approved design
 Only with the user's approval: `dfw reopen --reason "<why>"` (it refuses while the approved version is in no commit of the branch, and says what to commit; `--accept-lost` gives that version up and is the user's decision) -> new draft version, review again, approve again (G2 for vN+1), then a new `dfw handoff`. Tell the user that code written from the previous version may have to change. Before asking for the new approval, show what changed: `dfw shoot` the new version and `dfw diff .dfw/shots/vN .dfw/shots/vN+1` (percentage changed per screen, red = changed); every changed screen should map to a reason the user agreed to.
 
+When the change is about known screens, open only those: `dfw reopen --screens <id>[,<id>] --reason "<why>"`. The phase stays, everything else stays locked, and G2 refuses when anything else changed. `--shared` also opens tokens, styles, components, PRODUCT.md and DESIGN.md; the command then lists the other screens that use the same components, so tell the user which ones the change can touch. When more turns out to be needed, ask, then run it again with the other screens, with `--shared`, or without both for the whole design: the version stays the same. A new screen needs the whole design open.
+
 ## Audit (review-only mode)
 `dfw init` creates `.dfw/`, `PRODUCT.md`, `DESIGN.md` and `design/`. After that dfw writes only under `.dfw/` (the hook refuses file writes elsewhere), and the only other files are the records Impeccable `critique`/`audit` save under `.impeccable/`.
 1. Determine the target: design files, a local URL, or screenshots provided by the user.

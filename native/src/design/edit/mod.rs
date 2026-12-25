@@ -19,7 +19,7 @@ mod style;
 #[cfg(test)]
 mod tests;
 
-use crate::core::state::{design_lock, field};
+use crate::core::state::{design_lock, field, OpenPart};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -253,13 +253,22 @@ pub fn resolve_design_file(root: &Path, file: Option<&Value>) -> Result<DesignFi
 }
 
 /// `assertEditable`: Studio edits follow the write gate: refused once the design is approved
-/// and locked (G2), or in review-only mode.
-pub fn assert_editable(root: &Path) -> Result<(), DfwError> {
+/// and locked (G2), or in review-only mode. `file`, relative to the project, may be in the part of
+/// a locked design that is open.
+fn assert_editable(root: &Path, file: Option<&str>) -> Result<(), DfwError> {
     let state = read_json(&project_paths(root).state, Some(Value::Null))?;
     if !js::truthy(Some(&state)) || state.get(field::ACTIVE) == Some(&Value::Bool(false)) {
         return Ok(());
     }
-    if let Some(version) = design_lock(&state) {
+    let open = OpenPart::of(&state);
+    let lets = |open: &OpenPart| file.is_none_or(|file| open.holds(file));
+    if let Some(version) = design_lock(&state).filter(|_| !open.as_ref().is_some_and(lets)) {
+        if let Some(open) = open {
+            return Err(DfwError::new(format!(
+                "Studio edits are refused here: {}",
+                open.refusal(&version)
+            )));
+        }
         return Err(DfwError::new(format!(
             "Design v{version} is approved and locked (G2); Studio edits are refused. Changing it needs your approval and \"dfw reopen --reason <why>\".",
         )));
@@ -611,8 +620,9 @@ impl EditResult {
 /// its design file and journal it for undo.
 pub fn apply_edit(root: &Path, op: &Value) -> Result<EditResult, DfwError> {
     let _held = edit_lock(root)?;
-    assert_editable(root)?;
+    assert_editable(root, None)?;
     let DesignFile { abs, rel } = resolve_design_file(root, op.get(key::FILE))?;
+    assert_editable(root, Some(&rel))?;
     let before = js::read_text(&abs)?;
     let after = transform(root, &before, op)?;
     if after == before {
@@ -683,7 +693,7 @@ impl UndoResult {
 /// `undoEdit`: undo the most recent edit; refused when the file changed since.
 pub fn undo_edit(root: &Path) -> Result<UndoResult, DfwError> {
     let _held = edit_lock(root)?;
-    assert_editable(root)?;
+    assert_editable(root, None)?;
     let dir = edits_dir(root);
     let mut files = journal(root)?;
     // An edit to a file that was deleted since cannot be undone and must not block the older
@@ -713,6 +723,7 @@ pub fn undo_edit(root: &Path) -> Result<UndoResult, DfwError> {
         .and_then(Value::as_str)
         .unwrap_or_default();
     let target = resolve_design_file(root, rec.get(record::FILE))?;
+    assert_editable(root, Some(&target.rel))?;
     if Some(js::read_text(&target.abs)?.as_str()) != rec.get(record::AFTER).and_then(Value::as_str)
     {
         return Err(DfwError::new(format!(

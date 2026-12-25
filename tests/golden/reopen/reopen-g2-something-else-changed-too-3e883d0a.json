@@ -1,0 +1,29 @@
+{
+  "test": "reopen > G2: something else changed too",
+  "results": [
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "G2 blocked: the design is open only for cart, and this changed too:\n  design/screens/items/a.html\nPut it back (\"git checkout -- <file>\"; in design/design.json by hand), or, when the user wants the change, open more: \"dfw reopen --screens <id> --reason <why>\", \"--shared\" for tokens, styles, components and documents, or neither for the whole design. The version stays the same.\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "G2 blocked: the design is open only for cart, and this changed too:\n  design/design.json (outside the entries of cart)\nPut it back (\"git checkout -- <file>\"; in design/design.json by hand), or, when the user wants the change, open more: \"dfw reopen --screens <id> --reason <why>\", \"--shared\" for tokens, styles, components and documents, or neither for the whole design. The version stays the same.\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "G2 blocked: the design is open only for cart, and this changed too:\n  design/system/components/button.html\nPut it back (\"git checkout -- <file>\"; in design/design.json by hand), or, when the user wants the change, open more: \"dfw reopen --screens <id> --reason <why>\", \"--shared\" for tokens, styles, components and documents, or neither for the whole design. The version stays the same.\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "G2 blocked: the design is open only for cart, and this changed too:\n  design/screens/extra.html\nPut it back (\"git checkout -- <file>\"; in design/design.json by hand), or, when the user wants the change, open more: \"dfw reopen --screens <id> --reason <why>\", \"--shared\" for tokens, styles, components and documents, or neither for the whole design. The version stays the same.\n",
+      "files": {}
+    }
+  ]
+}
