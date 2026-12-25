@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://dfw.local/schemas/status.schema.json",
   "title": "What dfw status --json prints",
-  "description": "For tools that read where a design stands. The keys in \"required\", and with --screens also screens and screensNotInDesign, are the contract: they are not renamed, removed or given another meaning without another number in \"schema\". New keys and new words may come under the same number; a reader ignores what it does not know. The keys \"state\", \"approved\", \"studio\" and \"stack\" are also printed; they are files of dfw as they are and no part of the contract. When a file of the project cannot be read, the command can end with exit code 1, the reason on stderr and nothing on stdout.",
+  "description": "For tools that read where a design stands. The keys in \"required\", with --screens or --app also screens and screensNotInDesign, and with --app also app and screensWithoutApp, are the contract: they are not renamed, removed or given another meaning without another number in \"schema\". New keys and new words may come under the same number; a reader ignores what it does not know. The keys \"state\", \"approved\", \"studio\" and \"stack\" are also printed; they are files of dfw as they are and no part of the contract. When a file of the project cannot be read, the command can end with exit code 1, the reason on stderr and nothing on stdout.",
   "type": "object",
   "required": ["schema", "phase", "mode", "active", "gates", "design", "next", "root", "comments", "canvas"],
   "properties": {
@@ -34,12 +34,14 @@
       "properties": { "active": { "type": "integer" }, "fixed": { "type": "integer" }, "resolved": { "type": "integer" } }
     },
     "canvas": { "enum": ["studio", "penpot"], "description": "Where the user reviews" },
-    "screens": { "type": "array", "description": "Only with --screens, in the order of the design. An archived screen and an exploration (its id starts with _) are in neither list, also with a mark", "items": { "$ref": "#/$defs/screen" } },
+    "screens": { "type": "array", "description": "Only with --screens or --app (then of that app), in the order of the design. An archived screen and an exploration (its id starts with _) are in neither list, also with a mark", "items": { "$ref": "#/$defs/screen" } },
     "screensNotInDesign": {
       "type": "array",
-      "description": "Only with --screens: ids in design/tracking.json the design does not have",
+      "description": "Only with --screens or --app: ids in design/tracking.json the design does not have",
       "items": { "type": "string" }
-    }
+    },
+    "app": { "type": "string", "description": "Only with --app: the app the screens are of" },
+    "screensWithoutApp": { "type": "array", "description": "Only with --app: the screens on no page that names an app", "items": { "type": "string" } }
   },
   "$defs": {
     "gate": { "enum": ["approved", "waived", "open"] },

@@ -2,7 +2,8 @@ dfw - design-first workflow CLI
 
 Workflow
   dfw init [--mode <mode>] [--product <name>] [--canvas studio|penpot]   Start the workflow; review in the Studio (default) or Penpot
-  dfw status [--screens] [--json]               Phase, gates, design version, comments; --screens: every screen with its implementation status and links
+  dfw status [--screens|--app <name>] [--json]   Phase, gates, design version, comments; --screens: every screen with its implementation status and links
+                                                (--app: the screens on the pages with "app": "<name>" in design/design.json)
                                                 (--json: for other tools, schemas/status.schema.json says which keys stay)
   dfw mode <mode> --reason <text>               Change workflow mode (design, existing-project, ui-refinement, quick-change, review-only)
   dfw phase <phase> [--force --reason <r>]      Move to a phase (discovery, direction, system, concepts, verify, audit, done; --force past gate blockers is recorded)
@@ -65,15 +66,16 @@ Design workspace
         [--selector <css>] [--viewport]
                                                 Screenshots in one browser run (your Chrome/Edge, headless); --url <u> --out <file> for any URL; --selector: one element; --viewport: the visible part only, not the whole page
   dfw diff <a.png|dirA> <b.png|dirB> [--out] [--threshold 0.1] [--json]   Pixel diff (pixelmatch): % changed + a diff image (red = changed)
-  dfw verify --screens <id>[,...] --url <app> [--route <path>] [--json]
+  dfw verify --screens <id>[,...]|--app <name> --url <address> [--route <path>] [--json]
                                                 Compare screens of the running app with the approved design at every breakpoint (Studio running): share that differs, three
                                                 images each, kept in design/tracking.json. Marks nothing: look, then dfw screen mark. --route: the page of one screen
+                                                --app: every screen of that app; one whose route names no single page is reported, not compared
                                                 exit 2: a page was not seen (another address, 404, one plain colour). It waits for the page to load, not for data that comes later
   dfw verify-snapshot [<version>]               Check an approved design (the last one without a version) and print the folder with its files; exit 2: the
                                                 design was changed; exit 3: an earlier version that git cannot give back
   dfw migrate                                   For a project of dfw 0.6: print the git command that removes the old copies in design/approved/ (deletes nothing)
   dfw handoff [<version>]                       Generate design/handoff/v<N>.md skeleton of an approved version (the last one without a version)
-  dfw handoff --screens <id>[,...] [--json]     Write design/handoff/screens/<id>.md again: what a ticket needs of a screen, only as it was approved
+  dfw handoff --screens <id>[,...]|--app <name> [--json]   Write design/handoff/screens/<id>.md again: what a ticket needs of a screen, only as it was approved
 
 Feedback (contract: schemas/feedback.schema.json)
   dfw comments [list] [--status open|fixed|...|active] [--json]

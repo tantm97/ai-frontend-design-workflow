@@ -79,6 +79,33 @@ describe('verify', { skip: skipReason() }, () => {
     assert.match(none.native.stderr, /No design is approved yet/);
   });
 
+  test('--app: refused with --screens and --route; a screen without a page is reported', () => {
+    const app = manifest((doc) => {
+      doc.screens[0].route = '/items/:id';
+      doc.pages[0].app = 'admin';
+    });
+    const setup = approved(app);
+    const all = (...rest) => ['verify', '--app', 'admin', '--url', APP, ...rest];
+    for (const [args, message] of [
+      [all('--screens', 'items'), /not both/],
+      [all('--route', '/items/1'), /--route is the page of one screen/],
+      [['verify', '--app', 'admin'], /Usage/],
+      [['verify', '--app', 'shop', '--url', APP], /Apps: "admin"\./],
+    ]) {
+      const r = run(args, { state, setup });
+      assertSame(r, { stderr: true });
+      assert.equal(r.native.code, 1, args.join(' '));
+      assert.match(r.native.stderr, message);
+    }
+    for (const args of [all(), all('--json')]) {
+      const r = run(args, { state, setup });
+      assertSame(r, { stderr: true });
+      assert.equal(r.native.code, 2, r.native.stderr);
+      assert.match(r.native.stdout, /placeholder/);
+      assert.ok(!(FILE in r.native.files));
+    }
+  });
+
   test('a comparison is no mark: G4 warns and goes on, and none removes it', () => {
     const doc = {
       schema: 1,

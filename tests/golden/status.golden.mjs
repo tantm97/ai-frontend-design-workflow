@@ -103,6 +103,45 @@ describe('status --json', { skip: skipReason() }, () => {
     assert.match(r.stderr, /design\/tracking\.json/);
   });
 
+  test('the screens of one app, and those of none', () => {
+    const labelled = (root) => {
+      const file = path.join(root, 'design/design.json');
+      const doc = JSON.parse(fs.readFileSync(file, 'utf8'));
+      const screen = (id) => ({ ...doc.screens[0], id });
+      doc.screens = ['login', 'users', 'home', 'about'].map(screen);
+      doc.pages = [
+        { id: 'admin-users', app: 'admin', screens: ['users', 'login'] },
+        { id: 'phone', app: 'mobile', screens: ['login', 'home'] },
+        { id: 'info', screens: ['about'] },
+      ];
+      fs.writeFileSync(file, JSON.stringify(doc, null, 2));
+    };
+    const wrong = (root) => {
+      labelled(root);
+      const file = path.join(root, 'design/design.json');
+      fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('"admin"', '7'));
+    };
+    const { json } = status({ setup: labelled }, '--app', 'admin');
+    const ids = json.screens.map((s) => s.id);
+    assert.deepEqual([json.app, ids, json.screensWithoutApp], ['admin', ['login', 'users'], ['about']]);
+    const plain = status({ setup: labelled }, '--screens').json;
+    assert.ok(plain.screens.length === 4 && !('app' in plain) && !('screensWithoutApp' in plain));
+    const text = same(['status', '--app', 'mobile', '--screens'], { setup: labelled });
+    assert.match(text.stdout, /^screens of "mobile": 2 [\s\S]*^on no page that names an app: about$/m);
+    for (const [args, setup, message] of [
+      [['--app', 'Admin'], labelled, /Apps: "admin", "mobile"\./],
+      [['--app', 'admin'], () => {}, /No page names an app/],
+      [['--app', 'mobile'], wrong, /"pages\.0\.app" must be the name of an app/],
+      [['--app'], labelled, /--app needs a value/],
+      [['--app', ' '], labelled, /--app needs a value/],
+      [['--app', 'admin', '--ap', 'x'], labelled, /Unknown option --ap/],
+    ]) {
+      const r = same(['status', ...args], { setup });
+      assert.deepEqual([r.code, r.stdout], [1, ''], args.join(' '));
+      assert.match(r.stderr, message);
+    }
+  });
+
   test('what cannot be read is null, with the reason on stderr', () => {
     const noFile = (rel) => (root) => {
       fs.rmSync(path.join(root, rel), { recursive: true, force: true });
