@@ -855,6 +855,26 @@ mod tests {
 
     /// e: a comment file or snapshot version from input never leaves design/
     /// (tests/unit/node-stable.test.mjs; the snapshot part)
+    #[test]
+    fn a_snapshot_version_from_input_never_leaves_design() {
+        let root = test_dir("freeze-name");
+        std::fs::create_dir_all(root.join("snap")).unwrap();
+        std::fs::write(root.join("snap/approval.lock.json"), r#"{"files":[]}"#).unwrap();
+        for bad in ["../../snap", "v", "v1/../../x", "1", "V1", "v1\n", ""] {
+            let err = verify_snapshot(&root, bad).unwrap_err();
+            assert_eq!(
+                err.report(),
+                format!(
+                    "Unknown snapshot \"{bad}\". A snapshot is named v<number>, for example v1."
+                )
+            );
+        }
+        assert!(verify_snapshot(&root, "v12")
+            .unwrap_err()
+            .message()
+            .starts_with("No approval.lock.json in "));
+    }
+
     /// git can have the folder in another letter case or, on macOS, in another Unicode form.
     #[test]
     fn a_file_has_its_name_below_the_folder_or_none() {
@@ -880,26 +900,6 @@ mod tests {
                 "{said}"
             );
         }
-    }
-
-    #[test]
-    fn a_snapshot_version_from_input_never_leaves_design() {
-        let root = test_dir("freeze-name");
-        std::fs::create_dir_all(root.join("snap")).unwrap();
-        std::fs::write(root.join("snap/approval.lock.json"), r#"{"files":[]}"#).unwrap();
-        for bad in ["../../snap", "v", "v1/../../x", "1", "V1", "v1\n", ""] {
-            let err = verify_snapshot(&root, bad).unwrap_err();
-            assert_eq!(
-                err.report(),
-                format!(
-                    "Unknown snapshot \"{bad}\". A snapshot is named v<number>, for example v1."
-                )
-            );
-        }
-        assert!(verify_snapshot(&root, "v12")
-            .unwrap_err()
-            .message()
-            .starts_with("No approval.lock.json in "));
     }
 
     /// A project in a repository, its design a page and a document.

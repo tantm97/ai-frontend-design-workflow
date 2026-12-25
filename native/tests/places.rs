@@ -835,11 +835,12 @@ fn a_design_below_a_folder_with_accents_is_approved_and_read_back() {
 /// for this folder. On a disk that keeps the names apart it is another folder.
 #[test]
 fn no_other_name_of_the_folder_above_a_locked_design_removes_it() {
+    const STREET: &str = "stra\u{df}e";
     for (on_disk, set, typed) in [
         (COMPOSED, COMPOSED, APART),
         (APART, COMPOSED, COMPOSED),
         (APART, COMPOSED, APART),
-        ("stra\u{df}e", "stra\u{df}e", "strasse"),
+        (STREET, STREET, "strasse"),
     ] {
         let shop = Shop::empty("names-above");
         fs::create_dir_all(shop.root.join(on_disk)).unwrap();
