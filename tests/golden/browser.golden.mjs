@@ -1345,6 +1345,160 @@ describe('tools: install, uninstall, doctor (fake host CLIs)', { skip: skipReaso
     assert.doesNotMatch(r.extra.calls, /marketplace remove/);
   });
 
+  /* install --source <another>: nothing that comes from the old source is lost. */
+
+  /** A folder with dfw's marketplace. */
+  const cloneAt = (dir, name = 'dfw-marketplace') =>
+    write(
+      path.join(dir, '.claude-plugin/marketplace.json'),
+      JSON.stringify({ name, plugins: [{ name: 'dfw', source: './plugins/dfw' }] }),
+    ) ?? fs.mkdirSync(path.join(dir, 'plugins/dfw'), { recursive: true });
+  /** Both hosts' word on where dfw-marketplace comes from: a folder in tmp, or the release repository. */
+  const RELEASE = 'tantm97/ai-frontend-design-workflow';
+  const sourceOf = (tmp, dir) => ({
+    source: dir ? { source: 'directory', path: path.join(tmp, dir) } : { source: 'github', repo: RELEASE },
+  });
+  const claudeFrom = (dir) => (root, tmp) =>
+    write(path.join(tmp, 'home', CLAUDE_MARKETS), JSON.stringify({ 'dfw-marketplace': sourceOf(tmp, dir) }));
+  const copilotFrom =
+    (dir, more = {}) =>
+    (root, tmp) => {
+      const file = path.join(tmp, 'home/.copilot/settings.json');
+      const old = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : { enabledPlugins: {} };
+      const enabledPlugins = { ...old.enabledPlugins, ...more };
+      write(file, JSON.stringify({ enabledPlugins, extraKnownMarketplaces: { 'dfw-marketplace': sourceOf(tmp, dir) } }));
+    };
+  const clones = (root, tmp) => (cloneAt(path.join(root, 'new')), cloneAt(path.join(tmp, 'old')));
+  /** `dfw install ...args`; what Claude Code has afterwards: dfw's scopes and the source. */
+  const move = (args, setup, env = {}) => {
+    const opts = withFakes({ setup: both(clones, setup), env });
+    const { after } = opts;
+    opts.after = (ctx) => {
+      const read = (f) => JSON.parse(fs.readFileSync(path.join(ctx.tmp, 'home', f), 'utf8'));
+      const { source } = read(CLAUDE_MARKETS)['dfw-marketplace'] ?? {};
+      const dfw = (read(CLAUDE_INSTALLS).plugins['dfw@dfw-marketplace'] ?? []).map((e) => e.scope);
+      return { ...after(ctx), dfw, from: source && ctx.normalize(source.path ?? source.repo) };
+    };
+    return run2([...INSTALL, ...args], opts).native;
+  };
+  const changes = (r) =>
+    r.extra.calls.split('\n').filter((c) => / plugin (install|update|uninstall|marketplace (add|update|remove)) /.test(c));
+  const NEW = ['--source', './new'];
+
+  plain('install --source: refused before any change while others use the old source', () => {
+    const user = places([['user']]);
+    const cases = [
+      [
+        [],
+        places([['user'], ['project', folder('other')]]),
+        /Claude Code comes from <tmp>\/old, not from \.\/new.*<tmp>\/other, scope project.*Nothing was changed.*there: dfw uninstall/s,
+      ],
+      [['--scope', 'project'], places([['user'], ['project', here]]), /\(your user\).*dfw uninstall --host claude\)/s],
+      [[], places([['user'], ['managed']]), /your organization.*dfw cannot/s],
+      [[], places([['user']], { extra: [['tool', ['user']]] }), /tool \(your user\)/],
+      [
+        [],
+        both(user, copilotHas('dfw-marketplace'), copilotFrom('old')),
+        /GitHub Copilot comes from <tmp>\/old.*Run "dfw uninstall --host copilot", then this command again\./s,
+      ],
+      [[], both(user, copilotHas('dfw-marketplace'), copilotFrom('old', { 'tool@dfw-marketplace': true })), /tool.*has to go first/s],
+    ];
+    for (const [args, setup, why] of cases) {
+      const r = move([...args, ...NEW], both(setup, claudeFrom('old')));
+      assert.equal(r.code, 1, r.stdout);
+      assert.match(r.stderr, why);
+      assert.deepEqual(changes(r), [], r.extra.calls);
+      assert.equal(r.extra.from, '<tmp>/old');
+    }
+  });
+
+  plain('install --source: nobody else uses the old source, so it changes', () => {
+    const r = move(['--host', 'claude', '--quiet', ...NEW], both(places([['user']]), claudeFrom('old')));
+    assert.equal(r.code, 0, r.stderr);
+    assert.deepEqual([r.extra.dfw, r.extra.from], [['user'], '<root>/new']);
+    assert.match(r.extra.calls, /marketplace remove dfw-marketplace\nclaude plugin marketplace add \.\/new --scope user\n/);
+    assert.match(r.stdout, /options saved for them are lost/);
+    // Installed for a folder that is gone: named before the removal, and no reason to refuse.
+    const gone = move(
+      ['--host', 'claude', ...NEW],
+      both(places([['user'], ['project', (_, tmp) => path.join(tmp, 'gone')]]), claudeFrom('old')),
+    );
+    assert.equal(gone.code, 0, gone.stderr);
+    assert.ok(
+      gone.stdout.indexOf('<tmp>/gone') > 0 && gone.stdout.indexOf('<tmp>/gone') < gone.stdout.indexOf('marketplace remove'),
+      gone.stdout,
+    );
+  });
+
+  plain('install --source: a source that cannot be used leaves dfw installed from the old one', () => {
+    const setup = both(places([['user']]), claudeFrom('old'));
+    for (const source of ['./empty', './missing']) {
+      const r = move(
+        ['--host', 'claude', '--source', source],
+        both(setup, (root) => fs.mkdirSync(path.join(root, 'empty'))),
+      );
+      assert.equal(r.code, 1);
+      assert.match(r.stderr, /has no marketplace "dfw-marketplace" with the plugin dfw.*Nothing was changed/);
+      assert.deepEqual(changes(r), []);
+    }
+    for (const fail of ['marketplace add ./new', 'plugin install dfw@']) {
+      const r = move(['--host', 'claude', ...NEW], setup, { FAKE_FAIL: fail });
+      assert.equal(r.code, 1);
+      assert.match(r.stderr, /boom: /);
+      assert.equal(r.extra.from, '<tmp>/old', fail);
+      if (fail.startsWith('marketplace')) {
+        assert.deepEqual(r.extra.dfw, ['user']);
+        assert.match(r.stderr, /dfw-marketplace comes from <tmp>\/old again, and dfw is installed from it\./);
+      } else assert.match(r.stderr, /claude plugin install dfw@dfw-marketplace --scope user/); // the way back failed too
+    }
+  });
+
+  plain('install --source: the same source, and Copilot that keeps the old one', () => {
+    const setup = both(places([['user'], ['project', folder('other')]]), copilotHas('dfw-marketplace'));
+    const from = (root, tmp) => {
+      claudeFrom('old')(root, tmp);
+      copilotFrom('old')(root, tmp);
+      fs.symlinkSync(path.join(tmp, 'old'), path.join(root, 'link'));
+    };
+    const same = move(['--source', './link/'], both(setup, from));
+    assert.equal(same.code, 0, same.stderr);
+    assert.doesNotMatch(same.extra.calls, /marketplace remove/);
+    // Nothing is installed in Copilot, so the look lets it pass; the settings of the fake never change.
+    const kept = move(['--host', 'copilot', ...NEW], both(places([]), claudeFrom('old'), copilotFrom('old')));
+    assert.equal(kept.code, 1);
+    assert.match(kept.stderr, /GitHub Copilot still has dfw-marketplace from <tmp>\/old, not from \.\/new/);
+  });
+
+  plain('install: without --source the registered source stays, and is named', () => {
+    const r = move(
+      [],
+      both(places([['user'], ['project', folder('other')]]), claudeFrom('old'), copilotHas('dfw-marketplace'), copilotFrom('old')),
+    );
+    assert.equal(r.code, 0, r.stderr);
+    assert.deepEqual([r.extra.dfw, r.extra.from], [['user', 'project'], '<tmp>/old']);
+    assert.doesNotMatch(r.extra.calls, /marketplace remove|claude plugin marketplace add/);
+    for (const host of ['Claude Code', 'GitHub Copilot'])
+      assert.ok(r.stdout.includes(`${host}: dfw comes from <tmp>/old. For the release: dfw install --source ${RELEASE}`), r.stdout);
+    // A folder that is gone is no source: install.sh ends with this command.
+    const gone = move(['--host', 'claude'], both(places([['user']]), claudeFrom('deleted')));
+    assert.equal(gone.code, 0, gone.stderr);
+    assert.deepEqual([gone.extra.dfw, gone.extra.from], [['user'], RELEASE]);
+    const used = move(['--host', 'claude'], both(places([['user'], ['project', folder('other')]]), claudeFrom('deleted')));
+    assert.equal(used.code, 1);
+    assert.match(used.stderr, /<tmp>\/deleted, a folder that does not exist any more/);
+    assert.deepEqual(changes(used), []);
+  });
+
+  plain('install --source: dfw says when it cannot tell whether the source changed', () => {
+    const env = { FAKE_NO_JSON: '1', FAKE_LIST: 'Configured marketplaces:\n  dfw-marketplace\n' };
+    const r = move(
+      ['--host', 'claude', ...NEW],
+      both(places([['user']]), (root, tmp) => write(path.join(tmp, 'home', CLAUDE_MARKETS), '{}')),
+      env,
+    );
+    assert.match(r.stdout, /Claude Code: dfw cannot tell whether dfw-marketplace comes from \.\/new now/);
+  });
+
   test('setup: the marketplace repo is recorded; no flag is a usage error', () => {
     const r = same(run2(['setup', '--marketplace-repo', 'some/../clone'], withFakes()), { stderr: true });
     assert.equal(r.stdout, 'Recorded marketplace repo in <tmp>/home/dfw-home/config.json\n');

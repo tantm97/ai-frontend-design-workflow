@@ -51,6 +51,9 @@ pub mod scope {
     pub const OF_A_USER: [&str; 3] = [USER, PROJECT, LOCAL];
 }
 
+/// The settings key, in Claude Code and in Copilot, of the marketplaces a user added.
+pub const EXTRA_KNOWN_MARKETPLACES: &str = "extraKnownMarketplaces";
+
 /// The keys read from a plugin manifest and from a marketplace file.
 mod manifest {
     pub const NAME: &str = "name";
@@ -61,6 +64,9 @@ mod manifest {
     /// The folder of a marketplace added from one.
     pub const PATH: &str = "path";
 }
+
+/// The kind of a source that is a folder.
+const DIRECTORY: &str = "directory";
 
 /// Whether a `--source` is written as a path, as the hosts tell a folder from `owner/repo`.
 pub fn is_path(source: &str) -> bool {
@@ -170,6 +176,31 @@ pub fn is_known(claude: &Path, market: &str) -> bool {
         .is_some_and(|known| known.broken.is_some() || known.value.get(market).is_some())
 }
 
+/// Where a host has a marketplace from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Source {
+    /// The folder, `owner/repo` or address.
+    pub place: String,
+    pub is_folder: bool,
+}
+
+/// The source in an entry `{ source: { source: "directory" | "github" | ..., path | repo | url } }`,
+/// which both hosts write.
+pub fn source_of(entry: &Value) -> Option<Source> {
+    let source = entry.get(manifest::SOURCE)?;
+    let text = |key: &str| source.get(key).and_then(Value::as_str);
+    let place = [manifest::PATH, "repo", "url"].into_iter().find_map(text)?;
+    Some(Source {
+        place: place.to_string(),
+        is_folder: text(manifest::SOURCE) == Some(DIRECTORY),
+    })
+}
+
+/// The source Claude Code has `market` from, when its file says so.
+pub fn marketplace_source(claude: &Path, market: &str) -> Option<Source> {
+    source_of(read_loose(&known_marketplaces_file(claude)).get(market)?)
+}
+
 /// A plugin Claude Code has installed from one marketplace, for one scope and folder.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Used {
@@ -177,6 +208,12 @@ pub struct Used {
     pub scope: String,
     /// The folder of a `project` or `local` install.
     pub project: Option<PathBuf>,
+}
+
+impl Used {
+    pub fn counts(&self, reach: Reach) -> bool {
+        counts(&self.scope, self.project.as_deref(), reach)
+    }
 }
 
 /// Everything Claude Code has installed from `market`, in every scope and for every folder: what
@@ -239,17 +276,19 @@ pub enum Reach<'a> {
 
 impl Install {
     pub fn counts(&self, reach: Reach) -> bool {
-        let of = |folder: &Path| {
-            !matches!(self.scope.as_str(), scope::PROJECT | scope::LOCAL)
-                || self
-                    .project
-                    .as_deref()
-                    .is_some_and(|p| same_place(p, folder))
-        };
-        match reach {
-            Reach::Here(folder) => of(folder),
-            Reach::Scope(scope, folder) => self.scope == scope && of(folder),
-        }
+        counts(&self.scope, self.project.as_deref(), reach)
+    }
+}
+
+/// Whether an install for `scope`, and for the folder `project`, is one of `reach`.
+fn counts(scope: &str, project: Option<&Path>, reach: Reach) -> bool {
+    let of = |folder: &Path| {
+        !matches!(scope, scope::PROJECT | scope::LOCAL)
+            || project.is_some_and(|p| same_place(p, folder))
+    };
+    match reach {
+        Reach::Here(folder) => of(folder),
+        Reach::Scope(asked, folder) => scope == asked && of(folder),
     }
 }
 
@@ -288,7 +327,7 @@ pub fn claude_installs(claude: &Path, plugin: &str) -> Vec<Install> {
 fn in_place(claude: &Path, market: &str, plugin: &str) -> Option<PathBuf> {
     let known = read_loose(&known_marketplaces_file(claude));
     let source = known.get(market)?.get(manifest::SOURCE)?;
-    if source.get(manifest::SOURCE)?.as_str()? != "directory" {
+    if source.get(manifest::SOURCE)?.as_str()? != DIRECTORY {
         return None;
     }
     folder_in(Path::new(source.get(manifest::PATH)?.as_str()?), plugin)
@@ -380,17 +419,22 @@ pub fn turned_off(id: &str, file: &Path) -> String {
     )
 }
 
-/// Claude Code's settings for a session in `folder`, the strongest first: local, project, user.
-fn settings_of(claude: &Path, folder: &Path) -> Vec<Settings> {
+/// Claude Code's settings files for a session in `folder`, there or not, the strongest first.
+pub fn settings_files(claude: &Path, folder: &Path) -> [(&'static str, PathBuf); 3] {
     let own = folder.join(".claude");
     [
-        own.join("settings.local.json"),
-        own.join("settings.json"),
-        claude.join("settings.json"),
+        (scope::LOCAL, own.join("settings.local.json")),
+        (scope::PROJECT, own.join("settings.json")),
+        (scope::USER, claude.join("settings.json")),
     ]
-    .iter()
-    .filter_map(|f| Settings::read(f, Dialect::Json))
-    .collect()
+}
+
+/// Claude Code's settings for a session in `folder`, the strongest first: local, project, user.
+fn settings_of(claude: &Path, folder: &Path) -> Vec<Settings> {
+    settings_files(claude, folder)
+        .iter()
+        .filter_map(|(_, file)| Settings::read(file, Dialect::Json))
+        .collect()
 }
 
 /// The files of Claude Code's managed settings, there or not. The macOS profiles are not JSON, so one

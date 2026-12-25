@@ -28,8 +28,9 @@ export const CLAUDE_INSTALLS = '.claude/plugins/installed_plugins.json';
 export const CLAUDE_MARKETS = '.claude/plugins/known_marketplaces.json';
 
 /**
- * What Claude Code 2.1.358 does with those two files on `plugin uninstall <id> --scope <s>` and
- * `plugin marketplace remove <name> [--scope <s>]`, as tried with toy plugins. A test asks for it with
+ * What Claude Code 2.1.358 does with those two files on `plugin install|uninstall <id> --scope <s>`,
+ * `plugin marketplace add <source>` and `plugin marketplace remove <name> [--scope <s>]`, as tried with
+ * toy plugins. An `add` of a folder needs its marketplace file; the other sources are dfw's. A test asks for it with
  * FAKE_NODE (a Node.js) and FAKE_CHANGES (this file); FAKE_DECLARED are the scopes the marketplace is
  * declared in, with commas (default `user`).
  * @param {string[]} args the arguments of `claude`
@@ -41,7 +42,25 @@ function claudeChanges(args) {
   const data = JSON.parse(fs.readFileSync(list, 'utf8'));
   const at = args.indexOf('--scope');
   const scope = at < 0 ? undefined : args[at + 1];
-  if (args[1] === 'uninstall') {
+  const markets = fs.existsSync(known) ? JSON.parse(fs.readFileSync(known, 'utf8')) : {};
+  if (args[2] === 'add') {
+    const source = args[3];
+    const folder = /^[./]/.test(source) ? path.resolve(source) : null;
+    const file = folder && path.join(folder, '.claude-plugin', 'marketplace.json');
+    if (file && !fs.existsSync(file)) return `Failed to add marketplace: no marketplace file in ${folder}`;
+    const { name } = file ? JSON.parse(fs.readFileSync(file, 'utf8')) : { name: 'dfw-marketplace' };
+    if (!folder && markets[name]?.source.source === 'directory')
+      return `Cannot add marketplace "${name}": its source doesn't match its extraKnownMarketplaces entry`;
+    markets[name] = { source: folder ? { source: 'directory', path: folder } : { source: 'github', repo: source } };
+    fs.writeFileSync(known, JSON.stringify(markets));
+    return null;
+  }
+  if (args[1] === 'install') {
+    const [id, project] = [args[2], scope === 'user' ? {} : { projectPath: here }];
+    const entries = (data.plugins[id] ??= []);
+    if (!entries.some((e) => e.scope === scope && (scope === 'user' || e.projectPath === here)))
+      entries.push({ scope, ...project, installPath: path.join(home, '.claude/plugins/cache', ...id.split('@').reverse()) });
+  } else if (args[1] === 'uninstall') {
     const id = args[2];
     const own = (e) => e.scope === (scope ?? 'user') && (e.scope === 'user' || fs.realpathSync(e.projectPath) === here);
     const entries = data.plugins[id] ?? [];
@@ -50,7 +69,6 @@ function claudeChanges(args) {
     if (!data.plugins[id].length) delete data.plugins[id];
   } else {
     const name = args[3];
-    const markets = fs.existsSync(known) ? JSON.parse(fs.readFileSync(known, 'utf8')) : {};
     if (!markets[name]) return `Marketplace '${name}' not found`;
     const declared = (process.env.FAKE_DECLARED || 'user').split(',');
     if (scope && !declared.includes(scope))
@@ -98,7 +116,7 @@ if [ -n "$FAKE_FAIL" ]; then
 fi
 if [ "$name" = claude ] && [ -n "$FAKE_NODE" ] && [ -f "$HOME/${CLAUDE_INSTALLS}" ]; then
   case "$*" in
-    "plugin uninstall "*|"plugin marketplace remove "*) "$FAKE_NODE" "$FAKE_CHANGES" --claude "$@" || exit 1 ;;
+    "plugin install "*|"plugin uninstall "*|"plugin marketplace add "*|"plugin marketplace remove "*) "$FAKE_NODE" "$FAKE_CHANGES" --claude "$@" || exit 1 ;;
   esac
 fi
 echo "done: $*"
