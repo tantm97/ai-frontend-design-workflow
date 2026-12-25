@@ -11,6 +11,11 @@ use crate::core::js;
 use crate::core::paths::{dfw_paths, in_design, Places, Project, Recorded};
 use crate::core::util::read_json;
 
+/// The history event of a reopening.
+pub const REOPEN_EVENT: &str = "reopen";
+/// The event of a reopening that opened more of a draft.
+pub const WIDEN_EVENT: &str = "widen";
+
 /// The keys of `.dfw/state.json`, of its gate records (`gates.G1`, ...), of the entries of
 /// `design.approved` and of the history entries. The other workflow files name their own keys:
 /// `decisions::field`, `stack::field`, `lock::field`, `server::field`.
