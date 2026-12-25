@@ -186,6 +186,19 @@ fn text_of_the_design_stays_text() {
     assert_eq!(head(&text, "States besides the default"), "`x' - [ ] y`");
 }
 
+/// What is not seen goes without a trace; what parts words still does.
+#[test]
+fn a_character_that_is_not_seen_cuts_no_word() {
+    for (text, want) in [
+        ("sof\u{ad}t\u{200b}ware", "software"),
+        ("a\u{e0041}\u{e007f}b\u{180e}\u{feff}c", "abc"),
+        ("a\u{2028}b\tc\r\nd\u{85}e\u{1b}f", "a b c d e f"),
+        ("می\u{200c}خواهم", "می\u{200c}خواهم"),
+    ] {
+        assert_eq!(seen(text), want);
+    }
+}
+
 #[test]
 fn the_template_is_filled_in_one_pass_and_every_mark_has_a_value() {
     let values = BTreeMap::from([("a", "{{b}}".to_string()), ("b", "x".to_string())]);

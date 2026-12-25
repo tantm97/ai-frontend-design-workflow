@@ -230,11 +230,19 @@ fn tokens(folder: &Path, own: &[&String]) -> Result<BTreeSet<String>, DfwError> 
     Ok(used)
 }
 
-/// The words of a text of the design, without characters a reader does not see.
+/// The words of a text of the design. A character a reader does not see is dropped, so it cuts no
+/// word in two; a line break or another control character parts words.
 fn seen(text: &str) -> String {
     let text: String = text
         .chars()
-        .map(|c| if is_unseen(c) { ' ' } else { c })
+        .map(|c| {
+            if c.is_control() || c.is_whitespace() {
+                ' '
+            } else {
+                c
+            }
+        })
+        .filter(|c| !is_unseen(*c))
         .collect();
     js::words(&text).join(" ")
 }

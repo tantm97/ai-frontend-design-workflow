@@ -283,6 +283,9 @@ fn a_value_is_one_short_line() {
         "a\u{202e}b",
         "a\u{61c}b",
         "a\u{200b}b",
+        "a\u{180e}b",
+        "a\u{e0041}b",
+        "\u{1f3f4}\u{e0067}\u{e0062}\u{e007f}",
         long.as_str(),
     ] {
         let err = edit(&root, &ids(&[CART]), &Edit::Link(tickets(&[bad]))).unwrap_err();

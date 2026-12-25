@@ -773,10 +773,12 @@ pub fn plain(text: &str) -> bool {
 }
 
 /// A control character, a line break of Unicode, or one that turns the order of the text round or is
-/// not seen. The joiners U+200C and U+200D belong to words and emoji.
+/// not seen. The joiners U+200C and U+200D belong to words and emoji. The tag characters
+/// (U+E0000 to U+E007F) can carry a sentence only an agent reads, so all of them count, also those
+/// in the flag of a region (England, Scotland, Wales).
 pub fn is_unseen(c: char) -> bool {
     c.is_control()
-        || matches!(c, '\u{ad}' | '\u{61c}' | '\u{200b}' | '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}')
+        || matches!(c, '\u{ad}' | '\u{61c}' | '\u{180e}' | '\u{200b}' | '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}' | '\u{e0000}'..='\u{e007f}')
 }
 
 /// Whether the file can hold a screen under this id.
