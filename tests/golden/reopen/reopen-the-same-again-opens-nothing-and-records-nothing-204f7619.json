@@ -1,0 +1,11 @@
+{
+  "test": "reopen > the same again opens nothing and records nothing",
+  "results": [
+    {
+      "code": 0,
+      "stdout": "dfw: product=\"Fixture\" mode=design phase=done\ndesign: v2 draft (open only for cart)\ngates: G1=open DS=open G2=open G4=open\n",
+      "stderr": "",
+      "files": {}
+    }
+  ]
+}

@@ -259,6 +259,8 @@ pub fn approve_design(
 ) -> Result<Frozen, DfwError> {
     ignore_cache(root)?;
     let _held = alone(root, state)?;
+    // An approval that stopped after the state was written is approved, without its entry.
+    catch_up(root, state)?;
     drafted(root, state)?;
     freeze_design(root, state, note, &prune()?)
 }
@@ -427,17 +429,22 @@ fn reopen_reason(state: &mut Value, reason: Option<Value>) -> Result<Value, DfwE
 }
 
 /// `dfw reopen`: open the approved version again when git (or a copy of 0.6) holds it, or when the
-/// user gives it up (`accept_lost`), which is recorded. `part`: only this part of it. A design that
-/// is open in part already is opened further, as the same version.
+/// user gives it up (`accept_lost`), which is recorded. `part`: only this part of it, worked out from
+/// the state as it is when nobody else changes it. A design that is open in part already is opened
+/// further, as the same version.
 pub fn reopen_approved(
     root: &Path,
     state: &mut Value,
     reason: Option<Value>,
     accept_lost: bool,
-    part: Option<OpenPart>,
+    part: impl FnOnce(&Value) -> Result<Option<OpenPart>, DfwError>,
 ) -> Result<(), DfwError> {
     let _held = alone(root, state)?;
+    let part = part(state)?;
     if let Some(before) = OpenPart::of(state) {
+        if accept_lost {
+            return Err(DfwError::new("--accept-lost gives up an approved version, and this design is a draft already. Run the command without it."));
+        }
         return widen(root, state, &given_reason(reason)?, before, part);
     }
     let reason = reopen_reason(state, reason)?;
@@ -478,7 +485,10 @@ fn widen(
     more: Option<OpenPart>,
 ) -> Result<(), DfwError> {
     let version = js::to_string(design_of(state)?.get(state_key::VERSION));
-    let part = more.map(|more| before.with(more));
+    let part = more.map(|more| before.clone().with(more));
+    if part.as_ref() == Some(&before) {
+        return Ok(());
+    }
     let opened = part
         .as_ref()
         .map_or("the whole design".into(), OpenPart::names);
@@ -556,6 +566,15 @@ fn refuse_unapproved_start(root: &Path, state: &Value, part: &OpenPart) -> Resul
     )))
 }
 
+/// Whether the lock beside the design fits it: an approval of this draft wrote it, after all its
+/// checks, and stopped before it was recorded (or nothing changed since the last one).
+fn is_locked_already(root: &Path) -> Result<bool, DfwError> {
+    Ok(match own_lock(&project_paths(root))? {
+        Some(lock) => differences(root, &lock)?.is_empty(),
+        None => false,
+    })
+}
+
 /// Refuse to approve a design that is open in part when something else changed too. `manifest` is
 /// the hash of the manifest as it is now, without the entries of the opened screens.
 pub fn refuse_outside_changes(
@@ -566,23 +585,34 @@ pub fn refuse_outside_changes(
     let Some(part) = OpenPart::of(state) else {
         return Ok(());
     };
+    if is_locked_already(root)? {
+        return Ok(());
+    }
     let mut odd = changed(root, state)?;
     odd.retain(|file| !part.holds(file));
+    let mut ways = Vec::new();
+    if !odd.is_empty() {
+        ways.push("Put the files back (\"git checkout -- <file>\"), or, when the user wants the change, open more: \"dfw reopen --screens <id> --reason <why>\" for the files of a screen, \"--shared\" for tokens, styles, components and documents, neither for the whole design.".to_string());
+    }
     if manifest(&part)? != part.manifest {
         odd.push(format!(
             "{} (outside the entries of {})",
             rel::MANIFEST,
             part.screens.join(", ")
         ));
+        ways.push(format!(
+            "Put the other entries of {} back by hand, or, when the user wants that change, open the whole design: \"dfw reopen --reason <why>\".",
+            rel::MANIFEST
+        ));
     }
     if odd.is_empty() {
         return Ok(());
     }
     Err(DfwError::new(format!(
-        "G2 blocked: the design is open only for {}, and this changed too:\n{}\nPut it back (\"git checkout -- <file>\"; in {} by hand), or, when the user wants the change, open more: \"dfw reopen --screens <id> --reason <why>\", \"--shared\" for tokens, styles, components and documents, or neither for the whole design. The version stays the same.",
+        "G2 blocked: the design is open only for {}, and this changed too:\n{}\n{} The version stays the same.",
         part.names(),
         listed(&odd),
-        rel::MANIFEST
+        ways.join("\n")
     )))
 }
 
@@ -802,9 +832,36 @@ mod tests {
         let mut state = load_state(&root).unwrap().unwrap();
         let mut old = state.clone();
         let why = || Some("r".into());
-        reopen_approved(&root, &mut state, why(), true, None).unwrap();
-        let err = reopen_approved(&root, &mut old, why(), true, None).unwrap_err();
+        reopen_approved(&root, &mut state, why(), true, |_| Ok(None)).unwrap();
+        let err = reopen_approved(&root, &mut old, why(), true, |_| Ok(None)).unwrap_err();
         assert!(err.message().contains("nothing to re-open"));
+    }
+
+    /// Two `dfw reopen --screens` at one moment: the second one works out its part from what the
+    /// first one opened, although it read the state before.
+    #[test]
+    fn a_second_partial_reopening_at_the_same_moment_adds_to_the_first() {
+        let (root, mut state) = draft("freeze-open-twice");
+        approve_design(&root, &mut state, None, || Ok(Vec::new())).unwrap();
+        let mut old = state.clone();
+        let part = |screens: &[&str]| OpenPart {
+            screens: screens.iter().map(|id| id.to_string()).collect(),
+            shared: false,
+            files: Vec::new(),
+            folders: Vec::new(),
+            manifest: String::new(),
+        };
+        let why = || Some("r".into());
+        let first = part(&[SCREEN]);
+        reopen_approved(&root, &mut state, why(), true, |_| Ok(Some(first.clone()))).unwrap();
+        let mut seen = None;
+        reopen_approved(&root, &mut old, why(), false, |now| {
+            seen = OpenPart::of(now);
+            Ok(Some(part(&[SCREEN, "two"])))
+        })
+        .unwrap();
+        assert_eq!(seen, Some(first));
+        assert_eq!(OpenPart::of(&old).unwrap().screens.len(), 2);
     }
 
     #[test]

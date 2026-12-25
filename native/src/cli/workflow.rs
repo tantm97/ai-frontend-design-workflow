@@ -349,11 +349,15 @@ fn next_step(
     handoff: Option<Handoff>,
     canvas: Canvas,
 ) -> Option<String> {
+    let (active, fixed) = comments;
     if let Some(open) = OpenPart::of(state) {
-        return Some(format!("change the design of {} and nothing else, show it to the user; when they approve: \"dfw approve G2 --note ...\"", open.names()));
+        let first = match active + fixed {
+            0 => String::new(),
+            _ => format!("apply {active} open review comment(s), have the user verify {fixed} fixed one(s); "),
+        };
+        return Some(format!("{first}change the design of {} and nothing else, show it to the user; when they approve: \"dfw approve G2 --note ...\"", open.names()));
     }
     let Gates { g1, ds } = gates;
-    let (active, fixed) = comments;
     let penpot = canvas == Canvas::Penpot;
     let step = match state.get(field::PHASE).and_then(Value::as_str)? {
         "discovery" => "finish discovery (PRODUCT.md), then \"dfw phase direction\"",
@@ -699,7 +703,11 @@ fn opening(ctx: &Ctx, root: &Path, state: &Value) -> Result<Option<Opening>, Dfw
     let before = OpenPart::of(state);
     let typed = tracking::listed(a.text(flag_key::SCREENS).unwrap_or_default());
     if typed.is_empty() && (a.get(flag_key::SCREENS).is_some() || before.is_none()) {
-        return Err(DfwError::new("Usage: dfw reopen --screens <id>[,<id>...] [--shared] --reason <text>. --shared alone opens the shared files of a design that is open for some screens already."));
+        let what = match a.get(flag_key::SCREENS) {
+            Some(_) => "--screens needs a value. ",
+            None => "",
+        };
+        return Err(DfwError::new(format!("{what}Usage: dfw reopen --screens <id>[,<id>...] [--shared] --reason <text>. --shared alone opens the shared files of a design that is open for some screens already.")));
     }
     let design = Design::read(root)?;
     let mut ids = Vec::new();
@@ -727,11 +735,13 @@ fn reopen(ctx: &Ctx) -> Result<i32, DfwError> {
     let mut state = require_checked_state(&root)?;
     let reason = arg_raw(&ctx.args, "reason");
     let lost = accepts_loss(&ctx.args);
-    let opening = opening(ctx, &root, &state)?;
-    let part = opening.as_ref().map(|opening| opening.part.clone());
-    reopen_approved(&root, &mut state, reason, lost, part)?;
+    let mut opened = None;
+    reopen_approved(&root, &mut state, reason, lost, |state| {
+        opened = opening(ctx, &root, state)?;
+        Ok(opened.as_ref().map(|opening| opening.part.clone()))
+    })?;
     let mut lines = vec![summarize(Some(&state))?];
-    if let Some(opening) = opening.filter(|opening| opening.part.shared) {
+    if let Some(opening) = opened.filter(|opening| opening.part.shared) {
         lines.push("Tokens, styles and the head touch every screen. The components of the opened screens, and the other screens that use them:".into());
         lines.extend(opening.masters.iter().map(|(file, users)| {
             let users = if users.is_empty() {

@@ -144,10 +144,11 @@ impl OpenPart {
     /// What to say of a file that is not in it.
     pub fn refusal(&self, version: &str) -> String {
         format!(
-            "{} is open only for {}. To change more of it, ask the user, then run \"dfw reopen --screens <id> --reason <why>\" for another screen, \"dfw reopen --shared --reason <why>\" for tokens, styles, components and documents{}.",
+            "{} is open only for {}. To change more of it, ask the user, then run \"dfw reopen --screens <id> --reason <why>\" for another screen, \"dfw reopen --shared --reason <why>\" for tokens, styles, components and documents{}, or \"dfw reopen --reason <why>\" for the whole design, which a new screen and the other files in {}/ need.",
             design_name(version),
             self.names(),
-            if self.shared { " (open already)" } else { "" }
+            if self.shared { " (open already)" } else { "" },
+            rel::ASSETS
         )
     }
 
@@ -211,6 +212,12 @@ pub fn locked_for_command(root: &Path) -> Result<Option<String>, DfwError> {
         return Ok(None);
     }
     Ok(design_lock(&state))
+}
+
+/// The part of the design of the project at `root` that is open while the rest is locked.
+pub fn open_part(root: &Path) -> Result<Option<OpenPart>, DfwError> {
+    let state = read_json(&project_paths(root).state, Some(Value::Null))?;
+    Ok(OpenPart::of(&state))
 }
 
 /// The refusal of dfw's own writers of design files (tokens, styles, icons, ...) while the design

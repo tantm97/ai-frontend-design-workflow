@@ -18,8 +18,9 @@ pub struct Opening {
     pub masters: Vec<(String, Vec<String>)>,
 }
 
-/// Where the files lie that the screens share.
-const SHARED_FOLDERS: [&str; 4] = [file::TOKENS, file::STYLES, file::SYSTEM, file::ASSETS];
+/// Where the files lie that `--shared` opens. Not the pictures in `design/assets/`: another screen
+/// can show one, and nobody was asked about that screen.
+const SHARED_FOLDERS: [&str; 3] = [file::TOKENS, file::STYLES, file::SYSTEM];
 
 impl Design {
     /// What to open for the screens `ids`: the files of all their variants, their folder, and what

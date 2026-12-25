@@ -116,6 +116,12 @@ pub fn import_penpot_tokens(
 ) -> Result<TokenImport, DfwError> {
     let lock = state.and_then(crate::workflow::state::shared_lock);
     if let Some(version) = lock.filter(|_| !dry_run) {
+        if let Some(open) = state.and_then(crate::workflow::state::OpenPart::of) {
+            return Err(DfwError::new(format!(
+                "Token changes from Penpot are not applied (--dry-run shows them): {}",
+                open.refusal(&version)
+            )));
+        }
         return Err(DfwError::new(format!(
             "Design v{version} is approved and frozen (G2): token changes from Penpot are not applied. Show them with --dry-run, and if the user wants them, run \"dfw reopen --reason <why>\" first.",
         )));

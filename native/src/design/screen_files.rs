@@ -413,7 +413,8 @@ fn place(dir: &str, written: &str) -> Option<String> {
 mod tests {
     use super::*;
     use crate::core::fixture::{
-        screen_page, variant_page, BUTTON_MASTER, DARK_THEME, LOGO_MASTER, SCREEN,
+        screen_page, variant_page, BUTTON_MASTER, DARK_THEME, HTML_FILE_B, LOGO_MASTER,
+        OTHER_HTML_FILE, SCREEN,
     };
     use crate::core::test_dir::TestDir;
     use crate::core::util::{test_dir, write_json};
@@ -716,7 +717,29 @@ mod tests {
         };
         assert_eq!(users(CARD_FILE), Some(Vec::new()));
         assert_eq!(users(BUTTON_FILE), Some(vec![CART.to_string()]));
+        // A page of the other screen in the same folder: only the own files are open.
+        let place = page(SCREEN);
+        let (folder, _) = place.rsplit_once('/').unwrap();
+        let beside = rel::join(folder, HTML_FILE_B);
+        let new = rel::join(folder, OTHER_HTML_FILE);
+        assert!(part.holds(&rel::design(&new)));
+        write(&root, &beside, r#"<img src="../../assets/d.png">"#);
+        let place = root.join(rel::MANIFEST);
+        let mut manifest = read_json(&place, None).unwrap();
+        for screen in manifest[key::SCREENS].as_array_mut().unwrap() {
+            if screen[key::ID] == CART {
+                screen[key::VARIANTS] = json!([{ "id": "b", "file": beside }]);
+            }
+        }
+        write_json(&place, &manifest).unwrap();
+        let part = open(false).part;
+        assert!(part.holds(&rel::design(&page(SCREEN))) && part.folders.is_empty());
+        assert!(!part.holds(&rel::design(&beside)) && !part.holds(&rel::design(&new)));
         let shared = open(true).part;
+        assert!(
+            !shared.holds(&rel::design(OTHER_PICTURE)),
+            "a picture the other screen may show"
+        );
         assert!(shared.holds(&rel::design(CARD_FILE)) && shared.holds(rel::DESIGN_DOC));
         assert!(!shared.holds(&rel::design(&page(CART))));
     }

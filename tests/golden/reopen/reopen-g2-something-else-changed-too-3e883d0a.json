@@ -4,25 +4,25 @@
     {
       "code": 1,
       "stdout": "",
-      "stderr": "G2 blocked: the design is open only for cart, and this changed too:\n  design/screens/items/a.html\nPut it back (\"git checkout -- <file>\"; in design/design.json by hand), or, when the user wants the change, open more: \"dfw reopen --screens <id> --reason <why>\", \"--shared\" for tokens, styles, components and documents, or neither for the whole design. The version stays the same.\n",
+      "stderr": "G2 blocked: the design is open only for cart, and this changed too:\n  design/screens/items/a.html\nPut the files back (\"git checkout -- <file>\"), or, when the user wants the change, open more: \"dfw reopen --screens <id> --reason <why>\" for the files of a screen, \"--shared\" for tokens, styles, components and documents, neither for the whole design. The version stays the same.\n",
       "files": {}
     },
     {
       "code": 1,
       "stdout": "",
-      "stderr": "G2 blocked: the design is open only for cart, and this changed too:\n  design/design.json (outside the entries of cart)\nPut it back (\"git checkout -- <file>\"; in design/design.json by hand), or, when the user wants the change, open more: \"dfw reopen --screens <id> --reason <why>\", \"--shared\" for tokens, styles, components and documents, or neither for the whole design. The version stays the same.\n",
+      "stderr": "G2 blocked: the design is open only for cart, and this changed too:\n  design/design.json (outside the entries of cart)\nPut the other entries of design/design.json back by hand, or, when the user wants that change, open the whole design: \"dfw reopen --reason <why>\". The version stays the same.\n",
       "files": {}
     },
     {
       "code": 1,
       "stdout": "",
-      "stderr": "G2 blocked: the design is open only for cart, and this changed too:\n  design/system/components/button.html\nPut it back (\"git checkout -- <file>\"; in design/design.json by hand), or, when the user wants the change, open more: \"dfw reopen --screens <id> --reason <why>\", \"--shared\" for tokens, styles, components and documents, or neither for the whole design. The version stays the same.\n",
+      "stderr": "G2 blocked: the design is open only for cart, and this changed too:\n  design/system/components/button.html\nPut the files back (\"git checkout -- <file>\"), or, when the user wants the change, open more: \"dfw reopen --screens <id> --reason <why>\" for the files of a screen, \"--shared\" for tokens, styles, components and documents, neither for the whole design. The version stays the same.\n",
       "files": {}
     },
     {
       "code": 1,
       "stdout": "",
-      "stderr": "G2 blocked: the design is open only for cart, and this changed too:\n  design/screens/extra.html\nPut it back (\"git checkout -- <file>\"; in design/design.json by hand), or, when the user wants the change, open more: \"dfw reopen --screens <id> --reason <why>\", \"--shared\" for tokens, styles, components and documents, or neither for the whole design. The version stays the same.\n",
+      "stderr": "G2 blocked: the design is open only for cart, and this changed too:\n  design/screens/extra.html\nPut the files back (\"git checkout -- <file>\"), or, when the user wants the change, open more: \"dfw reopen --screens <id> --reason <why>\" for the files of a screen, \"--shared\" for tokens, styles, components and documents, neither for the whole design. The version stays the same.\n",
       "files": {}
     }
   ]

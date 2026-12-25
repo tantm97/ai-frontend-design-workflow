@@ -33,31 +33,37 @@
     },
     {
       "code": 0,
-      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: \\\"design/screens/items/a.html\\\" is locked: design v2 is open only for cart. To change more of it, ask the user, then run \\\"dfw reopen --screens <id> --reason <why>\\\" for another screen, \\\"dfw reopen --shared --reason <why>\\\" for tokens, styles, components and documents.\"}}",
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: \\\"design/screens/items/a.html\\\" is locked: design v2 is open only for cart. To change more of it, ask the user, then run \\\"dfw reopen --screens <id> --reason <why>\\\" for another screen, \\\"dfw reopen --shared --reason <why>\\\" for tokens, styles, components and documents, or \\\"dfw reopen --reason <why>\\\" for the whole design, which a new screen and the other files in design/assets/ need.\"}}",
       "stderr": "",
       "files": {}
     },
     {
       "code": 0,
-      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: \\\"design/tokens/tokens.json\\\" is locked: design v2 is open only for cart. To change more of it, ask the user, then run \\\"dfw reopen --screens <id> --reason <why>\\\" for another screen, \\\"dfw reopen --shared --reason <why>\\\" for tokens, styles, components and documents.\"}}",
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: \\\"design/tokens/tokens.json\\\" is locked: design v2 is open only for cart. To change more of it, ask the user, then run \\\"dfw reopen --screens <id> --reason <why>\\\" for another screen, \\\"dfw reopen --shared --reason <why>\\\" for tokens, styles, components and documents, or \\\"dfw reopen --reason <why>\\\" for the whole design, which a new screen and the other files in design/assets/ need.\"}}",
       "stderr": "",
       "files": {}
     },
     {
       "code": 0,
-      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: \\\"design/system/components/button.html\\\" is locked: design v2 is open only for cart. To change more of it, ask the user, then run \\\"dfw reopen --screens <id> --reason <why>\\\" for another screen, \\\"dfw reopen --shared --reason <why>\\\" for tokens, styles, components and documents.\"}}",
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: \\\"design/system/components/button.html\\\" is locked: design v2 is open only for cart. To change more of it, ask the user, then run \\\"dfw reopen --screens <id> --reason <why>\\\" for another screen, \\\"dfw reopen --shared --reason <why>\\\" for tokens, styles, components and documents, or \\\"dfw reopen --reason <why>\\\" for the whole design, which a new screen and the other files in design/assets/ need.\"}}",
       "stderr": "",
       "files": {}
     },
     {
       "code": 0,
-      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: \\\"DESIGN.md\\\" is locked: design v2 is open only for cart. To change more of it, ask the user, then run \\\"dfw reopen --screens <id> --reason <why>\\\" for another screen, \\\"dfw reopen --shared --reason <why>\\\" for tokens, styles, components and documents.\"}}",
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: \\\"DESIGN.md\\\" is locked: design v2 is open only for cart. To change more of it, ask the user, then run \\\"dfw reopen --screens <id> --reason <why>\\\" for another screen, \\\"dfw reopen --shared --reason <why>\\\" for tokens, styles, components and documents, or \\\"dfw reopen --reason <why>\\\" for the whole design, which a new screen and the other files in design/assets/ need.\"}}",
       "stderr": "",
       "files": {}
     },
     {
       "code": 0,
-      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: \\\"design/screens/new/a.html\\\" is locked: design v2 is open only for cart. To change more of it, ask the user, then run \\\"dfw reopen --screens <id> --reason <why>\\\" for another screen, \\\"dfw reopen --shared --reason <why>\\\" for tokens, styles, components and documents.\"}}",
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: \\\"design/screens/new/a.html\\\" is locked: design v2 is open only for cart. To change more of it, ask the user, then run \\\"dfw reopen --screens <id> --reason <why>\\\" for another screen, \\\"dfw reopen --shared --reason <why>\\\" for tokens, styles, components and documents, or \\\"dfw reopen --reason <why>\\\" for the whole design, which a new screen and the other files in design/assets/ need.\"}}",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: \\\"design/assets/logo.svg\\\" is locked: design v2 is open only for cart. To change more of it, ask the user, then run \\\"dfw reopen --screens <id> --reason <why>\\\" for another screen, \\\"dfw reopen --shared --reason <why>\\\" for tokens, styles, components and documents, or \\\"dfw reopen --reason <why>\\\" for the whole design, which a new screen and the other files in design/assets/ need.\"}}",
       "stderr": "",
       "files": {}
     },
@@ -69,13 +75,13 @@
     },
     {
       "code": 0,
-      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\"design/screens/items/a.html\\\" (redirection). \\\"design/screens/items/a.html\\\" is locked: design v2 is open only for cart. To change more of it, ask the user, then run \\\"dfw reopen --screens <id> --reason <why>\\\" for another screen, \\\"dfw reopen --shared --reason <why>\\\" for tokens, styles, components and documents. Do not write files through the shell.\"}}",
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\"design/screens/items/a.html\\\" (redirection). \\\"design/screens/items/a.html\\\" is locked: design v2 is open only for cart. To change more of it, ask the user, then run \\\"dfw reopen --screens <id> --reason <why>\\\" for another screen, \\\"dfw reopen --shared --reason <why>\\\" for tokens, styles, components and documents, or \\\"dfw reopen --reason <why>\\\" for the whole design, which a new screen and the other files in design/assets/ need. Do not write files through the shell.\"}}",
       "stderr": "",
       "files": {}
     },
     {
       "code": 0,
-      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\"design/screens\\\" (rm -r). \\\"design/screens\\\" is locked: design v2 is open only for cart. To change more of it, ask the user, then run \\\"dfw reopen --screens <id> --reason <why>\\\" for another screen, \\\"dfw reopen --shared --reason <why>\\\" for tokens, styles, components and documents. Do not write files through the shell.\"}}",
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\"design/screens\\\" (rm -r). \\\"design/screens\\\" is locked: design v2 is open only for cart. To change more of it, ask the user, then run \\\"dfw reopen --screens <id> --reason <why>\\\" for another screen, \\\"dfw reopen --shared --reason <why>\\\" for tokens, styles, components and documents, or \\\"dfw reopen --reason <why>\\\" for the whole design, which a new screen and the other files in design/assets/ need. Do not write files through the shell.\"}}",
       "stderr": "",
       "files": {}
     },

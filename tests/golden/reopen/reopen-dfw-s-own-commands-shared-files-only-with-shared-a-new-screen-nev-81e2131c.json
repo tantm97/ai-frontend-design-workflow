@@ -4,13 +4,13 @@
     {
       "code": 1,
       "stdout": "",
-      "stderr": "This command would write outside the open part: design v2 is open only for cart. To change more of it, ask the user, then run \"dfw reopen --screens <id> --reason <why>\" for another screen, \"dfw reopen --shared --reason <why>\" for tokens, styles, components and documents.\n",
+      "stderr": "This command would write outside the open part: design v2 is open only for cart. To change more of it, ask the user, then run \"dfw reopen --screens <id> --reason <why>\" for another screen, \"dfw reopen --shared --reason <why>\" for tokens, styles, components and documents, or \"dfw reopen --reason <why>\" for the whole design, which a new screen and the other files in design/assets/ need.\n",
       "files": {}
     },
     {
       "code": 1,
       "stdout": "",
-      "stderr": "Design v2 is approved and locked (G2); adding a screen changes the approved design. It needs the user's approval and \"dfw reopen --reason <why>\" first.\n",
+      "stderr": "A new screen is outside the open part: design v2 is open only for cart. To change more of it, ask the user, then run \"dfw reopen --screens <id> --reason <why>\" for another screen, \"dfw reopen --shared --reason <why>\" for tokens, styles, components and documents, or \"dfw reopen --reason <why>\" for the whole design, which a new screen and the other files in design/assets/ need.\n",
       "files": {}
     },
     {
@@ -25,7 +25,7 @@
     {
       "code": 1,
       "stdout": "",
-      "stderr": "Design v2 is approved and locked (G2); adding a screen changes the approved design. It needs the user's approval and \"dfw reopen --reason <why>\" first.\n",
+      "stderr": "A new screen is outside the open part: design v2 is open only for cart and the shared files. To change more of it, ask the user, then run \"dfw reopen --screens <id> --reason <why>\" for another screen, \"dfw reopen --shared --reason <why>\" for tokens, styles, components and documents (open already), or \"dfw reopen --reason <why>\" for the whole design, which a new screen and the other files in design/assets/ need.\n",
       "files": {}
     }
   ]

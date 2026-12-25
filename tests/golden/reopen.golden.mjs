@@ -64,7 +64,7 @@ describe('reopen', { skip: skipReason() }, () => {
   test('with the shared files: the other screens that use a component are named', () => {
     const r = same([...OPEN, '--shared'], { setup: approved() });
     assert.match(r.stdout, /button\.html: items/);
-    assert.ok(stateOf(r).design.open.folders.includes('design/tokens'));
+    assert.deepEqual(stateOf(r).design.open.folders, ['design/screens/cart', 'design/tokens', 'design/styles', 'design/system']);
   });
 
   test('the write gate: by file, from the state alone', () => {
@@ -80,6 +80,7 @@ describe('reopen', { skip: skipReason() }, () => {
       'design/system/components/button.html',
       'DESIGN.md',
       'design/screens/new/a.html',
+      'design/assets/logo.svg',
     ])
       assert.match(ask(rel), /is locked: design v2 is open only for cart\..*dfw reopen --screens.*dfw reopen --shared/, rel);
     assert.equal(ask(`echo x > ${CART}`, 'Bash'), '');
@@ -115,17 +116,47 @@ describe('reopen', { skip: skipReason() }, () => {
     assert.match(hidden.stderr, /changed outside the entries of cart/);
   });
 
+  test('the same again opens nothing and records nothing', () => {
+    assert.deepEqual(same(OPEN, { setup: approved(OPEN) }).files, {});
+  });
+
+  test('G2 again after a stop at each write: approved, with one entry in the log', () => {
+    const steps = [OPEN, append(CART)];
+    const done = same(APPROVE, { setup: approved(...steps) });
+    const writes = ['design/approval.lock.json', '.dfw/state.json', LOG];
+    for (const f of writes) assert.ok(f in done.files, f);
+    for (let n = 1; n <= writes.length; n++) {
+      const stop = (root) => {
+        for (const f of writes.slice(0, n)) fs.writeFileSync(file(root, f), done.files[f]);
+      };
+      const r = same(APPROVE, { setup: approved(...steps, stop) });
+      // Once the state says approved there is nothing left to approve; the log is completed.
+      assert.equal(r.code, n === 1 ? 0 : 1, r.stderr);
+      if (n > 1) assert.match(r.stderr, /v2 is already approved/);
+      const after = (f) => r.files[f] ?? done.files[f];
+      if (n < writes.length) assert.equal(r.files[LOG], done.files[LOG], `stopped after ${writes[n - 1]}`);
+      const { design } = JSON.parse(after('.dfw/state.json'));
+      assert.deepEqual([design.status, design.version, design.approved.length, 'open' in design], ['approved', 2, 2, false]);
+    }
+    // Edited after the stop: that lock says nothing of this design.
+    const lock = (root) => fs.writeFileSync(file(root, writes[0]), done.files[writes[0]]);
+    const r = same(APPROVE, { setup: approved(...steps, lock, append(ITEMS)) });
+    assert.match(r.stderr, /lock of the last approval/);
+  });
+
   test('refused, and nothing written', () => {
     for (const [args, setup, message] of [
       [['reopen', '--screens', 'crat', '--reason', 'x'], approved(), /No screen "crat".*items, cart/],
-      [['reopen', '--screens', '--reason', 'x'], approved(), /^Usage/],
+      [['reopen', '--screens', '--reason', 'x'], approved(), /Usage: dfw reopen/],
       [['reopen', '--screens', 'cart'], approved(), /--reason/],
       [['reopen', '--screens', 'cart', '--reson', 'x'], approved(), /Unknown option --reson/],
       [['reopen', '--screens', 'cart', '--shared', 'yes', '--reason', 'x'], approved(), /--shared takes no value/],
-      [WIDER, approved(), /^Usage/],
+      [WIDER, approved(), /Usage: dfw reopen/],
       [OPEN, approved(append(ITEMS)), /not as they were approved[^]*items/],
       [OPEN, approved(retitle(1)), /not as they were approved[^]*design\.json/],
       [[...APPROVE, '--prune'], approved(OPEN), /--prune/],
+      [[...WIDER, '--accept-lost'], approved(OPEN), /a draft already/],
+      [['screen', 'mark', 'cart', '--status', 'verified'], approved(OPEN, append(CART)), /Approve the change first/],
     ]) {
       const r = same(args, { setup });
       assert.equal(r.code, 1, args.join(' '));
@@ -163,6 +194,8 @@ describe('reopen', { skip: skipReason() }, () => {
       assert.equal(r.code, 1);
       assert.match(r.stderr, /^G2 blocked: the design is open only for cart/);
       assert.match(r.stderr, named);
+      // What the refusal offers is what the reopening then allows.
+      assert.equal(/--screens <id>/.test(r.stderr), !/outside the entries/.test(r.stderr), r.stderr);
       assert.deepEqual(r.files, {});
     }
   });

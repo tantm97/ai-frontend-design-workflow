@@ -16,7 +16,7 @@ use crate::core::error::DfwError;
 use crate::core::js;
 use crate::core::lock;
 use crate::core::paths::{file, project_paths, rel};
-use crate::core::state::{approved_versions, design_lock};
+use crate::core::state::{approved_versions, design_lock, OpenPart};
 use crate::core::util::{now_iso, read_json, write_json_inside, RESERVED_KEYS};
 use crate::design::malformed;
 use crate::design::manifest::{key as manifest_key, Screen};
@@ -297,7 +297,8 @@ fn stamps(
     if refused.is_empty() {
         return Ok(stamps);
     }
-    let way = if design_lock(&state).is_some() {
+    // A design that is open in part is a draft too.
+    let way = if design_lock(&state).is_some() && OpenPart::of(&state).is_none() {
         "Put the approved files back (\"git checkout -- <file>\"), or, when the user wants the change, run \"dfw reopen --reason <why>\" and approve it."
     } else {
         "Approve the change first (\"dfw approve G2\"), or put the approved files back."
