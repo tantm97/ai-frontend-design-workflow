@@ -298,7 +298,10 @@ fn a_value_is_one_short_line() {
 fn writers_at_one_moment_all_count() {
     const WRITERS: usize = 6;
     let root = project("track-writers");
+    approve(&root, FIRST);
     std::thread::scope(|scope| {
+        // A comparison (`dfw verify`) among them.
+        scope.spawn(|| assert!(compare(&root, CART, 0.5)));
         for i in 0..WRITERS {
             let root = root.as_path();
             scope.spawn(move || {
@@ -309,6 +312,7 @@ fn writers_at_one_moment_all_count() {
     });
     let rows = overview(&root).unwrap().rows;
     assert_eq!(rows[1].links[1].1.len(), WRITERS);
+    assert!(rows[1].check.is_some());
 }
 
 /// Change the manifest entry of the screen `id`.
