@@ -34,6 +34,15 @@
       "properties": { "active": { "type": "integer" }, "fixed": { "type": "integer" }, "resolved": { "type": "integer" } }
     },
     "canvas": { "enum": ["studio", "penpot"], "description": "Where the user reviews" },
+    "requirements": {
+      "type": "object",
+      "description": "Only when the project's config names its document of requirements (dfw init --from)",
+      "required": ["file", "found"],
+      "properties": {
+        "file": { "type": "string", "description": "The path from the project; it may lead out of it" },
+        "found": { "type": "boolean" }
+      }
+    },
     "screens": { "type": "array", "description": "Only with --screens or --app (then of that app), in the order of the design. An archived screen and an exploration (its id starts with _) are in neither list, also with a mark", "items": { "$ref": "#/$defs/screen" } },
     "screensNotInDesign": {
       "type": "array",

@@ -11,5 +11,6 @@ pub mod mcp;
 pub mod mcp_install;
 pub mod path_dfw;
 pub mod prune;
+pub mod requirements;
 pub mod tracking;
 pub mod verify;
