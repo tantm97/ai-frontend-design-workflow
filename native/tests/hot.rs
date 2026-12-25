@@ -126,6 +126,36 @@ fn cli(root: &Path, args: &[&str]) -> Ran {
     run(dfw_command(root, args), "")
 }
 
+/// A host that never closes the hook's stdin: the hook ends by itself, and its answer is the one of
+/// every failing hook.
+#[test]
+fn a_hook_that_waits_too_long_lets_the_session_go_on() {
+    let root = fixture_project("hook-limit");
+    let started = std::time::Instant::now();
+    let hooks: Vec<_> = [hook_name::PRE_TOOL_USE, hook_name::STOP]
+        .into_iter()
+        .map(|name| {
+            let mut child = dfw_command(&root, &[command::HOOK, name])
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()
+                .unwrap();
+            let open = child.stdin.take().unwrap();
+            (child, open)
+        })
+        .collect();
+    for (child, open) in hooks {
+        let out = child.wait_with_output().unwrap();
+        drop(open);
+        assert_eq!(out.status.code(), Some(0));
+        assert!(out.stdout.is_empty());
+        let said = String::from_utf8_lossy(&out.stderr);
+        assert!(said.contains("no answer within 8 seconds"), "{said}");
+    }
+    assert!(started.elapsed().as_secs() >= 8);
+}
+
 /// `dfw hook <name>` with a payload, the project given the way Claude Code gives it.
 fn hook(root: &Path, name: &str, input: &Value) -> String {
     let mut cmd = dfw_command(root, &[command::HOOK, name]);

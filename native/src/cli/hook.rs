@@ -2,14 +2,17 @@
 //! host-specific result; fails open.
 
 use std::io::{self, IsTerminal, Read, Write};
-use std::time::Instant;
+use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::Arc;
+use std::thread;
+use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
 use super::flag_key;
 use super::word::{command, hook_name};
 use super::{Ctx, Handler};
-use crate::core::error::DfwError;
+use crate::core::error::{exit, DfwError};
 use crate::core::host::{
     current_host, event, format_hook_output, normalize_hook_input, HookResult,
 };
@@ -35,6 +38,62 @@ const HOOKS: [(&str, &str); 5] = [
     (hook_name::STOP, event::STOP),
 ];
 
+/// How long a hook may take. The hosts wait 10 seconds for the hooks that start no program
+/// (`adapters/*/plugin/hooks.json`); dfw answers before them, so what happens then is its own choice.
+const ANSWER_WITHIN: Duration = Duration::from_secs(8);
+
+/// Ends the process when a hook takes too long, wherever it waits: a host that keeps stdin open, a
+/// file that is a pipe, a disk that does not answer. The answer is then the one of every failing
+/// hook: nothing on stdout and exit code 0, so the session goes on without this check.
+struct Limit(Arc<AtomicU8>);
+
+impl Limit {
+    const RUNNING: u8 = 0;
+    const ANSWERED: u8 = 1;
+    const LIFTED: u8 = 2;
+
+    fn start(name: &'static str) -> Limit {
+        let stage = Arc::new(AtomicU8::new(Limit::RUNNING));
+        let seen = Arc::clone(&stage);
+        // Without a thread (the system is out of them) the host's own limit is left.
+        let _ = thread::Builder::new().spawn(move || {
+            thread::sleep(ANSWER_WITHIN);
+            let (running, answered) = (Limit::RUNNING, Limit::ANSWERED);
+            match seen.compare_exchange(running, answered, Ordering::SeqCst, Ordering::SeqCst) {
+                Ok(_) => say(format!(
+                    "dfw hook {name} error: no answer within {} seconds; the session goes on without this check. \"dfw verify-snapshot\" compares an approved design with its lock.",
+                    ANSWER_WITHIN.as_secs()
+                )),
+                Err(Limit::LIFTED) => return,
+                Err(_) => {}
+            }
+            std::process::exit(exit::OK);
+        });
+        Limit(stage)
+    }
+
+    /// Before the answer is printed: false when the time was up first.
+    fn answers(&self) -> bool {
+        self.0.swap(Limit::ANSWERED, Ordering::SeqCst) != Limit::ANSWERED
+    }
+
+    /// From here on the programs the hook starts have limits of their own.
+    fn lift(&self) {
+        let _ = self.0.compare_exchange(
+            Limit::RUNNING,
+            Limit::LIFTED,
+            Ordering::SeqCst,
+            Ordering::SeqCst,
+        );
+    }
+}
+
+/// A line on stderr, waited for a moment only: the host may not read it.
+fn say(line: String) {
+    let _ = thread::Builder::new().spawn(move || eprintln!("{line}"));
+    thread::sleep(Duration::from_millis(200));
+}
+
 /// All of stdin as it arrived; nothing when stdin is a terminal.
 fn read_stdin_bytes() -> Vec<u8> {
     let mut bytes = Vec::new();
@@ -55,7 +114,11 @@ fn hook(ctx: &Ctx) -> Result<i32, DfwError> {
         )));
     };
     let started = Instant::now();
+    let limit = Limit::start(name);
     let stdin = read_stdin_bytes();
+    if [hook_name::POST_TOOL_USE, hook_name::STOP].contains(name) {
+        limit.lift();
+    }
     let text = String::from_utf8_lossy(&stdin);
     // A payload that is not JSON is an empty one.
     let payload: Value = if text.is_empty() {
@@ -65,7 +128,8 @@ fn hook(ctx: &Ctx) -> Result<i32, DfwError> {
     };
     let (kind, failed) = match run(ctx, name, event, &payload) {
         Ok((kind, output)) => {
-            if let Some(output) = output {
+            let in_time = limit.answers();
+            if let Some(output) = output.filter(|_| in_time) {
                 let mut stdout = io::stdout().lock();
                 let _ = stdout
                     .write_all(to_json_compact(&output).as_bytes())
