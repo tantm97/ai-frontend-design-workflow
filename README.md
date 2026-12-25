@@ -110,7 +110,7 @@ Open Claude Code or GitHub Copilot CLI in a project and ask, for example:
 
 > /dfw Design a professional inventory management application based on these requirements, screenshots and brand assets.
 
-When the requirements are already in a document, name it (`dfw init --from docs/prd.md`): it stays the one source, dfw copies and changes nothing of it, and you are asked only for what it does not say.
+When the requirements are already in a document, name it (`dfw init --from docs/prd.md`): it stays the one source, dfw copies and changes nothing of it, and you are asked only for what it does not say. When the document moves, tell dfw with `dfw config set requirements.file <path>`.
 
 dfw asks your communication language once per session (artifacts stay in English), detects whether the project is new or existing, and walks the phases. Modes: `new`, `existing`, `refine`, `quick`, `review`, `skills`.
 
@@ -190,9 +190,9 @@ dfw config set paths.design ui/design    any folder below the project; the defau
 dfw config set paths.docs docs           . (the default), docs or .agents/context
 ```
 
-The two documents stay together, in one of these three folders, because Impeccable looks for them nowhere else. Set the places before `dfw init`, or later while the design is a draft: move the files yourself (`git mv design ui/design`), then run the command; it moves nothing and refuses while the old folder still has the design, or while the Studio runs. A locked design does not move: `dfw reopen` first. An approval records where the design was, so the write gate protects that place even when a merge or a hand edit changes the config; the commands then stop and print the way back. Approved versions stay readable from their old place. Wherever this page says `design/`, read your folder.
+The two documents stay together, in one of these three folders, because Impeccable looks for them nowhere else. Set the places before `dfw init`, or later while the design is a draft: move the files yourself (`mkdir ui`, then `git mv design ui/design`), then run the command; it moves nothing and refuses while the old folder still has the design, or while the Studio runs. A locked design does not move: `dfw reopen` first. An approval records where the design was, so the write gate protects that place even when a merge or a hand edit changes the config; the commands then stop and print the way back. Approved versions stay readable from their old place. A name with accents needs each letter and its accent as one character; the command says so when it is not. Wherever this page says `design/`, read your folder.
 
-Everybody on such a project needs dfw 0.9.0 or later. An older dfw says that it is too old in every command, but **its hook does not protect the design at another place**. `.dfw/` itself always stays at the root of the project.
+Everybody on such a project needs dfw 0.9.0 or later. An older dfw stops in its commands and says that it is too old, but **its hook does not protect the design at another place**. Once a version was approved there, this stays so, also when you move the folder back. `.dfw/` itself always stays at the root of the project.
 
 **Code in another repository.** Put a `.dfw/link.json` in the code repository, with the path to the design project relative to the folder that holds `.dfw`, written with `/`:
 
