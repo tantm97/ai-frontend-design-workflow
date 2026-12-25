@@ -5,12 +5,14 @@
 //!
 //! The protocol, the same in every dfw process:
 //! - **take**: make `<lock>.<token>.new.tmp` with the owner file (`<token>` and, on the next
-//!   line, this process's id), then rename it to `<lock>`. The
+//!   line, this process's id, and when it started), then rename it to `<lock>`. The
 //!   rename fails while `<lock>` exists, so the lock never exists without its owner.
 //! - **wait**: retry every `retry`. A lock older than `stale`, or held by the same owner for
 //!   `wait`, is taken over only when the owner file's process id names a process that is gone: a
 //!   live holder that is merely slow (a slow disk, a long search) keeps its lock however old it
-//!   is, so two writers never work at once; [`acquire`] gives up in the end and names it. An owner
+//!   is, so two writers never work at once; [`acquire`] gives up in the end and names it. A
+//!   process that started at another time than the owner file says only has the same id: after a
+//!   restart, or in a container, where dfw itself can get the id of the one before it. An owner
 //!   file without a process id (dfw 0.6.3 and earlier) is judged by time alone, as before. The one waiter that
 //!   makes the claim folder `<lock>/takeover` (atomic, one winner) renames the lock to
 //!   `<lock>.<token>.stale.tmp` and removes it; every waiter starts its wait again for the next
@@ -28,10 +30,12 @@
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
 use super::error::DfwError;
+use super::process::{is_alive, started_at, Pid};
 use super::util::{unique_suffix, write_atomic};
 
 /// The timings of a lock.
@@ -124,9 +128,10 @@ pub fn acquire_within(
     give_up: Duration,
 ) -> Result<Option<Lock>, DfwError> {
     if let Some(dir) = path.parent() {
-        fs::create_dir_all(dir)?;
+        fs::create_dir_all(dir).map_err(|err| DfwError::at(dir, &err))?;
     }
     let token = unique_suffix();
+    FIRST.get_or_init(|| token.clone());
     let start = Instant::now();
     // The holder this waiter is waiting for and since when; a new holder starts a new wait.
     let mut waiting: Option<(Option<String>, Instant)> = None;
@@ -192,18 +197,14 @@ fn try_take(path: &Path, token: &str) -> Result<bool, DfwError> {
         return Ok(false);
     }
     let new = sibling(path, token, "new");
-    fs::create_dir(&new)?;
+    fs::create_dir(&new).map_err(|err| DfwError::at(path, &err))?;
     // The owner file goes into a fresh private folder that is then renamed onto the lock: the
     // lock's own atomic step, which write_atomic (a rename onto a file) would break.
     #[allow(
         clippy::disallowed_methods,
         reason = "the lock is taken by renaming a fresh folder; its owner file is written before"
     )]
-    let made = fs::write(
-        new.join(OWNER),
-        format!("{token}\n{}\n", std::process::id()),
-    )
-    .and_then(|()| {
+    let made = fs::write(new.join(OWNER), owner_file(token)).and_then(|()| {
         // Fails while the lock exists (Unix: not empty; Windows: access denied); on Unix a
         // rename onto an empty folder succeeds, which only an owner-less lock of an older dfw is.
         match fs::rename(&new, path) {
@@ -229,7 +230,7 @@ fn try_take(path: &Path, token: &str) -> Result<bool, DfwError> {
             if err.kind() == io::ErrorKind::AlreadyExists {
                 Ok(false)
             } else {
-                Err(err.into())
+                Err(DfwError::at(path, &err))
             }
         }
     }
@@ -295,11 +296,38 @@ fn try_claim(path: &Path, token: &str) -> bool {
         return false;
     }
     // Cleanup on failure: without its owner file the claim is judged by age alone.
-    let _ = write_atomic(
-        &claim.join(OWNER),
-        format!("{token}\n{}\n", std::process::id()),
-    );
+    let _ = write_atomic(&claim.join(OWNER), owner_file(token));
     true
+}
+
+/// The first token of this process, to tell its own locks from those of one that had its id.
+static FIRST: OnceLock<String> = OnceLock::new();
+
+/// This process's id.
+fn own_id() -> u64 {
+    u64::from(std::process::id())
+}
+
+fn start_of(pid: u64) -> Option<String> {
+    /// It does not change, and the question can run a program.
+    static OWN: OnceLock<Option<String>> = OnceLock::new();
+    let ask = || started_at(Pid::from_value(&serde_json::json!(pid))?);
+    match pid == own_id() {
+        true => OWN.get_or_init(ask).clone(),
+        false => ask(),
+    }
+}
+
+/// The text of an owner file of this process: the token, the process id, and when the process
+/// started, where the system says it.
+fn owner_file(token: &str) -> String {
+    let started = start_of(own_id()).map_or(String::new(), |at| format!("{at}\n"));
+    format!("{token}\n{}\n{started}", own_id())
+}
+
+/// The time in a token ([`unique_suffix`]).
+fn time_of(token: &str) -> Option<u128> {
+    token.split('.').nth(1)?.parse().ok()
 }
 
 /// The token in an owner file's text (its first line).
@@ -343,13 +371,25 @@ fn holder_id(path: &Path) -> Option<u64> {
     text.lines().nth(1)?.trim().parse().ok()
 }
 
-/// Whether the owner file names a process that is gone. `false` when it names a live process,
-/// and `true` for an owner file without a process id (dfw 0.6.3 and earlier: judged by time).
+/// Whether the owner file names a process that is gone. `false` when it names a live process, also
+/// one of another user, and `true` for an owner file without a process id (dfw 0.6.3 and earlier:
+/// judged by time). A process that started at another time than the file says is another one.
 fn owner_gone(path: &Path) -> bool {
-    match holder_id(path) {
-        Some(pid) => !super::process::Pid::from_value(&serde_json::json!(pid))
-            .is_some_and(super::process::is_alive),
-        None => true,
+    let text = fs::read_to_string(path.join(OWNER)).unwrap_or_default();
+    let mut lines = text.lines();
+    let token = lines.next().unwrap_or_default();
+    let Some(pid) = lines.next().and_then(|l| l.trim().parse::<u64>().ok()) else {
+        return true;
+    };
+    match (lines.next(), start_of(pid)) {
+        (Some(then), Some(now)) => then != now,
+        // This process has the id; it made no lock before its first one.
+        _ if pid == own_id() => match (time_of(token), FIRST.get().and_then(|f| time_of(f))) {
+            (Some(made), Some(first)) => made < first,
+            _ => true,
+        },
+        (_, Some(_)) => false,
+        (_, None) => !Pid::from_value(&serde_json::json!(pid)).is_some_and(is_alive),
     }
 }
 
@@ -490,6 +530,51 @@ mod tests {
         assert_eq!(owner(&lock).as_deref(), Some(held.token.as_str()));
         mark_dead(&held);
         drop(acquire(&lock, &STALE_AT_ONCE).unwrap());
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// The holder is gone, and its process id is in use again: by this process (a container gives
+    /// the same small ids at each start), or by another program.
+    #[test]
+    fn a_process_that_only_has_the_id_of_the_holder_is_no_holder() {
+        let dir = test_dir("lock-same-id");
+        let lock = dir.join(".lock");
+        let own = std::process::id();
+        let mut owners = vec![format!("{own}.1000.0\n{own}\n")];
+        if start_of(own_id()).is_some() {
+            let before = "Thu Jan  1 00:00:00 1970";
+            owners.push(format!("{own}.1000.0\n{own}\n{before}\n"));
+            // Process 1 is always there, and another user's.
+            owners.push(format!("1.1000.0\n1\n{before}\n"));
+        }
+        for text in owners {
+            fs::create_dir_all(&lock).unwrap();
+            write_atomic(&lock.join(OWNER), &text).unwrap();
+            thread::sleep(Duration::from_millis(20));
+            let taken = acquire_within(&lock, &STALE_AT_ONCE, Duration::from_millis(500)).unwrap();
+            assert!(taken.is_some(), "{text}");
+        }
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// `kill -0` is refused for it, and it is alive.
+    #[cfg(unix)]
+    #[test]
+    fn a_live_holder_of_another_user_keeps_the_lock() {
+        let dir = test_dir("lock-other-user");
+        let lock = dir.join(".lock");
+        let started = start_of(1).unwrap();
+        for text in [
+            "1.1000.0\n1\n".to_string(),
+            format!("1.1000.0\n1\n{started}\n"),
+        ] {
+            fs::create_dir_all(&lock).unwrap();
+            write_atomic(&lock.join(OWNER), &text).unwrap();
+            // T12: older than `stale`.
+            thread::sleep(Duration::from_millis(20));
+            let taken = acquire_within(&lock, &STALE_AT_ONCE, Duration::from_millis(200)).unwrap();
+            assert!(taken.is_none(), "{text}");
+        }
         fs::remove_dir_all(&dir).unwrap();
     }
 

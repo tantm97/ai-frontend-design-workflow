@@ -4,6 +4,7 @@
 //! `Error: <message>` and exits with 1.
 
 use std::fmt;
+use std::path::Path;
 
 /// The exit codes of dfw (`contracts.md` C3). Agents and CI scripts branch on them.
 pub mod exit {
@@ -48,6 +49,11 @@ impl DfwError {
     /// Unexpected error: something the user cannot fix by following a message.
     pub fn internal(message: impl Into<String>) -> Self {
         DfwError::Internal(message.into())
+    }
+
+    /// The failure `err` of the system at `path`: its own words name no file.
+    pub fn at(path: &Path, err: &std::io::Error) -> Self {
+        DfwError::Internal(format!("{}: {err}", path.display()))
     }
 
     /// The message without any prefix.

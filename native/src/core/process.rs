@@ -384,6 +384,34 @@ pub fn is_alive(pid: Pid) -> bool {
     }
 }
 
+/// When the process with this id started, in words that are the same each time it is asked and that
+/// no later process with the same id has. `None`: there is none, or the system does not say
+/// (Windows). It answers for the processes of other users, too, which [`is_alive`] does not.
+pub fn started_at(pid: Pid) -> Option<String> {
+    if cfg!(windows) {
+        return None;
+    }
+    // Linux: the ticks since the machine started; a small one has no `ps` that can tell.
+    if cfg!(target_os = "linux") {
+        const START: usize = 19;
+        let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+        let boot = std::fs::read_to_string("/proc/sys/kernel/random/boot_id").unwrap_or_default();
+        // The name of the program comes before, in brackets, and may have spaces.
+        let ticks = stat.rsplit_once(')')?.1.split_whitespace().nth(START)?;
+        return Some(format!("{} {ticks}", boot.trim()));
+    }
+    let asked = Command::new("ps")
+        .args(["-o", "lstart=", "-p", &pid.to_string()])
+        .env("LC_ALL", "C")
+        .env("TZ", "UTC")
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
+    let said = String::from_utf8_lossy(&asked.stdout).trim().to_string();
+    (!said.is_empty()).then_some(said)
+}
+
 /// `process.kill(pid)`: SIGTERM (a forced end on Windows).
 pub fn kill(pid: Pid) {
     let mut c = if cfg!(windows) {

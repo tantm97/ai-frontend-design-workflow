@@ -103,7 +103,7 @@ pub fn write_atomic(file: &Path, data: impl AsRef<[u8]>) -> Result<(), DfwError>
     };
     let file = resolved.as_deref().unwrap_or(file);
     if let Some(dir) = file.parent() {
-        fs::create_dir_all(dir)?;
+        fs::create_dir_all(dir).map_err(|err| DfwError::at(dir, &err))?;
     }
     let mut tmp = file.as_os_str().to_owned();
     tmp.push(format!(".{}.tmp", unique_suffix()));
@@ -111,14 +111,14 @@ pub fn write_atomic(file: &Path, data: impl AsRef<[u8]>) -> Result<(), DfwError>
         clippy::disallowed_methods,
         reason = "write_atomic is the one home of plain file writes"
     )]
-    fs::write(&tmp, data)?;
+    fs::write(&tmp, data).map_err(|err| DfwError::at(file, &err))?;
     if let Ok(meta) = fs::metadata(file) {
         // Best effort: the new content matters more than its mode.
         let _ = fs::set_permissions(&tmp, meta.permissions());
     }
     if let Err(err) = fs::rename(&tmp, file) {
         let _ = fs::remove_file(&tmp);
-        return Err(err.into());
+        return Err(DfwError::at(file, &err));
     }
     Ok(())
 }
