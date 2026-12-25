@@ -1395,4 +1395,25 @@ mod tests {
         assert!(step("discovery").unwrap().starts_with("read \"prd.md\""));
         assert_eq!(step("concepts"), None);
     }
+
+    /// A config that is a link out of the project is refused before the state is written.
+    #[cfg(unix)]
+    #[test]
+    fn a_start_from_a_document_needs_a_config_of_the_project() {
+        let base = test_dir("init-from-link");
+        let root = base.join("app");
+        fs::create_dir_all(root.join(rel::DFW)).unwrap();
+        let (document, outside) = (root.join("prd.md"), base.join("elsewhere.json"));
+        fs::write(&document, "# Requirements\n").unwrap();
+        fs::write(&outside, "{}").unwrap();
+        std::os::unix::fs::symlink(&outside, root.join(rel::CONFIG)).unwrap();
+        let (file, project) = (document.to_str().unwrap(), root.to_str().unwrap());
+        let started = init(&typed(&[command::INIT, "--from", file, "--root", project]));
+        let why = started.unwrap_err();
+        assert!(why.message().contains("outside the project"), "{why:?}");
+        assert!(!project_paths(&Project::at(root.as_path()).unwrap())
+            .state
+            .exists());
+        assert_eq!(fs::read_to_string(&outside).unwrap(), "{}");
+    }
 }

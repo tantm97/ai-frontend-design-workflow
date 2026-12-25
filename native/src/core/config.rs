@@ -18,8 +18,8 @@ use super::error::DfwError;
 use super::paths::rel::all_under;
 use super::paths::{dfw_paths, file, global_dir, in_design, rel, Places};
 use super::util::{
-    deep_merge, get_path, read_json, require_regular, set_path, to_json_compact, write_json,
-    write_json_inside,
+    deep_merge, ensure_inside, get_path, read_json, require_regular, set_path, to_json_compact,
+    write_json, write_json_inside,
 };
 
 /// The sections of the config the code reads by name, and the dotted keys of single values.
@@ -509,14 +509,18 @@ pub fn set_config_value(
 }
 
 /// The error [`set_config_value`] would give, before anything is written: a file that cannot be
-/// read, or holds something else where the key goes.
+/// read or written, or holds something else where the key goes.
 pub fn check_config_value(
     scope: Scope,
     root: &Path,
     key: &str,
     value: Value,
 ) -> Result<(), DfwError> {
-    layer_with(&config_file_for(scope, root), key, value).map(|_| ())
+    let file = config_file_for(scope, root);
+    if scope != Scope::Global {
+        ensure_inside(root, &file)?;
+    }
+    layer_with(&file, key, value).map(|_| ())
 }
 
 fn layer_with(file: &Path, key: &str, value: Value) -> Result<Value, DfwError> {
