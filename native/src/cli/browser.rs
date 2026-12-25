@@ -17,7 +17,7 @@ use crate::core::error::exit;
 use crate::core::error::DfwError;
 use crate::core::level::result as result_key;
 use crate::core::level::Level;
-use crate::core::paths::resolve;
+use crate::core::paths::{rel, resolve};
 use crate::core::util::{out, sha256, to_json_pretty, Args};
 use crate::design::layout_cache::{changed_screens, record_checked};
 use crate::design::tokens::relative_path as relative;
@@ -298,6 +298,12 @@ fn verify_report(all: &[Compared]) -> Vec<String> {
             for file in [&shot.design, &shot.app, &shot.diff] {
                 lines.push(format!("    {file}"));
             }
+        }
+        if let Some(why) = screen.not_recorded() {
+            lines.push(format!(
+                "  NOT RECORDED in {}: {why}. Run it again when the page comes to rest.",
+                rel::TRACKING
+            ));
         }
         let rest: Vec<String> = [("states", &screen.states), ("themes", &screen.themes)]
             .iter()

@@ -153,6 +153,8 @@ describe('verify', { skip: skipReason() }, () => {
           return send(200, '<body>Loading<script type="module">import("/route.js" + location.search);' +
             (at === '/polls' ? 'setInterval(() => fetch("/same"), 100)' : 'new EventSource("/events")') + '</script>');
         if (at === '/route.js') return setTimeout(() => send(200, 'document.body.style = "background:#000;color:#fff"; document.body.innerHTML = "x<br>".repeat(300);', { 'content-type': 'text/javascript' }), 400);
+        if (at === '/hangs') return send(200, '<body>Loading<br>the page<script>fetch("/never")</script>');
+        if (at === '/never') return;
         if (at === '/events') return res.writeHead(200, { 'content-type': 'text/event-stream' }), res.write(': open\\n\\n');
         send(404, 'nothing here');
       });
@@ -210,7 +212,13 @@ describe('verify', { skip: skipReason() }, () => {
       );
       const polls = compare('/polls');
       assert.equal(polls.code, 0, polls.stdout + polls.stderr);
-      assert.match(polls.stdout, /NOT SETTLED: the app was still (loading|changing) after 10 s/);
+      assert.match(polls.stdout, /NOT SETTLED: the app was still changing after 10 s/);
+      assert.doesNotMatch(polls.stdout, /NOT RECORDED/);
+      assert.ok(JSON.parse(polls.files[FILE]).screens.items.check, 'recorded, with the note');
+      const hangs = compare('/hangs');
+      assert.equal(hangs.code, 0, hangs.stdout + hangs.stderr);
+      assert.match(hangs.stdout, /NOT RECORDED in design\/tracking\.json: the app was still loading after 10 s \(1 request\) at /);
+      assert.ok(!(FILE in hangs.files), 'a share of an unfinished page is not kept');
 
       for (const [page, why] of [
         ['/gone', /answered 404/],

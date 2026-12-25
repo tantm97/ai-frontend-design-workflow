@@ -4,6 +4,7 @@
 //! keeps a socket or an event stream open for as long as the page lives.
 
 use std::collections::HashSet;
+use std::fmt;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::time::{Duration, Instant};
 
@@ -44,6 +45,28 @@ const STILL: &str = "(ms) => new Promise((done) => {
   };
   watch(document);
 })";
+
+/// What a page was still doing when the wait for it ended.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Busy {
+    /// Something the page asked for had not come: the picture may show an unfinished page.
+    Loading { requests: usize, after: Duration },
+    /// Everything had come, and the page goes on: it animates by script, or asks again and again.
+    Changing { after: Duration },
+}
+
+impl fmt::Display for Busy {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Busy::Loading { requests, after } => {
+                let s = if *requests == 1 { "" } else { "s" };
+                let after = after.as_secs();
+                write!(f, "still loading after {after} s ({requests} request{s})")
+            }
+            Busy::Changing { after } => write!(f, "still changing after {} s", after.as_secs()),
+        }
+    }
+}
 
 /// The requests of a page under way.
 #[derive(Debug, Default)]
@@ -111,28 +134,29 @@ impl Traffic {
 
     /// Wait until the page is quiet, `limit` at most. What it was still doing at the limit; `None`
     /// when it came to rest.
-    pub fn settle(&mut self, page: &Page, limit: Duration) -> Option<String> {
+    pub fn settle(&mut self, page: &Page, limit: Duration) -> Option<Busy> {
         let end = Instant::now() + limit;
         loop {
             // Without a browser the next command says so.
             self.arrived()?;
             let left = end.saturating_duration_since(Instant::now());
-            let open = self.requests.0.len();
-            if left < QUIET {
-                return Some(match open {
-                    0 => format!("still changing after {} s", limit.as_secs()),
-                    1 => format!("still loading after {} s (1 request)", limit.as_secs()),
-                    _ => format!(
-                        "still loading after {} s ({open} requests)",
-                        limit.as_secs()
-                    ),
-                });
-            }
-            if open > 0 {
+            let requests = self.requests.0.len();
+            // Before the limit is looked at: a short request of a page that polls, open by chance
+            // at the end, gets the time to finish.
+            if requests > 0 {
+                if left.is_zero() {
+                    return Some(Busy::Loading {
+                        requests,
+                        after: limit,
+                    });
+                }
                 if let Ok(Incoming::Event { method, params }) = self.events.recv_timeout(left) {
                     self.requests.take(&method, &params);
                 }
                 continue;
+            }
+            if left < QUIET {
+                return Some(Busy::Changing { after: limit });
             }
             // A page that leads on while it is watched ends the watch with an error.
             let still = page.evaluate(STILL, Some(&json!(QUIET.as_millis() as u64)));

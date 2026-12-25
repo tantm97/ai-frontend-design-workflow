@@ -477,23 +477,50 @@ fn an_app_is_compared_without_the_screens_that_name_no_single_page() {
     assert!(all.len() == 1 && all[0].outcome.is_err());
 }
 
-/// A page that never comes to rest is compared, and its result says so; the others keep their
-/// shape.
+/// The share of a page that was still loading is shown and not kept, and says why; the comparison
+/// of before and the other screens stay as they are.
 #[test]
-fn a_page_that_was_still_loading_says_so() {
-    const BUSY: &str = "still loading after 10 s (1 request)";
-    let root = project("verify-busy");
-    let all = run(&root, &ask(&[SCREEN]), |job| {
-        assert_eq!(job.settles.is_some(), is_app(job), "{}", job.url);
-        let busy = (is_app(job) && job.width == 4).then(|| BUSY.to_string());
-        ShotResult { busy, ..draw(job) }
-    })
-    .unwrap();
-    let shots = all[0].outcome.as_ref().unwrap();
-    assert_eq!(shots[0].busy.as_deref(), Some(BUSY));
-    assert_eq!(shots[1].busy, None);
+fn a_page_that_was_still_loading_is_not_recorded() {
+    const AFTER: Duration = Duration::from_secs(10);
+    let root = project("verify-loading");
+    run(&root, &ask(&[SCREEN]), draw).unwrap();
+    let before = recorded(&root);
+    let with = |screens: &[&str], busy: Busy| {
+        run(&root, &ask(screens), |job| {
+            assert_eq!(job.settles.is_some(), is_app(job), "{}", job.url);
+            let here = is_app(job) && job.url.ends_with(SCREEN) && job.width == 4;
+            let busy = here.then(|| busy.clone());
+            ShotResult {
+                busy,
+                ..picture(job, u32::from(is_app(job)))
+            }
+        })
+        .unwrap()
+    };
+    let requests = 1;
+    let all = with(
+        &[SCREEN],
+        Busy::Loading {
+            requests,
+            after: AFTER,
+        },
+    );
+    assert_eq!(recorded(&root), before, "the check it had stays");
     let told = all[0].to_json();
-    assert_eq!(told[field::BREAKPOINTS][0][field::STILL_BUSY], BUSY);
-    let quiet = told[field::BREAKPOINTS][1].as_object().unwrap();
-    assert!(!quiet.contains_key(field::STILL_BUSY));
+    let why = "the app was still loading after 10 s (1 request) at mobile";
+    assert_eq!(told[field::NOT_RECORDED], why);
+    assert_eq!(told[tracking::field::DIFFERS], 0.25, "the share is shown");
+    let (narrow, wide) = (&told[field::BREAKPOINTS][0], &told[field::BREAKPOINTS][1]);
+    let still = "still loading after 10 s (1 request)";
+    assert_eq!(narrow[field::STILL_BUSY], still);
+    assert!(wide.get(field::STILL_BUSY).is_none());
+
+    // Everything has come and the page goes on changing: kept, with the note.
+    let all = with(&[SCREEN, CART], Busy::Changing { after: AFTER });
+    let now = recorded(&root);
+    assert!(now != before && now.contains("0.25") && now.contains(CART));
+    let told = all[0].to_json();
+    assert!(told.get(field::NOT_RECORDED).is_none());
+    let note = &told[field::BREAKPOINTS][0][field::STILL_BUSY];
+    assert_eq!(note, "still changing after 10 s");
 }

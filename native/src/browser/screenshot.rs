@@ -11,7 +11,7 @@ use serde_json::{json, Value};
 
 use super::cdp::{lock, ShotOptions};
 use super::launch::{fonts_ready, open_renderer_with, LaunchOptions, Renderer};
-use super::settle::Traffic;
+use super::settle::{Busy, Traffic};
 use crate::core::error::DfwError;
 
 /// Pages rendered at the same time unless the caller says otherwise.
@@ -50,7 +50,7 @@ pub struct ShotResult {
     pub error: Option<String>,
     /// What the page was still doing when the wait ended (`Job::settles`): it may show an
     /// unfinished page.
-    pub busy: Option<String>,
+    pub busy: Option<Busy>,
 }
 
 /// `screenshot(jobs, { concurrency })`: results in the order of the jobs. A job that fails is
@@ -108,7 +108,7 @@ pub fn screenshot_with(
 }
 
 /// Take the picture; what the page was still doing then, if anything.
-fn shoot(renderer: &Renderer, job: &Job) -> Result<Option<String>, DfwError> {
+fn shoot(renderer: &Renderer, job: &Job) -> Result<Option<Busy>, DfwError> {
     let page = renderer.page(job.width, job.height, job.scale)?;
     let shot = (|| {
         // "load" + fonts, not "network idle": the studio keeps a live-reload connection open.
@@ -265,11 +265,15 @@ mod tests {
                 "/stream" => format!("new EventSource('/events');{LATE}"),
                 "/fetched-stream" => format!("fetch('/events');{LATE}"),
                 "/polls" => format!("setInterval(() => fetch('/poll'), 100);{LATE}"),
+                "/hangs" => "fetch('/events-later');".to_string(),
                 "/animates" => format!(
                     "let i = 0; setInterval(() => (document.body.dataset.at = i++), 50);{LATE}"
                 ),
                 _ => String::new(),
             };
+            if path == "/events-later" {
+                std::thread::sleep(Duration::from_secs(60));
+            }
             let (kind, body) = match path.as_str() {
                 "/late.js" | "/now.js" => {
                     if path == "/late.js" {
@@ -332,8 +336,14 @@ mod tests {
         let (results, took) = shoot(&restless, Some(LIMIT));
         for (name, result) in restless.iter().zip(&results) {
             loaded(name, result);
-            assert!(result.busy.is_some(), "{name} never comes to rest");
+            let changing = matches!(result.busy, Some(Busy::Changing { .. }));
+            assert!(changing, "{name}: {:?}", result.busy);
         }
+        // An answer that never comes.
+        let (results, _) = shoot(&["hangs"], Some(LIMIT));
+        let busy = results[0].busy.as_ref();
+        let hangs = matches!(busy, Some(Busy::Loading { requests: 1, .. }));
+        assert!(hangs, "{busy:?}");
         assert!(took < LIMIT * 5, "{took:?}");
         // The price for a page that is complete with its load event; the best of three, since a
         // browser starts for each.
