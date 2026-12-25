@@ -25,7 +25,7 @@ pub const PLUGIN: &str = "dfw";
 pub const ENABLED_PLUGINS: &str = "enabledPlugins";
 
 /// The settings key, in Claude Code and in Copilot, that stops every hook.
-const DISABLE_ALL_HOOKS: &str = "disableAllHooks";
+pub const DISABLE_ALL_HOOKS: &str = "disableAllHooks";
 /// The key of Claude Code's managed settings that stops the hooks an organization did not put there.
 const MANAGED_HOOKS_ONLY: &str = "allowManagedHooksOnly";
 
@@ -577,6 +577,10 @@ mod tests {
     const USER: &str = "user";
     const PROJECT: &str = "project";
     const SETTINGS: &str = "settings.json";
+    /// How [`problems`] writes the two kinds of [`Why`].
+    const OFF: &str = "off";
+    const UNSURE: &str = "unsure";
+    const TRUE: &str = "true";
 
     #[test]
     fn a_marketplace_name_is_a_plain_word() {
@@ -754,8 +758,8 @@ mod tests {
         let state = claude_state(&h.claude, &h.here, managed, || answer);
         assert_eq!(state.market.as_deref(), Some(ACME));
         let text = |why: &Why| match why {
-            Why::Off(t) => format!("off: {t}"),
-            Why::Unsure(t) => format!("unsure: {t}"),
+            Why::Off(t) => format!("{OFF}: {t}"),
+            Why::Unsure(t) => format!("{UNSURE}: {t}"),
         };
         state.problems.iter().map(text).collect()
     }
@@ -792,22 +796,18 @@ mod tests {
         let no = || Ok(vec![listed(ID, false, &json!([]))]);
         assert_why(
             &problems(&h, no(), &[]),
-            "off",
+            OFF,
             "claude plugin enable dfw@acme",
         );
         let gone = json!(["Dependency \"hallmark@acme\" is not installed"]);
         let reported = Ok(vec![listed(ID, true, &gone)]);
-        assert_why(&problems(&h, reported, &[]), "unsure", "hallmark@acme");
+        assert_why(&problems(&h, reported, &[]), UNSURE, "hallmark@acme");
         let other = Ok(vec![listed("dfw@tools", true, &json!([]))]);
-        assert_why(
-            &problems(&h, other, &[]),
-            "unsure",
-            "does not name dfw@acme",
-        );
+        assert_why(&problems(&h, other, &[]), UNSURE, "does not name dfw@acme");
         let odd = Ok(vec![json!({ (row::ID): ID, (row::ENABLED): "yes" })]);
-        assert_why(&problems(&h, odd, &[]), "off", ID);
+        assert_why(&problems(&h, odd, &[]), OFF, ID);
         let silent = || Err("failed".to_string());
-        assert_why(&problems(&h, silent(), &[]), "unsure", "--json\" failed");
+        assert_why(&problems(&h, silent(), &[]), UNSURE, "--json\" failed");
         // Without an answer the files still give the reason.
         for value in ["false", "[]", "1"] {
             h.project(&format!(
@@ -831,29 +831,30 @@ mod tests {
         let found =
             |managed: &[PathBuf]| problems(&h, Ok(vec![listed(ID, true, &json!([]))]), managed);
         let set = |key: &str, value: &str| format!("{{\"{key}\":{value}}}");
-        h.project(&set(DISABLE_ALL_HOOKS, "true"));
-        assert_why(&found(&[]), "off", DISABLE_ALL_HOOKS);
+        h.project(&set(DISABLE_ALL_HOOKS, TRUE));
+        assert_why(&found(&[]), OFF, DISABLE_ALL_HOOKS);
         h.project(&set(DISABLE_ALL_HOOKS, "\"yes\""));
-        assert_why(&found(&[]), "unsure", DISABLE_ALL_HOOKS);
+        assert_why(&found(&[]), UNSURE, DISABLE_ALL_HOOKS);
         // A stronger file says no: it decides only when Claude Code accepts it.
-        h.user(&set(DISABLE_ALL_HOOKS, "true"));
+        h.user(&set(DISABLE_ALL_HOOKS, TRUE));
         h.project(&set(DISABLE_ALL_HOOKS, "false"));
-        assert_why(&found(&[]), "unsure", DISABLE_ALL_HOOKS);
+        assert_why(&found(&[]), UNSURE, DISABLE_ALL_HOOKS);
         h.user("{}");
         assert!(found(&[]).is_empty());
         h.project("{ \"permissions\": {}, }");
-        assert_why(&found(&[]), "unsure", "cannot be read");
+        assert_why(&found(&[]), UNSURE, "cannot be read");
         h.project("{}");
-        let managed = [h.tmp.join("managed.json"), h.tmp.join("none.json")];
+        const MANAGED: &str = "managed.json";
+        let managed = [h.tmp.join(MANAGED), h.tmp.join("none.json")];
         let manage = |text: &str| fs::write(&managed[0], text).unwrap();
         manage("{\"model\":\"x\"}");
         assert!(found(&managed).is_empty());
-        manage(&set(DISABLE_ALL_HOOKS, "true"));
-        assert_why(&found(&managed), "off", "managed.json");
-        manage(&set(MANAGED_HOOKS_ONLY, "true"));
-        assert_why(&found(&managed), "unsure", "managed settings");
+        manage(&set(DISABLE_ALL_HOOKS, TRUE));
+        assert_why(&found(&managed), OFF, MANAGED);
+        manage(&set(MANAGED_HOOKS_ONLY, TRUE));
+        assert_why(&found(&managed), UNSURE, "managed settings");
         manage("bplist00");
-        assert_why(&found(&managed), "unsure", "managed.json cannot be read");
+        assert_why(&found(&managed), UNSURE, "managed.json cannot be read");
     }
 
     #[test]
@@ -862,7 +863,7 @@ mod tests {
         let yes = |id: &str| Ok(vec![listed(id, true, &json!([]))]);
         let dir = h.plugin(PLUGIN, ACME, true);
         h.list(&json!({ (ID): h.entry(PROJECT, &h.there, &dir) }));
-        assert_why(&problems(&h, yes(ID), &[]), "off", "another project only");
+        assert_why(&problems(&h, yes(ID), &[]), OFF, "another project only");
         let gone = h.tmp.join("gone");
         let ask = |asked: &std::cell::Cell<bool>| {
             claude_state(&h.claude, &h.here, &[], || {

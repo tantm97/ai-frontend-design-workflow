@@ -757,41 +757,42 @@ fn install_in_host(
 /// Copilot does not put plugin bin/ on PATH: link ~/.local/bin/dfw to the installed launcher
 /// (POSIX only). Any failure leaves things as they are.
 fn link_copilot_cli() {
-    #[cfg(unix)]
-    {
-        let Some(target) = HOSTS
-            .iter()
-            .find(|h| h.id == host::id::COPILOT)
-            .and_then(Host::dfw_plugin_dir)
-            .map(|dir| dir.join("bin").join("dfw"))
-        else {
-            return;
-        };
-        let link = env::home_dir()
-            .unwrap_or_default()
-            .join(".local")
-            .join("bin")
-            .join("dfw");
-        if link.exists() {
-            let Ok(current) = fs::read_link(&link) else {
-                return; // a real file (e.g. install.sh binary link target): leave it
-            };
-            if current != target && current.exists() {
-                return; // points at another working dfw
-            }
-        }
-        if let Some(dir) = link.parent() {
-            if fs::create_dir_all(dir).is_err() {
-                return;
-            }
-        }
-        // Kept from Node: `fs.rmSync(link, { force: true })` leaves a link whose target is gone
-        // where it is, the new link then fails, and the stale one stays.
-        if link.exists() {
-            let _ = fs::remove_file(&link);
-        }
-        let _ = std::os::unix::fs::symlink(&target, &link);
+    if cfg!(windows) {
+        return;
     }
+    let Some(target) = HOSTS
+        .iter()
+        .find(|h| h.id == host::id::COPILOT)
+        .and_then(Host::dfw_plugin_dir)
+        .map(|dir| dir.join("bin").join("dfw"))
+    else {
+        return;
+    };
+    let link = env::home_dir()
+        .unwrap_or_default()
+        .join(".local")
+        .join("bin")
+        .join("dfw");
+    if link.exists() {
+        let Ok(current) = fs::read_link(&link) else {
+            return; // a real file (e.g. install.sh binary link target): leave it
+        };
+        if current != target && current.exists() {
+            return; // points at another working dfw
+        }
+    }
+    if let Some(dir) = link.parent() {
+        if fs::create_dir_all(dir).is_err() {
+            return;
+        }
+    }
+    // Kept from Node: `fs.rmSync(link, { force: true })` leaves a link whose target is gone
+    // where it is, the new link then fails, and the stale one stays.
+    if link.exists() {
+        let _ = fs::remove_file(&link);
+    }
+    #[cfg(unix)]
+    let _ = std::os::unix::fs::symlink(&target, &link);
 }
 
 /// `selfCommand()`: this dfw, to run again in a child process.

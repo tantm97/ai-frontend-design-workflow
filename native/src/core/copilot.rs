@@ -220,6 +220,7 @@ fn has_elsewhere_in(home: &Path, name: &str, market: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::marketplace::DISABLE_ALL_HOOKS;
     use crate::core::util::test_dir;
     use serde_json::json;
 
@@ -288,6 +289,7 @@ mod tests {
 
     #[test]
     fn a_doubt_about_the_hooks_is_never_silent() {
+        const BROKEN: &str = "{ broken";
         let tmp = test_dir("copilot-doubts");
         let [home, repo] = ["home", "repo"].map(|d| tmp.join(d));
         let web = repo.join("web");
@@ -320,7 +322,7 @@ mod tests {
         unsure(SETTINGS, "does not say that dfw@acme is on");
         let on = r#"{"enabledPlugins":{"dfw@acme":true}}"#;
         user(&on.replace("}}", "},\"disableAllHooks\":true}"));
-        unsure(SETTINGS, "disableAllHooks");
+        unsure(SETTINGS, DISABLE_ALL_HOOKS);
         user(on);
         // Every file `copilot help config` names, in the folder and above it in the repository.
         for dir in [&web, &repo] {
@@ -334,8 +336,8 @@ mod tests {
                 fs::create_dir_all(file.parent().unwrap()).unwrap();
                 for (text, part) in [
                     (r#"{"enabledPlugins":{"dfw@acme":false}}"#, "is turned off"),
-                    (r#"{"disableAllHooks":true}"#, "disableAllHooks"),
-                    ("{ broken", "cannot be read"),
+                    (r#"{"disableAllHooks":true}"#, DISABLE_ALL_HOOKS),
+                    (BROKEN, "cannot be read"),
                 ] {
                     fs::write(&file, text).unwrap();
                     unsure(name, part);
@@ -344,8 +346,9 @@ mod tests {
             }
         }
         // Outside the repository nothing is read.
-        fs::create_dir_all(tmp.join(".claude")).unwrap();
-        fs::write(tmp.join(".claude").join(SETTINGS), "{ broken").unwrap();
+        let outside = tmp.join(".claude");
+        fs::create_dir_all(&outside).unwrap();
+        fs::write(outside.join(SETTINGS), BROKEN).unwrap();
         assert!(doubts().is_empty());
     }
 }
