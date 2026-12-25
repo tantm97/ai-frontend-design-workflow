@@ -16,7 +16,7 @@
     {
       "code": 1,
       "stdout": "",
-      "stderr": "Error: Invalid JSON in <root>/package.json: Expected property name or '}' in JSON at position 1 (line 1 column 2)\n    at readJson (file://<repo>/core/lib/util.mjs:39:13)\n    at detectStack (file://<repo>/core/lib/stack.mjs:55:17)\n    at main (file://<repo>/core/lib/cli.mjs:960:19)\n    at file://<repo>/core/bin/dfw.mjs:17:1\n",
+      "stderr": "Error: Invalid JSON in <root>/package.json: key must be a string at line 1 column 2\n",
       "files": {}
     }
   ]

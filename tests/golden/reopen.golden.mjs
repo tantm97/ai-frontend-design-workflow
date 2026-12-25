@@ -265,6 +265,14 @@ describe('reopen', { skip: skipReason() }, () => {
     }
   });
 
+  test('after the app: over MCP the user runs it', () => {
+    const args = ['reopen', '--screens', 'items', '--catch-up', '--reason', 'x'];
+    const r = same(args, { setup: approved(), env: { DFW_HOST: 'mcp' } });
+    assert.equal(r.code, 1);
+    assert.match(r.stderr, /Over MCP nobody is asked.*: dfw reopen --screens items --catch-up --reason x --root /);
+    assert.deepEqual(r.files, {});
+  });
+
   test('after the app: the question at G2, with a prompt and without', () => {
     const ask = (mode, ...steps) => {
       const input = { tool_name: 'Bash', permission_mode: mode, tool_input: { command: 'dfw approve G2 --note ok' } };

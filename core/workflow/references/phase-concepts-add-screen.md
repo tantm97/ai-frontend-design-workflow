@@ -41,7 +41,7 @@ Use this whenever the user asks for a screen while screens already exist (during
 
 ## 6. After G2
 
-- **The design is frozen.** Adding a screen changes what the user approved: ask, then `dfw reopen --reason "add <screen>"` (a new version). `dfw screen add` refuses while the design is locked. Then follow the steps above and approve G2 again only when the user says so.
+- **The design is frozen.** Adding a screen changes what the user approved: ask, then `dfw reopen --reason "add <screen>"` (a new version; through dfw's MCP tool the user runs it). `dfw screen add` refuses while the design is locked. Then follow the steps above and approve G2 again only when the user says so.
 
 ## Undoing
 

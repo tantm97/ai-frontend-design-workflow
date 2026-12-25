@@ -17,7 +17,6 @@ use std::time::{Duration, Instant};
 use serde_json::{json, Value};
 
 use crate::assets::{self, Folder};
-use crate::core::config::load_config;
 use crate::core::error::DfwError;
 use crate::core::host::render_text;
 use crate::core::js;
@@ -316,15 +315,15 @@ fn can_write(files: Option<&Value>, cwd: Option<&Value>) -> Result<ToolResult, T
     }
     let mut gates = Vec::new();
     for guard in &guards {
-        match load_config(Some(&guard.root)) {
-            Ok(config) => {
+        match guard.settings() {
+            Ok(settings) => {
                 let gate = WriteGate::new(
                     &guard.root,
                     Some(&guard.gate.state),
-                    &config,
+                    &settings.config,
                     &guard.protected(),
                 );
-                gates.push((guard, gate));
+                gates.push((guard, gate, settings));
             }
             Err(err) => {
                 trouble.get_or_insert(err);
@@ -340,9 +339,9 @@ fn can_write(files: Option<&Value>, cwd: Option<&Value>) -> Result<ToolResult, T
         };
         let abs = places(f);
         let too_long = too_long_for_a_path(Path::new(f)) && guards.iter().any(Guard::locks);
-        let refused = gates.iter().find_map(|(guard, gate)| {
+        let refused = gates.iter().find_map(|(guard, gate, settings)| {
             let decision = abs.iter().map(|at| gate.decide(at)).find(|d| !d.allow)?;
-            Some(guard.reason(decision.reason.unwrap_or_default()))
+            Some(guard.reason(settings.reason(decision.reason.unwrap_or_default())))
         });
         let unchecked = || too_long.then(|| gate_message::too_long_to_check(LONGEST_PATH));
         match (refused.or_else(unchecked), &trouble) {
