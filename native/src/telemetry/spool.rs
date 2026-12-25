@@ -23,7 +23,6 @@ pub const FLUSH_EVERY: Duration = Duration::from_secs(60);
 
 const SPOOL: &str = super::wire::file::SPOOL;
 const ID: &str = super::wire::file::ID;
-const NOTICE: &str = super::wire::file::NOTICE;
 const STAMP: &str = super::wire::file::LAST_FLUSH;
 const LOCK: &str = ".lock";
 const FLUSHING: &str = ".flushing";
@@ -232,17 +231,6 @@ pub fn install_id(dir: &Path, create: bool) -> Option<String> {
     Some(id)
 }
 
-/// Whether the one-time notice was printed on this machine.
-pub fn notice_shown(dir: &Path) -> bool {
-    dir.join(NOTICE).exists()
-}
-
-/// Remember that the notice was printed.
-pub fn mark_notice_shown(dir: &Path) -> io::Result<()> {
-    fs::create_dir_all(dir)?;
-    write(&dir.join(NOTICE), b"shown\n")
-}
-
 /// Delete the install id, the spool and everything else of telemetry.
 pub fn forget(dir: &Path) -> io::Result<()> {
     match fs::remove_dir_all(dir) {
@@ -396,9 +384,6 @@ mod tests {
         assert!(id.bytes().all(|b| b.is_ascii_hexdigit()));
         assert_eq!(install_id(&dir, true), Some(id.clone()));
         assert_ne!(random_id(), id);
-        assert!(!notice_shown(&dir));
-        mark_notice_shown(&dir).unwrap();
-        assert!(notice_shown(&dir));
         forget(&dir).unwrap();
         assert!(!dir.exists());
         forget(&dir).unwrap();

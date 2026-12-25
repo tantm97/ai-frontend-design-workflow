@@ -12,7 +12,10 @@ use crate::core::error::DfwError;
 use crate::core::util::{out, to_json_compact, to_json_pretty};
 use crate::telemetry::flush::{flush, resource, Flushed, BATCH};
 use crate::telemetry::otlp::request_body;
-use crate::telemetry::{compiled_endpoint, compiled_headers, current, describe, logs_url, spool};
+use crate::telemetry::{
+    compiled_endpoint, compiled_headers, current, describe, forget_without_consent, logs_url,
+    spool, State, TERMS,
+};
 
 /// The keys of what `__debug telemetry-build` prints: whether each part was compiled in.
 mod build_key {
@@ -37,9 +40,11 @@ fn set(key: &str, value: serde_json::Value) -> Result<(), DfwError> {
 fn telemetry(ctx: &Ctx) -> Result<i32, DfwError> {
     let a = &ctx.args;
     let dir = spool::dir();
+    // Before "on" is written: it must not make an older dfw's unasked events sendable.
+    forget_without_consent(&dir);
     match a.pos(1).unwrap_or(sub::STATUS) {
         sub::STATUS => {
-            let mut lines = vec![describe(&current(&dir))];
+            let mut lines = vec![describe(&current())];
             if let Some(id) = spool::install_id(&dir, false) {
                 lines.push(format!("install id: {id}"));
             }
@@ -53,7 +58,12 @@ fn telemetry(ctx: &Ctx) -> Result<i32, DfwError> {
         }
         sub::ON => {
             set("telemetry.enabled", json!(true))?;
-            out(&describe(&current(&dir)));
+            let state = current();
+            let said = describe(&state);
+            out(&match state {
+                State::On(_) => format!("{said}\n{TERMS}"),
+                State::Off(_) => said,
+            });
         }
         sub::OFF => {
             set("telemetry.enabled", json!(false))?;
@@ -68,7 +78,7 @@ fn telemetry(ctx: &Ctx) -> Result<i32, DfwError> {
                 ));
             }
             set("telemetry.endpoint", json!(url))?;
-            out(&describe(&current(&dir)));
+            out(&describe(&current()));
         }
         sub::SHOW => {
             let events = spool::pending(&dir);
