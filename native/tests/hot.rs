@@ -150,6 +150,41 @@ fn a_hook_that_waits_too_long_lets_the_session_go_on() {
     assert!(started.elapsed().as_secs() >= 8);
 }
 
+/// The whole payload arrived but stdin stays open, as when a process the host started at the same
+/// moment inherited the pipe: the refusal is given, not lost at the limit.
+#[test]
+fn a_payload_is_answered_while_stdin_stays_open() {
+    let root = fixture_project("open-stdin");
+    cli(&root, &[command::INIT]).ok();
+    let input = json!({ "tool_name": tool::WRITE, "tool_input": { "file_path": root.join(rel::STATE) }, "cwd": root.as_path() });
+    let asked = |hook: &str, payload: &str| {
+        let mut child = home::start(
+            dfw_command(&root, &[command::HOOK, hook])
+                .env("CLAUDE_PROJECT_DIR", &*root)
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped()),
+        );
+        let mut open = child.stdin.take().unwrap();
+        open.write_all(payload.as_bytes()).unwrap();
+        (child, open)
+    };
+    let runs = [input.to_string(), format!(" {input:#}\n")]
+        .map(|payload| asked(hook_name::PRE_TOOL_USE, &payload));
+    for (child, open) in runs {
+        let out = child.wait_with_output().unwrap();
+        drop(open);
+        let said = String::from_utf8_lossy(&out.stderr);
+        // Empty when the hook waited for the end of stdin until its limit.
+        let answer: Value =
+            serde_json::from_slice(&out.stdout).unwrap_or_else(|_| panic!("{said}"));
+        assert_eq!(
+            answer[reply::HOOK_SPECIFIC_OUTPUT][reply::PERMISSION_DECISION],
+            reply::DENY
+        );
+    }
+}
+
 /// The host closed stdin, and the hook waits for a file nobody writes: the limit holds there, too.
 #[cfg(unix)]
 #[test]
