@@ -957,7 +957,7 @@ pub fn uninstall(
                 out(&ok(&format!(
                     "{}: removed the registration of {MARKET}{}, no plugin was left.",
                     h.name,
-                    done.registration.from_where(scope)
+                    done.registration.only_in(scope)
                 )));
             }
             Some(why) if done.removed == 0 => {

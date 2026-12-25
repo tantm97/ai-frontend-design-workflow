@@ -208,7 +208,7 @@ impl Registration {
     }
 
     /// ` from scope <scope>`, when it is not gone altogether.
-    pub fn from_where(&self, scope: &str) -> String {
+    pub fn only_in(&self, scope: &str) -> String {
         if *self == Self::RemovedHere {
             format!(" from scope {scope}")
         } else {
@@ -416,7 +416,7 @@ mod tests {
         let here = after(scope::PROJECT, true, true, None);
         assert_eq!(here, RemovedHere);
         assert!(here.is_removed());
-        assert_eq!(here.from_where(scope::PROJECT), " from scope project");
+        assert_eq!(here.only_in(scope::PROJECT), " from scope project");
         assert!(here.stays().unwrap().contains("in another scope"));
         let kept = after(scope::LOCAL, true, true, refused());
         assert!(!kept.is_removed());
