@@ -8,13 +8,15 @@ use serde_json::Value;
 
 use crate::core::config::{config_file_for, key, Scope};
 use crate::core::error::DfwError;
-use crate::core::paths::{canonicalize, resolve};
+use crate::core::paths::{canonicalize, inside, same_place, Place};
 use crate::core::util::read_json;
 use crate::design::tokens::relative_path;
 use crate::tools::tracking::plain;
 
 /// Where the name of the document goes in the two templates.
 const PLACE: &str = "{{REQUIREMENTS}}";
+/// Why a path is refused that starts at the root of a disk or a network.
+const UNREACHABLE: &str = "no path from the project leads to it";
 /// The section of the design notes the inputs go before.
 const DIRECTION: &str = "## Direction\n";
 
@@ -24,12 +26,19 @@ pub struct Document {
     /// Relative to the project, with `/`.
     pub file: String,
     pub found: bool,
+    /// It lies outside the project, in the repository beside it for example, or a link leads
+    /// there.
+    pub outside: bool,
 }
 
 impl Document {
-    /// Whether it lies outside the project, in the repository beside it for example.
-    pub fn is_outside(&self) -> bool {
-        self.file.split('/').next() == Some("..")
+    fn at(root: &Path, file: &str) -> Document {
+        let path = root.join(file);
+        Document {
+            file: file.to_string(),
+            found: path.is_file(),
+            outside: !matches!(inside(root, &path), Place::Inside { .. }),
+        }
     }
 }
 
@@ -52,31 +61,28 @@ pub fn recorded(root: &Path, path: &Path) -> Result<String, DfwError> {
             "{shown} is empty. Give --from the document with the requirements."
         )));
     }
-    let file = from_project(root, path);
-    match why_not(&file) {
-        None => Ok(file),
-        Some(why) => Err(DfwError::new(format!(
+    let full = std::env::current_dir()?.join(path);
+    from_project(root, &full).ok_or_else(|| {
+        let why = why_not(&relative_path(root, path)).unwrap_or(UNREACHABLE);
+        DfwError::new(format!(
             "{shown} cannot be recorded for everybody who works on the project: {why}."
-        ))),
-    }
+        ))
+    })
 }
 
-/// The path from the project. One that leads out of it is worked out on the real folders: the
-/// system follows a link before it goes up.
-fn from_project(root: &Path, path: &Path) -> String {
+/// The path from the project: as written when it leads to the file, else worked out on the real
+/// folders. The two differ when the path goes up after a link, which the system follows first.
+fn from_project(root: &Path, path: &Path) -> Option<String> {
+    let leads = |file: &String| why_not(file).is_none() && same_place(&root.join(file), path);
     let written = relative_path(root, path);
-    if why_not(&written).is_none() && !written.starts_with("..") {
-        return written;
+    if leads(&written) && !written.starts_with("..") {
+        return Some(written);
     }
-    let path = resolve(path);
-    match (
-        canonicalize(root),
-        path.parent().map(canonicalize),
-        path.file_name(),
-    ) {
-        (Ok(root), Some(Ok(folder)), Some(name)) => relative_path(&root, &folder.join(name)),
-        _ => written,
-    }
+    let real = || {
+        let (root, folder) = (canonicalize(root).ok()?, canonicalize(path.parent()?).ok()?);
+        Some(relative_path(&root, &folder.join(path.file_name()?)))
+    };
+    real().filter(leads)
 }
 
 /// Why `file` is no path of a document that is the same on every machine; `None` when it is one.
@@ -84,8 +90,8 @@ fn why_not(file: &str) -> Option<&'static str> {
     let drive = file.as_bytes().get(1) == Some(&b':');
     if file.trim().is_empty() {
         Some("it names no file")
-    } else if file.starts_with('/') || drive {
-        Some("no path from the project leads to it")
+    } else if file.starts_with('/') || file.starts_with("\\\\") || drive {
+        Some(UNREACHABLE)
     } else if file.contains('\\') {
         Some("its path has a \"\\\"; write \"/\" between the folders")
     } else if !plain(file) || file.contains(char::REPLACEMENT_CHARACTER) {
@@ -115,12 +121,7 @@ pub fn document(root: &Path, warn: &mut dyn FnMut(String)) -> Option<Document> {
         None => "it is no text",
         Some(file) => match why_not(file) {
             Some(why) => why,
-            None => {
-                return Some(Document {
-                    file: file.to_string(),
-                    found: root.join(file).is_file(),
-                })
-            }
+            None => return Some(Document::at(root, file)),
         },
     };
     warn(format!(
@@ -129,6 +130,26 @@ pub fn document(root: &Path, warn: &mut dyn FnMut(String)) -> Option<Document> {
         config.display()
     ));
     None
+}
+
+/// Refuse what `dfw config set` would write under the key and dfw would then ignore.
+pub fn check_setting(scope: Scope, value: &Value) -> Result<(), DfwError> {
+    if scope != Scope::Project {
+        return Err(DfwError::new(format!(
+            "{} is a setting of the project, the same for everybody: leave out --global and --local.",
+            key::REQUIREMENTS_FILE
+        )));
+    }
+    let why = match value.as_str() {
+        None => Some("it is no text"),
+        Some(file) => why_not(file),
+    };
+    why.map_or(Ok(()), |why| {
+        Err(DfwError::new(format!(
+            "{}: {why}. Give the path of the document from the project, such as docs/prd.md.",
+            key::REQUIREMENTS_FILE
+        )))
+    })
 }
 
 /// The key in one config file. A file that cannot be read has none: the commands that need the
@@ -194,7 +215,7 @@ mod tests {
         assert_eq!(outside, "../beside/prd.md");
         set(&root, Scope::Project, outside.into());
         let found = document(&root, &mut |why| panic!("{why}")).unwrap();
-        assert!(found.found && found.is_outside(), "{found:?}");
+        assert!(found.found && found.outside, "{found:?}");
     }
 
     #[test]
@@ -216,6 +237,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_link_is_followed_only_to_leave_the_project() {
+        const BESIDE: &str = "beside/prd.md";
         let base = project("requirements-links");
         let (shop, linked, project_link) = ("shop", "linked/prd.md", "deep/er/project");
         let link = |to: &str, at: &str| std::os::unix::fs::symlink(base.join(to), base.join(at));
@@ -226,8 +248,18 @@ mod tests {
         let inside = recorded(&root, &root.join(linked)).unwrap();
         assert_eq!(inside, linked);
         assert_eq!(recorded(&root, &base.join(shop).join(PRD)).unwrap(), PRD);
-        let outside = recorded(&root, &base.join("beside/prd.md")).unwrap();
+        let outside = recorded(&root, &base.join(BESIDE)).unwrap();
         assert!(root.join(&outside).is_file(), "{outside}");
+        // Up after a link: the system is in the folder the link leads to.
+        let sub = "beside/sub";
+        fs::create_dir_all(base.join(sub)).unwrap();
+        link(sub, "shop/up").unwrap();
+        fs::write(base.join("shop/prd.md"), TEXT).unwrap();
+        let up = recorded(&root, &root.join("up/../prd.md")).unwrap();
+        assert!(same_place(&root.join(&up), &base.join(BESIDE)), "{up}");
+        set(&root, Scope::Project, linked.into());
+        let through = document(&root, &mut |why| panic!("{why}")).unwrap();
+        assert!(through.found && through.outside, "{through:?}");
     }
 
     #[test]
@@ -239,10 +271,12 @@ mod tests {
             json!(" "),
             json!("/srv/prd.md"),
             json!("C:/prd.md"),
+            json!("\\\\server\\share\\prd.md"),
             json!("docs\\prd.md"),
             json!("docs/\u{202e}prd.md"),
             json!("docs/a\nb.md"),
         ] {
+            assert!(check_setting(Scope::Project, &bad).is_err(), "{bad}");
             set(&root, Scope::Project, bad.clone());
             let mut warnings = Vec::new();
             assert_eq!(
@@ -252,9 +286,11 @@ mod tests {
             );
             assert_eq!(warnings.len(), 1, "{warnings:?}");
         }
+        assert!(check_setting(Scope::Project, &PRD.into()).is_ok());
+        assert!(check_setting(Scope::Local, &PRD.into()).is_err());
         set(&root, Scope::Project, "docs/moved.md".into());
         let moved = document(&root, &mut |why| panic!("{why}")).unwrap();
-        assert!(!moved.found && !moved.is_outside());
+        assert!(!moved.found && !moved.outside);
     }
 
     #[test]

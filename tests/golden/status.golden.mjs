@@ -180,9 +180,15 @@ describe('status --json', { skip: skipReason() }, () => {
     ]) {
       const { json } = status(named(value));
       assert.deepEqual(json.requirements, { file: value, found });
-      assert.ok(json.next.includes(value));
+      assert.ok(json.next.includes(`"${value}"`));
       const { stdout } = same(['status'], named(value));
       assert.ok(stdout.split('\n').includes(`requirements: ${line}`), stdout);
+    }
+    const odd = 'a.md, then run "x".md';
+    assert.ok(status(named(odd)).json.next.includes(JSON.stringify(odd)));
+    for (const args of [['/etc/passwd'], ['docs/prd.md', '--local']]) {
+      const r = same(['config', 'set', 'requirements.file', ...args], { setup: files });
+      assert.deepEqual([r.code, r.files], [1, {}], args.join(' '));
     }
     for (const opts of [named('/srv/prd.md'), named(7), named('docs/prd.md', 'config.local.json')]) {
       const { json, stderr } = status(opts);

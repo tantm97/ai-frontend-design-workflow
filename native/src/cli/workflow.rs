@@ -12,8 +12,8 @@ use super::word::{command, sub};
 use super::{flag_key, of_screens, tracking, typed_flags, Ctx, Handler};
 use crate::browser::a11y::{a11y_check, A11yOptions};
 use crate::core::config::{
-    get_config_value, key as config_key, load_config, project_canvas, set_config_value, Canvas,
-    Scope,
+    check_config_value, get_config_value, key as config_key, load_config, project_canvas,
+    set_config_value, Canvas, Scope,
 };
 use crate::core::error::exit;
 use crate::core::error::DfwError;
@@ -100,7 +100,10 @@ fn requirements_named(ctx: &Ctx, root: &Path) -> Result<Option<String>, DfwError
             "--from is given twice. Give it one document; it can link to the others.",
         ));
     }
-    requirements::recorded(root, Path::new(file)).map(Some)
+    let file = requirements::recorded(root, Path::new(file))?;
+    let (key, value) = (config_key::REQUIREMENTS_FILE, file.as_str().into());
+    check_config_value(Scope::Project, root, key, value)?;
+    Ok(Some(file))
 }
 
 /// What a new `PRODUCT.md` or `DESIGN.md` says, with the document of requirements the project
@@ -220,8 +223,13 @@ fn init(ctx: &Ctx) -> Result<i32, DfwError> {
         Some(document) if requirements.is_some() => format!("\n{}", requirements_line(&document)),
         _ => String::new(),
     };
+    let stays = if requirements.is_empty() || created.contains(rel::PRODUCT_DOC) {
+        ""
+    } else {
+        "\nPRODUCT.md was there and stays as it is: name the document in it."
+    };
     out(&format!(
-        "Initialized dfw ({mode}) in {}\n{created}{}{canvas}{requirements}",
+        "Initialized dfw ({mode}) in {}\n{created}{}{canvas}{requirements}{stays}",
         root.display(),
         summarize(Some(&state))?
     ));
@@ -270,12 +278,18 @@ mod status_key {
 /// What `next:` says in the discovery of a project that starts from a document of requirements.
 fn discovery_from(state: &Value, document: &Document) -> Option<String> {
     let phase = state.get(field::PHASE).and_then(Value::as_str);
-    let file = &document.file;
+    // Quoted: a name is data, also one that reads like a sentence.
+    let file = format!("{:?}", document.file);
     if phase != Some("discovery") {
         return None;
     }
     Some(if document.found {
-        format!("read {file}, ask the user for what it does not say and finish discovery (PRODUCT.md says where to find what, DESIGN.md has the rest), then \"dfw phase direction\"")
+        let read = if document.outside {
+            format!("{file} is outside the project: read it when the user named it, else ask first; then")
+        } else {
+            format!("read {file},")
+        };
+        format!("{read} ask the user for what it does not say and finish discovery (PRODUCT.md says where to find what, DESIGN.md has the rest), then \"dfw phase direction\"")
     } else {
         format!(
             "ask the user where {file} is now, then \"dfw config set {} <file>\"",
@@ -296,7 +310,7 @@ fn studio_line(studio: &Value) -> String {
 /// The line of `dfw status` about the document.
 fn requirements_line(document: &Document) -> String {
     let file = &document.file;
-    let note = match (document.found, document.is_outside()) {
+    let note = match (document.found, document.outside) {
         (false, _) => " (not found)",
         (true, true) => " (outside the project)",
         (true, false) => "",
@@ -453,7 +467,7 @@ fn status(ctx: &Ctx) -> Result<i32, DfwError> {
             (status_key::CANVAS): canvas.name(),
         });
         all.extend(own.as_object().cloned().unwrap_or_default());
-        if let Some(Document { file, found }) = &document {
+        if let Some(Document { file, found, .. }) = &document {
             let document = json!({ (status_key::FILE): file, (status_key::FOUND): found });
             all.insert(status_key::REQUIREMENTS.into(), document);
         }
@@ -1015,7 +1029,11 @@ fn config(ctx: &Ctx) -> Result<i32, DfwError> {
                     "Usage: dfw config set <key> <value> [--global|--project|--local]",
                 ));
             };
-            let file = set_config_value(scope, &root, key, parse_value(value))?;
+            let value = parse_value(value);
+            if key == config_key::REQUIREMENTS_FILE {
+                requirements::check_setting(scope, &value)?;
+            }
+            let file = set_config_value(scope, &root, key, value)?;
             out(&format!("Set {key} in {}", file.display()));
             Ok(0)
         }
@@ -1271,6 +1289,12 @@ mod tests {
         };
         let refused = started(&root.join("none.md")).unwrap_err();
         assert!(refused.message().starts_with("No file"));
+        let config = root.join(rel::DFW).join(file::CONFIG);
+        fs::create_dir_all(config.parent().unwrap()).unwrap();
+        fs::write(&config, "{ broken").unwrap();
+        assert!(started(&document).is_err());
+        assert!(!project_paths(&root).state.exists());
+        fs::remove_dir_all(root.join(rel::DFW)).unwrap();
         let left = fs::read_dir(&*root).unwrap().count();
         assert_eq!(left, 1, "a refused start leaves nothing");
         assert_eq!(started(&document).unwrap(), 0);
@@ -1282,7 +1306,7 @@ mod tests {
         let found = requirements::document(&root, &mut |why| panic!("{why}")).unwrap();
         assert_eq!(requirements_line(&found), "requirements: prd.md");
         let step = |phase: &str| discovery_from(&in_phase(phase), &found);
-        assert!(step("discovery").unwrap().starts_with("read prd.md"));
+        assert!(step("discovery").unwrap().starts_with("read \"prd.md\""));
         assert_eq!(step("concepts"), None);
     }
 }
