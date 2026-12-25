@@ -227,6 +227,7 @@ The binary is the Rust crate in `native/` (Rust 1.100.0, pinned by `native/rust-
 npm ci && npm run check  # the checks of a change in CI's order: lint, tests, build, Rust, golden, smoke, Chrome, e2e
 cd native && cargo build # the debug binary native/target/debug/dfw
 cargo test               # Rust unit tests and the tests that run the binary (in native/)
+cargo test --lib         # the unit tests alone; they are in the library: --bin dfw finds none and still ends green
 cargo fmt --check && cargo clippy --all-targets -- -D warnings
 cargo build --release    # release build for this machine (native/target/release/dfw)
 node --test tests/golden/           # golden tests: the binary against recorded results (from the repo root)
