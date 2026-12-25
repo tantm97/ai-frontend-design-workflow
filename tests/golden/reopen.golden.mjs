@@ -200,6 +200,32 @@ describe('reopen', { skip: skipReason() }, () => {
     }
   });
 
+  test('a dfw 0.7.0 that approves or reopens leaves the entry behind: it opens nothing', () => {
+    const then = (change) => (root) => {
+      const doc = json(root, '.dfw/state.json');
+      change(doc.design);
+      fs.writeFileSync(file(root, '.dfw/state.json'), JSON.stringify(doc, null, 2));
+    };
+    const old = approved(
+      OPEN,
+      then((design) => {
+        design.status = 'approved';
+      }),
+    );
+    const write = JSON.stringify({ tool_name: 'Write', tool_input: { file_path: CART } });
+    assert.match(same(['hook', 'pre-tool-use'], { setup: old, stdin: write }).stdout, /"deny"/);
+    assert.match(same(['status'], { setup: old }).stdout, /v2 approved \(locked\)/);
+    const reopened = approved(
+      OPEN,
+      then((design) => {
+        design.locked = false;
+      }),
+    );
+    const r = same(['phase', 'concepts', '--force', '--reason', 'x'], { setup: reopened });
+    assert.equal(r.code, 0, r.stderr);
+    assert.match(r.stdout, /v2 draft\n/);
+  });
+
   test('for other tools: the open screens in the status, and a handoff only of what is as approved', () => {
     const setup = approved(OPEN, append(CART));
     const { design, next } = JSON.parse(same(['status', '--json'], { setup }).stdout);

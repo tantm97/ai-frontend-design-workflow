@@ -1,0 +1,26 @@
+{
+  "test": "reopen > a dfw 0.7.0 that approves or reopens leaves the entry behind: it opens nothing",
+  "results": [
+    {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: design v2 is approved and locked. Visual changes to an approved design need user approval: ask the user, then run \\\"dfw reopen --reason <why>\\\".\"}}",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "dfw: product=\"Fixture\" mode=design phase=done\ndesign: v2 approved (locked), approved v1\ngates: G1=open DS=open G2=approved G4=open\ncomments: 0 active, 0 awaiting user verification, 0 resolved\nstudio: not running\ncanvas: studio\nstack: not set\n",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "dfw: product=\"Fixture\" mode=design phase=concepts\ndesign: v2 draft\ngates: G1=open DS=open G2=open G4=open\n",
+      "stderr": "",
+      "files": {
+        ".dfw/decisions.jsonl": "{\"at\":\"2026-01-02T03:04:05.678Z\",\"level\":1,\"topic\":\"design:reopen\",\"decision\":\"Design v1 re-opened for cart - new step\",\"version\":\"v1\",\"by\":\"cli\"}\n{\"at\":\"2026-01-02T03:04:05.678Z\",\"level\":1,\"topic\":\"phase:concepts:forced\",\"decision\":\"Accepted 2 phase blocker(s) at phase concepts.\",\"flag\":\"--force\",\"count\":2,\"blockers\":[\"G1 (design direction) is not approved yet.\",\"DS (design system) is not approved yet: build foundations and components first (phase \\\"system\\\").\"],\"note\":\"x\",\"by\":\"cli\"}\n",
+        ".dfw/state.json": "{\n  \"schema\": 2,\n  \"product\": \"Fixture\",\n  \"mode\": \"design\",\n  \"phase\": \"concepts\",\n  \"active\": true,\n  \"createdAt\": \"2026-01-02T03:04:05.678Z\",\n  \"updatedAt\": \"2026-01-02T03:04:05.678Z\",\n  \"design\": {\n    \"version\": 2,\n    \"status\": \"draft\",\n    \"locked\": false,\n    \"approved\": [\n      {\n        \"version\": \"v1\",\n        \"hash\": \"0797290f52c80612ae494d91bdd4e77a45ecca542ae1d3e924322081118c0d86\",\n        \"at\": \"2026-01-02T03:04:05.678Z\"\n      }\n    ],\n    \"open\": {\n      \"screens\": [\n        \"cart\"\n      ],\n      \"shared\": false,\n      \"files\": [\n        \"design/screens/cart/a.html\",\n        \"design/design.json\"\n      ],\n      \"folders\": [\n        \"design/screens/cart\"\n      ],\n      \"manifest\": \"0838221e59d8c43c61701427fec0e22e0a2653b3094453a379d3d4ea9437784f\"\n    }\n  },\n  \"gates\": {\n    \"G1\": null,\n    \"DS\": null,\n    \"G2\": null,\n    \"G4\": null\n  },\n  \"waived\": {},\n  \"history\": [\n    {\n      \"at\": \"2026-01-02T03:04:05.678Z\",\n      \"event\": \"init\",\n      \"mode\": \"design\"\n    },\n    {\n      \"at\": \"2026-01-02T03:04:05.678Z\",\n      \"event\": \"reopen\",\n      \"from\": \"v1\",\n      \"to\": \"v2\",\n      \"reason\": \"new step\",\n      \"screens\": [\n        \"cart\"\n      ],\n      \"shared\": false\n    },\n    {\n      \"at\": \"2026-01-02T03:04:05.678Z\",\n      \"event\": \"phase\",\n      \"from\": \"done\",\n      \"to\": \"concepts\",\n      \"forced\": [\n        \"G1 (design direction) is not approved yet.\",\n        \"DS (design system) is not approved yet: build foundations and components first (phase \\\"system\\\").\"\n      ],\n      \"reason\": \"x\"\n    }\n  ]\n}\n"
+      }
+    }
+  ]
+}
