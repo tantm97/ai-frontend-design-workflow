@@ -38,6 +38,11 @@ const APP: &str = "ui/app.ts";
 const TOKENS: &str = "tokens.ts";
 const VERSIONS: [&str; 3] = ["v1", "v2", "v3"];
 const NEEDED: &str = "0.9.0";
+const FROM: &str = "--from";
+const PRD: &str = "prd.md";
+const REQUIREMENTS: &str = "requirements";
+/// What `dfw init --from` says of a `PRODUCT.md` that it did not write.
+const STAYS: &str = "was there and stays as it is";
 const HOW_TO_OPEN: &str = "dfw reopen --reason";
 
 struct Ran {
@@ -527,6 +532,69 @@ fn status_is_silent_about_places_nobody_named() {
     shop.write(rel::CONFIG, "{\"paths\": {\"design\": \"../x\"}}");
     let said = shop.runs(&[command::STATUS]);
     assert!(said.contains("places: ") && said.contains("../x"), "{said}");
+}
+
+/// `dfw init --from`: `PRODUCT.md` and `DESIGN.md` go where the config says, and the document stays
+/// where it is, named from the project, also in a `design/` that is not the design's.
+#[test]
+fn a_start_from_a_document_goes_to_the_places_of_the_project() {
+    const TEXT: &str = "# Requirements\n";
+    let prd = rel::design(PRD);
+    let shop = Shop::empty("from");
+    shop.runs(&[command::CONFIG, sub::SET, DOCS, DOCS_THERE]);
+    shop.runs(&[command::CONFIG, sub::SET, DESIGN, THERE]);
+    shop.write(&prd, TEXT);
+    let said = shop.runs(&[command::INIT, FROM, &prd]);
+    let docs = doc::ALL.map(|name| format!("{DOCS_THERE}/{name}"));
+    let made = format!("Created: {}, {}, {THERE}/", docs[0], docs[1]);
+    assert!(said.contains(&made), "{said}");
+    let names = format!("{REQUIREMENTS}: {prd}");
+    assert!(said.contains(&names) && !said.contains(STAYS), "{said}");
+
+    let read = |path: &str| fs::read_to_string(shop.root.join(path)).unwrap();
+    assert_eq!(read(&prd), TEXT);
+    for (text, inputs) in docs.iter().map(|name| read(name)).zip([false, true]) {
+        assert!(text.contains(&format!("`{prd}`")), "{text}");
+        assert_eq!(text.contains("## Inputs the requirements"), inputs);
+    }
+    assert!(read(&docs[1]).contains("ui/design/assets/"));
+    for name in doc::ALL {
+        assert!(!shop.root.join(name).exists(), "{name}");
+    }
+    let config = shop.json(rel::CONFIG);
+    assert_eq!(config[REQUIREMENTS], json!({ "file": prd }));
+
+    let next = format!("read \"{prd}\", ask the user for what it does not say and finish discovery ({} says where to find what, {} has the rest)", docs[0], docs[1]);
+    let status = shop.runs(&[command::STATUS]);
+    assert!(
+        status.contains(&names) && status.contains(&next),
+        "{status}"
+    );
+    let all: Value = serde_json::from_str(&shop.runs(&[command::STATUS, flag::JSON])).unwrap();
+    assert_eq!(all[REQUIREMENTS], json!({ "file": prd, "found": true }));
+    assert!(all["next"].as_str().unwrap().starts_with(&next), "{all}");
+}
+
+/// Only a `PRODUCT.md` at the place of the project stays; one elsewhere is another file.
+#[test]
+fn a_start_from_a_document_leaves_the_product_page_of_the_project() {
+    const OWN: &str = "ours\n";
+    let start = |label: &str, product: &str| {
+        let shop = Shop::empty(label);
+        shop.runs(&[command::CONFIG, sub::SET, DOCS, DOCS_THERE]);
+        shop.write(PRD, "# Requirements\n");
+        shop.write(product, OWN);
+        let said = shop.runs(&[command::INIT, FROM, PRD]);
+        let text = fs::read_to_string(shop.root.join(product)).unwrap();
+        assert_eq!(text, OWN, "{product}");
+        (shop, said)
+    };
+    let there = format!("{DOCS_THERE}/{}", doc::PRODUCT);
+    let (_, said) = start("from-there", &there);
+    assert!(said.contains(&format!("{there} {STAYS}")), "{said}");
+    let (shop, said) = start("from-root", doc::PRODUCT);
+    assert!(!said.contains(STAYS), "{said}");
+    assert!(shop.root.join(there).is_file());
 }
 
 /// The same project twice: at the default places, and at others beside a `design/` that is the
