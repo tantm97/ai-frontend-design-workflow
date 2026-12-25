@@ -159,6 +159,7 @@ fn a_mark_is_stale_when_its_own_design_changed() {
     assert_eq!(unchecked(&root).unwrap().len(), 1);
     mark(&root, &[CART], Some(Progress::Implemented)).unwrap();
     assert_eq!(told(&root)[1], "cart: implemented at v2");
+    assert_eq!(unchecked(&root).unwrap().len(), 1, "built is not compared");
     // Another machine's line ends change nothing; a token changes every screen.
     write_page(&root, SCREEN, "<p>home</p>\r\n");
     approve(&root, "v3");
