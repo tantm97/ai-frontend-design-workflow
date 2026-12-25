@@ -7,9 +7,8 @@
 )]
 
 use std::fs;
-use std::io::Write;
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Command;
 
 use serde_json::{json, Value};
 
@@ -26,6 +25,8 @@ use word::{command, flag, hook_name};
 
 #[path = "support/home.rs"]
 mod home;
+#[path = "support/run.rs"]
+mod run;
 
 const DFW: &str = env!(r#"CARGO_BIN_EXE_dfw"#);
 
@@ -39,14 +40,7 @@ struct Ran {
 fn dfw(root: &Path, args: &[&str], stdin: &str) -> Ran {
     let mut cmd: Command = home::command(DFW, root, &root.join(r#".user"#), &root.join(r#".home"#));
     cmd.args(args);
-    let mut child = cmd
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let _ = child.stdin.take().unwrap().write_all(stdin.as_bytes());
-    let out = child.wait_with_output().unwrap();
+    let out = run::run(cmd, stdin);
     Ran {
         code: out.status.code().unwrap_or(-1),
         stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
@@ -285,20 +279,9 @@ fn the_hook_starts_no_git() {
     fs::write(&git, script).unwrap();
     fs::set_permissions(&git, fs::Permissions::from_mode(0o755)).unwrap();
     let run = |args: &[&str], stdin: &Value| {
-        let mut child = home::command(DFW, &root, &root.join(r#".user"#), &root.join(r#".home"#))
-            .env(r#"PATH"#, &programs)
-            .args(args)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()
-            .unwrap();
-        let _ = child
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(stdin.to_string().as_bytes());
-        child.wait_with_output().unwrap()
+        let mut cmd = home::command(DFW, &root, &root.join(r#".user"#), &root.join(r#".home"#));
+        cmd.env(r#"PATH"#, &programs).args(args);
+        run::run(cmd, &stdin.to_string())
     };
     for path in [rel::APPROVAL_LOCK, rel::MANIFEST, r#"src/app.ts"#] {
         for call in [

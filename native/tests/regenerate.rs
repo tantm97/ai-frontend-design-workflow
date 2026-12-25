@@ -14,7 +14,7 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output, Stdio};
+use std::process::{Command, Output};
 
 use serde_json::Value;
 
@@ -28,6 +28,8 @@ use word::{command, flag, sub};
 
 #[path = "support/home.rs"]
 mod home;
+#[path = "support/run.rs"]
+mod run;
 
 const DFW: &str = env!("CARGO_BIN_EXE_dfw");
 
@@ -67,12 +69,8 @@ fn dfw(case: &Path, args: &[&str]) -> Output {
     let root = project(case);
     let home = case.join("home");
     let mut cmd: Command = home::command(DFW, &root, &home, &home.join(file::DFW));
-    cmd.args(args)
-        .env("DFW_TELEMETRY", "0")
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    cmd.output().unwrap()
+    cmd.args(args).env("DFW_TELEMETRY", "0");
+    run::run(cmd, "")
 }
 
 fn project(case: &Path) -> PathBuf {

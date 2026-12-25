@@ -33,6 +33,8 @@ use fixture::{
 mod home;
 #[path = "support/repo.rs"]
 mod repo;
+#[path = "support/run.rs"]
+mod run;
 
 const DFW: &str = env!("CARGO_BIN_EXE_dfw");
 /// The component the CLI test copies and lists (its master is [`BUTTON_MASTER`]).
@@ -105,16 +107,8 @@ fn dfw_command(root: &Path, args: &[&str]) -> Command {
     cmd
 }
 
-fn run(mut cmd: Command, stdin: &str) -> Ran {
-    let mut child = cmd
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    // A command that does not read its stdin may have closed it already.
-    let _ = child.stdin.take().unwrap().write_all(stdin.as_bytes());
-    let out = child.wait_with_output().unwrap();
+fn run(cmd: Command, stdin: &str) -> Ran {
+    let out = run::run(cmd, stdin);
     Ran {
         code: out.status.code().unwrap_or(-1),
         stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
@@ -135,12 +129,12 @@ fn a_hook_that_waits_too_long_lets_the_session_go_on() {
     let hooks: Vec<_> = [hook_name::PRE_TOOL_USE, hook_name::STOP]
         .into_iter()
         .map(|name| {
-            let mut child = dfw_command(&root, &[command::HOOK, name])
-                .stdin(Stdio::piped())
-                .stdout(Stdio::piped())
-                .stderr(Stdio::piped())
-                .spawn()
-                .unwrap();
+            let mut child = home::start(
+                dfw_command(&root, &[command::HOOK, name])
+                    .stdin(Stdio::piped())
+                    .stdout(Stdio::piped())
+                    .stderr(Stdio::piped()),
+            );
             let open = child.stdin.take().unwrap();
             (child, open)
         })
@@ -167,13 +161,13 @@ fn a_hook_that_waits_for_a_file_lets_the_session_go_on() {
     let made = Command::new("mkfifo").arg(&state).status().unwrap();
     assert!(made.success());
     let input = json!({ "tool_name": "Write", "tool_input": { "file_path": path_str(&root.join("x.txt")) } });
-    let mut child = dfw_command(&root, &[command::HOOK, hook_name::PRE_TOOL_USE])
-        .env("CLAUDE_PROJECT_DIR", &*root)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
+    let mut child = home::start(
+        dfw_command(&root, &[command::HOOK, hook_name::PRE_TOOL_USE])
+            .env("CLAUDE_PROJECT_DIR", &*root)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped()),
+    );
     let mut stdin = child.stdin.take().unwrap();
     stdin.write_all(input.to_string().as_bytes()).unwrap();
     drop(stdin);
@@ -512,12 +506,12 @@ fn comments_from_concurrent_processes_are_all_stored_with_unique_ids() {
         .iter()
         .map(|tag| {
             let args = [command::DEBUG, "hot", "add-comments", &root_arg, tag, "40"];
-            dfw_command(&root, &args)
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::piped())
-                .spawn()
-                .unwrap()
+            home::start(
+                dfw_command(&root, &args)
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::piped()),
+            )
         })
         .collect();
     for writer in writers {

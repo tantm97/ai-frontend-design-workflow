@@ -150,7 +150,7 @@ impl Studio {
         .stdout(Stdio::null())
         .stderr(Stdio::null());
         let studio = Studio {
-            child: cmd.spawn().unwrap(),
+            child: home::start(&mut cmd),
             port,
         };
         let ping = path("PING");

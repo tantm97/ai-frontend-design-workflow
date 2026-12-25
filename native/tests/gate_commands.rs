@@ -7,9 +7,7 @@
 )]
 
 use std::fs;
-use std::io::Write;
 use std::path::Path;
-use std::process::Stdio;
 
 use serde_json::{json, Value};
 
@@ -27,6 +25,8 @@ use word::{command, flag, hook_name};
 mod home;
 #[path = "support/repo.rs"]
 mod repo;
+#[path = "support/run.rs"]
+mod run;
 
 const DFW: &str = env!(r#"CARGO_BIN_EXE_dfw"#);
 const NOTE: &str = r#"ok"#;
@@ -41,14 +41,7 @@ struct Ran {
 fn dfw(homes: &Path, cwd: &Path, args: &[&str], stdin: &str, env: &[(&str, &Path)]) -> Ran {
     let mut cmd = home::command(DFW, cwd, &homes.join(r#".user"#), &homes.join(r#".home"#));
     cmd.args(args).envs(env.iter().copied());
-    let mut child = cmd
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let _ = child.stdin.take().unwrap().write_all(stdin.as_bytes());
-    let out = child.wait_with_output().unwrap();
+    let out = run::run(cmd, stdin);
     Ran {
         code: out.status.code().unwrap_or(-1),
         stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
