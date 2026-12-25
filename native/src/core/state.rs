@@ -104,6 +104,12 @@ pub fn design_name(version: &str) -> String {
     }
 }
 
+/// Whether `design.status` says that the version in work is approved.
+pub fn is_approved(state: &Value) -> bool {
+    let design = state.get(field::DESIGN);
+    design.and_then(|design| design.get(field::STATUS)?.as_str()) == Some("approved")
+}
+
 /// The part of a locked design that `dfw reopen --screens` opened. The design itself stays
 /// `locked`, so whoever does not ask for this part, an older dfw too, refuses all of it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -117,9 +123,10 @@ pub struct OpenPart {
 
 impl OpenPart {
     /// The open part `state` names; `None` when there is none or its shape is wrong, and then
-    /// the lock holds for everything.
+    /// the lock holds for everything. An approved design has none: dfw 0.7.0 leaves the entry in
+    /// the state when it approves.
     pub fn of(state: &Value) -> Option<OpenPart> {
-        design_lock(state)?;
+        design_lock(state).filter(|_| !is_approved(state))?;
         let open = state.get(field::DESIGN)?.get(field::OPEN)?;
         let texts = |key: &str| -> Option<Vec<String>> {
             let list = open.get(key)?.as_array()?.iter();
@@ -333,6 +340,11 @@ mod tests {
         let mut state = opened();
         state[field::DESIGN][field::LOCKED] = false.into();
         assert_eq!(OpenPart::of(&state), None);
+        // Approved by dfw 0.7.0, which does not know the entry.
+        let mut state = opened();
+        state[field::DESIGN][field::STATUS] = "approved".into();
+        assert_eq!(OpenPart::of(&state), None);
+        assert!(design_lock(&state).is_some());
     }
 
     #[test]

@@ -29,7 +29,9 @@ use super::names::{old, removed, word_kind};
 
 /// The keys of `.dfw/state.json` and the two gate facts read from it live in `core::state`, so
 /// `design` (Studio edits, layer 1) asks the same function as the write gate.
-pub use crate::core::state::{approved_versions, design_lock, field, shared_lock, OpenPart};
+pub use crate::core::state::{
+    approved_versions, design_lock, field, is_approved, shared_lock, OpenPart,
+};
 
 /// The gates, as `gates` and `waived` name them.
 pub mod gate {
@@ -415,7 +417,9 @@ pub fn check_state(state: &Value) -> Result<(), DfwError> {
             return Err(state_field_error(&at(key), want));
         }
     }
-    if design.contains_key(field::OPEN) && OpenPart::of(state).is_none() {
+    // dfw 0.7.0 approves and reopens past the entry: it then says nothing.
+    let counts = design_lock(state).is_some() && !is_approved(state);
+    if counts && design.contains_key(field::OPEN) && OpenPart::of(state).is_none() {
         return Err(state_field_error(
             &at(field::OPEN),
             "what \"dfw reopen --screens\" writes, in a locked design",
