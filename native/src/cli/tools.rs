@@ -1,10 +1,12 @@
 //! Tooling commands of `core/lib/cli.mjs`: inspector, mcp, install, uninstall, setup, doctor, stack, handoff
 //! (`cmdInspector`, `cmdDoctor`, `cmdHandoff`). Lighthouse has no command of its own: it runs inside `check`.
 
+use std::path::Path;
+
 use serde_json::{json, Value};
 
 use super::word::{self, command};
-use super::{flag_key, tracking, Ctx, Handler};
+use super::{flag_key, tracking, typed_flags, Ctx, Handler};
 use crate::browser::download::install_browser;
 use crate::core::config::{set_config_value, Scope};
 use crate::core::error::DfwError;
@@ -172,7 +174,9 @@ use crate::tools::handoff::slice::{write_slices, Slice};
 use crate::tools::handoff::{handoff_state, write_handoff, Handoff};
 use crate::tools::mcp::serve_mcp;
 use crate::tools::mcp_install::{mcp_install, which_tool};
-use crate::workflow::stack::{check_stack, detect_stack, field as stack_key};
+use crate::workflow::stack::{
+    check_stack, detect_stack, field as stack_key, framework_name, guide_note, named,
+};
 use crate::workflow::state::{current_approval, load_state};
 
 /// `dfw mcp`: the server on stdio; `dfw mcp install|uninstall <tool|all> [--print]`.
@@ -198,7 +202,82 @@ fn mcp(ctx: &Ctx) -> Result<i32, DfwError> {
     Ok(0)
 }
 
-/// `dfw stack detect [--write] | dfw stack set --json <json>|--file <f>`.
+/// The usage of `dfw stack`.
+const STACK_USAGE: &str =
+    "Usage: dfw stack detect [--write] | dfw stack set <name>|--json <json>|--file <f>";
+
+/// The stack `dfw stack set --json <json>|--file <f>` was given.
+fn given_stack(a: &Args) -> Result<Value, DfwError> {
+    // `--file` alone never gets here (`require_flag_values`).
+    let given = match (
+        a.text("file").filter(|f| !f.is_empty()),
+        a.get(flag_key::JSON),
+    ) {
+        (Some(f), _) => read_json(&resolve(f), None)?,
+        // `--json` alone is `true`, and JSON.parse(true) is true.
+        (None, Some(ArgValue::Flag)) => json!(true),
+        (None, Some(ArgValue::Text(t))) if !t.is_empty() => serde_json::from_str(t)?,
+        _ => json!({}),
+    };
+    check_stack(&given)?;
+    let mut data = js::spread(Some(&given));
+    // The approval words of 0.6: the stack is information, nothing approves it.
+    for word in [
+        stack_key::STATUS,
+        stack_key::PROPOSED_AT,
+        stack_key::APPROVED_AT,
+    ] {
+        data.shift_remove(word);
+    }
+    Ok(Value::Object(data))
+}
+
+/// The stack `dfw stack set <name>` was given. Any other word or flag would be lost, so it is
+/// refused.
+fn named_stack(ctx: &Ctx, name: &str) -> Result<Value, DfwError> {
+    if let Some(word) = ctx.args.pos(3) {
+        return Err(DfwError::new(format!(
+            "The stack was not written: \"{word}\" is a second word. Put a name with a space in quotes: dfw stack set \"{name} {word}\""
+        )));
+    }
+    let flags = typed_flags(&ctx.argv);
+    if let Some(flag) = flags.iter().find(|flag| **flag != flag_key::ROOT) {
+        return Err(DfwError::new(format!(
+            "The stack was not written: a name and --{flag} do not go together.\n{STACK_USAGE}"
+        )));
+    }
+    named(name)
+}
+
+/// `dfw stack set`: write the stack, and say what a reader of the handoff has to know.
+fn stack_set(ctx: &Ctx, root: &Path, file: &Path) -> Result<(), DfwError> {
+    let name = ctx.args.pos(2);
+    let data = match name {
+        Some(name) => named_stack(ctx, name)?,
+        None => given_stack(&ctx.args)?,
+    };
+    // A file that cannot be read is replaced, as `--json` does.
+    let before = read_json(file, Some(Value::Null)).unwrap_or(Value::Null);
+    write_json_inside(root, file, &data)?;
+    out(&format!("Stack written to {}.", rel::STACK));
+    if name.is_some() {
+        if js::truthy(&before) && before != data {
+            out(&format!("Replaced: {}", to_json_compact(&before)));
+        }
+        out(&guide_note(framework_name(&data).unwrap_or_default()));
+    }
+    // The stack is written; a state that cannot be read has its own commands to say so.
+    if let Ok(Some(appr)) =
+        load_state(root).and_then(|s| s.as_ref().map_or(Ok(None), current_approval))
+    {
+        if handoff_state(root, &appr, &data)? == Handoff::StackChanged {
+            out("The handoff names another stack: \"dfw handoff\" updates that line.");
+        }
+    }
+    Ok(())
+}
+
+/// `dfw stack detect [--write] | dfw stack set <name>|--json <json>|--file <f>`.
 fn stack(ctx: &Ctx) -> Result<i32, DfwError> {
     let a = &ctx.args;
     let root = ctx.root();
@@ -213,44 +292,8 @@ fn stack(ctx: &Ctx) -> Result<i32, DfwError> {
             }
             out(&to_json_pretty(&detected));
         }
-        Some("set") => {
-            // `--file` alone never gets here (`require_flag_values`).
-            let given = match (
-                a.text("file").filter(|f| !f.is_empty()),
-                a.get(super::flag_key::JSON),
-            ) {
-                (Some(f), _) => read_json(&resolve(f), None)?,
-                // `--json` alone is `true`, and JSON.parse(true) is true.
-                (None, Some(ArgValue::Flag)) => json!(true),
-                (None, Some(ArgValue::Text(t))) if !t.is_empty() => serde_json::from_str(t)?,
-                _ => json!({}),
-            };
-            check_stack(&given)?;
-            let mut data = js::spread(Some(&given));
-            // The approval words of 0.6: the stack is information, nothing approves it.
-            for word in [
-                stack_key::STATUS,
-                stack_key::PROPOSED_AT,
-                stack_key::APPROVED_AT,
-            ] {
-                data.shift_remove(word);
-            }
-            write_json_inside(&root, &file, &Value::Object(data.clone()))?;
-            out(&format!("Stack written to {}.", rel::STACK));
-            // The stack is written; a state that cannot be read has its own commands to say so.
-            if let Ok(Some(appr)) =
-                load_state(&root).and_then(|s| s.as_ref().map_or(Ok(None), current_approval))
-            {
-                if handoff_state(&root, &appr, &Value::Object(data))? == Handoff::StackChanged {
-                    out("The handoff names another stack: \"dfw handoff\" updates that line.");
-                }
-            }
-        }
-        _ => {
-            return Err(DfwError::new(
-                "Usage: dfw stack detect [--write] | dfw stack set --json <json>|--file <f>",
-            ))
-        }
+        Some("set") => stack_set(ctx, &root, &file)?,
+        _ => return Err(DfwError::new(STACK_USAGE)),
     }
     Ok(0)
 }
@@ -285,4 +328,52 @@ fn handoff(ctx: &Ctx) -> Result<i32, DfwError> {
     let named = ctx.args.pos(1).filter(|v| !v.is_empty());
     out(&write_handoff(&ctx.root(), named)?);
     Ok(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cli::word::{flag, sub};
+    use crate::core::util::{parse_args, test_dir, write_json};
+
+    /// `dfw stack set <args>` in `root`.
+    fn set(root: &Path, args: &[&str]) -> Result<i32, DfwError> {
+        let root = root.to_string_lossy();
+        let head = [command::STACK, sub::SET];
+        let argv: Vec<String> = [&head[..], args, &[flag::ROOT, &root]]
+            .concat()
+            .iter()
+            .map(ToString::to_string)
+            .collect();
+        let args = parse_args(&argv);
+        stack(&Ctx { argv, args })
+    }
+
+    /// The short form writes the name alone; what it would lose is refused and changes nothing.
+    #[test]
+    fn a_stack_is_set_by_its_name() {
+        const VUE: &str = "Vue";
+        let root = test_dir("stack-set-name");
+        let file = project_paths(&root).stack;
+        let read = || read_json(&file, None).unwrap();
+        write_json(
+            &file,
+            &json!({ "framework": { "name": "React" }, "styling": ["less"] }),
+        )
+        .unwrap();
+        let before = read();
+        for refused in [
+            &["Plain", "HTML"][..],
+            &[VUE, flag::JSON, "{}"],
+            &[VUE, "--file=x.json"],
+            &[VUE, "--styling", "css"],
+            &["  "],
+            &["a\nb"],
+        ] {
+            assert!(set(&root, refused).is_err(), "{refused:?}");
+            assert_eq!(read(), before);
+        }
+        assert_eq!(set(&root, &[VUE]).unwrap(), 0);
+        assert_eq!(read(), named(VUE).unwrap());
+    }
 }

@@ -32,6 +32,7 @@ pub(crate) mod flag_key {
     pub const HOST: &str = "host";
     pub const GLOBAL: &str = "global";
     pub const JSON: &str = "json";
+    pub const ROOT: &str = "root";
     pub const SCREENS: &str = "screens";
     pub const SHARED: &str = "shared";
     pub const STRICT: &str = "strict";

@@ -125,6 +125,29 @@ const GUIDES: [(&str, &str); 9] = [
     ("html", "stacks/html.md"),
 ];
 
+/// A stack that is only the framework `name`, for `dfw stack set <name>`. The name goes into one
+/// line of the handoff, so it is one line itself.
+pub fn named(name: &str) -> Result<Value, DfwError> {
+    let name = name.trim();
+    if name.is_empty() || name.chars().any(char::is_control) {
+        return Err(DfwError::new(
+            "The stack was not written: the name must be one line of text, for example dfw stack set Vue",
+        ));
+    }
+    Ok(json!({ (field::FRAMEWORK): { (field::NAME): name } }))
+}
+
+/// What the handoff will point at for the framework `name`, in a sentence.
+pub fn guide_note(name: &str) -> String {
+    match guide(name) {
+        Some(file) => format!("Guide the handoff names: {file} in the dfw skill."),
+        None => {
+            let words = GUIDES.map(|(word, _)| word).join(", ");
+            format!("No guide for \"{name}\"; the handoff names the stack without one. There are guides for: {words}.")
+        }
+    }
+}
+
 /// The skill's guide for a framework, by the display name in `.dfw/stack.json` (`Next.js (React)`);
 /// `None` for a framework without one.
 pub fn guide(framework: &str) -> Option<&'static str> {
@@ -349,6 +372,20 @@ mod tests {
                 err.message()
             );
         }
+    }
+
+    #[test]
+    fn a_name_alone_is_a_stack() {
+        const NEXT: &str = "Next.js (React)";
+        let stack = named(&format!("  {NEXT} ")).unwrap();
+        check_stack(&stack).unwrap();
+        assert_eq!(framework_name(&stack), Some(NEXT));
+        for bad in ["", "  ", "React\n- Stack: x", "a\u{7}b"] {
+            assert!(named(bad).is_err(), "{bad:?}");
+        }
+        assert!(guide_note(NEXT).contains("stacks/react.md"));
+        let none = guide_note("Qwik");
+        assert!(none.starts_with("No guide for \"Qwik\"") && none.contains("svelte, "));
     }
 
     // The fields of the detected stack.

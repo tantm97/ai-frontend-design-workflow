@@ -1,0 +1,29 @@
+{
+  "test": "stack > set <name>: the framework alone, its guide, and what it replaced",
+  "results": [
+    {
+      "code": 0,
+      "stdout": "Stack written to .dfw/stack.json.\nGuide the handoff names: stacks/react.md in the dfw skill.\n",
+      "stderr": "",
+      "files": {
+        ".dfw/stack.json": "{\n  \"framework\": {\n    \"name\": \"React\"\n  }\n}\n"
+      }
+    },
+    {
+      "code": 0,
+      "stdout": "Stack written to .dfw/stack.json.\nNo guide for \"Qwik\"; the handoff names the stack without one. There are guides for: react, next, remix, vue, nuxt, angular, svelte, sveltekit, html.\n",
+      "stderr": "",
+      "files": {
+        ".dfw/stack.json": "{\n  \"framework\": {\n    \"name\": \"Qwik\"\n  }\n}\n"
+      }
+    },
+    {
+      "code": 0,
+      "stdout": "Stack written to .dfw/stack.json.\nReplaced: {\"framework\":{\"name\":\"React\"},\"styling\":[{\"name\":\"Tailwind CSS\"}]}\nGuide the handoff names: stacks/vue.md in the dfw skill.\n",
+      "stderr": "",
+      "files": {
+        ".dfw/stack.json": "{\n  \"framework\": {\n    \"name\": \"Vue\"\n  }\n}\n"
+      }
+    }
+  ]
+}
