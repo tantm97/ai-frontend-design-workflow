@@ -1612,6 +1612,7 @@ mod tests {
     }
 
     /// Shell commands that write `{}`, a folder, in some way, and some that only read it.
+    #[cfg(unix)]
     const FOLDER_COMMANDS: [&str; 44] = [
         r#"echo x > {}/a.html"#,
         r#"echo x >> {}/a.html"#,
