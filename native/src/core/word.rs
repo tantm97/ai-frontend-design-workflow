@@ -93,6 +93,9 @@ pub mod sub {
     pub const START: &str = "start";
     pub const STOP: &str = "stop";
     pub const INVENTORY: &str = "inventory";
+    pub const LINK: &str = "link";
+    pub const UNLINK: &str = "unlink";
+    pub const MARK: &str = "mark";
     pub const STATUS: &str = super::command::STATUS;
     pub const INIT: &str = super::command::INIT;
     pub const CHECK: &str = super::command::CHECK;
@@ -122,6 +125,7 @@ pub mod flag {
     pub const URL: &str = "--url";
     pub const OUT: &str = "--out";
     pub const SCREEN: &str = "--screen";
+    pub const SCREENS: &str = "--screens";
     pub const PRINT: &str = "--print";
     pub const PRODUCT: &str = "--product";
     pub const CANVAS: &str = "--canvas";
@@ -163,6 +167,7 @@ mod tests {
             URL,
             OUT,
             SCREEN,
+            SCREENS,
             PRINT,
             PRODUCT,
             CANVAS,

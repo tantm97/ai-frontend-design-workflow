@@ -1,0 +1,64 @@
+{
+  "test": "tracking > mark: every status, and what it needs",
+  "results": [
+    {
+      "code": 0,
+      "stdout": "  items  in-progress  /items\n",
+      "stderr": "",
+      "files": {
+        ".dfw/cache/.gitignore": "*\n",
+        "design/tracking.json": "{\n  \"schema\": 1,\n  \"screens\": {\n    \"items\": {\n      \"implementation\": {\n        \"status\": \"in-progress\",\n        \"route\": \"/items\",\n        \"at\": \"2026-01-02T03:04:05.678Z\"\n      }\n    }\n  }\n}\n"
+      }
+    },
+    {
+      "code": 0,
+      "stdout": "  items  implemented at v1  /items\n",
+      "stderr": "",
+      "files": {
+        ".dfw/cache/.gitignore": "*\n",
+        "design/tracking.json": "{\n  \"schema\": 1,\n  \"screens\": {\n    \"items\": {\n      \"implementation\": {\n        \"status\": \"implemented\",\n        \"route\": \"/items\",\n        \"at\": \"2026-01-02T03:04:05.678Z\",\n        \"version\": \"v1\",\n        \"designHash\": \"b4c7c0349eac830f45061edc61e1b74a7f39a4b0b0a1459e594f69204de45acb\"\n      }\n    }\n  }\n}\n"
+      }
+    },
+    {
+      "code": 0,
+      "stdout": "  items  verified at v1  /items\n",
+      "stderr": "",
+      "files": {
+        ".dfw/cache/.gitignore": "*\n",
+        "design/tracking.json": "{\n  \"schema\": 1,\n  \"screens\": {\n    \"items\": {\n      \"implementation\": {\n        \"status\": \"verified\",\n        \"route\": \"/items\",\n        \"at\": \"2026-01-02T03:04:05.678Z\",\n        \"version\": \"v1\",\n        \"designHash\": \"b4c7c0349eac830f45061edc61e1b74a7f39a4b0b0a1459e594f69204de45acb\"\n      }\n    }\n  }\n}\n"
+      }
+    },
+    {
+      "code": 0,
+      "stdout": "  items  not started\n",
+      "stderr": "",
+      "files": {
+        "design/tracking.json": "{\n  \"schema\": 1,\n  \"screens\": {}\n}\n"
+      }
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "No design is approved yet (G2), so no screen can be built from it. Until then: --status in-progress.\n",
+      "files": {
+        ".dfw/cache/.gitignore": "*\n"
+      }
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "These screens are not as design v1 was approved, so a mark would not say what they were built from:\n  items: design/screens/items/a.html\nApprove the change first (\"dfw approve G2\"), or put the approved files back. Nothing was recorded.\n",
+      "files": {
+        ".dfw/cache/.gitignore": "*\n"
+      }
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "The lock of design v1 is missing, cannot be read or is of another design, so dfw cannot tell what was approved. \"dfw verify-snapshot\" says what is wrong; \"git checkout -- design/approval.lock.json\" brings the committed one back.\n",
+      "files": {
+        ".dfw/cache/.gitignore": "*\n"
+      }
+    }
+  ]
+}

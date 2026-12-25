@@ -39,6 +39,11 @@ pub mod message {
         format!("dfw gate: \"{file}\" records the approvals of the design; only dfw writes it: \"dfw approve G2\" when the user approves the design, \"dfw reopen --reason <why>\" when they want it changed.")
     }
 
+    /// A write to the links and marks of the screens.
+    pub fn tracking(file: &str) -> String {
+        format!("dfw gate: \"{file}\" holds the tickets and the implementation status of the screens; only dfw writes it: \"dfw screen link <id> --ticket <t>\", \"dfw screen mark <id> --status <status>\".")
+    }
+
     /// A write to the project's settings of the host CLI.
     pub fn host_settings(file: &str) -> String {
         format!("dfw gate: \"{file}\" can switch off the hooks that protect the approved design; the agent may not change it. If the user wants a setting changed, they edit the file themselves.")
@@ -128,7 +133,7 @@ pub enum Why {
     GateState,
     /// A frozen snapshot or another `gate.immutable` path.
     Frozen,
-    /// The lock or the log of the approvals.
+    /// The lock or the log of the approvals, or the tracking file.
     DesignRecord,
     /// The project's settings of the host CLI.
     HostSettings,
@@ -231,7 +236,9 @@ fn immutable_refusal(path: &str) -> Decision {
     let within = |dir: &str| lower == dir || paths::rel::under(dir, &lower);
     if within(paths::rel::DFW) {
         Decision::deny(Why::GateState, message::gate_state(path))
-    } else if paths::rel::DESIGN_RECORDS
+    } else if lower == paths::rel::TRACKING {
+        Decision::deny(Why::DesignRecord, message::tracking(path))
+    } else if paths::rel::APPROVAL_RECORDS
         .iter()
         .any(|r| r.to_lowercase() == lower)
     {

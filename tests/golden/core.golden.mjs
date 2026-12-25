@@ -113,6 +113,7 @@ describe('core: config', { skip: skipReason() }, () => {
     const owned = [
       'design/approval.lock.json',
       'design/CHANGELOG.md',
+      'design/tracking.json',
       '.dfw/state.json',
       '.dfw/config.json',
       '.dfw/config.local.json',

@@ -205,7 +205,7 @@ export function designFiles(root) {
     .filter((f) => f.isFile())
     .map((f) => path.join(f.parentPath, f.name))
     .map((abs) => ({ path: path.relative(at, abs).split(path.sep).join('/'), sha256: sha256(fs.readFileSync(abs)) }))
-    .filter((f) => !/^(approved\/|handoff\/|approval\.lock\.json$|CHANGELOG\.md$)/.test(f.path))
+    .filter((f) => !/^(approved\/|handoff\/|approval\.lock\.json$|CHANGELOG\.md$|tracking\.json$)/.test(f.path))
     .sort((a, b) => (a.path < b.path ? -1 : 1));
   for (const doc of ['PRODUCT.md', 'DESIGN.md'])
     if (fs.existsSync(path.join(root, doc))) files.push({ path: `docs/${doc}`, sha256: sha256(fs.readFileSync(path.join(root, doc))) });

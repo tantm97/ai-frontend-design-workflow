@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://dfw.local/schemas/tracking.schema.json",
+  "title": "Links and implementation status of the screens (design/tracking.json)",
+  "description": "Beside the approved design and no part of it: it changes while the design is locked. Only dfw writes it (dfw screen link, unlink, mark). Whether a mark is stale is computed, never stored (dfw status --screens). Keys dfw does not know are kept.",
+  "type": "object",
+  "required": ["schema", "screens"],
+  "properties": {
+    "schema": { "const": 1 },
+    "screens": {
+      "type": "object",
+      "description": "By screen id, sorted",
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "links": {
+            "type": "object",
+            "description": "Free text; dfw never opens it",
+            "properties": {
+              "requirements": { "type": "array", "items": { "type": "string" } },
+              "tickets": { "type": "array", "items": { "type": "string" } },
+              "changes": { "type": "array", "items": { "type": "string" } }
+            }
+          },
+          "implementation": {
+            "type": "object",
+            "required": ["status", "at"],
+            "properties": {
+              "status": { "enum": ["in-progress", "implemented", "verified"] },
+              "route": { "type": "string", "description": "Where the app shows the screen" },
+              "at": { "type": "string" },
+              "version": { "type": "string", "description": "The approved version it was marked for; not with in-progress" },
+              "designHash": {
+                "type": "string",
+                "description": "sha256 over the screen's files then, as the lock hashes them; not with in-progress"
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

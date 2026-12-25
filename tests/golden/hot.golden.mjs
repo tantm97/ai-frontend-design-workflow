@@ -364,7 +364,7 @@ describe('hot: workflow commands', { skip: skipReason() }, () => {
     const ok = [
       [['approve', 'G1', '--note', 'Direction A'], {}],
       [['approve', 'g1', '--note=Direction "B"'], { state: st({ phase: 'direction' }) }],
-      [['approve', 'G4', '--note', 'Matches the design'], { state: verify }],
+      [['approve', 'G4', '--note', 'Matches the design', '--accept-unverified'], { state: verify }],
     ];
     for (const [args, opts] of ok) {
       const r = same(args, opts);
@@ -527,7 +527,9 @@ describe('hot: workflow commands', { skip: skipReason() }, () => {
     assert.ok(log.findIndex((d) => d.topic === 'gate:G2') < log.indexOf(open));
     // A state without gates fails while the gate is recorded.
     const { gates: _gates, ...noGates } = FROZEN;
-    const g4 = runWith(nativeBinary(), [], ['approve', 'G4', '--note', 'ok'], { state: { ...noGates, phase: 'verify' } });
+    const g4 = runWith(nativeBinary(), [], ['approve', 'G4', '--note', 'ok', '--accept-unverified'], {
+      state: { ...noGates, phase: 'verify' },
+    });
     assert.equal(g4.code, 1);
     assert.deepEqual(g4.files, {});
   });
@@ -1252,6 +1254,14 @@ describe('hot: hooks', { skip: skipReason() }, () => {
     };
     assert.match(pre([], edit('design/approval.lock.json')[0], own).stdout, /only dfw writes it/);
     assert.equal(pre([], edit('design/design.json')[0], own).stdout, '');
+  });
+
+  test('the tracking file is refused in every phase, a draft included', () => {
+    for (const state of [st({ phase: 'concepts' }), FROZEN]) {
+      const shell = json((root) => ({ cwd: root, tool_name: 'Bash', tool_input: { command: 'echo x > design/Tracking.json' } }));
+      for (const r of [pre([], edit('design/tracking.json')[0], { state }), pre([], shell, { state })])
+        assert.match(r.stdout, /only dfw writes it: .*dfw screen mark/);
+    }
   });
 
   test('pre-tool-use: allowed and denied paths, in every workflow state, for both hosts', () => {

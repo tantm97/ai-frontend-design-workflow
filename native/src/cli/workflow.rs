@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use serde_json::{json, Map, Value};
 
 use super::word::{command, sub};
-use super::{Ctx, Handler};
+use super::{flag_key, tracking, Ctx, Handler};
 use crate::browser::a11y::{a11y_check, A11yOptions};
 use crate::core::config::{
     get_config_value, key as config_key, load_config, project_canvas, set_config_value, Canvas,
@@ -37,6 +37,7 @@ use crate::review::status::{self, field as comment, Status};
 use crate::tools::check::{format_report, run_checks, CheckOptions};
 use crate::tools::handoff::{handoff_state, Handoff};
 use crate::tools::prune::{deleted_so_far, forget_deleted, not_chosen};
+use crate::tools::tracking::{overview, unchecked, Row};
 use crate::workflow::approved_tree::{approved_tree, ApprovedTree};
 use crate::workflow::committed::{commit_reminder, listed, History};
 use crate::workflow::decisions::{
@@ -54,9 +55,10 @@ use crate::workflow::old_copies::advice;
 use crate::workflow::server::field as record;
 use crate::workflow::stack::{detect_stack, framework_name};
 use crate::workflow::state::{
-    approve_gate, arg_raw, arg_truthy, current_approval, field, gate, gate_title, load_state,
-    mode_name, new_state, push_history, refuse_removed, require_checked_state, require_state,
-    save_state, set_field, set_mode, set_phase, state_field_error, summarize,
+    approve_gate, arg_raw, arg_truthy, current_approval, field, g4_can_be_approved, gate,
+    gate_title, load_state, mode_name, new_state, push_history, refuse_removed,
+    require_checked_state, require_state, save_state, set_field, set_mode, set_phase,
+    state_field_error, summarize,
 };
 
 /// The commands of this group.
@@ -201,6 +203,10 @@ mod status_key {
     pub const STACK: &str = "stack";
     /// Where the user reviews: `studio` or `penpot` (`review.canvas`).
     pub const CANVAS: &str = "canvas";
+    /// With `--screens`: the screens and where their implementation stands.
+    pub const SCREENS: &str = "screens";
+    /// With `--screens`: the tracked screens the design does not have.
+    pub const NOT_IN_DESIGN: &str = "screensNotInDesign";
 }
 
 fn status(ctx: &Ctx) -> Result<i32, DfwError> {
@@ -209,6 +215,12 @@ fn status(ctx: &Ctx) -> Result<i32, DfwError> {
     let p = project_paths(&root);
     let state = load_state(&root)?;
     let as_json = a.truthy("json");
+    let screens = if a.get(flag_key::SCREENS).is_some() {
+        tracking::check_flags(ctx, &[flag_key::SCREENS, flag_key::JSON])?;
+        Some(overview(&root)?)
+    } else {
+        None
+    };
     let comments = match &state {
         Some(_) => all_comments(&root)?,
         None => Vec::new(),
@@ -241,7 +253,7 @@ fn status(ctx: &Ctx) -> Result<i32, DfwError> {
     };
     let canvas = project_canvas(&root, &mut |m| eprintln!("{m}"));
     if as_json {
-        return print_json(&json!({
+        let mut all = json!({
             (status_key::ROOT): root.to_string_lossy(),
             (status_key::STATE): state,
             (status_key::APPROVED): approved,
@@ -253,7 +265,14 @@ fn status(ctx: &Ctx) -> Result<i32, DfwError> {
             (status_key::STUDIO): studio,
             (status_key::STACK): stack,
             (status_key::CANVAS): canvas.name(),
-        }));
+        });
+        if let (Some(screens), Value::Object(all)) = (&screens, &mut all) {
+            let rows = screens.rows.iter().map(Row::to_json).collect();
+            all.insert(status_key::SCREENS.into(), Value::Array(rows));
+            let unknown = json!(screens.unknown);
+            all.insert(status_key::NOT_IN_DESIGN.into(), unknown);
+        }
+        return print_json(&all);
     }
     let mut lines = vec![summarize(state.as_ref())?];
     if let Some(state) = &state {
@@ -299,6 +318,9 @@ fn status(ctx: &Ctx) -> Result<i32, DfwError> {
         if let Some(next) = next {
             lines.push(format!("next: {next}"));
         }
+    }
+    if let Some(screens) = &screens {
+        lines.extend(tracking::report(screens));
     }
     out(&lines.join("\n"));
     Ok(0)
@@ -346,7 +368,7 @@ fn next_step(
         "concepts" if penpot => return Some(format!("review in Penpot: keep the studio running (\"dfw studio start\"), give the user the plugin manifest URL (\"dfw penpot plugin\" prints it) and ask them to keep the dfw bridge panel open (it updates the boards), and start \"{WAIT_COMMAND}\" in the background; when the user approves: \"dfw approve G2 --note ...\"")),
         "concepts" => return Some(format!("review in the studio: write its link in your reply (\"dfw studio start\" prints it) and start \"{WAIT_COMMAND}\" in the background; when the user approves: \"dfw approve G2 --note ...\"")),
         "verify" => {
-            "compare the app with the approved design; when accepted: \"dfw approve G4 --note ...\", then \"dfw phase done\""
+            "compare the app with the approved design and mark each screen that matches (\"dfw screen mark <id> --status verified\"; \"dfw status --screens\" lists them); when accepted: \"dfw approve G4 --note ...\", then \"dfw phase done\""
         }
         "audit" => "review-only: report findings, change nothing",
         _ => return None,
@@ -477,6 +499,25 @@ fn approve_ds(root: &Path, a: &Args) -> Result<Vec<Overridden>, DfwError> {
     ])
 }
 
+/// Gate G4: every screen was compared with the approved design, or the user accepts the ones that
+/// were not. Returns what the user's flag let through.
+fn approve_g4(root: &Path, a: &Args, state: &Value) -> Result<Vec<Overridden>, DfwError> {
+    g4_can_be_approved(state)?;
+    let left = unchecked(root)?;
+    if !left.is_empty() && !a.truthy(Override::Unchecked.flag()) {
+        let lines: Vec<String> = left
+            .iter()
+            .map(|(id, why)| format!("  {id}: {why}"))
+            .collect();
+        return Err(DfwError::new(format!("G4 blocked: {} screen(s) are not verified against the approved design.\n{}\nCompare each one with the running app, then \"dfw screen mark <id>[,<id>...] --status verified\". If the user explicitly accepts the app without that, re-run with --accept-unverified (it is recorded).", left.len(), lines.join("\n"))));
+    }
+    Ok(vec![Overridden {
+        kind: Override::Unchecked,
+        count: left.len(),
+        items: left.into_iter().map(|(id, _)| id.into()).collect(),
+    }])
+}
+
 /// Gate G2: git can hold the design; every check, the rendered accessibility check with states included, must pass (or
 /// the user accepts the findings, which is recorded); no review comment may be left open; then
 /// the design is frozen.
@@ -592,10 +633,10 @@ fn approve(ctx: &Ctx) -> Result<i32, DfwError> {
             "--prune is for \"dfw approve G2\", which locks the design.",
         ));
     }
-    let overridden = if gate == gate::DS {
-        approve_ds(&root, a)?
-    } else {
-        Vec::new()
+    let overridden = match gate.as_str() {
+        gate::DS => approve_ds(&root, a)?,
+        gate::G4 => approve_g4(&root, a, &state)?,
+        _ => Vec::new(),
     };
     if gate == gate::G2 {
         return approve_g2(&root, a, &mut state, note);

@@ -108,7 +108,7 @@ fn taken_by_git(git: &Git, root: &Path) -> Result<Vec<Taken>, DfwError> {
         }
     }
     // They need not exist yet, and they are no design content.
-    left_out.extend(git.ignored(&rel::DESIGN_RECORDS)?);
+    left_out.extend(git.ignored(&rel::APPROVAL_RECORDS)?);
     if left_out.is_empty() {
         return Ok(taken);
     }

@@ -19,7 +19,9 @@ use crate::core::git::Git;
 use crate::core::js;
 use crate::core::js::regex::fixed_regex;
 use crate::core::level::{finding, result as check};
-use crate::core::paths::{canonicalize, project_paths, rel, resolve_inside, to_posix};
+use crate::core::paths::{
+    canonicalize, percent_decoded, project_paths, rel, resolve_inside, to_posix,
+};
 use crate::core::util::{design_files, read_json, write_json_inside};
 use crate::design::compose::load_components;
 use crate::design::html::decode_entities;
@@ -246,21 +248,6 @@ impl Text {
         let prose = place.ends_with(".md");
         (!prose && self.goes_to(e)).then(|| format!("{place} may go to its screen"))
     }
-}
-
-/// `text` with `%62` as `b`; what is no such pair stays.
-fn percent_decoded(text: &str) -> String {
-    let mut bytes = Vec::with_capacity(text.len());
-    let mut rest = text.as_bytes();
-    while let [first, after @ ..] = rest {
-        let pair = after.get(..2).filter(|_| *first == b'%');
-        let code = pair
-            .and_then(|pair| std::str::from_utf8(pair).ok())
-            .and_then(|pair| u8::from_str_radix(pair, 16).ok());
-        bytes.push(code.unwrap_or(*first));
-        rest = if code.is_some() { &after[2..] } else { after };
-    }
-    String::from_utf8_lossy(&bytes).into_owned()
 }
 
 /// What the manifest says beside the lists of its files, for [`Text`].

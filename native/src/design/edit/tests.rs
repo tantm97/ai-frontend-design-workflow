@@ -232,7 +232,7 @@ fn boundary() {
     refused(&root, op(&format!("../{APP_PAGE}"), TITLE), "under design");
     refused(&root, op("tokens/tokens.json", "x"), "HTML");
     let folded = rel::design(&crate::core::paths::file::CHANGELOG.to_lowercase());
-    for record in [rel::APPROVAL_LOCK, rel::CHANGELOG, &folded] {
+    for record in [rel::APPROVAL_LOCK, rel::CHANGELOG, rel::TRACKING, &folded] {
         refused(&root, op(record, "x"), "written by dfw only");
     }
     assert_eq!(read(&root, APP_PAGE), SCREEN_HTML);

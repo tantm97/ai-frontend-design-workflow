@@ -1,0 +1,161 @@
+//! `dfw screen link|unlink|mark` and the table of `dfw status --screens`: the tickets of a screen
+//! and where its implementation stands (`tools::tracking`).
+
+use serde_json::{json, Value};
+
+use super::word::{command, sub};
+use super::{flag_key, typed_flags, Ctx};
+use crate::core::error::DfwError;
+use crate::core::paths::rel;
+use crate::core::util::{out, to_json_pretty};
+use crate::tools::tracking::{edit, field, standing, Edit, Overview, Progress, Row};
+
+/// The flags of a link by key, each with the kind it stands for.
+const LINK_FLAGS: [(&str, &str); 3] = [
+    ("requirement", field::REQUIREMENTS),
+    ("ticket", field::TICKETS),
+    ("change", field::CHANGES),
+];
+const LINK_USAGE: &str =
+    "<id>[,<id>...] [--requirement <r>[,...]] [--ticket <t>[,...]] [--change <c>[,...]] [--json]";
+const MARK_USAGE: &str = "Usage: dfw screen mark <id>[,<id>...] --status in-progress|implemented|verified|none [--route <path>] [--json]";
+/// The word that removes a mark.
+const NONE: &str = "none";
+
+/// The flags of the two forms, for the strict check of the command line.
+pub const FLAGS_OF_LINK: [&str; 5] = ["requirement", "ticket", "change", "json", "root"];
+pub const FLAGS_OF_MARK: [&str; 4] = ["status", "route", "json", "root"];
+
+/// The words of a list written with commas.
+fn listed(text: &str) -> Vec<String> {
+    let words = text.split(',').map(str::trim);
+    words
+        .filter(|w| !w.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
+/// A flag without a value that got one, and a flag given twice: the command line reader takes the
+/// word that follows, and the last one, without a sound.
+pub fn check_flags(ctx: &Ctx, alone: &[&str]) -> Result<(), DfwError> {
+    if let Some(key) = alone.iter().find(|key| ctx.args.text(key).is_some()) {
+        return Err(DfwError::new(format!("--{key} takes no value.")));
+    }
+    let typed = typed_flags(&ctx.argv);
+    let twice = typed
+        .iter()
+        .enumerate()
+        .find(|(i, key)| typed[..*i].contains(key));
+    match twice {
+        Some((_, key)) => Err(DfwError::new(format!(
+            "--{key} is given twice. Give it once, several values separated by commas."
+        ))),
+        None => Ok(()),
+    }
+}
+
+/// `dfw screen link|unlink|mark`.
+pub fn run(ctx: &Ctx) -> Result<i32, DfwError> {
+    check_flags(ctx, &[flag_key::JSON])?;
+    let word = ctx.args.pos(1).unwrap_or_default();
+    let ids = listed(ctx.args.pos(2).unwrap_or_default());
+    let change = if word == sub::MARK {
+        mark(ctx)
+    } else {
+        link(ctx, word)
+    };
+    let change = match change {
+        Ok(change) if !ids.is_empty() => change,
+        Ok(_) => return Err(usage(word)),
+        Err(err) => return Err(err),
+    };
+    let rows = edit(&ctx.root(), &ids, &change)?;
+    if ctx.args.truthy(flag_key::JSON) {
+        let rows: Vec<Value> = rows.iter().map(Row::to_json).collect();
+        out(&to_json_pretty(&json!({ (field::SCREENS): rows })));
+    } else {
+        out(&table(&rows).join("\n"));
+    }
+    Ok(0)
+}
+
+fn usage(word: &str) -> DfwError {
+    if word == sub::MARK {
+        return DfwError::new(MARK_USAGE);
+    }
+    DfwError::new(format!(
+        "Usage: dfw {} {word} {LINK_USAGE}",
+        command::SCREEN
+    ))
+}
+
+fn link(ctx: &Ctx, word: &str) -> Result<Edit, DfwError> {
+    let values: Vec<(&str, Vec<String>)> = LINK_FLAGS
+        .iter()
+        .filter_map(|(flag, kind)| Some((*kind, listed(ctx.args.text(flag)?))))
+        .collect();
+    if values.is_empty() || values.iter().any(|(_, list)| list.is_empty()) {
+        return Err(usage(word));
+    }
+    Ok(if word == sub::LINK {
+        Edit::Link(values)
+    } else {
+        Edit::Unlink(values)
+    })
+}
+
+fn mark(ctx: &Ctx) -> Result<Edit, DfwError> {
+    let status = ctx.args.text("status").unwrap_or_default();
+    let route = ctx.args.text("route").map(|route| route.trim().to_string());
+    let progress = Progress::parse(status);
+    if (progress.is_none() && status != NONE) || (status == NONE && route.is_some()) {
+        return Err(usage(sub::MARK));
+    }
+    Ok(Edit::Mark { progress, route })
+}
+
+/// One line per screen: id, where it stands, route, links.
+fn table(rows: &[Row]) -> Vec<String> {
+    let cells: Vec<[String; 2]> = rows.iter().map(|r| [r.id.clone(), standing(r)]).collect();
+    let width = |i: usize| {
+        cells
+            .iter()
+            .map(|c| c[i].chars().count())
+            .max()
+            .unwrap_or(0)
+    };
+    let (ids, states) = (width(0), width(1));
+    let line = |(row, [id, state]): (&Row, &[String; 2])| {
+        let mut rest: Vec<String> = row.route.iter().cloned().collect();
+        for (kind, values) in &row.links {
+            if !values.is_empty() {
+                rest.push(format!("{kind}: {}", values.join(", ")));
+            }
+        }
+        let line = format!("  {id:ids$}  {state:states$}  {}", rest.join("; "));
+        line.trim_end().to_string()
+    };
+    rows.iter().zip(&cells).map(line).collect()
+}
+
+/// The lines `dfw status --screens` adds.
+pub fn report(all: &Overview) -> Vec<String> {
+    let count = |p: Progress| all.rows.iter().filter(|r| r.progress == Some(p)).count();
+    let stale = all.rows.iter().filter(|r| r.stale).count();
+    let counts = Progress::ALL.map(|p| format!("{} {}", count(p), p.name()));
+    let mut lines = vec![format!(
+        "screens: {} ({}; {stale} with a changed design)",
+        all.rows.len(),
+        counts.join(", ")
+    )];
+    lines.extend(table(&all.rows));
+    if !all.unknown.is_empty() {
+        lines.push(format!(
+            "in {} but not in {}: {}",
+            rel::TRACKING,
+            rel::MANIFEST,
+            all.unknown.join(", ")
+        ));
+    }
+    lines
+}

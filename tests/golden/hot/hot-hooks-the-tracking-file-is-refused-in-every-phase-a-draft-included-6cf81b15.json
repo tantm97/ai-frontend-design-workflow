@@ -1,0 +1,29 @@
+{
+  "test": "hot: hooks > the tracking file is refused in every phase, a draft included",
+  "results": [
+    {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: \\\"design/tracking.json\\\" holds the tickets and the implementation status of the screens; only dfw writes it: \\\"dfw screen link <id> --ticket <t>\\\", \\\"dfw screen mark <id> --status <status>\\\".\"}}",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\"design/Tracking.json\\\" (redirection). \\\"design/Tracking.json\\\" holds the tickets and the implementation status of the screens; only dfw writes it: \\\"dfw screen link <id> --ticket <t>\\\", \\\"dfw screen mark <id> --status <status>\\\". Do not write dfw's files through the shell.\"}}",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: \\\"design/tracking.json\\\" holds the tickets and the implementation status of the screens; only dfw writes it: \\\"dfw screen link <id> --ticket <t>\\\", \\\"dfw screen mark <id> --status <status>\\\".\"}}",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\"design/Tracking.json\\\" (redirection). \\\"design/Tracking.json\\\" holds the tickets and the implementation status of the screens; only dfw writes it: \\\"dfw screen link <id> --ticket <t>\\\", \\\"dfw screen mark <id> --status <status>\\\". Do not write dfw's files through the shell.\"}}",
+      "stderr": "",
+      "files": {}
+    }
+  ]
+}

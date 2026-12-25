@@ -1,0 +1,570 @@
+//! `design/tracking.json`: per screen its links (requirements, tickets, changes) and where the
+//! implementation stands. It lies beside the approved design and is no part of it, so it changes
+//! while the design is locked. dfw writes it, nobody else: `dfw approve G4` stands on it.
+//!
+//! Whether a mark is stale is worked out from the files each time ([`Row::stale`]), never stored.
+
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::fs;
+use std::path::Path;
+use std::sync::LazyLock;
+
+use serde_json::{json, Map, Value};
+
+use crate::core::error::DfwError;
+use crate::core::js;
+use crate::core::lock;
+use crate::core::paths::{project_paths, rel};
+use crate::core::state::approved_versions;
+use crate::core::util::{now_iso, read_json, write_json_inside, RESERVED_KEYS};
+use crate::design::malformed;
+use crate::design::manifest::{key as manifest_key, Screen};
+use crate::design::screen_files::{Design, ScreenFiles};
+use crate::workflow::approved_tree::ignore_cache;
+use crate::workflow::lock::{
+    content_hash, differences, hash_of, lock_of, Difference, Found, LockedFile,
+};
+use crate::workflow::state::{field as state_key, require_state};
+
+/// The keys of the file, and of a screen as the commands print it.
+pub mod field {
+    pub const SCHEMA: &str = "schema";
+    pub const SCREENS: &str = "screens";
+    pub const LINKS: &str = "links";
+    pub const REQUIREMENTS: &str = "requirements";
+    pub const TICKETS: &str = "tickets";
+    pub const CHANGES: &str = "changes";
+    pub const IMPLEMENTATION: &str = "implementation";
+    pub const STATUS: &str = "status";
+    pub const ROUTE: &str = "route";
+    /// The approved version the mark was made for.
+    pub const VERSION: &str = "version";
+    pub const AT: &str = "at";
+    pub const DESIGN_HASH: &str = "designHash";
+    /// Printed only: the screen, and whether its design has changed since the mark.
+    pub const ID: &str = "id";
+    pub const STALE: &str = "stale";
+}
+
+/// The number of the file's form.
+const SCHEMA: u64 = 1;
+/// The longest value of a link or a route.
+const MAX_TEXT: usize = 200;
+/// The kinds of links, in the order they are written and printed.
+pub const LINKS: [&str; 3] = [field::REQUIREMENTS, field::TICKETS, field::CHANGES];
+
+/// Where the implementation of a screen stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Progress {
+    Started,
+    Implemented,
+    /// Compared with the approved design.
+    Verified,
+}
+
+impl Progress {
+    pub const ALL: [Progress; 3] = [Self::Started, Self::Implemented, Self::Verified];
+
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Started => "in-progress",
+            Self::Implemented => "implemented",
+            Self::Verified => "verified",
+        }
+    }
+
+    pub fn parse(name: &str) -> Option<Progress> {
+        Self::ALL.into_iter().find(|p| p.name() == name)
+    }
+
+    /// It says that the app was built from the approved design.
+    fn needs_approval(self) -> bool {
+        self != Self::Started
+    }
+}
+
+/// What a command does to the screens it names.
+#[derive(Debug, Clone)]
+pub enum Edit {
+    /// Values per kind of link ([`LINKS`]).
+    Link(Vec<(&'static str, Vec<String>)>),
+    Unlink(Vec<(&'static str, Vec<String>)>),
+    /// `None` removes the mark.
+    Mark {
+        progress: Option<Progress>,
+        route: Option<String>,
+    },
+}
+
+/// One screen as the commands print it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Row {
+    pub id: String,
+    pub progress: Option<Progress>,
+    pub version: Option<String>,
+    pub at: Option<String>,
+    pub route: Option<String>,
+    /// The design of the screen is another one than when it was marked.
+    pub stale: bool,
+    /// Values per kind of link ([`LINKS`]), each kind there.
+    pub links: Vec<(&'static str, Vec<String>)>,
+}
+
+impl Row {
+    pub fn to_json(&self) -> Value {
+        let mut links = Map::new();
+        for (kind, values) in &self.links {
+            links.insert(kind.to_string(), json!(values));
+        }
+        json!({
+            (field::ID): self.id,
+            (field::STATUS): self.progress.map(Progress::name),
+            (field::VERSION): self.version,
+            (field::AT): self.at,
+            (field::STALE): self.stale,
+            (field::ROUTE): self.route,
+            (field::LINKS): links,
+        })
+    }
+}
+
+/// Every screen of the design that is neither an exploration nor archived, in the order of the
+/// manifest, and the screens of the tracking file the manifest does not have.
+pub struct Overview {
+    pub rows: Vec<Row>,
+    pub unknown: Vec<String>,
+}
+
+/// Read the design and the tracking file of the project `root`; nothing is written.
+pub fn overview(root: &Path) -> Result<Overview, DfwError> {
+    let design = Design::read(root)?;
+    let tracked = read(root)?;
+    let mut hashes = Hashes::new(&design);
+    let mut rows = Vec::new();
+    for (id, screen) in design.screens() {
+        if !screen.is_private() && !js::truthy(screen.value().get(manifest_key::ARCHIVED)) {
+            rows.push(row(&mut hashes, id, Some(screen), tracked.get(id))?);
+        }
+    }
+    let known: BTreeSet<&str> = design.screens().map(|(id, _)| id).collect();
+    let unknown = tracked.keys().filter(|id| !known.contains(id.as_str()));
+    Ok(Overview {
+        rows,
+        unknown: unknown.cloned().collect(),
+    })
+}
+
+/// The screens G4 cannot stand on, each with what is wrong.
+pub fn unchecked(root: &Path) -> Result<Vec<(String, String)>, DfwError> {
+    let rows = overview(root)?.rows.into_iter();
+    Ok(rows
+        .filter(|row| row.stale || row.progress != Some(Progress::Verified))
+        .map(|row| {
+            let why = standing(&row);
+            (row.id, why)
+        })
+        .collect())
+}
+
+/// Where a screen stands, in words: `verified at v1, and its design has changed since`.
+pub fn standing(row: &Row) -> String {
+    let status = row.progress.map_or("not started", Progress::name);
+    let version = row.version.as_ref();
+    let at = version.map_or(String::new(), |v| format!(" at {v}"));
+    let stale = if row.stale {
+        ", and its design has changed since"
+    } else {
+        ""
+    };
+    format!("{status}{at}{stale}")
+}
+
+/// Change the screens `ids`, all of them or none, and give them as they are then.
+pub fn edit(root: &Path, ids: &[String], edit: &Edit) -> Result<Vec<Row>, DfwError> {
+    check_values(edit)?;
+    ignore_cache(root)?;
+    let _held = lock::acquire(
+        &root.join(rel::CACHE).join("tracking.lock"),
+        &lock::STANDARD,
+    )?;
+    let design = Design::read(root)?;
+    let before = read(root)?;
+    let screens: BTreeMap<&str, Screen> = design.screens().collect();
+    // What is left of a screen that is no longer in the design can still be cleared away.
+    let clears = matches!(edit, Edit::Unlink(_) | Edit::Mark { progress: None, .. });
+    let known = |id: &String| {
+        !RESERVED_KEYS.contains(&id.as_str())
+            && (screens.contains_key(id.as_str()) || (clears && before.contains_key(id)))
+    };
+    if let Some(id) = ids.iter().find(|id| !known(id)) {
+        let names: Vec<&str> = design.screens().map(|(id, _)| id).collect();
+        return Err(DfwError::new(format!(
+            "No screen \"{id}\" in {}. Screens: {}.",
+            rel::MANIFEST,
+            names.join(", ")
+        )));
+    }
+    let mut hashes = Hashes::new(&design);
+    let stamps = match edit {
+        Edit::Mark {
+            progress: Some(progress),
+            ..
+        } if progress.needs_approval() => stamps(root, &mut hashes, &screens, ids)?,
+        _ => HashMap::new(),
+    };
+    let mut after = before.clone();
+    for id in ids {
+        let entry = after.entry(id.clone()).or_insert_with(|| json!({}));
+        change(entry, edit, stamps.get(id.as_str()));
+        if entry.as_object().is_some_and(Map::is_empty) {
+            after.remove(id);
+        }
+    }
+    if after != before {
+        write(root, &after)?;
+    }
+    let mut rows = Vec::new();
+    for (i, id) in ids.iter().enumerate() {
+        if !ids[..i].contains(id) {
+            let screen = screens.get(id.as_str()).copied();
+            rows.push(row(&mut hashes, id, screen, after.get(id))?);
+        }
+    }
+    Ok(rows)
+}
+
+/// What a mark says of the design it was made for.
+struct Stamp {
+    version: String,
+    design_hash: String,
+}
+
+/// The stamps of the screens `ids`, or why one of them is not as it was approved.
+fn stamps(
+    root: &Path,
+    hashes: &mut Hashes,
+    screens: &BTreeMap<&str, Screen>,
+    ids: &[String],
+) -> Result<HashMap<String, Stamp>, DfwError> {
+    let state = require_state(root)?;
+    let last = approved_versions(&state)
+        .and_then(Value::as_array)
+        .and_then(|all| all.last())
+        .ok_or_else(|| {
+            DfwError::new("No design is approved yet (G2), so no screen can be built from it. Until then: --status in-progress.")
+        })?;
+    let version = js::to_string(last.get(state_key::VERSION));
+    let Found::Lock(lock) = lock_of(&project_paths(root), last)? else {
+        return Err(DfwError::new(format!(
+            "The lock of design {version} is missing, cannot be read or is of another design, so dfw cannot tell what was approved. \"dfw verify-snapshot\" says what is wrong; \"git checkout -- {}\" brings the committed one back.",
+            rel::APPROVAL_LOCK
+        )));
+    };
+    let changed = differences(root, &lock)?;
+    let mut stamps = HashMap::new();
+    let mut refused = Vec::new();
+    for id in ids {
+        let Some(screen) = screens.get(id.as_str()) else {
+            continue;
+        };
+        let files = hashes.design.files_of(*screen)?;
+        let touching = changed.iter().filter(|d| concerns(d, &files));
+        let touching: Vec<String> = touching.map(|d| d.file(root)).collect();
+        if touching.is_empty() {
+            let design_hash = hashes.of(&files)?;
+            let version = version.clone();
+            stamps.insert(
+                id.clone(),
+                Stamp {
+                    version,
+                    design_hash,
+                },
+            );
+        } else {
+            refused.push(format!("  {id}: {}", touching.join(", ")));
+        }
+    }
+    if refused.is_empty() {
+        return Ok(stamps);
+    }
+    Err(DfwError::new(format!(
+        "These screens are not as design {version} was approved, so a mark would not say what they were built from:\n{}\nApprove the change first (\"dfw approve G2\"), or put the approved files back. Nothing was recorded.",
+        refused.join("\n")
+    )))
+}
+
+/// Whether a difference from the lock changes a screen with these files. A link among them is
+/// covered by no approval, whatever it leads to.
+fn concerns(difference: &Difference, files: &ScreenFiles) -> bool {
+    match difference {
+        Difference::Modified(path) | Difference::Added(path) => files.files.contains(path),
+        Difference::Missing(path) => files.misses(path),
+        Difference::Link(_) | Difference::NoLock(_) => true,
+    }
+}
+
+/// Apply `edit` to the entry of one screen; keys dfw does not know stay.
+fn change(entry: &mut Value, edit: &Edit, stamp: Option<&Stamp>) {
+    let Value::Object(entry) = entry else { return };
+    let (values, add) = match edit {
+        Edit::Link(values) => (values, true),
+        Edit::Unlink(values) => (values, false),
+        Edit::Mark { progress, route } => {
+            mark(entry, *progress, route.as_deref(), stamp);
+            return;
+        }
+    };
+    let mut links = match entry.get(field::LINKS) {
+        Some(Value::Object(links)) => links.clone(),
+        _ => Map::new(),
+    };
+    for (kind, values) in values {
+        let mut list = texts(links.get(*kind));
+        if add {
+            list.extend(values.iter().cloned());
+        } else {
+            list.retain(|value| !values.contains(value));
+        }
+        let mut once = BTreeSet::new();
+        list.retain(|value| once.insert(value.clone()));
+        if list.is_empty() {
+            links.shift_remove(*kind);
+        } else {
+            links.insert(kind.to_string(), json!(list));
+        }
+    }
+    if links.is_empty() {
+        entry.shift_remove(field::LINKS);
+    } else {
+        entry.insert(field::LINKS.into(), Value::Object(links));
+    }
+}
+
+/// Write a mark in place of the one before; its route stays until another one is given.
+fn mark(
+    entry: &mut Map<String, Value>,
+    progress: Option<Progress>,
+    route: Option<&str>,
+    stamp: Option<&Stamp>,
+) {
+    let Some(progress) = progress else {
+        entry.shift_remove(field::IMPLEMENTATION);
+        return;
+    };
+    let mut mark = match entry.get(field::IMPLEMENTATION) {
+        Some(Value::Object(mark)) => mark.clone(),
+        _ => Map::new(),
+    };
+    for key in [field::VERSION, field::DESIGN_HASH] {
+        mark.shift_remove(key);
+    }
+    mark.insert(field::STATUS.into(), progress.name().into());
+    if let Some(route) = route {
+        mark.insert(field::ROUTE.into(), route.into());
+    }
+    mark.insert(field::AT.into(), now_iso().into());
+    if let Some(stamp) = stamp {
+        mark.insert(field::VERSION.into(), stamp.version.clone().into());
+        mark.insert(field::DESIGN_HASH.into(), stamp.design_hash.clone().into());
+    }
+    entry.insert(field::IMPLEMENTATION.into(), Value::Object(mark));
+}
+
+/// One screen of the tracking file (`entry`) as it is printed. `screen` is `None` for one the
+/// design no longer has.
+fn row(
+    hashes: &mut Hashes,
+    id: &str,
+    screen: Option<Screen>,
+    entry: Option<&Value>,
+) -> Result<Row, DfwError> {
+    let mark = entry.and_then(|entry| entry.get(field::IMPLEMENTATION));
+    let text = |key: &str| Some(mark?.get(key)?.as_str()?.to_string());
+    let stale = match (text(field::DESIGN_HASH), screen) {
+        (Some(then), Some(screen)) => {
+            let files = hashes.design.files_of(screen)?;
+            hashes.of(&files)? != then
+        }
+        (then, _) => then.is_some(),
+    };
+    let links = entry.and_then(|entry| entry.get(field::LINKS));
+    Ok(Row {
+        id: id.to_string(),
+        progress: text(field::STATUS).as_deref().and_then(Progress::parse),
+        version: text(field::VERSION),
+        at: text(field::AT),
+        route: text(field::ROUTE),
+        stale,
+        links: LINKS
+            .map(|kind| (kind, texts(links.and_then(|links| links.get(kind)))))
+            .to_vec(),
+    })
+}
+
+fn texts(list: Option<&Value>) -> Vec<String> {
+    let list = list.and_then(Value::as_array).into_iter().flatten();
+    list.filter_map(|v| v.as_str().map(str::to_string))
+        .collect()
+}
+
+/// The hash over a screen's files, each file read once for all screens.
+struct Hashes<'a> {
+    design: &'a Design,
+    files: HashMap<String, String>,
+}
+
+impl<'a> Hashes<'a> {
+    fn new(design: &'a Design) -> Self {
+        Hashes {
+            design,
+            files: HashMap::new(),
+        }
+    }
+
+    /// The hash the lock would have over these files alone.
+    fn of(&mut self, screen: &ScreenFiles) -> Result<String, DfwError> {
+        let mut listed = Vec::new();
+        for path in &screen.files {
+            let sha256 = match self.files.get(path) {
+                Some(known) => known.clone(),
+                None => {
+                    let file = self.design.folder().join(path);
+                    let bytes = fs::read(&file).map_err(|err| DfwError::at(&file, &err))?;
+                    let hash = content_hash(&bytes);
+                    self.files.insert(path.clone(), hash.clone());
+                    hash
+                }
+            };
+            listed.push(LockedFile {
+                path: path.clone(),
+                sha256,
+                blob: None,
+            });
+        }
+        Ok(hash_of(&listed))
+    }
+}
+
+/* ------------------------------------------------------------------ the file */
+
+/// The screens of the file by id; none when there is no file.
+fn read(root: &Path) -> Result<BTreeMap<String, Value>, DfwError> {
+    let doc = read_json(&root.join(rel::TRACKING), Some(Value::Null)).map_err(|err| {
+        DfwError::new(format!(
+            "{} cannot be read, and dfw does not write over it: {}. Conflict markers of a merge? It holds one block per screen: keep the blocks of both sides.",
+            rel::TRACKING,
+            err.message()
+        ))
+    })?;
+    if doc.is_null() {
+        return Ok(BTreeMap::new());
+    }
+    if doc.get(field::SCHEMA).and_then(Value::as_u64) != Some(SCHEMA) {
+        let what = format!("\"{}\" must be {SCHEMA}", field::SCHEMA);
+        return Err(malformed(rel::TRACKING, &what));
+    }
+    let screens = object(&doc, "", field::SCREENS)?;
+    for (id, entry) in screens {
+        let at = format!("{}.{id}", field::SCREENS);
+        if !entry.is_object() || !plain(id) {
+            return Err(must_be(&at, "an object, under a plain name"));
+        }
+        for kind in LINKS {
+            let links = object(entry, &at, field::LINKS)?;
+            let list = links.get(kind).map_or(Some(true), |list| {
+                Some(list.as_array()?.iter().all(is_plain_text))
+            });
+            if list != Some(true) {
+                return Err(must_be(
+                    &format!("{at}.{}.{kind}", field::LINKS),
+                    "a list of texts",
+                ));
+            }
+        }
+        let mark = object(entry, &at, field::IMPLEMENTATION)?;
+        let at = format!("{at}.{}", field::IMPLEMENTATION);
+        if mark.is_empty() {
+            continue;
+        }
+        let progress = mark.get(field::STATUS).and_then(Value::as_str);
+        let Some(progress) = progress.and_then(Progress::parse) else {
+            let names = Progress::ALL.map(Progress::name).join(", ");
+            return Err(must_be(
+                &format!("{at}.{}", field::STATUS),
+                &format!("one of {names}"),
+            ));
+        };
+        for key in [field::ROUTE, field::VERSION, field::AT, field::DESIGN_HASH] {
+            let needed =
+                progress.needs_approval() && [field::VERSION, field::DESIGN_HASH].contains(&key);
+            if !mark.get(key).map_or(!needed, is_plain_text) {
+                return Err(must_be(&format!("{at}.{key}"), "a text"));
+            }
+        }
+    }
+    Ok(screens
+        .iter()
+        .map(|(id, entry)| (id.clone(), entry.clone()))
+        .collect())
+}
+
+/// The object at `key` of `value`; an empty one when it is not there.
+fn object<'v>(value: &'v Value, at: &str, key: &str) -> Result<&'v Map<String, Value>, DfwError> {
+    static NONE: LazyLock<Map<String, Value>> = LazyLock::new(Map::new);
+    match value.get(key) {
+        None => Ok(&NONE),
+        Some(Value::Object(map)) => Ok(map),
+        Some(_) => {
+            let at = [at, key].join(".");
+            Err(must_be(at.trim_start_matches('.'), "an object"))
+        }
+    }
+}
+
+fn must_be(at: &str, what: &str) -> DfwError {
+    malformed(
+        rel::TRACKING,
+        &format!("\"{}\" must be {what}", at.escape_debug()),
+    )
+}
+
+/// Text a terminal shows as it is.
+fn plain(text: &str) -> bool {
+    !text.contains(char::is_control)
+}
+
+fn is_plain_text(value: &Value) -> bool {
+    value.as_str().is_some_and(plain)
+}
+
+/// Refuse a link or a route that is no short line of text.
+fn check_values(edit: &Edit) -> Result<(), DfwError> {
+    let values: Vec<&String> = match edit {
+        Edit::Link(values) | Edit::Unlink(values) => values.iter().flat_map(|(_, v)| v).collect(),
+        Edit::Mark { route, .. } => route.iter().collect(),
+    };
+    let good = |v: &str| !v.trim().is_empty() && plain(v) && v.chars().count() <= MAX_TEXT;
+    match values.into_iter().find(|v| !good(v)) {
+        Some(odd) => Err(DfwError::new(format!(
+            "{:?} is no link or route: give one line of at most {MAX_TEXT} characters.",
+            odd.chars().take(MAX_TEXT).collect::<String>()
+        ))),
+        None => Ok(()),
+    }
+}
+
+/// Write the file: screens by name, one value per line, so changes of two screens merge.
+fn write(root: &Path, screens: &BTreeMap<String, Value>) -> Result<(), DfwError> {
+    let file = root.join(rel::TRACKING);
+    let mut doc = match read_json(&file, Some(Value::Null))? {
+        Value::Object(doc) => doc,
+        _ => Map::new(),
+    };
+    let sorted: Map<String, Value> = screens.clone().into_iter().collect();
+    doc.insert(field::SCHEMA.into(), SCHEMA.into());
+    doc.insert(field::SCREENS.into(), Value::Object(sorted));
+    write_json_inside(root, &file, &Value::Object(doc))
+}
+
+#[cfg(test)]
+mod tests;

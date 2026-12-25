@@ -1,0 +1,41 @@
+{
+  "test": "tracking > approve G4: every screen verified, or the user accepts it",
+  "results": [
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "G4 blocked: 1 screen(s) are not verified against the approved design.\n  items: not started\nCompare each one with the running app, then \"dfw screen mark <id>[,<id>...] --status verified\". If the user explicitly accepts the app without that, re-run with --accept-unverified (it is recorded).\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "G4 blocked: 1 screen(s) are not verified against the approved design.\n  items: verified at v1, and its design has changed since\nCompare each one with the running app, then \"dfw screen mark <id>[,<id>...] --status verified\". If the user explicitly accepts the app without that, re-run with --accept-unverified (it is recorded).\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "G4 blocked: 1 screen(s) are not verified against the approved design.\n  items: implemented at v1\nCompare each one with the running app, then \"dfw screen mark <id>[,<id>...] --status verified\". If the user explicitly accepts the app without that, re-run with --accept-unverified (it is recorded).\n",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "G4 approved: App checked against the design; deviations accepted.\ndfw: product=\"Fixture\" mode=design phase=verify\ndesign: v1 approved (locked), approved v1\ngates: G1=open DS=open G2=approved G4=approved\n",
+      "stderr": "",
+      "files": {
+        ".dfw/decisions.jsonl": "{\"at\":\"2026-01-02T03:04:05.678Z\",\"level\":1,\"topic\":\"gate:G4\",\"decision\":\"App checked against the design; deviations accepted - ok\",\"by\":\"cli\"}\n{\"at\":\"2026-01-02T03:04:05.678Z\",\"level\":1,\"topic\":\"gate:G4:accepted-unverified\",\"decision\":\"Accepted 1 screen(s) not verified at G4: items.\",\"flag\":\"--accept-unverified\",\"count\":1,\"screens\":[\"items\"],\"note\":\"ok\",\"by\":\"cli\"}\n",
+        ".dfw/state.json": "{\n  \"schema\": 2,\n  \"product\": \"Fixture\",\n  \"mode\": \"design\",\n  \"phase\": \"verify\",\n  \"active\": true,\n  \"createdAt\": \"2026-01-02T03:04:05.678Z\",\n  \"updatedAt\": \"2026-01-02T03:04:05.678Z\",\n  \"design\": {\n    \"version\": 1,\n    \"status\": \"approved\",\n    \"locked\": true,\n    \"approved\": [\n      {\n        \"version\": \"v1\",\n        \"hash\": \"a0e8c8f83185fd8e89387c8ae26628863d3a326b9a347b0f4dfc2fcd82b02e81\",\n        \"at\": \"2026-01-02T03:04:05.678Z\"\n      }\n    ]\n  },\n  \"gates\": {\n    \"G1\": null,\n    \"DS\": null,\n    \"G2\": {\n      \"approvedAt\": \"2026-01-02T03:04:05.678Z\",\n      \"note\": \"ok\",\n      \"version\": \"v1\",\n      \"hash\": \"a0e8c8f83185fd8e89387c8ae26628863d3a326b9a347b0f4dfc2fcd82b02e81\"\n    },\n    \"G4\": {\n      \"approvedAt\": \"2026-01-02T03:04:05.678Z\",\n      \"note\": \"ok\"\n    }\n  },\n  \"waived\": {},\n  \"history\": [\n    {\n      \"at\": \"2026-01-02T03:04:05.678Z\",\n      \"event\": \"init\",\n      \"mode\": \"design\"\n    },\n    {\n      \"at\": \"2026-01-02T03:04:05.678Z\",\n      \"event\": \"approve\",\n      \"gate\": \"G4\",\n      \"note\": \"ok\"\n    }\n  ]\n}\n"
+      }
+    },
+    {
+      "code": 0,
+      "stdout": "G4 approved: App checked against the design; deviations accepted.\ndfw: product=\"Fixture\" mode=design phase=verify\ndesign: v1 approved (locked), approved v1\ngates: G1=open DS=open G2=approved G4=approved\n",
+      "stderr": "",
+      "files": {
+        ".dfw/decisions.jsonl": "{\"at\":\"2026-01-02T03:04:05.678Z\",\"level\":1,\"topic\":\"gate:G4\",\"decision\":\"App checked against the design; deviations accepted - ok\",\"by\":\"cli\"}\n",
+        ".dfw/state.json": "{\n  \"schema\": 2,\n  \"product\": \"Fixture\",\n  \"mode\": \"design\",\n  \"phase\": \"verify\",\n  \"active\": true,\n  \"createdAt\": \"2026-01-02T03:04:05.678Z\",\n  \"updatedAt\": \"2026-01-02T03:04:05.678Z\",\n  \"design\": {\n    \"version\": 1,\n    \"status\": \"approved\",\n    \"locked\": true,\n    \"approved\": [\n      {\n        \"version\": \"v1\",\n        \"hash\": \"a0e8c8f83185fd8e89387c8ae26628863d3a326b9a347b0f4dfc2fcd82b02e81\",\n        \"at\": \"2026-01-02T03:04:05.678Z\"\n      }\n    ]\n  },\n  \"gates\": {\n    \"G1\": null,\n    \"DS\": null,\n    \"G2\": {\n      \"approvedAt\": \"2026-01-02T03:04:05.678Z\",\n      \"note\": \"ok\",\n      \"version\": \"v1\",\n      \"hash\": \"a0e8c8f83185fd8e89387c8ae26628863d3a326b9a347b0f4dfc2fcd82b02e81\"\n    },\n    \"G4\": {\n      \"approvedAt\": \"2026-01-02T03:04:05.678Z\",\n      \"note\": \"ok\"\n    }\n  },\n  \"waived\": {},\n  \"history\": [\n    {\n      \"at\": \"2026-01-02T03:04:05.678Z\",\n      \"event\": \"init\",\n      \"mode\": \"design\"\n    },\n    {\n      \"at\": \"2026-01-02T03:04:05.678Z\",\n      \"event\": \"approve\",\n      \"gate\": \"G4\",\n      \"note\": \"ok\"\n    }\n  ]\n}\n"
+      }
+    }
+  ]
+}

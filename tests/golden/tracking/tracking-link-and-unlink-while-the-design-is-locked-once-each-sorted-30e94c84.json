@@ -1,0 +1,34 @@
+{
+  "test": "tracking > link and unlink: while the design is locked, once each, sorted",
+  "results": [
+    {
+      "code": 0,
+      "stdout": "  items  not started  requirements: REQ-9; tickets: T-1, T-2; changes: add-items\n",
+      "stderr": "",
+      "files": {
+        ".dfw/cache/.gitignore": "*\n",
+        "design/tracking.json": "{\n  \"schema\": 1,\n  \"screens\": {\n    \"items\": {\n      \"links\": {\n        \"requirements\": [\n          \"REQ-9\"\n        ],\n        \"tickets\": [\n          \"T-1\",\n          \"T-2\"\n        ],\n        \"changes\": [\n          \"add-items\"\n        ]\n      }\n    }\n  }\n}\n"
+      }
+    },
+    {
+      "code": 0,
+      "stdout": "  items  not started  requirements: REQ-9; tickets: T-1, T-2; changes: add-items\n",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\n  \"screens\": [\n    {\n      \"id\": \"items\",\n      \"status\": null,\n      \"version\": null,\n      \"at\": null,\n      \"stale\": false,\n      \"route\": null,\n      \"links\": {\n        \"requirements\": [\n          \"REQ-9\"\n        ],\n        \"tickets\": [\n          \"T-1\"\n        ],\n        \"changes\": [\n          \"add-items\"\n        ]\n      }\n    }\n  ]\n}\n",
+      "stderr": "",
+      "files": {
+        "design/tracking.json": "{\n  \"schema\": 1,\n  \"screens\": {\n    \"items\": {\n      \"links\": {\n        \"requirements\": [\n          \"REQ-9\"\n        ],\n        \"tickets\": [\n          \"T-1\"\n        ],\n        \"changes\": [\n          \"add-items\"\n        ]\n      }\n    }\n  }\n}\n"
+      }
+    },
+    {
+      "code": 0,
+      "stdout": "Design v1 matches its lock.\nIts files: <root>\n",
+      "stderr": "",
+      "files": {}
+    }
+  ]
+}
