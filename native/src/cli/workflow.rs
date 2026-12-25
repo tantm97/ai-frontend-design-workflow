@@ -21,7 +21,9 @@ use crate::core::error::DfwError;
 use crate::core::js;
 use crate::core::level::result as check;
 use crate::core::level::{self, finding as finding_key, Level};
-use crate::core::paths::{doc, file, in_design, project_paths, Places, Project, ProjectPaths};
+use crate::core::paths::{
+    doc, file, in_design, machine_files, project_paths, rel, Places, Project, ProjectPaths,
+};
 use crate::core::process::{is_alive, Pid};
 use crate::core::state::{catching_up, screen_names};
 use crate::core::util::{
@@ -130,6 +132,13 @@ fn init(ctx: &Ctx) -> Result<i32, DfwError> {
             p.state.display()
         )));
     }
+    // The root can be a git repository above the folder that has the link.
+    if let Some(folder) = ctx.linked() {
+        return Err(DfwError::new(format!(
+            "{} names the design project of this folder, so no other one starts here. Work there with --root, or delete the file first.",
+            folder.join(rel::LINK).display()
+        )));
+    }
     let mode =
         arg_truthy(a, "mode").map_or(mode_name::DESIGN.to_string(), |m| js::to_string(Some(&m)));
     let product = arg_truthy(a, "product").unwrap_or_else(|| "".into());
@@ -171,21 +180,10 @@ fn init(ctx: &Ctx) -> Result<i32, DfwError> {
     if !p.decisions.exists() {
         write_atomic_inside(&root, &p.decisions, "")?;
     }
-    write_atomic_inside(
-        &root,
-        &p.dfw.join(file::GITIGNORE),
-        format!(
-            "{}\n{}\n{}\n{}\n{}\n{}\n{}/\n{}/\n",
-            file::CONFIG_LOCAL,
-            file::STUDIO,
-            file::STUDIO_LOG,
-            file::REVIEW,
-            file::REVIEW_LOG,
-            file::PRESENCE,
-            file::SHOTS,
-            file::CHECKS
-        ),
-    )?;
+    let ignored = p.dfw.join(file::GITIGNORE);
+    if !ignored.exists() {
+        write_atomic_inside(&root, &ignored, machine_files())?;
+    }
     let mut created = Vec::new();
     for name in doc::ALL {
         let to = root.doc_path(name);
@@ -397,7 +395,7 @@ fn add_screens(all: &mut Map<String, Value>, screens: &Overview) {
 
 fn status(ctx: &Ctx) -> Result<i32, DfwError> {
     let a = &ctx.args;
-    let root = ctx.project()?;
+    let root = ctx.design_project()?;
     let p = project_paths(&root);
     let state = load_state(&root)?;
     let as_json = a.truthy("json");
@@ -1279,7 +1277,7 @@ mod tests {
     fn typed(argv: &[&str]) -> Ctx {
         let argv: Vec<String> = argv.iter().map(|word| word.to_string()).collect();
         let args = parse_args(&argv);
-        Ctx { argv, args }
+        Ctx::new(argv, args)
     }
 
     /// Opening more takes the manifest as it is then, so a change outside the open entries would

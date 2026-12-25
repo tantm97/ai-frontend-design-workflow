@@ -13,7 +13,9 @@ mod places;
 
 #[cfg(test)]
 pub use self::layout::OS_FILES;
-pub use self::layout::{doc, file, in_design, is_content, project_env, rel, route, NOT_CONTENT};
+pub use self::layout::{
+    doc, file, in_design, is_content, machine_files, project_env, rel, route, NOT_CONTENT,
+};
 pub use self::places::{Places, Project, Protected, Recorded};
 
 /// Manifest files a dfw plugin may carry: Claude Code format, a root `plugin.json` (Copilot and
@@ -163,16 +165,22 @@ pub fn project_dir_from_env() -> Option<PathBuf> {
         .map(PathBuf::from)
 }
 
-/// Find the project root: the nearest ancestor containing `.dfw/state.json`, else the nearest
-/// containing `.git`, else the start directory. `start` defaults to [`project_dir_from_env`],
-/// then the working directory.
-pub fn find_project_root(start: Option<&Path>) -> PathBuf {
-    let start = match start {
+/// Where the search for a project begins: `start`, else [`project_dir_from_env`], else the working
+/// directory.
+pub fn search_start(start: Option<&Path>) -> PathBuf {
+    match start {
         Some(p) => resolve(p),
         None => resolve(
             project_dir_from_env().unwrap_or_else(|| env::current_dir().unwrap_or_default()),
         ),
-    };
+    }
+}
+
+/// Find the project root: the nearest ancestor containing `.dfw/state.json`, else the nearest
+/// containing `.git`, else the start directory. `start` defaults to [`project_dir_from_env`],
+/// then the working directory.
+pub fn find_project_root(start: Option<&Path>) -> PathBuf {
+    let start = search_start(start);
     let mut git_root: Option<PathBuf> = None;
     for dir in start.ancestors() {
         if dir.join(file::DFW).join(file::STATE).exists() {

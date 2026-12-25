@@ -6,7 +6,7 @@
       "stdout": "Initialized dfw (design) in <root>\nCreated: PRODUCT.md, DESIGN.md\ndfw: product=\"Fixture\" mode=design phase=discovery\ndesign: v1 draft\ngates: G1=open DS=open G2=open G4=open\n",
       "stderr": "",
       "files": {
-        ".dfw/.gitignore": "config.local.json\nstudio.json\nstudio.log\nreview.json\nreview.log\npresence.json\nshots/\nchecks/\n",
+        ".dfw/.gitignore": "config.local.json\nstudio.json\nstudio.log\nreview.json\nreview.log\npresence.json\nshots/\nchecks/\nlayout-cache.json\nlayout-cache.lock\nbuild/\nedits/\nreviews/.lock\nreviews/.listening.json\nreviews/.delivered.json\npenpot/.lock\npenpot/.export.lock\n*.tmp\n",
         ".dfw/config.json": "{\n  \"schema\": 1\n}\n",
         ".dfw/decisions.jsonl": "",
         ".dfw/state.json": "{\n  \"schema\": 2,\n  \"product\": \"Fixture\",\n  \"mode\": \"design\",\n  \"phase\": \"discovery\",\n  \"active\": true,\n  \"createdAt\": \"2026-01-02T03:04:05.678Z\",\n  \"updatedAt\": \"2026-01-02T03:04:05.678Z\",\n  \"design\": {\n    \"version\": 1,\n    \"status\": \"draft\",\n    \"locked\": false,\n    \"approved\": []\n  },\n  \"gates\": {\n    \"G1\": null,\n    \"DS\": null,\n    \"G2\": null,\n    \"G4\": null\n  },\n  \"waived\": {},\n  \"history\": [\n    {\n      \"at\": \"2026-01-02T03:04:05.678Z\",\n      \"event\": \"init\",\n      \"mode\": \"design\"\n    }\n  ]\n}\n"
@@ -17,7 +17,7 @@
       "stdout": "Initialized dfw (design) in <root>\nCreated: PRODUCT.md, DESIGN.md\ndfw: product=\"(unnamed)\" mode=design phase=discovery\ndesign: v1 draft\ngates: G1=open DS=open G2=open G4=open\n",
       "stderr": "",
       "files": {
-        ".dfw/.gitignore": "config.local.json\nstudio.json\nstudio.log\nreview.json\nreview.log\npresence.json\nshots/\nchecks/\n",
+        ".dfw/.gitignore": "config.local.json\nstudio.json\nstudio.log\nreview.json\nreview.log\npresence.json\nshots/\nchecks/\nlayout-cache.json\nlayout-cache.lock\nbuild/\nedits/\nreviews/.lock\nreviews/.listening.json\nreviews/.delivered.json\npenpot/.lock\npenpot/.export.lock\n*.tmp\n",
         ".dfw/config.json": "{\n  \"schema\": 1\n}\n",
         ".dfw/decisions.jsonl": "",
         ".dfw/state.json": "{\n  \"schema\": 2,\n  \"product\": \"\",\n  \"mode\": \"design\",\n  \"phase\": \"discovery\",\n  \"active\": true,\n  \"createdAt\": \"2026-01-02T03:04:05.678Z\",\n  \"updatedAt\": \"2026-01-02T03:04:05.678Z\",\n  \"design\": {\n    \"version\": 1,\n    \"status\": \"draft\",\n    \"locked\": false,\n    \"approved\": []\n  },\n  \"gates\": {\n    \"G1\": null,\n    \"DS\": null,\n    \"G2\": null,\n    \"G4\": null\n  },\n  \"waived\": {},\n  \"history\": [\n    {\n      \"at\": \"2026-01-02T03:04:05.678Z\",\n      \"event\": \"init\",\n      \"mode\": \"design\"\n    }\n  ]\n}\n"
@@ -28,7 +28,7 @@
       "stdout": "Initialized dfw (quick-change) in <root>\nCreated: PRODUCT.md, DESIGN.md\ndfw: product=\"(unnamed)\" mode=quick-change phase=concepts\ndesign: v1 draft\ngates: G1=waived DS=waived G2=open G4=open\n",
       "stderr": "",
       "files": {
-        ".dfw/.gitignore": "config.local.json\nstudio.json\nstudio.log\nreview.json\nreview.log\npresence.json\nshots/\nchecks/\n",
+        ".dfw/.gitignore": "config.local.json\nstudio.json\nstudio.log\nreview.json\nreview.log\npresence.json\nshots/\nchecks/\nlayout-cache.json\nlayout-cache.lock\nbuild/\nedits/\nreviews/.lock\nreviews/.listening.json\nreviews/.delivered.json\npenpot/.lock\npenpot/.export.lock\n*.tmp\n",
         ".dfw/config.json": "{\n  \"schema\": 1\n}\n",
         ".dfw/decisions.jsonl": "",
         ".dfw/state.json": "{\n  \"schema\": 2,\n  \"product\": \"\",\n  \"mode\": \"quick-change\",\n  \"phase\": \"concepts\",\n  \"active\": true,\n  \"createdAt\": \"2026-01-02T03:04:05.678Z\",\n  \"updatedAt\": \"2026-01-02T03:04:05.678Z\",\n  \"design\": {\n    \"version\": 1,\n    \"status\": \"draft\",\n    \"locked\": false,\n    \"approved\": []\n  },\n  \"gates\": {\n    \"G1\": null,\n    \"DS\": null,\n    \"G2\": null,\n    \"G4\": null\n  },\n  \"waived\": {\n    \"G1\": \"waived by mode quick-change\",\n    \"DS\": \"waived by mode quick-change\"\n  },\n  \"history\": [\n    {\n      \"at\": \"2026-01-02T03:04:05.678Z\",\n      \"event\": \"init\",\n      \"mode\": \"quick-change\"\n    }\n  ]\n}\n"
@@ -39,7 +39,7 @@
       "stdout": "Initialized dfw (design) in <root>\nCreated: PRODUCT.md, DESIGN.md\ndfw: product=\"Tên \"sản phẩm\"\" mode=design phase=discovery\ndesign: v1 draft\ngates: G1=open DS=open G2=open G4=open\n",
       "stderr": "",
       "files": {
-        ".dfw/.gitignore": "config.local.json\nstudio.json\nstudio.log\nreview.json\nreview.log\npresence.json\nshots/\nchecks/\n",
+        ".dfw/.gitignore": "config.local.json\nstudio.json\nstudio.log\nreview.json\nreview.log\npresence.json\nshots/\nchecks/\nlayout-cache.json\nlayout-cache.lock\nbuild/\nedits/\nreviews/.lock\nreviews/.listening.json\nreviews/.delivered.json\npenpot/.lock\npenpot/.export.lock\n*.tmp\n",
         ".dfw/config.json": "{\n  \"schema\": 1\n}\n",
         ".dfw/decisions.jsonl": "",
         ".dfw/state.json": "{\n  \"schema\": 2,\n  \"product\": \"Tên \\\"sản phẩm\\\"\",\n  \"mode\": \"design\",\n  \"phase\": \"discovery\",\n  \"active\": true,\n  \"createdAt\": \"2026-01-02T03:04:05.678Z\",\n  \"updatedAt\": \"2026-01-02T03:04:05.678Z\",\n  \"design\": {\n    \"version\": 1,\n    \"status\": \"draft\",\n    \"locked\": false,\n    \"approved\": []\n  },\n  \"gates\": {\n    \"G1\": null,\n    \"DS\": null,\n    \"G2\": null,\n    \"G4\": null\n  },\n  \"waived\": {},\n  \"history\": [\n    {\n      \"at\": \"2026-01-02T03:04:05.678Z\",\n      \"event\": \"init\",\n      \"mode\": \"design\"\n    }\n  ]\n}\n"
@@ -50,7 +50,7 @@
       "stdout": "Initialized dfw (design) in <root>\nCreated: PRODUCT.md, DESIGN.md\ndfw: product=\"(unnamed)\" mode=design phase=discovery\ndesign: v1 draft\ngates: G1=open DS=open G2=open G4=open\n",
       "stderr": "",
       "files": {
-        ".dfw/.gitignore": "config.local.json\nstudio.json\nstudio.log\nreview.json\nreview.log\npresence.json\nshots/\nchecks/\n",
+        ".dfw/.gitignore": "config.local.json\nstudio.json\nstudio.log\nreview.json\nreview.log\npresence.json\nshots/\nchecks/\nlayout-cache.json\nlayout-cache.lock\nbuild/\nedits/\nreviews/.lock\nreviews/.listening.json\nreviews/.delivered.json\npenpot/.lock\npenpot/.export.lock\n*.tmp\n",
         ".dfw/config.json": "{\n  \"schema\": 1\n}\n",
         ".dfw/decisions.jsonl": "",
         ".dfw/state.json": "{\n  \"schema\": 2,\n  \"product\": \"\",\n  \"mode\": \"design\",\n  \"phase\": \"discovery\",\n  \"active\": true,\n  \"createdAt\": \"2026-01-02T03:04:05.678Z\",\n  \"updatedAt\": \"2026-01-02T03:04:05.678Z\",\n  \"design\": {\n    \"version\": 1,\n    \"status\": \"draft\",\n    \"locked\": false,\n    \"approved\": []\n  },\n  \"gates\": {\n    \"G1\": null,\n    \"DS\": null,\n    \"G2\": null,\n    \"G4\": null\n  },\n  \"waived\": {},\n  \"history\": [\n    {\n      \"at\": \"2026-01-02T03:04:05.678Z\",\n      \"event\": \"init\",\n      \"mode\": \"design\"\n    }\n  ]\n}\n"
@@ -61,7 +61,7 @@
       "stdout": "Initialized dfw (review-only) in <root>\nCreated: PRODUCT.md, DESIGN.md\ndfw: product=\"(unnamed)\" mode=review-only phase=audit\ndesign: v1 draft\ngates: G1=open DS=open G2=open G4=open\n",
       "stderr": "",
       "files": {
-        ".dfw/.gitignore": "config.local.json\nstudio.json\nstudio.log\nreview.json\nreview.log\npresence.json\nshots/\nchecks/\n",
+        ".dfw/.gitignore": "config.local.json\nstudio.json\nstudio.log\nreview.json\nreview.log\npresence.json\nshots/\nchecks/\nlayout-cache.json\nlayout-cache.lock\nbuild/\nedits/\nreviews/.lock\nreviews/.listening.json\nreviews/.delivered.json\npenpot/.lock\npenpot/.export.lock\n*.tmp\n",
         ".dfw/config.json": "{\n  \"schema\": 1\n}\n",
         ".dfw/decisions.jsonl": "",
         ".dfw/state.json": "{\n  \"schema\": 2,\n  \"product\": \"\",\n  \"mode\": \"review-only\",\n  \"phase\": \"audit\",\n  \"active\": true,\n  \"createdAt\": \"2026-01-02T03:04:05.678Z\",\n  \"updatedAt\": \"2026-01-02T03:04:05.678Z\",\n  \"design\": {\n    \"version\": 1,\n    \"status\": \"draft\",\n    \"locked\": false,\n    \"approved\": []\n  },\n  \"gates\": {\n    \"G1\": null,\n    \"DS\": null,\n    \"G2\": null,\n    \"G4\": null\n  },\n  \"waived\": {},\n  \"history\": [\n    {\n      \"at\": \"2026-01-02T03:04:05.678Z\",\n      \"event\": \"init\",\n      \"mode\": \"review-only\"\n    }\n  ]\n}\n"
@@ -78,7 +78,7 @@
       "stdout": "Initialized dfw (existing-project) in <root>\nCreated: PRODUCT.md, DESIGN.md\ndfw: product=\"(unnamed)\" mode=existing-project phase=discovery\ndesign: v1 draft\ngates: G1=open DS=open G2=open G4=open\n",
       "stderr": "",
       "files": {
-        ".dfw/.gitignore": "config.local.json\nstudio.json\nstudio.log\nreview.json\nreview.log\npresence.json\nshots/\nchecks/\n",
+        ".dfw/.gitignore": "config.local.json\nstudio.json\nstudio.log\nreview.json\nreview.log\npresence.json\nshots/\nchecks/\nlayout-cache.json\nlayout-cache.lock\nbuild/\nedits/\nreviews/.lock\nreviews/.listening.json\nreviews/.delivered.json\npenpot/.lock\npenpot/.export.lock\n*.tmp\n",
         ".dfw/config.json": "{\n  \"schema\": 1\n}\n",
         ".dfw/decisions.jsonl": "",
         ".dfw/state.json": "{\n  \"schema\": 2,\n  \"product\": \"\",\n  \"mode\": \"existing-project\",\n  \"phase\": \"discovery\",\n  \"active\": true,\n  \"createdAt\": \"2026-01-02T03:04:05.678Z\",\n  \"updatedAt\": \"2026-01-02T03:04:05.678Z\",\n  \"design\": {\n    \"version\": 1,\n    \"status\": \"draft\",\n    \"locked\": false,\n    \"approved\": []\n  },\n  \"gates\": {\n    \"G1\": null,\n    \"DS\": null,\n    \"G2\": null,\n    \"G4\": null\n  },\n  \"waived\": {},\n  \"history\": [\n    {\n      \"at\": \"2026-01-02T03:04:05.678Z\",\n      \"event\": \"init\",\n      \"mode\": \"existing-project\"\n    }\n  ]\n}\n"
@@ -89,7 +89,7 @@
       "stdout": "Initialized dfw (design) in <root>\nCreated: DESIGN.md\ndfw: product=\"(unnamed)\" mode=design phase=discovery\ndesign: v1 draft\ngates: G1=open DS=open G2=open G4=open\n",
       "stderr": "",
       "files": {
-        ".dfw/.gitignore": "config.local.json\nstudio.json\nstudio.log\nreview.json\nreview.log\npresence.json\nshots/\nchecks/\n",
+        ".dfw/.gitignore": "config.local.json\nstudio.json\nstudio.log\nreview.json\nreview.log\npresence.json\nshots/\nchecks/\nlayout-cache.json\nlayout-cache.lock\nbuild/\nedits/\nreviews/.lock\nreviews/.listening.json\nreviews/.delivered.json\npenpot/.lock\npenpot/.export.lock\n*.tmp\n",
         ".dfw/state.json": "{\n  \"schema\": 2,\n  \"product\": \"\",\n  \"mode\": \"design\",\n  \"phase\": \"discovery\",\n  \"active\": true,\n  \"createdAt\": \"2026-01-02T03:04:05.678Z\",\n  \"updatedAt\": \"2026-01-02T03:04:05.678Z\",\n  \"design\": {\n    \"version\": 1,\n    \"status\": \"draft\",\n    \"locked\": false,\n    \"approved\": []\n  },\n  \"gates\": {\n    \"G1\": null,\n    \"DS\": null,\n    \"G2\": null,\n    \"G4\": null\n  },\n  \"waived\": {},\n  \"history\": [\n    {\n      \"at\": \"2026-01-02T03:04:05.678Z\",\n      \"event\": \"init\",\n      \"mode\": \"design\"\n    }\n  ]\n}\n"
       }
     },

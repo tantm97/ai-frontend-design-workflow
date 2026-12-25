@@ -16,6 +16,7 @@ use crate::core::util::{design_files, design_links, now_iso, write_json_inside};
 use super::approved_tree::ignore_cache;
 use super::changelog::{
     add_approval, add_reopening, approved_in, catch_up, caught_up_in, refuse_foreign, REOPEN_EVENT,
+    WIDEN_EVENT,
 };
 use super::committed::{listed, standing, Loss, Standing};
 use super::decisions::{
@@ -561,7 +562,7 @@ fn widen(
         state,
         js::object(vec![
             (state_key::AT, Some(now_iso().into())),
-            (state_key::EVENT, Some("widen".into())),
+            (state_key::EVENT, Some(WIDEN_EVENT.into())),
             (state_key::TO, Some(opened.clone().into())),
             (state_key::REASON, Some(reason.clone())),
             (state_key::CATCH_UP, named(&follow)),

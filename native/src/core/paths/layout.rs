@@ -49,6 +49,8 @@ pub mod file {
     /// The installed dfw binaries, in the dfw home (`bin/<version>/dfw`).
     pub const BIN: &str = "bin";
     pub const DECISIONS: &str = "decisions.jsonl";
+    /// In a code repository: where its design project is (`core::link`).
+    pub const LINK: &str = "link.json";
     pub const STACK: &str = "stack.json";
     pub const STUDIO: &str = "studio.json";
     pub const STUDIO_LOG: &str = "studio.log";
@@ -206,6 +208,35 @@ pub const NOT_CONTENT: [&str; 5] = [
     file::TRACKING,
 ];
 
+/// `.dfw/.gitignore` of a new project: what belongs to one machine. The rest of `.dfw` is committed,
+/// with `written.json`, which keeps a clone from replacing the user's edits.
+pub fn machine_files() -> String {
+    let reviews = |name: &str| rel::join(file::REVIEWS, name);
+    let penpot = |name: &str| rel::join(file::PENPOT, name);
+    let lines = [
+        file::CONFIG_LOCAL.to_string(),
+        file::STUDIO.to_string(),
+        file::STUDIO_LOG.to_string(),
+        file::REVIEW.to_string(),
+        file::REVIEW_LOG.to_string(),
+        file::PRESENCE.to_string(),
+        format!("{}/", file::SHOTS),
+        format!("{}/", file::CHECKS),
+        file::LAYOUT_CACHE.to_string(),
+        file::LAYOUT_CACHE_LOCK.to_string(),
+        format!("{}/", file::BUILD),
+        format!("{}/", file::EDITS),
+        reviews(file::REVIEWS_LOCK),
+        reviews(file::REVIEWS_LISTENING),
+        reviews(file::REVIEWS_DELIVERED),
+        penpot(file::PENPOT_LOCK),
+        penpot(file::PENPOT_EXPORT_LOCK),
+        // What a process that was stopped leaves: a file or a lock on its way to its name.
+        "*.tmp".to_string(),
+    ];
+    lines.map(|line| line + "\n").concat()
+}
+
 /// Files an operating system drops into any folder.
 pub const OS_FILES: [&str; 3] = [".DS_Store", "Thumbs.db", "desktop.ini"];
 
@@ -228,6 +259,7 @@ pub mod rel {
     pub const CONFIG_LOCAL: &str = ".dfw/config.local.json";
     pub const DECISIONS: &str = ".dfw/decisions.jsonl";
     pub const STACK: &str = ".dfw/stack.json";
+    pub const LINK: &str = ".dfw/link.json";
     pub const REVIEWS: &str = ".dfw/reviews";
     pub const BUILD: &str = ".dfw/build";
     /// The SHA-256 of each design file dfw last wrote whole (`design/written.rs`): a file that

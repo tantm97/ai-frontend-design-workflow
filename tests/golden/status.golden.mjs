@@ -68,6 +68,33 @@ describe('status --json', { skip: skipReason() }, () => {
     }
   });
 
+  test('in a code repository: .dfw/link.json leads to the design project, and a hook does not read it', () => {
+    const state = st({ phase: 'concepts' });
+    const linked = (text) => ({
+      state: null,
+      setup: (root) => {
+        const design = path.join(path.dirname(root), 'shop-design', '.dfw');
+        fs.mkdirSync(design, { recursive: true });
+        fs.writeFileSync(path.join(design, 'state.json'), JSON.stringify(state));
+        fs.mkdirSync(path.join(root, '.dfw'), { recursive: true });
+        fs.writeFileSync(path.join(root, '.dfw', 'link.json'), text);
+      },
+    });
+    const opts = linked('{ "schema": 1, "design": "../shop-design" }');
+    const { json, stderr } = status(opts);
+    assert.equal(json.phase, 'concepts');
+    assert.equal(stderr, 'design project: <tmp>/shop-design (from .dfw/link.json)\n');
+    assert.equal(printed(opts).phase, 'concepts');
+    for (const args of [['handoff', '--screens', 'home'], ['init'], ['pause'], ['check']]) same(args, opts);
+    for (const text of ['{ nope', '{ "schema": 2, "design": "../shop-design" }', '{ "schema": 1, "design": "/srv/shop" }']) {
+      const broken = linked(text);
+      assert.equal(same(['status'], broken).code, 1);
+      const stdin = (file) => JSON.stringify({ tool_name: 'Write', tool_input: { file_path: file } });
+      const write = { ...broken, stdin: stdin('design/screens/home/index.html') };
+      assert.deepEqual(same(['hook', 'pre-tool-use'], write), same(['hook', 'pre-tool-use'], { state: null, stdin: write.stdin }));
+    }
+  });
+
   test('no workflow', () => {
     const { json } = status({ state: null });
     assert.deepEqual([json.phase, json.mode, json.active, json.design, json.next], [null, null, null, null, null]);

@@ -11,6 +11,11 @@ use crate::core::js;
 use crate::core::paths::{dfw_paths, in_design, Places, Project, Recorded};
 use crate::core::util::read_json;
 
+/// The history event of a reopening.
+pub const REOPEN_EVENT: &str = "reopen";
+/// The event of a reopening that opened more of a draft.
+pub const WIDEN_EVENT: &str = "widen";
+
 /// The keys of `.dfw/state.json`, of its gate records (`gates.G1`, ...), of the entries of
 /// `design.approved` and of the history entries. The other workflow files name their own keys:
 /// `decisions::field`, `stack::field`, `lock::field`, `server::field`.
@@ -85,9 +90,6 @@ pub mod field {
     /// A reopen or an opening further: the screens whose design is drawn again after the app.
     pub const CATCH_UP: &str = "catchUp";
 }
-
-/// The history event of a reopening.
-pub const REOPEN_EVENT: &str = "reopen";
 
 /// The design version, as a refusal prints it (`String(design.version)`: `undefined` when
 /// missing), when the design is locked (approved and frozen, G2): `design.locked` read by
@@ -412,7 +414,7 @@ mod tests {
     fn what_catches_up_holds_for_the_whole_draft() {
         const HOME: &str = "home";
         let other = |event: &str| json!({ (field::EVENT): event });
-        let more = json!({ (field::EVENT): "widen", (field::CATCH_UP): [HOME, SCREEN] });
+        let more = json!({ (field::EVENT): WIDEN_EVENT, (field::CATCH_UP): [HOME, SCREEN] });
         let of = |version, history| catching_up(&draft(version, history));
         assert!(of(1, json!([])).is_empty());
         assert!(of(
