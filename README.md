@@ -33,7 +33,7 @@ Without the installer: Claude Code `claude plugin marketplace add tantm97/ai-fro
 
 **Upgrading GitHub Copilot from 0.6.1 or earlier** (when Copilot had its own `dfw-copilot` plugin folder): run `dfw install --host copilot` once with a newer dfw. It replaces the old dfw with the one from `plugins/dfw`; `dfw doctor` warns while the old layout is installed. By hand: `copilot plugin uninstall dfw`, then `copilot plugin install dfw@dfw-marketplace`.
 
-OpenCode, Codex, Cursor: `dfw mcp install opencode|codex|cursor|all` adds dfw's MCP server (workflow guide, CLI and a write-gate check) to that tool's config (`--print` to preview). MCP cannot block the tool's own file writes, so the approval gates are advisory there.
+OpenCode, Codex, Cursor: `dfw mcp install opencode|codex|cursor|all` adds dfw's MCP server (workflow guide, CLI and a write-gate check) to that tool's config (`--print` to preview). MCP cannot block the tool's own file writes, so the approval gates are advisory there. While the design is locked, the server refuses `dfw pause` and `dfw reopen` and gives you the command to run in a terminal; an agent that also has a shell can run them there, and nobody is asked.
 
 The workflow is called **dfw** (design-first workflow): `/dfw` in Claude Code, `dfw` on the command line.
 
@@ -110,6 +110,8 @@ Open Claude Code or GitHub Copilot CLI in a project and ask, for example:
 
 > /dfw Design a professional inventory management application based on these requirements, screenshots and brand assets.
 
+When the requirements are already in a document, name it (`dfw init --from docs/prd.md`): it stays the one source, dfw copies and changes nothing of it, and you are asked only for what it does not say.
+
 dfw asks your communication language once per session (artifacts stay in English), detects whether the project is new or existing, and walks the phases. Modes: `new`, `existing`, `refine`, `quick`, `review`, `skills`.
 
 Review loop: the agent starts the Studio (`dfw studio start`, default http://127.0.0.1:4600), writes its link in the reply (after the design system step also the Design System page, `http://127.0.0.1:4600/?page=system`) and listens for your comments. `dfw studio status` prints both links again. `start`, `status` and `stop` act only on a Studio that serves this project folder, so a copied project (with the original's `.dfw/studio.json`) starts its own.
@@ -131,7 +133,7 @@ Useful commands (`dfw help` for all, with every flag; `-h`, `--help` or `dfw hel
 
 | Area | Commands |
 |---|---|
-| Workflow | `dfw init [--mode <m>] [--canvas studio\|penpot]`, `dfw status [--screens\|--app <name>]`, `dfw mode <m> --reason`, `dfw phase`, `dfw approve <gate> --note`, `dfw reopen [--screens <ids>] [--shared] --reason`, `dfw decide`, `dfw decisions`, `dfw pause`, `dfw resume`, `dfw version` |
+| Workflow | `dfw init [--mode <m>] [--canvas studio\|penpot] [--from <file>]`, `dfw status [--screens\|--app <name>]`, `dfw mode <m> --reason`, `dfw phase`, `dfw approve <gate> --note`, `dfw reopen [--screens <ids>] [--shared] [--catch-up] --reason`, `dfw decide`, `dfw decisions`, `dfw pause`, `dfw resume`, `dfw version` |
 | Design system | `dfw style match\|list\|show\|apply`, `dfw system init\|inventory\|ref\|options\|choose\|audit\|list`, `dfw palette build`, `dfw type scale`, `dfw icons search\|add`, `dfw fonts check`, `dfw build`, `dfw tokens build\|extract` |
 | Screens | `dfw blueprint`, `dfw screen add <id> --page <p> [--after <s>]`, `dfw screen link <id> --ticket <t>`, `dfw screen mark <id> --status <s>`, `dfw layout check`, `dfw lint`, `dfw check`, `dfw shoot --page <id> --states`, `dfw verify --screens <id>\|--app <name> --url <address>`, `dfw diff`, `dfw verify-snapshot`, `dfw handoff [--screens <ids>\|--app <name>]` |
 | Review | `dfw studio start\|stop\|status`, `dfw comments list\|wait\|ack\|fixed\|reply`, `dfw review start --url <u>`, `dfw inspector setup` |
@@ -179,9 +181,32 @@ design/                      design.json manifest (pages, sections, screens), to
                              contract), shots/ (screenshots), penpot/ (exports)
 ```
 
+**What of `.dfw/` goes into git.** `dfw init` writes `.dfw/.gitignore` with the files that belong to one machine: the local config, records and logs of running servers, screenshots, checks, built pages, the undo journal, the layout cache and lock files. Commit the rest: the state, `config.json`, the decisions, the stack, the comments and `written.json` (it tells dfw which generated files you edited, also in a clone). A project that already has a `.dfw/.gitignore` keeps its own; these are the lines of today, to add by hand (and `git rm --cached <file>` for one that git already tracks): `config.local.json`, `studio.json`, `studio.log`, `review.json`, `review.log`, `presence.json`, `shots/`, `checks/`, `layout-cache.json`, `layout-cache.lock`, `build/`, `edits/`, `reviews/.lock`, `reviews/.listening.json`, `reviews/.delivered.json`, `penpot/.lock`, `penpot/.export.lock`, `*.tmp`. `history` in `state.json` holds the last 10 events and those dfw still needs, so that branches conflict less; the whole story is in `design/CHANGELOG.md` and `dfw decisions`.
+
+**The design in another folder.** `paths` in `.dfw/config.json` says where the design folder is, and where PRODUCT.md and DESIGN.md are:
+
+```
+dfw config set paths.design ui/design    any folder below the project; the default is design
+dfw config set paths.docs docs           . (the default), docs or .agents/context
+```
+
+The two documents stay together, in one of these three folders, because Impeccable looks for them nowhere else. Set the places before `dfw init`, or later while the design is a draft: move the files yourself (`git mv design ui/design`), then run the command; it moves nothing and refuses while the old folder still has the design, or while the Studio runs. A locked design does not move: `dfw reopen` first. An approval records where the design was, so the write gate protects that place even when a merge or a hand edit changes the config; the commands then stop and print the way back. Approved versions stay readable from their old place. Wherever this page says `design/`, read your folder.
+
+Everybody on such a project needs dfw 0.9.0 or later. An older dfw says that it is too old in every command, but **its hook does not protect the design at another place**. `.dfw/` itself always stays at the root of the project.
+
+**Code in another repository.** Put a `.dfw/link.json` in the code repository, with the path to the design project relative to the folder that holds `.dfw`, written with `/`:
+
+```json
+{ "schema": 1, "design": "../shop-design" }
+```
+
+`dfw status`, `dfw handoff` and `dfw verify` then work on that design project, from any folder of the code repository, and name it on stderr. They write nothing into the code repository. Every other command, and every hook, leaves the link alone: to work on the design, run the command in its project or with `--root`.
+
 ### Approved versions and git
 
 `dfw approve G2` writes the lock and the change log and copies nothing, so commit `design/`, `.dfw/` and the product docs after each approval; the command prints the line to run. `dfw reopen` checks that the approved version is in a commit of the branch and refuses otherwise. `--accept-lost` opens it anyway and records that the version was given up. `dfw reopen --screens <id>[,<id>] --reason <why>` opens only the files that belong to these screens alone: the rest stays locked, the phase stays, and `dfw approve G2` refuses when anything else changed since the last approval. `--shared` also opens tokens, styles, components, PRODUCT.md and DESIGN.md and names the other screens that use the components, but not `design/assets/`: a new picture goes into the folder of the opened screen, and changing one that others may show needs the whole design. Run it again to open more; without `--screens` and `--shared` it opens everything. An older dfw treats such a design as locked.
+
+When a small fix was made in the app first, `dfw reopen --screens <id> --catch-up --reason <why>` opens the same files and records that the design of these screens follows the app. dfw draws nothing: the agent draws the screens again after pictures of the app. It approves nothing either. The question before `dfw approve G2` names these screens and says that the drawn pages become the approved design, not the app; dfw does not compare the two. The change log then says "Caught up with the implementation" for each of them of which a file, a component, a token or a style changed. `dfw status --json` lists them under `design.catchUp` until the approval.
 
 - **Variants that were not chosen.** `dfw approve G2` lists the other variants of the screens with an `approvedVariant` and the direction explorations (`_` screens). With `--prune` it deletes them before it locks the design, and only when the last commit has each of them and `design/design.json` as they are, so git can give them back. A file stays when a comment on it is not closed, when it is not in `design/screens/`, or when a file that stays, the manifest or one of the product docs has its file name (`b.html`, in whatever folder) or cannot be read as text; the output says why. Three things are not seen: a link that a script puts together from pieces (git has the file); a file you save in the very moment before the deletion; and text that a clean filter of git leaves out of the commit. The last two are then lost, so save nothing in `design/` while the command runs, and do not use `--prune` with such a filter.
 - **Formatters.** A formatter that rewrites `design/` when you commit changes the approved files: `dfw verify-snapshot` then reports them and `reopen` does not find the version. Format before you approve, or keep `design/` out of the formatter.
@@ -191,7 +216,7 @@ design/                      design.json manifest (pages, sections, screens), to
 - **Squash merges and amended commits.** A squash merge keeps only the last approved version in the history of the target branch, and `git commit --amend` drops what the commit had before. The versions that are gone keep their entry in the change log only. If every version must stay, merge without squashing, or tag the commits that hold them.
 - **Projects of dfw 0.6** go on without a command of their own: dfw reads the lock in the old copy, the next approval writes the new one, and the old `design/approved/vN/` folders stay until you remove them: `dfw migrate` prints the `git rm` command for those git can give back, and deletes nothing. Everybody on a project upgrades together: dfw 0.6 does not stop at the new lock, and 0.7 cannot make it. On a project approved with 0.7.0, 0.6 reopens the design without looking whether the approved version is committed, so an uncommitted one can be lost for good, and its handoff is written without a check.
 
-Configuration layers: plugin defaults < `~/.config/dfw/config.json` < `.dfw/config.json` < `.dfw/config.local.json`; explicit decisions in `.dfw/decisions.jsonl` take precedence when the orchestrator applies rules. The write gate also refuses the agent's writes to `config.json`, `engine-verified.json` and `bin/` in dfw's global folder (`~/.config/dfw`): that layer can widen `gate.allow`, so only `dfw config set ... --global` changes it. By default the write gate keeps `design/approval.lock.json`, `design/CHANGELOG.md`, `design/approved/**`, `.dfw/state.json`, `.dfw/config.json`, `.dfw/config.local.json`, `.dfw/decisions.jsonl`, `.dfw/stack.json` and `.dfw/reviews/**` immutable for the agent's own tools (`gate.immutable`, a union across layers that a project cannot shrink): dfw commands change them. Schemas: `plugins/dfw/schemas/`.
+Configuration layers: plugin defaults < `~/.config/dfw/config.json` < `.dfw/config.json` < `.dfw/config.local.json`; explicit decisions in `.dfw/decisions.jsonl` take precedence when the orchestrator applies rules. The write gate also refuses the agent's writes to `config.json`, `engine-verified.json` and `bin/` in dfw's global folder (`~/.config/dfw`): that layer can widen `gate.allow`, so only `dfw config set ... --global` changes it. By default the write gate keeps `design/approval.lock.json`, `design/CHANGELOG.md`, `design/approved/**`, `.dfw/state.json`, `.dfw/config.json`, `.dfw/config.local.json`, `.dfw/decisions.jsonl`, `.dfw/stack.json` and `.dfw/reviews/**` immutable for the agent's own tools (`gate.immutable`, a union across layers that a project cannot shrink): dfw commands change them. `gate.designPaths` and `gate.allow` do not open an approved, locked design, and a config file that cannot be read does not switch its gate off; `dfw reopen` and `dfw pause` do. (A `.dfw/state.json` that cannot be read still lets a write pass, with a line on stderr.) Schemas: `plugins/dfw/schemas/`.
 
 **For other tools:** `dfw status --json` says where a design stands: `phase`, `mode`, `active`, `gates`, `design` (the version in work, the last approved one, what is open for changes) and `next`; with `--screens` also every screen with its links and marks. `schemas/status.schema.json` says which keys stay as they are; build on these, not on `.dfw/state.json`.
 

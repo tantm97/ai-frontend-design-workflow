@@ -16,7 +16,7 @@ use crate::core::config::{checks_layout_on_stop, load_config};
 use crate::core::error::DfwError;
 use crate::core::host::{HookInput, HookResult, Host};
 use crate::core::level::Level;
-use crate::core::paths::Project;
+use crate::core::project;
 use crate::design::layout_cache::{changed_screens, record_checked};
 use crate::review::inbox::{in_background, is_listening, WAIT_COMMAND};
 use crate::workflow::server::running_studio;
@@ -73,7 +73,7 @@ fn layout_findings(root: &Path) -> Result<Option<String>, DfwError> {
     if !checks_layout_on_stop(&config, Some(root))? || !browser_status().installed() {
         return Ok(None);
     }
-    let root = &Project::at(root)?;
+    let root = &project::at(root)?;
     let ch = changed_screens(root)?;
     if ch.is_empty() {
         return Ok(None);

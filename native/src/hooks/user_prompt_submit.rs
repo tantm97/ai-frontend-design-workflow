@@ -5,6 +5,8 @@ use serde_json::Value;
 
 use crate::core::error::DfwError;
 use crate::core::host::{event, HookInput, HookResult, Host};
+use crate::core::project;
+use crate::review::comments::with_paths;
 use crate::review::inbox::{format_for_claude, take_undelivered};
 use crate::workflow::state::{field, load_state};
 
@@ -25,6 +27,8 @@ pub fn inbox_for(input: &HookInput, host: &Host) -> Result<Option<String>, DfwEr
     if list.is_empty() {
         return Ok(None);
     }
+    let places = project::whatever(root).0.places;
+    let list: Vec<Value> = list.iter().map(|c| with_paths(&places, c)).collect();
     Ok(Some(format_for_claude(&list, host.background())))
 }
 

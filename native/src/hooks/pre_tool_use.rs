@@ -7,7 +7,6 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value};
 
-use crate::core::config::load_config;
 use crate::core::error::DfwError;
 use crate::core::host::{file_tools, mode, tool, HookInput, HookResult, Host};
 use crate::core::js;
@@ -23,7 +22,7 @@ use crate::workflow::gates::{
     files_from_tool_input, message as gate_message, relative, shell_global_refusal, shell_refusal,
     too_long_for_a_path, GlobalFiles, RealPaths, ShellPaths, WriteGate,
 };
-use crate::workflow::guards::{guards, Guard};
+use crate::workflow::guards::{guards, Guard, Settings};
 use crate::workflow::shell::{read as read_shell, Reading, MAX_DEPTH, MAX_TARGETS};
 
 use crate::core::host::input as payload;
@@ -156,17 +155,21 @@ pub fn pre_tool_use(input: &HookInput, host: &Host) -> Result<Option<HookResult>
         return Ok(Some(HookResult::Deny(refused.reason.unwrap_or_default())));
     }
     let (mut guards, trouble) = guards(&root_from(input)?, files.iter().map(PathBuf::as_path));
+    let mut own_places = None;
     let refused = first_refusal(&mut guards, trouble, |guard| {
-        let config = load_config(Some(&guard.root))?;
+        let settings = gate_settings(guard)?;
+        if guard.own {
+            own_places = Some(settings.places.own.clone());
+        }
         let gate = WriteGate::new(
             &guard.root,
             Some(&guard.gate.state),
-            &config,
-            &guard.protected(),
+            &settings.config,
+            &settings.places,
         );
         let mut decided = files.iter().map(|f| gate.decide(f));
         let refused = decided.find(|decision| !decision.allow);
-        Ok(refused.map(|decision| decision.reason.unwrap_or_default()))
+        Ok(refused.map(|decision| settings.reason(decision.reason.unwrap_or_default())))
     })?;
     if let Some(reason) = refused {
         return Ok(Some(HookResult::Deny(reason)));
@@ -177,7 +180,7 @@ pub fn pre_tool_use(input: &HookInput, host: &Host) -> Result<Option<HookResult>
     }
     if let Some(own) = guards.iter().find(|guard| guard.own && guard.active()) {
         // Presence is a nicety: it never blocks an edit.
-        let project = Project::with(&own.root, own.protected().own);
+        let project = Project::with(&own.root, own_places.unwrap_or_default());
         let _ = note_presence(&project, &input.tool_input, &files[0]);
     }
     Ok(None)
@@ -216,7 +219,7 @@ pub fn too_late(input: &HookInput) -> Option<HookResult> {
 fn first_refusal(
     guards: &mut [Guard],
     mut trouble: Option<DfwError>,
-    judge: impl Fn(&Guard) -> Result<Option<String>, DfwError>,
+    mut judge: impl FnMut(&Guard) -> Result<Option<String>, DfwError>,
 ) -> Result<Option<String>, DfwError> {
     for guard in guards.iter() {
         match judge(guard) {
@@ -229,6 +232,15 @@ fn first_refusal(
     }
     let later = || guards.iter_mut().find_map(|guard| guard.gate.later.take());
     trouble.or_else(later).map_or(Ok(None), Err)
+}
+
+/// [`Guard::settings`], with the files that could not be read on stderr.
+fn gate_settings(guard: &Guard) -> Result<Settings, DfwError> {
+    let settings = guard.settings()?;
+    for why in &settings.trouble {
+        eprintln!("{}", why.message());
+    }
+    Ok(settings)
 }
 
 /// Whether the gate reads a host's shell calls. GitHub Copilot's Claude-compatible payload names
@@ -314,17 +326,17 @@ fn write_refusal(
         if !guard.active() {
             return Ok(None);
         }
-        let config = load_config(Some(&guard.root))?;
-        let state = &guard.gate.state;
-        Ok(shell_refusal(
+        let settings = gate_settings(guard)?;
+        let refusal = shell_refusal(
             &guard.root,
-            state,
-            &config,
-            &guard.protected(),
+            &guard.gate.state,
+            &settings.config,
+            &settings.places,
             reading,
             &paths,
             file_tools(host),
-        ))
+        );
+        Ok(refusal.map(|reason| settings.reason(reason)))
     })?;
     if refused.is_some() {
         return Ok(refused);

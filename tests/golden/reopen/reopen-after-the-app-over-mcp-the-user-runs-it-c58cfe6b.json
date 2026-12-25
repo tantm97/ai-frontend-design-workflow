@@ -1,0 +1,11 @@
+{
+  "test": "reopen > after the app: over MCP the user runs it",
+  "results": [
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "dfw: design v1 is approved and locked. Over MCP nobody is asked, so the user runs this command. Nothing was changed. (dfw takes the call for one over MCP because the variable DFW_HOST is \"mcp\".) Ask the user to run it in a terminal: dfw reopen --screens items --catch-up --reason x --root <root>\n",
+      "files": {}
+    }
+  ]
+}

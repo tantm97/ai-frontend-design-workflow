@@ -1,0 +1,14 @@
+{
+  "test": "places > 4: dfw approve G1 --note ok",
+  "results": [
+    {
+      "code": 0,
+      "stdout": "G1 approved: Design direction approved.\ndfw: product=\"Fixture\" mode=design phase=discovery\ndesign: v1 draft\ngates: G1=approved DS=open G2=open G4=open\n",
+      "stderr": "",
+      "files": {
+        ".dfw/decisions.jsonl": "{\"at\":\"2026-01-02T03:04:05.678Z\",\"level\":1,\"topic\":\"gate:G1\",\"decision\":\"Design direction approved - ok\",\"by\":\"cli\"}\n",
+        ".dfw/state.json": "{\n  \"schema\": 3,\n  \"product\": \"Fixture\",\n  \"mode\": \"design\",\n  \"phase\": \"discovery\",\n  \"active\": true,\n  \"createdAt\": \"2026-01-02T03:04:05.678Z\",\n  \"updatedAt\": \"2026-01-02T03:04:05.678Z\",\n  \"design\": {\n    \"version\": 1,\n    \"status\": \"draft\",\n    \"locked\": false,\n    \"approved\": []\n  },\n  \"gates\": {\n    \"G1\": {\n      \"approvedAt\": \"2026-01-02T03:04:05.678Z\",\n      \"note\": \"ok\"\n    },\n    \"DS\": null,\n    \"G2\": null,\n    \"G4\": null\n  },\n  \"waived\": {},\n  \"history\": [\n    {\n      \"at\": \"2026-01-02T03:04:05.678Z\",\n      \"event\": \"init\",\n      \"mode\": \"design\"\n    },\n    {\n      \"at\": \"2026-01-02T03:04:05.678Z\",\n      \"event\": \"approve\",\n      \"gate\": \"G1\",\n      \"note\": \"ok\"\n    }\n  ]\n}\n"
+      }
+    }
+  ]
+}

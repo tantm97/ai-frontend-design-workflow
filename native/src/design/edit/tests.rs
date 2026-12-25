@@ -18,7 +18,7 @@ use crate::core::fixture::{
     INDEX_PAGE_C, MANY_EDITS_PAGE, OUTSIDE_DIR_PAGE, SCREEN, SCREEN_PAGE,
 };
 use crate::core::paths::file;
-use crate::core::paths::{Project, Recorded};
+use crate::core::paths::{Places, Project, Recorded};
 use crate::core::util::test_dir;
 use crate::design::compose::{compose_html, ComposeOptions};
 use crate::design::html::open_tag_at;
@@ -525,6 +525,26 @@ fn layout_values_and_refusals() {
     refused(&root, layout("nope", layout_prop::WIDTH, HALF), "not found");
     // The rule is written with single quotes, so the element is the only data-dfw-id=CARD_A.
     assert_eq!(t.matches("data-dfw-id=\"dash.a\"").count(), 1);
+}
+
+/// A move of the design folder does not lose the journal: it has recorded names.
+#[test]
+fn undo_after_the_design_moved() {
+    let root = project();
+    let before = read(&root, &rel::design(HOME));
+    apply(
+        &root,
+        json!({ "op": ops::TEXT, "file": HOME, "id": TITLE, "value": "Hi" }),
+    );
+    let moved = Project::with(root.root(), Places::in_folder("ui/design"));
+    std::fs::create_dir_all(root.join("ui")).unwrap();
+    std::fs::rename(root.design_path(""), moved.design_path("")).unwrap();
+    let undone = undo_edit(&moved).unwrap();
+    assert_eq!(undone.file, moved.design(HOME));
+    assert_eq!(
+        std::fs::read_to_string(moved.design_path(HOME)).unwrap(),
+        before
+    );
 }
 
 /// layout: refuses to rewrite a hand-edited layout block; undo restores layout edits

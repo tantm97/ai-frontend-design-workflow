@@ -17,7 +17,7 @@ use crate::core::error::DfwError;
 use crate::core::js;
 use crate::core::level::{self, Level};
 use crate::core::level::{finding, result as result_key};
-use crate::core::paths::{file, in_design, project_paths, resolve, Places, Project};
+use crate::core::paths::{file, in_design, project_paths, resolve, Project};
 use crate::core::state::refuse_locked_design;
 use crate::core::util::{
     out, to_json_compact, to_json_pretty, write_atomic_inside, write_json_inside, ArgValue, Args,
@@ -385,8 +385,8 @@ pub(super) fn debug_lint(ctx: &Ctx) -> Result<i32, DfwError> {
     let text = js::read_text(Path::new(file))?;
     let rel = a.text("rel").unwrap_or(file);
     let findings = match a.text("as").unwrap_or("html") {
-        "html" => lint_html(&Places::default(), rel, &text),
-        "component" => lint_component_file(&Places::default(), rel, &text),
+        "html" => lint_html(&ctx.project()?.places, rel, &text),
+        "component" => lint_component_file(&ctx.project()?.places, rel, &text),
         "css" => lint_css(rel, &text),
         "screen" => {
             let root = ctx.project()?;

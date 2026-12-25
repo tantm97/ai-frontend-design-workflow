@@ -240,7 +240,8 @@ fn verify(ctx: &Ctx) -> Result<i32, DfwError> {
             "--route is the page of one screen: give it with --screens <id>, not with --app.",
         ));
     }
-    let screens = named_screens(ctx)?;
+    let root = ctx.design_project()?;
+    let screens = named_screens(ctx, &root)?;
     if screens.is_empty() {
         return Err(DfwError::new(VERIFY_USAGE));
     }
@@ -250,7 +251,6 @@ fn verify(ctx: &Ctx) -> Result<i32, DfwError> {
         url,
         route: a.text("route").map(|route| route.trim().to_string()),
     };
-    let root = ctx.project()?;
     let all = verify_screens(&root, &request, &|jobs| screenshot(jobs, CONCURRENCY))?;
     if a.truthy(flag_key::JSON) {
         let all: Vec<Value> = all.iter().map(Compared::to_json).collect();

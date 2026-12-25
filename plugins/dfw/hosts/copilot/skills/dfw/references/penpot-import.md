@@ -31,7 +31,7 @@ Dimension tokens are matched by px value against the project's current `design/t
 
 - Re-sending the same changes does not duplicate comments (`.dfw/penpot/imported.json`), for screens and masters alike.
 - dfw never edits `design/` from Penpot: the agent applies the comments in the normal review loop.
-- When the design is frozen (G2) the comments say so: they are recorded, and applying them needs `dfw reopen`.
+- When the design is frozen (G2) the comments say so: they are recorded, and applying them needs `dfw reopen` (through dfw's MCP tool the user runs it).
 - Not exported back: layer order, effects other than fill/stroke colour (shadows, opacity, blur), typography changes (font, size, weight), variant/size additions made in Penpot, and new pages.
 
 ## Not verified without a running Penpot

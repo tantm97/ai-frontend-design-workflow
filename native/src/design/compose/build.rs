@@ -19,7 +19,7 @@ pub struct ComposedFile {
 /// `composeFile`: compose a design HTML file (path relative to the project root).
 pub fn compose_file(root: &Project, rel: &str) -> Result<ComposedFile, DfwError> {
     let text = js::read_text(&root.join(rel))?;
-    let base = design_base_for(&Places::default(), rel);
+    let base = design_base_for(&root.places, rel);
     let composed = compose_html(
         root,
         &text,

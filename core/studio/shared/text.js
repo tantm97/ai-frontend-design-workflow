@@ -153,7 +153,9 @@ export const TEXT = Object.freeze({
   // Inspector (markup: the caller puts it in innerHTML as is)
   inspectorHelpHtml:
     'Click a frame title to select a frame, click inside a frame to select an element. Double-click text to edit it. Press <kbd>?</kbd> for shortcuts.',
-  systemFrameHtml: 'Generated from design/system/ and the tokens. Edit masters in <code>design/system/components/</code>.',
+  /** @type {(folder: string) => string} */
+  systemFrameHtml: (folder) =>
+    `Generated from ${folder}/system/ and the tokens. Edit masters in <code>${folder}/system/components/</code>.`,
   /** @param {string} scopeHtml the breakpoint scope, already escaped, or '' */
   layoutHelpHtml: (scopeHtml) =>
     'Layout: drag to reorder among flex/grid siblings or into an empty flex/grid container (<kbd>Alt</kbd>+arrows); ' +
