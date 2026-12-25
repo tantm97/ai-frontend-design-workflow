@@ -17,7 +17,7 @@ use layout::{project_env, rel};
 
 use names::mode;
 use wire::{input, reply, tool};
-use word::{command, flag, hook_name};
+use word::{command, flag, hook_name, sub};
 
 #[path = "support/home.rs"]
 mod home;
@@ -320,4 +320,160 @@ fn a_workflow_the_same_call_can_bring_does_not_skip_the_question() {
             assert_eq!(hook_in_mode(&top, &plain, &shell, mode), None, "{shell}");
         }
     }
+}
+
+/// The text the MCP tool `dfw` answered with, and whether the call is an error.
+fn over_mcp(homes: &Path, cwd: &Path, name: &str, arguments: &Value) -> (String, bool) {
+    let call = json!({
+        (mcp_names::key::JSONRPC): "2.0",
+        (mcp_names::key::ID): 1,
+        (mcp_names::key::METHOD): r#"tools/call"#,
+        (mcp_names::key::PARAMS): { (mcp_names::key::NAME): name, r#"arguments"#: arguments },
+    });
+    let ran = dfw(homes, homes, &[command::MCP], &format!("{call}\n"), &[]);
+    let reply: Value = serde_json::from_str(&ran.stdout).unwrap();
+    let result = &reply[r#"result"#];
+    let text = result[r#"content"#][0][r#"text"#].as_str().unwrap();
+    assert!(!text.is_empty(), "{cwd:?}");
+    (text.to_string(), result[r#"isError"#] == json!(true))
+}
+
+/// `dfw <args>` through the MCP tool with this `cwd`.
+fn mcp_cli(homes: &Path, cwd: &Path, args: &[&str]) -> (String, bool) {
+    let arguments = json!({ r#"args"#: args, r#"cwd"#: cwd });
+    over_mcp(homes, cwd, mcp_names::tool::CLI, &arguments)
+}
+
+/// A project with an approved v1 of two screens, which git holds.
+fn approved(label: &str) -> (TestDir, std::path::PathBuf) {
+    let (top, web) = workspace(label);
+    let screen = |id: &str| json!({ "id": id, "title": id, "variants": [{ "id": "a", "file": page(id) }], "chosen": "a" });
+    for id in SCREENS {
+        let file = web.join(rel::design(&page(id)));
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, r#"<main></main>"#).unwrap();
+    }
+    let manifest = json!({ "screens": SCREENS.map(screen) });
+    fs::write(web.join(rel::MANIFEST), manifest.to_string()).unwrap();
+    repo::init(&web);
+    let args = [
+        command::APPROVE,
+        "G2",
+        flag::NOTE,
+        NOTE,
+        flag::ACCEPT_FINDINGS,
+        flag::ACCEPT_UNVERIFIED,
+    ];
+    let ran = dfw(&top, &web, &args, "", &[]);
+    assert_eq!(ran.code, 0, "{}", ran.stderr);
+    repo::commit(&web);
+    (top, web)
+}
+
+const SCREENS: [&str; 2] = [r#"cart"#, r#"items"#];
+
+/// The page of a screen, below the design folder.
+fn page(id: &str) -> String {
+    format!("screens/{id}/a.html")
+}
+
+/// What a refused call must leave as it is.
+fn records(root: &Path) -> [Vec<u8>; 2] {
+    [rel::STATE, rel::DECISIONS].map(|file| fs::read(root.join(file)).unwrap())
+}
+
+/// Nobody is asked over MCP, so a locked design is not opened there: the user runs the command.
+#[test]
+fn a_locked_design_is_not_opened_over_mcp() {
+    let (top, web) = approved(r#"mcp-locked"#);
+    let root = web.to_string_lossy().into_owned();
+    let refused = |cwd: &Path, args: &[&str]| {
+        let before = records(&web);
+        let (text, error) = mcp_cli(&top, cwd, args);
+        assert!(error, "{args:?} ran: {text}");
+        for part in [r#"in a terminal"#, r#"DFW_HOST"#, r#"design v"#] {
+            assert!(text.contains(part), "{args:?}: {text}");
+        }
+        assert_eq!(records(&web), before, "{args:?}");
+        text
+    };
+    let screens = [command::REOPEN, flag::REASON, "x", flag::SCREENS];
+    for args in [
+        &[command::PAUSE][..],
+        &[command::PAUSE, flag::REASON, "x"],
+        &[command::PAUSE, flag::HOST, host_id::CLAUDE],
+        &[command::REOPEN, flag::REASON, "x"],
+        &[&screens[..], &[SCREENS[1]]].concat(),
+    ] {
+        let text = refused(&web, args);
+        assert!(text.contains(&format!("dfw {}", args.join(" "))), "{text}");
+        refused(&top, &[&[flag::ROOT, &root][..], args].concat());
+    }
+    let file = json!({ r#"files"#: [rel::design(&page(SCREENS[0]))], r#"cwd"#: web });
+    let can_write = || over_mcp(&top, &web, mcp_names::tool::CAN_WRITE, &file);
+    assert!(can_write().1);
+    // The help changes nothing, so it is shown.
+    let (help, error) = mcp_cli(&top, &web, &[command::PAUSE, r#"--help"#]);
+    assert!(!error, "{help}");
+    let user = |args: &[&str]| {
+        let ran = dfw(&top, &web, args, "", &[]);
+        assert_eq!(ran.code, 0, "{args:?}: {}", ran.stderr);
+    };
+    // A paused workflow has no gate, and v1 stays approved all the same.
+    user(&[command::PAUSE]);
+    refused(&web, &[command::REOPEN, flag::REASON, "x"]);
+    user(&[command::RESUME]);
+    // Open for one screen: the rest is still locked.
+    user(&[&screens[..], &[SCREENS[0]]].concat());
+    refused(&web, &[&screens[..], &[SCREENS[1]]].concat());
+    refused(&web, &[command::REOPEN, flag::REASON, "x", r#"--shared"#]);
+    refused(&web, &[command::REOPEN, flag::REASON, "x"]);
+    // The user opens all of it, and the agent goes on over MCP.
+    user(&[command::REOPEN, flag::REASON, "x"]);
+    assert!(!can_write().1);
+    let (text, error) = mcp_cli(&top, &web, &[command::PAUSE]);
+    assert!(!error, "{text}");
+}
+
+/// The settings do not open a locked design, and the command that makes one says so.
+#[test]
+fn a_setting_of_the_gate_does_not_open_a_locked_design() {
+    const STAYS: &str = r#"does not open the locked design"#;
+    const DESIGN_PATHS: &str = r#"gate.designPaths"#;
+    let (top, web) = approved(r#"mcp-settings"#);
+    let write = format!("echo x > {}", rel::design(&page(SCREENS[0])));
+    let set = |key: &str, value: &str| {
+        let (text, error) = mcp_cli(&top, &web, &[command::CONFIG, sub::SET, key, value]);
+        assert!(!error, "{text}");
+        text
+    };
+    for (key, value) in [
+        (r#"gate.allow"#, r#"["design/**"]"#),
+        (DESIGN_PATHS, r#"[]"#),
+        (r#"gate"#, r#"null"#),
+    ] {
+        let text = set(key, value);
+        assert!(text.contains(STAYS), "{key}: {text}");
+        let (decision, reason) = hook(&top, &web, &write, host_id::CLAUDE, &[]).expect(key);
+        assert_eq!(decision, reply::DENY, "{key}: {reason}");
+    }
+    assert!(!set(r#"studio.port"#, r#"4700"#).contains(STAYS));
+    // Conflict markers of a merge: the gate goes on, and names the file.
+    fs::write(web.join(rel::CONFIG), "<<<<<<< HEAD\n{}\n").unwrap();
+    for shell in [
+        write.as_str(),
+        r#"echo x > .dfw/state.json"#,
+        r#"git checkout -- .dfw/config.json"#,
+    ] {
+        let (decision, reason) = hook(&top, &web, shell, host_id::CLAUDE, &[]).expect(shell);
+        assert_eq!(decision, reply::DENY, "{shell}: {reason}");
+        assert!(reason.contains(r#"in an editor or with git"#), "{reason}");
+        assert!(!reason.contains(r#"dfw config set"#), "{reason}");
+        assert!(reason.contains(rel::CONFIG), "{reason}");
+    }
+    let app = r#"echo x > src/App.tsx"#;
+    assert_eq!(hook(&top, &web, app, host_id::CLAUDE, &[]), None);
+    let files = json!({ r#"files"#: [rel::design(&page(SCREENS[0]))], r#"cwd"#: web });
+    let (text, denied) = over_mcp(&top, &web, mcp_names::tool::CAN_WRITE, &files);
+    assert!(denied && text.contains(rel::CONFIG), "{text}");
 }
