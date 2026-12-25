@@ -151,7 +151,11 @@ fn init(ctx: &Ctx) -> Result<i32, DfwError> {
     for name in doc::ALL {
         let to = root.doc_path(name);
         if !to.exists() {
-            write_atomic_inside(&root, &to, crate::assets::template_text(name)?)?;
+            write_atomic_inside(
+                &root,
+                &to,
+                crate::assets::template_text(&root.places, name)?,
+            )?;
             created.push(root.places.doc(name));
         }
     }

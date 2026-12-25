@@ -177,6 +177,7 @@ pub fn manifest(root: &Project, config: &Value) -> Result<Value, DfwError> {
         out.insert(key::FLOWS.into(), Value::Array(flows));
         let pages = studio_pages(&Value::Object(out.clone()));
         out.insert(key::STUDIO_PAGES.into(), Value::Array(pages));
+        name_folder(root, &mut out);
         return Ok(Value::Object(out));
     }
     let mut screens: Vec<(String, Vec<Value>)> = Vec::new();
@@ -214,7 +215,16 @@ pub fn manifest(root: &Project, config: &Value) -> Result<Value, DfwError> {
     out.insert(key::SCREENS.into(), Value::Array(screens));
     let pages = studio_pages(&Value::Object(out.clone()));
     out.insert(key::STUDIO_PAGES.into(), Value::Array(pages));
+    name_folder(root, &mut out);
     Ok(Value::Object(out))
+}
+
+/// Tell the page the design folder when it has another name than the default: the page names files.
+fn name_folder(root: &Project, out: &mut Map<String, Value>) {
+    out.shift_remove(key::DESIGN_FOLDER);
+    if !root.places.is_default() {
+        out.insert(key::DESIGN_FOLDER.into(), root.places.folder().into());
+    }
 }
 
 /// Add `designedStates` to each variant whose file was read: which of the screen's declared states

@@ -199,6 +199,19 @@ fn refuse_a_design_left_behind(
     Ok(())
 }
 
+/// The documents in a folder the design checks read before the project's own: those would count
+/// there, not the project's.
+pub fn documents_read_first(root: &Project) -> Vec<String> {
+    let own = root.places.docs_folder();
+    let before = allowed::DOCS
+        .into_iter()
+        .take_while(|folder| *folder != own);
+    let at =
+        before.filter_map(|folder| with_place(&root.places, key::PATHS_DOCS, &folder.into()).ok());
+    let files = at.flat_map(|places| places.docs());
+    files.filter(|file| root.join(file).exists()).collect()
+}
+
 /// The documents have to be in the new folder, and in none that the design checks read before it.
 fn refuse_documents_elsewhere(from: &Project, to: &Project) -> Result<(), DfwError> {
     let (old, new) = (from.places.docs_folder(), to.places.docs_folder());

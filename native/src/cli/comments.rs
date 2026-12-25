@@ -8,8 +8,11 @@ use super::{Ctx, Handler};
 use crate::core::error::DfwError;
 use crate::core::host::named_host;
 use crate::core::js;
+use crate::core::paths::Project;
 use crate::core::util::{out, to_json_pretty, ArgValue};
-use crate::review::comments::{add_comment, all_comments, new_session, update_comment, Update};
+use crate::review::comments::{
+    add_comment, all_comments, new_session, update_comment, with_paths, Update,
+};
 use crate::review::inbox::{
     format_for_claude, in_background, take_undelivered, undelivered, wait_for_comments,
     WaitOptions, WAIT_COMMAND, WAIT_SECONDS,
@@ -26,6 +29,12 @@ fn background(ctx: &Ctx) -> Result<Option<&'static str>, DfwError> {
 /// The commands of this group: every subcommand runs here.
 pub fn commands() -> Vec<(&'static str, Handler)> {
     vec![(command::COMMENTS, comments as Handler)]
+}
+
+/// `comments` as they are printed.
+fn shown(root: &Project, comments: &[Value]) -> Vec<Value> {
+    let real = |comment| with_paths(&root.places, comment);
+    comments.iter().map(real).collect()
 }
 
 fn print_json(value: &Value) -> Result<i32, DfwError> {
@@ -59,7 +68,13 @@ fn comments(ctx: &Ctx) -> Result<i32, DfwError> {
     let id = a.pos(2);
     let msg = arg_truthy(a, "message").or_else(|| arg_truthy(a, "m"));
     let by = |fallback: &str| arg_truthy(a, "by").or_else(|| Some(fallback.into()));
-    let change = |update: Update| print_json(&update_comment(&root, id, &update)?);
+    let updated = |update: &Update| -> Result<Value, DfwError> {
+        Ok(with_paths(
+            &root.places,
+            &update_comment(&root, id, update)?,
+        ))
+    };
+    let change = |update: Update| print_json(&updated(&update)?);
     let to = |status: &str| Some(status.to_string());
     let takes_id = [
         "show", "ack", "fixed", "reply", "dismiss", "resolve", "reopen",
@@ -77,7 +92,7 @@ fn comments(ctx: &Ctx) -> Result<i32, DfwError> {
                 .into_iter()
                 .find(|c| id.is_some() && c.get(field::ID).and_then(Value::as_str) == id);
             match found {
-                Some(c) => print_json(&c),
+                Some(c) => print_json(&with_paths(&root.places, &c)),
                 None => Err(DfwError::new(format!(
                     "Comment {} not found.",
                     id.unwrap_or_default()
@@ -90,7 +105,7 @@ fn comments(ctx: &Ctx) -> Result<i32, DfwError> {
                 message: msg,
                 ..Update::default()
             };
-            print_change(ctx, &update_comment(&root, id, &update)?, ACK_NEXT)
+            print_change(ctx, &updated(&update)?, ACK_NEXT)
         }
         "fixed" => {
             let update = Update {
@@ -99,7 +114,7 @@ fn comments(ctx: &Ctx) -> Result<i32, DfwError> {
                 evidence: arg_truthy(a, "evidence"),
                 ..Update::default()
             };
-            print_change(ctx, &update_comment(&root, id, &update)?, FIXED_NEXT)
+            print_change(ctx, &updated(&update)?, FIXED_NEXT)
         }
         "reply" => match msg {
             None => Err(DfwError::new("--message is required.")),
@@ -138,7 +153,7 @@ fn comments(ctx: &Ctx) -> Result<i32, DfwError> {
                 Some(ArgValue::Text(text)) => serde_json::from_str(text)?,
                 None => return Err(DfwError::internal("\"undefined\" is not valid JSON")),
             };
-            print_json(&add_comment(&root, &input)?)
+            print_json(&with_paths(&root.places, &add_comment(&root, &input)?))
         }
         "new-round" => print_json(&new_session(&root, None)?.session),
         "inbox" => {
@@ -147,6 +162,7 @@ fn comments(ctx: &Ctx) -> Result<i32, DfwError> {
             } else {
                 take_undelivered(&root, false)?
             };
+            let list = shown(&root, &list);
             if list.is_empty() {
                 out("No new comments.");
             } else {
@@ -163,7 +179,8 @@ fn comments(ctx: &Ctx) -> Result<i32, DfwError> {
 /// `dfw comments list [--status active|<s1,s2>] [--json]`.
 fn list(ctx: &Ctx) -> Result<i32, DfwError> {
     let a = &ctx.args;
-    let mut list = all_comments(&ctx.project()?)?;
+    let root = ctx.project()?;
+    let mut list = shown(&root, &all_comments(&root)?);
     let status_of = |c: &Value| {
         c.get(field::STATUS)
             .and_then(Value::as_str)
@@ -237,7 +254,8 @@ fn wait(ctx: &Ctx) -> Result<i32, DfwError> {
     };
     // Before the wait, so a wrong DFW_HOST fails at once, not after an hour.
     let background = background(ctx)?;
-    let list = wait_for_comments(&ctx.project()?, options)?;
+    let root = ctx.project()?;
+    let list = shown(&root, &wait_for_comments(&root, options)?);
     if list.is_empty() {
         out(&format!(
             "No new comments before the timeout. Start \"{WAIT_COMMAND}\" again {} to keep listening.",

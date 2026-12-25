@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://dfw.local/schemas/approval-lock.schema.json",
   "title": "The approved design (design/approval.lock.json), written by dfw approve G2",
-  "description": "What the user approved: every file of design/ and the documents of the project root (as docs/PRODUCT.md and docs/DESIGN.md). Git history holds the files themselves. Only dfw writes this file.",
+  "description": "What the user approved: every file of the design folder and the two documents (as docs/PRODUCT.md and docs/DESIGN.md, wherever the project keeps them). Git history holds the files themselves. Only dfw writes this file.",
   "type": "object",
   "additionalProperties": false,
   "required": ["schema", "version", "approvedAt", "hash", "files", "changes"],
@@ -19,7 +19,7 @@
         "additionalProperties": false,
         "required": ["path", "sha256", "blob"],
         "properties": {
-          "path": { "type": "string", "description": "Relative to design/, spelled as git spells it" },
+          "path": { "type": "string", "description": "Relative to the design folder, spelled as git spells it" },
           "sha256": { "type": "string", "description": "Of the content, with CRLF as LF in a text file" },
           "blob": { "type": "string", "description": "The id git gives the file" }
         }

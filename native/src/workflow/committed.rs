@@ -8,6 +8,7 @@ use std::rc::Rc;
 
 use serde_json::Value;
 
+use super::gate_command::quoted;
 use super::lock::{
     approved_differences, differences, fits, hash_of, lock_of, locked_doc, short_hash,
     snapshot_dir, verify_snapshot, Difference, Found, Lock, LockedFile,
@@ -294,9 +295,8 @@ impl History<'_> {
 /// What a person can do that dfw has no time for.
 fn by_hand_locks(places: &Places) -> String {
     let lock = places.design(in_design::APPROVAL_LOCK);
-    format!(
-        "\"git log --oneline --all -- ':(top,glob)**/{lock}'\" lists the commits that wrote a lock"
-    )
+    let spec = quoted(&format!(":(top,glob)**/{lock}"));
+    format!("\"git log --oneline --all -- {spec}\" lists the commits that wrote a lock")
 }
 
 /// The same, with the way to the files of a version.

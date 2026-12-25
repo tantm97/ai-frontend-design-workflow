@@ -200,7 +200,7 @@ pub fn add_screen(root: &Project, new: &NewScreen) -> Result<Added, DfwError> {
     );
     let link_from = link_files(&root.places, &m, &new.from);
     let skeleton = skeleton(
-        &crate::assets::template_text(TEMPLATE)?,
+        &crate::assets::template_text(&root.places, TEMPLATE)?,
         id.as_str(),
         &Skeleton {
             title: new.title.as_deref().unwrap_or(id.as_str()),

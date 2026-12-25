@@ -150,7 +150,7 @@
                 },
                 "file": {
                   "type": "string",
-                  "description": "Path relative to design/"
+                  "description": "Path relative to the design folder"
                 },
                 "mode": {
                   "enum": [

@@ -31,7 +31,7 @@ use crate::design::compose::build_system;
 use crate::design::edit::{apply_edit, undo_edit};
 
 use crate::review::comments::{
-    add_comment, current_session, new_session, send_drafts, update_comment, Update,
+    add_comment, current_session, new_session, send_drafts, update_comment, with_paths, Update,
 };
 use crate::review::inbox::{listener, with_delivery, Listener};
 use crate::studio::paths;
@@ -301,7 +301,9 @@ impl Studio {
             return Ok(Response::ok(&body));
         }
         if p == paths::COMMENTS && method == method::GET {
-            return Ok(Response::ok(&Value::Array(with_delivery(root)?)));
+            let all = with_delivery(root)?;
+            let all = all.iter().map(|c| with_paths(&root.places, c));
+            return Ok(Response::ok(&all.collect()));
         }
         if p == paths::LISTENING && method == method::GET {
             return Ok(Response::ok(&listener_body(root)?));
@@ -320,7 +322,7 @@ impl Studio {
             let c = add_comment(root, &req.json()?)?;
             self.clients
                 .broadcast("comments", &json!({ (data::ID): c.get(key::ID) }));
-            return Ok(Response::created(&c));
+            return Ok(Response::created(&with_paths(&root.places, &c)));
         }
         if let Some(id) = comment_id(p).filter(|_| method == method::PATCH) {
             let b = req.json()?;
@@ -337,7 +339,7 @@ impl Studio {
             let c = update_comment(root, Some(id), &update)?;
             self.clients
                 .broadcast("comments", &json!({ (data::ID): c.get(key::ID) }));
-            return Ok(Response::ok(&c));
+            return Ok(Response::ok(&with_paths(&root.places, &c)));
         }
         if p == paths::SESSIONS && method == method::POST {
             let s = new_session(root, None)?;

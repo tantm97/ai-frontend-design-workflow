@@ -444,7 +444,11 @@ fn the_way_out_when_config_and_approval_differ() {
     }
     let status = shop.runs(&[command::STATUS]);
     assert!(status.contains(THERE) && status.contains(back), "{status}");
-    shop.dfw(&[command::DOCTOR], "");
+    shop.write(doc::PRODUCT, "x");
+    let doctor = shop.dfw(&[command::DOCTOR], "").stdout;
+    for part in [back, "WARN product documents - PRODUCT.md"] {
+        assert!(doctor.contains(part), "{doctor}");
+    }
     shop.runs(&[command::CONFIG, sub::SET, DESIGN, THERE]);
     let all: Value = serde_json::from_str(&shop.runs(&[command::STATUS, flag::JSON])).unwrap();
     assert_eq!(all[PATHS], json!({ "design": THERE, "docs": DOCS_THERE }));
@@ -463,4 +467,262 @@ fn a_design_with_a_foreign_lock_is_not_taken() {
     shop.refuses(&set, &[file::APPROVAL_LOCK, "dfw approve G2"]);
     fs::remove_file(shop.root.join(at(THERE, file::APPROVAL_LOCK))).unwrap();
     shop.runs(&set);
+}
+
+/// The same project twice: at the default places, and at others beside a `design/` that is the
+/// app's own. What a command prints and writes has to be the same, but for the places' names.
+struct Twins([Shop; 2]);
+
+impl Twins {
+    /// `text` of the project `shop` as the one at the default places has it.
+    fn plain(shop: &Shop, text: &str) -> String {
+        let real = shop.root.canonicalize().unwrap();
+        let mut text = text.to_string();
+        for root in [&real, &shop.root] {
+            let root = root.to_string_lossy();
+            for form in [root.replace('\\', "\\\\"), root.into_owned()] {
+                text = text.replace(form.trim_start_matches(r"\\?\"), "ROOT");
+            }
+        }
+        let text = text.replace(THERE, file::DESIGN);
+        let text = doc::ALL
+            .iter()
+            .fold(text, |text, name| text.replace(&at(DOCS_THERE, name), name));
+        // Only a project at other places says where they are.
+        let lines = text.split_inclusive('\n');
+        let text: String = lines.filter(|line| !line.starts_with("places: ")).collect();
+        // The time of a record, and a hash of texts that hold the folder's name.
+        let mut out = String::new();
+        for word in text.split_inclusive(|c: char| !c.is_ascii_alphanumeric()) {
+            let (body, end) = word.split_at(
+                word.len()
+                    - word.chars().last().map_or(0, |c| {
+                        if c.is_ascii_alphanumeric() {
+                            0
+                        } else {
+                            c.len_utf8()
+                        }
+                    }),
+            );
+            let hash = body.len() >= 12 && body.bytes().all(|b| b.is_ascii_hexdigit());
+            let digits = body.bytes().filter(u8::is_ascii_digit).count();
+            let time = body.len() >= 2 && digits * 2 > body.len() && body != "00";
+            out.push_str(if hash {
+                "HASH"
+            } else if time {
+                "N"
+            } else {
+                body
+            });
+            out.push_str(end);
+        }
+        out
+    }
+
+    fn write(&self, below: &str, text: &str) {
+        self.0[0].write(&rel::design(below), text);
+        self.0[1].write(&at(THERE, below), text);
+    }
+
+    /// Run `args` in both; `@` stands for the design folder.
+    fn run(&self, args: &[&str], stdin: &Value) {
+        let [here, there] =
+            [(&self.0[0], file::DESIGN), (&self.0[1], THERE)].map(|(shop, folder)| {
+                let args: Vec<String> = args.iter().map(|arg| arg.replace('@', folder)).collect();
+                let args: Vec<&str> = args.iter().map(String::as_str).collect();
+                let root = serde_json::to_string(&shop.root).unwrap();
+                let stdin = stdin
+                    .to_string()
+                    .replace("ROOT", root.trim_matches('"'))
+                    .replace('@', folder);
+                let ran = shop.dfw(&args, &stdin);
+                (
+                    ran.code,
+                    Twins::plain(shop, &ran.stdout),
+                    Twins::plain(shop, &ran.stderr),
+                )
+            });
+        assert_eq!(here, there, "{args:?} {stdin}");
+    }
+
+    /// Every file of both, by its name in the project at the default places.
+    fn assert_same_files(&self) {
+        let [mut here, mut there] = [&self.0[0], &self.0[1]].map(|shop| {
+            let mut all = std::collections::BTreeMap::new();
+            let mut folders = vec![shop.root.clone()];
+            while let Some(folder) = folders.pop() {
+                for entry in fs::read_dir(folder).unwrap() {
+                    let path = entry.unwrap().path();
+                    if path.is_dir() {
+                        if path.file_name().unwrap() != ".git" {
+                            folders.push(path);
+                        }
+                        continue;
+                    }
+                    let name = path
+                        .strip_prefix(&shop.root)
+                        .unwrap()
+                        .to_string_lossy()
+                        .replace('\\', "/");
+                    let text = String::from_utf8_lossy(&fs::read(&path).unwrap()).into_owned();
+                    all.insert(name, Twins::plain(shop, &text));
+                }
+            }
+            all
+        });
+        let own = there.remove(&rel::design(TOKENS));
+        assert_eq!(own.as_deref(), Some(OF_THE_APP), "the app's own folder");
+        let there: std::collections::BTreeMap<String, String> = std::mem::take(&mut there)
+            .into_iter()
+            .map(|(name, text)| (Twins::plain(&self.0[1], &name), text))
+            .collect();
+        // These two say where the places are.
+        for told in [rel::CONFIG, rel::STATE] {
+            here.remove(told);
+        }
+        let names = |all: &std::collections::BTreeMap<String, String>| {
+            all.keys().cloned().collect::<Vec<_>>()
+        };
+        let mut found = names(&there);
+        found.retain(|name| ![rel::CONFIG, rel::STATE].contains(&name.as_str()));
+        let here: std::collections::BTreeMap<_, _> = here
+            .into_iter()
+            .map(|(name, text)| (Twins::plain(&self.0[0], &name), text))
+            .collect();
+        assert_eq!(names(&here), found);
+        for (name, text) in &here {
+            // A composed page has the way back to the design folder in it.
+            if !name.starts_with(rel::BUILD) {
+                assert_eq!(text, &there[name], "{name}");
+            }
+        }
+    }
+}
+
+const OF_THE_APP: &str = "export const app = true;";
+
+#[test]
+fn every_command_does_the_same_at_other_places() {
+    let here = Shop::empty("twin-here");
+    let there = Shop::empty("twin-there");
+    there.runs(&[command::CONFIG, sub::SET, DOCS, DOCS_THERE]);
+    there.runs(&[command::CONFIG, sub::SET, DESIGN, THERE]);
+    there.write(&rel::design(TOKENS), OF_THE_APP);
+    let twins = Twins([here, there]);
+    let none = Value::Null;
+    let import = format!("tokens import {}", rel::PENPOT_TOKENS);
+    let approve = "approve G2 --note ok --accept-findings --accept-unverified";
+    let run = |lines: &[&str]| {
+        for line in lines {
+            twins.run(&line.split(' ').collect::<Vec<_>>(), &none);
+        }
+        twins.assert_same_files();
+    };
+    run(&[
+        "init --product Shop",
+        "system init --preset crisp",
+        "icons add plus",
+        "system inventory",
+        "style match",
+    ]);
+    let master = "<template data-name=\"Button\"><style>.c-button{color:var(--color-text-primary)}</style><button class=\"c-button\" data-dfw-id=\"{{id}}-label\"><slot></slot></button></template>\n";
+    twins.write(&at(file::SYSTEM, "components/button.html"), master);
+    for (shop, folder) in twins.0.iter().zip([file::DESIGN, THERE]) {
+        let file = at(folder, file::MANIFEST);
+        let mut manifest = shop.json(&file);
+        manifest["pages"] = json!([{ "id": "main", "title": "Main", "description": "d" }]);
+        shop.write(&file, &serde_json::to_string_pretty(&manifest).unwrap());
+    }
+    run(&[
+        command::BUILD,
+        "system list",
+        "system audit",
+        "tokens export --format penpot",
+        &format!("{import} --dry-run"),
+        "screen add home --page main",
+        "screen add cart --page main --from home --route /cart",
+        "lint",
+        "lint --json",
+        "lint @/screens/home/a.html",
+        "approve G1 --note ok",
+        "approve DS --note ok --accept-findings",
+    ]);
+    let note =
+        json!({ "comment": "bigger", "file": PAGE, "screen": "home", "variant": "a" }).to_string();
+    twins.run(&[command::COMMENTS, sub::ADD, flag::JSON, &note], &none);
+    run(&[
+        "comments list",
+        "comments list --json",
+        "comments inbox",
+        "comments fixed fb_001 --message x",
+        "comments resolve fb_001 --by user",
+    ]);
+    for shop in &twins.0 {
+        repo::commit(&shop.root);
+    }
+    run(&[approve, "reopen --reason x"]);
+    let commit = || twins.0.iter().for_each(|shop| repo::commit(&shop.root));
+    commit();
+    run(&[
+        command::VERIFY_SNAPSHOT,
+        "handoff",
+        "handoff --screens home --json",
+        "screen link home --ticket T-1",
+        "screen mark home --status implemented",
+        "status --screens",
+        command::BUILD,
+        "screen add more --page main",
+        &import,
+    ]);
+    let hook = |event: &str, name: &str, given: Value| {
+        let call = json!({ (input::CWD): "ROOT", (input::SESSION_ID): "s", (input::TOOL_NAME): name, (input::TOOL_INPUT): given });
+        twins.run(&[command::HOOK, event, flag::HOST, host_id::CLAUDE], &call);
+    };
+    let writes = |below: &str| {
+        let path = format!("ROOT/@/{below}");
+        for event in [hook_name::PRE_TOOL_USE, "post-tool-use"] {
+            hook(event, "Write", json!({ "file_path": path, "content": "x" }));
+        }
+        hook(
+            hook_name::PRE_TOOL_USE,
+            tool::alias::BASH,
+            json!({ (input::COMMAND): format!("echo x > @/{below}") }),
+        );
+    };
+    let files = [
+        PAGE,
+        "screens/cart/a.html",
+        file::APPROVAL_LOCK,
+        "approved/v1/x",
+        "handoff/v1.md",
+        file::TRACKING,
+    ];
+    files.into_iter().for_each(writes);
+    for shell in ["mv @ old", "rm -rf @", "rm -rf @/screens"] {
+        hook(
+            hook_name::PRE_TOOL_USE,
+            tool::alias::BASH,
+            json!({ (input::COMMAND): shell }),
+        );
+    }
+    run(&["reopen --screens home --reason x"]);
+    files.into_iter().for_each(writes);
+    hook("session-start", "", json!({}));
+    let page = "<main data-dfw-id=\"m\">two</main>";
+    twins.write(PAGE, page);
+    run(&[approve]);
+    commit();
+    run(&[
+        "verify-snapshot v1",
+        command::VERIFY_SNAPSHOT,
+        "handoff v2",
+        "decisions",
+        "migrate",
+    ]);
+    twins.write(PAGE, "<main>three</main>");
+    run(&[
+        command::VERIFY_SNAPSHOT,
+        "reopen --reason y --accept-lost",
+        "phase direction --force --reason x",
+    ]);
 }

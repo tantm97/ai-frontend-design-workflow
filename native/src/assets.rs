@@ -22,7 +22,7 @@ use serde_json::Value;
 
 use crate::core::error::DfwError;
 use crate::core::js;
-use crate::core::paths::{env_nonempty, resolve};
+use crate::core::paths::{env_nonempty, file, resolve, Places, Project};
 use crate::core::util::{list_files, write_atomic_inside};
 
 // build.rs makes cargo rebuild when one of these folders changes.
@@ -181,30 +181,50 @@ pub fn studio_text(rel: &str) -> Option<String> {
     text(Folder::Studio, rel)
 }
 
+/// `text` of a template with the names of design files as they are in this project.
+fn with_folder(places: &Places, text: String) -> String {
+    if places.is_default() {
+        return text;
+    }
+    let folder = format!("{}/", places.folder());
+    text.replace(&format!("{}/", file::DESIGN), &folder)
+}
+
 /// A template by its path under `core/templates` (`PRODUCT.md`, `handoff.md`), as text.
-pub fn template_text(rel: &str) -> Result<String, DfwError> {
+pub fn template_text(places: &Places, rel: &str) -> Result<String, DfwError> {
     text(Folder::Templates, rel)
+        .map(|text| with_folder(places, text))
         .ok_or_else(|| DfwError::internal(format!("template {rel} is missing from this build")))
+}
+
+/// [`with_folder`] for a file of a template folder, which can be other than text.
+fn with_folder_in(places: &Places, bytes: Vec<u8>) -> Vec<u8> {
+    match String::from_utf8(bytes) {
+        Ok(text) => with_folder(places, text).into_bytes(),
+        Err(other) => other.into_bytes(),
+    }
 }
 
 /// `copyDir(path.join(templatesDir(), rel), dest)`: every file of a template folder, each written
 /// atomically into the project at `root` (a link must not lead the copy out of it).
-pub fn copy_templates(root: &Path, rel: &str, dest: &Path) -> Result<(), DfwError> {
+pub fn copy_templates(root: &Project, rel: &str, dest: &Path) -> Result<(), DfwError> {
     let missing =
         || DfwError::internal(format!("template folder {rel} is missing from this build"));
     let parts = clean_file(rel).ok_or_else(missing)?;
     if let Some(dir) = Folder::Templates.override_dir() {
         let src = parts.iter().fold(dir, |acc, p| acc.join(p));
         for file in list_files(&src, &[])? {
-            write_atomic_inside(root, &dest.join(&file), fs::read(src.join(&file))?)?;
+            let bytes = with_folder_in(&root.places, fs::read(src.join(&file))?);
+            write_atomic_inside(root, &dest.join(&file), bytes)?;
         }
         return Ok(());
     }
     let dir = TEMPLATES.get_dir(parts.join("/")).ok_or_else(missing)?;
-    fn copy(root: &Path, dir: &Dir<'_>, base: &Path, dest: &Path) -> Result<(), DfwError> {
+    fn copy(root: &Project, dir: &Dir<'_>, base: &Path, dest: &Path) -> Result<(), DfwError> {
         for file in dir.files() {
             let rel = file.path().strip_prefix(base).unwrap_or(file.path());
-            write_atomic_inside(root, &dest.join(rel), file.contents())?;
+            let bytes = with_folder_in(&root.places, file.contents().to_vec());
+            write_atomic_inside(root, &dest.join(rel), bytes)?;
         }
         for sub in dir.dirs() {
             copy(root, sub, base, dest)?;
@@ -243,9 +263,15 @@ mod tests {
 
     #[test]
     fn the_templates_are_embedded() {
-        assert!(template_text("PRODUCT.md").unwrap().len() > 10);
+        assert!(
+            template_text(&Places::default(), "PRODUCT.md")
+                .unwrap()
+                .len()
+                > 10
+        );
         let dest = crate::core::util::test_dir("templates");
-        copy_templates(&dest, "design", &dest).unwrap();
+        let root = Project::with(&dest, Places::default());
+        copy_templates(&root, "design", &dest).unwrap();
         assert!(dest.join(file::MANIFEST).is_file());
         assert!(dest.join(in_design::TOKENS_JSON).is_file());
         assert!(dest.join("screens/.gitkeep").is_file());
