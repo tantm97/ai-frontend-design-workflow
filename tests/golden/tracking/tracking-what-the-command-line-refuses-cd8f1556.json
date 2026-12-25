@@ -68,7 +68,7 @@
     {
       "code": 1,
       "stdout": "",
-      "stderr": "Usage: dfw screen mark <id>[,<id>...] --status in-progress|implemented|verified|none [--route <path>] [--json]\n",
+      "stderr": "\"Verified\" is no status. Usage: dfw screen mark <id>[,<id>...] --status in-progress|implemented|verified|none [--route <path>] [--json]\n",
       "files": {}
     },
     {

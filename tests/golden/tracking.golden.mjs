@@ -76,7 +76,7 @@ describe('tracking', { skip: skipReason() }, () => {
       ['screen', 'link', 'items,itmes', '--ticket', 'T-1'],
       ['screen', 'link', '__proto__', '--ticket', 'T-1'],
       ['screen', 'mark', 'items'],
-      ['screen', 'mark', 'items', '--status', 'done'],
+      ['screen', 'mark', 'items', '--status', 'Verified'],
       ['screen', 'mark', 'items', '--status', 'none', '--route', '/x'],
       ['status', '--screens', 'items'],
       ['status', '--screens', '--ticket', 'x'],
@@ -114,8 +114,71 @@ describe('tracking', { skip: skipReason() }, () => {
     assert.equal(broken.code, 1);
   });
 
+  test('approve G4: the design on disk is the approved one', () => {
+    const CSS = 'design/tokens/tokens.css';
+    const at = (root, rel) => path.join(root, rel);
+    const json = (rel, change) => (root) => {
+      const doc = JSON.parse(fs.readFileSync(at(root, rel), 'utf8'));
+      change(doc);
+      fs.writeFileSync(at(root, rel), JSON.stringify(doc, null, 2));
+    };
+    const manifest = (change) => json('design/design.json', change);
+    const page = (id, variant) => `screens/${id}/${variant}.html`;
+    const copy = (id, variant) => (root) => {
+      fs.mkdirSync(at(root, `design/screens/${id}`), { recursive: true });
+      fs.copyFileSync(at(root, 'design/screens/items/a.html'), at(root, `design/${page(id, variant)}`));
+    };
+    /** Two screens, the first with two variants of which `a` is approved, and a generated file. */
+    const two = (root) => {
+      copy('items', 'b')(root);
+      copy('cart', 'a')(root);
+      fs.writeFileSync(at(root, CSS), ':root{}');
+      manifest((doc) => {
+        doc.pages[0].screens.push('cart');
+        doc.screens[0].approvedVariant = 'a';
+        doc.screens[0].variants.push({ id: 'b', file: page('items', 'b') });
+        doc.screens.push({ id: 'cart', title: 'Cart', variants: [{ id: 'a', file: page('cart', 'a') }] });
+      })(root);
+    };
+    const lock = (version) => (root) => lockDesign(root, version);
+    const BOTH = ['screen', 'mark', 'items,cart', '--status', 'verified'];
+    const change = manifest((doc) => (doc.screens[1].variants[0].file = page('items', 'a')));
+    const cases = [
+      [[VERIFIED, manifest((doc) => (doc.screens[1].archived = true))], /modified: design\.json/],
+      [[BOTH, manifest((doc) => (doc.screens[0].approvedVariant = 'b'))], /modified: design\.json/],
+      [[BOTH, change], /modified: design\.json/],
+      [[BOTH, (root) => fs.writeFileSync(at(root, CSS), ':root{display:none}')], /modified: tokens\/tokens\.css/],
+      [
+        [
+          BOTH,
+          edit,
+          lock('v2'),
+          (root) => fs.copyFileSync(at(root, `design/${page('cart', 'a')}`), at(root, 'design/screens/items/a.html')),
+        ],
+        /modified: screens\/items\/a\.html/,
+      ],
+    ];
+    for (const [steps, named] of cases)
+      for (const flags of [[], ['--accept-unverified']]) {
+        const r = same([...G4, ...flags], { state, setup: approved(two, lock('v1'), ...steps) });
+        assert.equal(r.code, 1);
+        assert.match(r.stderr, /^G4 blocked: the design is not as it was approved/);
+        assert.match(r.stderr, named);
+        assert.deepEqual(written(r), []);
+      }
+    const passed = same(G4, { state, setup: approved(two, lock('v1'), BOTH) });
+    assert.equal(passed.code, 0, passed.stderr);
+    const back = ['screen', 'mark', 'items', '--status', 'none'];
+    const after = same(['status', '--screens'], { state, setup: approved(two, lock('v1'), BOTH, G4, back) });
+    assert.match(after.stdout, /G4 is approved, but not every screen is verified/);
+  });
+
   test('approve G4: every screen verified, or the user accepts it', () => {
-    for (const steps of [[], [VERIFIED, edit], [['screen', 'mark', 'items', '--status', 'implemented']]]) {
+    for (const steps of [
+      [],
+      [VERIFIED, edit, (root) => lockDesign(root, 'v2')],
+      [['screen', 'mark', 'items', '--status', 'implemented']],
+    ]) {
       const r = same(G4, { state, setup: approved(...steps) });
       assert.equal(r.code, 1);
       assert.match(r.stderr, /^G4 blocked: 1 screen\(s\).*\n {2}items: /);

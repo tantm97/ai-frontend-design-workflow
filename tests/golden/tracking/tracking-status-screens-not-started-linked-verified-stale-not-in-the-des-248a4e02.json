@@ -94,7 +94,7 @@
     {
       "code": 1,
       "stdout": "",
-      "stderr": "design/tracking.json cannot be read, and dfw does not write over it: Invalid JSON in <root>/design/tracking.json: expected value at line 1 column 1. Conflict markers of a merge? It holds one block per screen: keep the blocks of both sides.\n",
+      "stderr": "design/tracking.json cannot be read, and dfw does not write over it: expected value at line 1 column 1. It holds one block per screen: keep the blocks of both sides. When both changed the same screen, make one block of the two with the links of both, and mark the screen again.\n",
       "files": {}
     }
   ]

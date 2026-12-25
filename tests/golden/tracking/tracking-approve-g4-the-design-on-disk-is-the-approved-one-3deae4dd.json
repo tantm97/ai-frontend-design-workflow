@@ -1,0 +1,80 @@
+{
+  "test": "tracking > approve G4: the design on disk is the approved one",
+  "results": [
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "G4 blocked: the design is not as it was approved, so no mark says anything of the app.\n  modified: design.json\nRestore the approved files from git, or, if the user wants the change, run \"dfw reopen --reason <why>\". --accept-unverified does not pass this.\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "G4 blocked: the design is not as it was approved, so no mark says anything of the app.\n  modified: design.json\nRestore the approved files from git, or, if the user wants the change, run \"dfw reopen --reason <why>\". --accept-unverified does not pass this.\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "G4 blocked: the design is not as it was approved, so no mark says anything of the app.\n  modified: design.json\nRestore the approved files from git, or, if the user wants the change, run \"dfw reopen --reason <why>\". --accept-unverified does not pass this.\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "G4 blocked: the design is not as it was approved, so no mark says anything of the app.\n  modified: design.json\nRestore the approved files from git, or, if the user wants the change, run \"dfw reopen --reason <why>\". --accept-unverified does not pass this.\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "G4 blocked: the design is not as it was approved, so no mark says anything of the app.\n  modified: design.json\nRestore the approved files from git, or, if the user wants the change, run \"dfw reopen --reason <why>\". --accept-unverified does not pass this.\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "G4 blocked: the design is not as it was approved, so no mark says anything of the app.\n  modified: design.json\nRestore the approved files from git, or, if the user wants the change, run \"dfw reopen --reason <why>\". --accept-unverified does not pass this.\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "G4 blocked: the design is not as it was approved, so no mark says anything of the app.\n  modified: tokens/tokens.css\nRestore the approved files from git, or, if the user wants the change, run \"dfw reopen --reason <why>\". --accept-unverified does not pass this.\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "G4 blocked: the design is not as it was approved, so no mark says anything of the app.\n  modified: tokens/tokens.css\nRestore the approved files from git, or, if the user wants the change, run \"dfw reopen --reason <why>\". --accept-unverified does not pass this.\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "G4 blocked: the design is not as it was approved, so no mark says anything of the app.\n  modified: screens/items/a.html\nRestore the approved files from git, or, if the user wants the change, run \"dfw reopen --reason <why>\". --accept-unverified does not pass this.\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "G4 blocked: the design is not as it was approved, so no mark says anything of the app.\n  modified: screens/items/a.html\nRestore the approved files from git, or, if the user wants the change, run \"dfw reopen --reason <why>\". --accept-unverified does not pass this.\n",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "G4 approved: App checked against the design; deviations accepted.\ndfw: product=\"Fixture\" mode=design phase=verify\ndesign: v1 approved (locked), approved v1\ngates: G1=open DS=open G2=approved G4=approved\n",
+      "stderr": "",
+      "files": {
+        ".dfw/decisions.jsonl": "{\"at\":\"2026-01-02T03:04:05.678Z\",\"level\":1,\"topic\":\"gate:G4\",\"decision\":\"App checked against the design; deviations accepted - ok\",\"by\":\"cli\"}\n",
+        ".dfw/state.json": "{\n  \"schema\": 2,\n  \"product\": \"Fixture\",\n  \"mode\": \"design\",\n  \"phase\": \"verify\",\n  \"active\": true,\n  \"createdAt\": \"2026-01-02T03:04:05.678Z\",\n  \"updatedAt\": \"2026-01-02T03:04:05.678Z\",\n  \"design\": {\n    \"version\": 1,\n    \"status\": \"approved\",\n    \"locked\": true,\n    \"approved\": [\n      {\n        \"version\": \"v1\",\n        \"hash\": \"6d10e71e4359fd356b8f79696de22e2500d9ca3e68057db83315d324f81dbac8\",\n        \"at\": \"2026-01-02T03:04:05.678Z\"\n      }\n    ]\n  },\n  \"gates\": {\n    \"G1\": null,\n    \"DS\": null,\n    \"G2\": {\n      \"approvedAt\": \"2026-01-02T03:04:05.678Z\",\n      \"note\": \"ok\",\n      \"version\": \"v1\",\n      \"hash\": \"6d10e71e4359fd356b8f79696de22e2500d9ca3e68057db83315d324f81dbac8\"\n    },\n    \"G4\": {\n      \"approvedAt\": \"2026-01-02T03:04:05.678Z\",\n      \"note\": \"ok\"\n    }\n  },\n  \"waived\": {},\n  \"history\": [\n    {\n      \"at\": \"2026-01-02T03:04:05.678Z\",\n      \"event\": \"init\",\n      \"mode\": \"design\"\n    },\n    {\n      \"at\": \"2026-01-02T03:04:05.678Z\",\n      \"event\": \"approve\",\n      \"gate\": \"G4\",\n      \"note\": \"ok\"\n    }\n  ]\n}\n"
+      }
+    },
+    {
+      "code": 0,
+      "stdout": "dfw: product=\"Fixture\" mode=design phase=verify\ndesign: v1 approved (locked), approved v1\ngates: G1=open DS=open G2=approved G4=approved\ncomments: 0 active, 0 awaiting user verification, 0 resolved\nstudio: not running\ncanvas: studio\nstack: not set\nnext: compare the app with the approved design and mark each screen that matches (\"dfw screen mark <id> --status verified\"; \"dfw status --screens\" lists them); when accepted: \"dfw approve G4 --note ...\", then \"dfw phase done\"\nscreens: 2 (0 in-progress, 0 implemented, 1 verified; 0 with a changed design)\n  items  not started\n  cart   verified at v1\nG4 is approved, but not every screen is verified as it is now.\n",
+      "stderr": "",
+      "files": {}
+    }
+  ]
+}

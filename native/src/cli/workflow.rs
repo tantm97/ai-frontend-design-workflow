@@ -322,7 +322,10 @@ fn status(ctx: &Ctx) -> Result<i32, DfwError> {
         }
     }
     if let Some(screens) = &screens {
-        lines.extend(tracking::report(screens));
+        let gate = state
+            .as_ref()
+            .and_then(|s| s.get(field::GATES)?.get(gate::G4));
+        lines.extend(tracking::report(screens, js::truthy(gate)));
     }
     out(&lines.join("\n"));
     Ok(0)
@@ -508,6 +511,11 @@ fn approve_ds(root: &Path, a: &Args) -> Result<Vec<Overridden>, DfwError> {
 /// were not. Returns what the user's flag let through.
 fn approve_g4(root: &Path, a: &Args, state: &Value) -> Result<Vec<Overridden>, DfwError> {
     g4_can_be_approved(state)?;
+    let found = approved_differences(root, state)?.unwrap_or_default();
+    if !found.is_empty() {
+        let lines: Vec<String> = found.iter().map(|d| format!("  {d}")).collect();
+        return Err(DfwError::new(format!("G4 blocked: the design is not as it was approved, so no mark says anything of the app.\n{}\nRestore the approved files from git, or, if the user wants the change, run \"dfw reopen --reason <why>\". --accept-unverified does not pass this.", lines.join("\n"))));
+    }
     let left = unchecked(root)?;
     if !left.is_empty() && !a.truthy(Override::Unchecked.flag()) {
         let lines: Vec<String> = left

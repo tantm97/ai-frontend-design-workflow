@@ -3,44 +3,34 @@
 //! some screens of an approved design (`dfw reopen --screens`).
 //!
 //! The page is read as the Studio shows it, so a master inside another master or a slot counts.
-//! A file counts when the page, a master or a stylesheet loads it; a link to another screen
-//! loads nothing. Names are looked up in the list of the design's own files, so a link or a file
-//! outside `design/` never counts. What a script loads is not seen.
+//! The rule: where it cannot be told whether a file is loaded, it counts; the page of another
+//! screen counts only where it is shown in a frame. Names are looked up in the list of the
+//! design's own files, so a link or a file outside `design/` never counts.
+
+mod loads;
+mod opening;
+mod spelling;
+
+pub use opening::Opening;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::LazyLock;
 
-use regex::Regex;
 use serde_json::Value;
 
 use crate::core::error::DfwError;
 use crate::core::js;
-use crate::core::js::regex::fixed_regex;
 use crate::core::paths::{file, in_design, percent_decoded, project_paths, rel};
-use crate::core::state::OpenPart;
 use crate::core::util::{design_files, read_json, sha256, to_json_compact};
 use crate::design::compose::{
-    attr, compose_html, design_base_for, load_components, ComposeOptions, Library,
+    compose_html, design_base_for, load_components, ComposeOptions, Library,
 };
-use crate::design::html::{attr_value, Token, Tokenizer};
 use crate::design::manifest::{key, Manifest, Screen};
 
-/// A file a stylesheet names: in `url()` without quotes, or a quoted text (`url("…")`, `@import`,
-/// `image-set()`). A text that names no file of the design is dropped later.
-static CSS_NAME: LazyLock<Regex> =
-    LazyLock::new(|| fixed_regex(r#"url\(\s*([^"'()\s]+)\s*\)|"([^"\n]+)"|'([^'\n]+)'"#));
+use loads::Loads;
+use spelling::{can_be_one, folded, is_sure};
 
-/// Attributes that lead to another page, like `href` on [`LINKS`]: nothing is loaded.
-const GOES: [&str; 3] = [attr::GOTO, "action", "formaction"];
-/// The elements whose `href` leads to another page.
-const LINKS: [&str; 2] = ["a", "area"];
-const STYLE_TAG: &str = "style";
-const SRCSET: &str = "srcset";
-/// The name of the icon an `<svg>` of a composed page was made from.
-const ICON: &str = "data-dfw-icon";
-const CSS: &str = ".css";
 /// How the Studio's address of a design file starts.
 const FROM_TOP: &str = "/design/";
 
@@ -49,14 +39,15 @@ const FROM_TOP: &str = "/design/";
 pub struct ScreenFiles {
     /// Its page (the approved variant, else every one), what that uses, and the shared files.
     pub files: BTreeSet<String>,
-    /// Places the page names where the design has no file.
+    /// Places the page names where the design has no file, folded.
     absent: BTreeSet<String>,
 }
 
 impl ScreenFiles {
     /// Whether the screen would have the file at `path` (relative to `design/`) if it were there.
     pub fn misses(&self, path: &str) -> bool {
-        self.absent.contains(path) || is_shared(path)
+        let path_folded = folded(path);
+        is_shared(path) || self.absent.iter().any(|a| can_be_one(a, &path_folded))
     }
 }
 
@@ -74,9 +65,13 @@ pub struct Design {
     folder: PathBuf,
     manifest: Value,
     lib: Library,
-    /// The design's files by their name in small letters: a page can name a file in another
-    /// letter case where the disk does not mind.
+    /// The design's files by their folded name: a page can spell a file in another way than the
+    /// disk does.
     names: BTreeMap<String, Vec<String>>,
+    /// The folded names that another spelling can stand for.
+    unsure: Vec<String>,
+    /// The pages of all screens.
+    pages: BTreeSet<String>,
     shared: BTreeSet<String>,
 }
 
@@ -99,17 +94,23 @@ impl Design {
             folder: p.design,
             manifest,
             names: BTreeMap::new(),
+            unsure: Vec::new(),
+            pages: BTreeSet::new(),
             shared: BTreeSet::new(),
         };
         for path in design_files(&design.folder)? {
-            let same = design.names.entry(path.to_lowercase()).or_default();
+            let same = design.names.entry(folded(&path)).or_default();
             same.push(path);
         }
+        let unsure = design.names.keys().filter(|name| !is_sure(name));
+        design.unsure = unsure.cloned().collect();
         let all = design.names.values().flatten();
         design.shared = all
             .filter(|path| is_shared(path) && !design.is_generated(path))
             .cloned()
             .collect();
+        let all = Manifest(&design.manifest).screens();
+        design.pages = all.flat_map(|screen| design.pages_of(screen)).collect();
         Ok(design)
     }
 
@@ -135,10 +136,57 @@ impl Design {
         }
     }
 
-    /// The design's file at `path`, as the disk spells it.
-    fn named(&self, path: &str) -> Option<&String> {
-        let same = self.names.get(&path.to_lowercase())?;
-        same.iter().find(|name| *name == path).or(same.first())
+    /// The folder of the files dfw writes the generated file `path` from; `None` for a file that
+    /// is not generated.
+    pub fn source_of(&self, path: &str) -> Option<String> {
+        self.is_generated(path).then(|| match path {
+            in_design::TOKENS_CSS => file::TOKENS.to_string(),
+            _ => rel::join(file::SYSTEM, file::COMPONENTS),
+        })
+    }
+
+    /// The hash of what the manifest asks of `screen`: its entry, and the breakpoints and themes
+    /// all screens are shown in. The order of the keys and the place in the list do not matter.
+    pub fn entry_hash(&self, screen: Screen) -> String {
+        let of_all = |key: &str| self.manifest.get(key).cloned().unwrap_or_default();
+        let asked = [
+            screen.value().clone(),
+            of_all(key::BREAKPOINTS),
+            of_all(key::THEMES),
+        ];
+        sha256(to_json_compact(&sorted(&Value::from(asked.to_vec()))))
+    }
+
+    /// The design's files that `place` can stand for, as the disk spells them: the one of that
+    /// spelling, else all that can be it.
+    fn named(&self, place: &str) -> Vec<&String> {
+        let wanted = folded(place);
+        if let Some(same) = self.names.get(&wanted) {
+            return match same.iter().find(|name| *name == place) {
+                Some(exact) => vec![exact],
+                None => same.iter().collect(),
+            };
+        }
+        // Most names are sure, and then only the unsure ones can be it.
+        let near: Vec<&String> = if is_sure(&wanted) {
+            self.unsure.iter().collect()
+        } else {
+            self.names.keys().collect()
+        };
+        near.into_iter()
+            .filter(|name| can_be_one(name, &wanted))
+            .filter_map(|name| self.names.get(name))
+            .flatten()
+            .collect()
+    }
+
+    /// The pages of the variants of `screen`.
+    fn pages_of(&self, screen: Screen) -> BTreeSet<String> {
+        let written = screen.variants().filter_map(|v| place("", v.file()?));
+        written
+            .flat_map(|page| self.named(&page))
+            .cloned()
+            .collect()
     }
 
     /// The files of `screen`.
@@ -150,10 +198,12 @@ impl Design {
     fn files_with(&self, screen: Screen, all: bool) -> Result<ScreenFiles, DfwError> {
         let mut reading = Reading {
             design: self,
+            own: self.pages_of(screen),
             found: ScreenFiles {
                 files: self.shared.clone(),
                 absent: BTreeSet::new(),
             },
+            open: Vec::new(),
         };
         let approved = screen.value().get(key::APPROVED_VARIANT);
         let is_approved =
@@ -163,118 +213,82 @@ impl Design {
             if marked && !all && !is_approved(variant.value()) {
                 continue;
             }
-            if let Some(page) = variant.file().and_then(|file| reading.add("", file)) {
-                reading.page(&page)?;
+            if let Some(page) = variant.file() {
+                reading.add("", page, false);
+            }
+        }
+        let mut read = BTreeSet::new();
+        while let Some(path) = reading.open.pop() {
+            if read.insert(path.clone()) {
+                reading.read(&path)?;
             }
         }
         Ok(reading.found)
     }
 }
 
-/// What a reopening for some screens opens.
-pub struct Opening {
-    pub part: OpenPart,
-    /// The masters these screens use, each with the other screens that use it.
-    pub masters: Vec<(String, Vec<String>)>,
-}
-
-/// Where the files lie that the screens share.
-const SHARED_FOLDERS: [&str; 4] = [file::TOKENS, file::STYLES, file::SYSTEM, file::ASSETS];
-
-impl Design {
-    /// What to open for the screens `ids`: the files of all their variants, their folder, and what
-    /// only they load. `shared`: also what all screens share.
-    pub fn opening(&self, ids: &[String], shared: bool) -> Result<Opening, DfwError> {
-        let names: Vec<&str> = self.screens().map(|(id, _)| id).collect();
-        if let Some(id) = ids.iter().find(|id| !names.contains(&id.as_str())) {
-            return Err(DfwError::new(format!(
-                "No screen \"{id}\" in {}. Screens: {}.",
-                rel::MANIFEST,
-                names.join(", ")
-            )));
+/// The value with the keys of every object in order.
+fn sorted(value: &Value) -> Value {
+    match value {
+        Value::Object(map) => {
+            let sorted: BTreeMap<_, _> = map.iter().collect();
+            let pairs = sorted
+                .into_iter()
+                .map(|(k, v)| (k.clone(), self::sorted(v)));
+            Value::Object(pairs.collect())
         }
-        let is_opened = |id: &str| ids.iter().any(|opened| opened == id);
-        let mut own = BTreeSet::new();
-        let mut folders = BTreeSet::new();
-        let mut others = BTreeMap::new();
-        for (id, screen) in self.screens() {
-            let found = self.files_with(screen, true)?.files;
-            if !is_opened(id) {
-                others.insert(id.to_string(), found);
-                continue;
-            }
-            let pages = screen.variants();
-            let pages = pages.filter_map(|v| place("", v.file()?));
-            folders.extend(pages.map(|page| folder_of(&page).to_string()));
-            own.extend(found);
-        }
-        let in_shared = |path: &str| is_shared(path) || rel::under(file::SYSTEM, path);
-        let masters = own
-            .iter()
-            .map(|path| (rel::design(path), path))
-            .filter(|(place, _)| rel::under(rel::COMPONENTS, place))
-            .map(|(place, path)| {
-                let users = others.iter().filter(|(_, files)| files.contains(path));
-                (place, users.map(|(id, _)| id.clone()).collect())
-            })
-            .collect();
-        // A folder with a page of another screen, or the folder of all screens, is not theirs.
-        folders.retain(|dir| {
-            rel::under(file::SCREENS, dir)
-                && !others.values().flatten().any(|path| rel::under(dir, path))
-        });
-        own.retain(|path| !in_shared(path) && !others.values().any(|files| files.contains(path)));
-        let mut files: Vec<String> = own.iter().map(|path| rel::design(path)).collect();
-        files.push(rel::MANIFEST.to_string());
-        let mut folders: Vec<String> = folders.iter().map(|dir| rel::design(dir)).collect();
-        if shared {
-            files.extend([rel::PRODUCT_DOC, rel::DESIGN_DOC].map(String::from));
-            folders.extend(SHARED_FOLDERS.map(rel::design));
-        }
-        Ok(Opening {
-            part: OpenPart {
-                screens: ids.to_vec(),
-                shared,
-                files,
-                folders,
-                manifest: self.manifest_without(ids),
-            },
-            masters,
-        })
-    }
-
-    /// The hash of the manifest without the entries of the screens `ids`.
-    pub fn manifest_without(&self, ids: &[String]) -> String {
-        let mut rest = self.manifest.clone();
-        if let Some(Value::Array(screens)) = rest.get_mut(key::SCREENS) {
-            screens.retain(|screen| {
-                let id = screen.get(key::ID).and_then(Value::as_str);
-                !id.is_some_and(|id| ids.iter().any(|opened| opened == id))
-            });
-        }
-        sha256(to_json_compact(&rest).as_bytes())
+        Value::Array(items) => items.iter().map(sorted).collect(),
+        other => other.clone(),
     }
 }
 
 /// Collects the files of one screen.
 struct Reading<'a> {
     design: &'a Design,
+    /// The pages of the screen itself.
+    own: BTreeSet<String>,
     found: ScreenFiles,
+    /// Files that may load others and were not read yet.
+    open: Vec<String>,
 }
 
 impl Reading<'_> {
-    /// Take the file `written` in a file of the folder `dir`; its path, whether it is new or not.
-    fn add(&mut self, dir: &str, written: &str) -> Option<String> {
-        let place = place(dir, written)?;
-        let Some(path) = self.design.named(&place) else {
-            self.found.absent.insert(place);
-            return None;
+    /// Take the file `written` in a file of the folder `dir`; `framed`: it is shown as a page.
+    fn add(&mut self, dir: &str, written: &str, framed: bool) {
+        let Some(place) = place(dir, written) else {
+            return;
         };
-        if self.design.is_generated(path) {
-            return None;
+        let paths = self.design.named(&place);
+        if paths.is_empty() {
+            self.found.absent.insert(folded(&place));
         }
-        self.found.files.insert(path.clone());
-        Some(path.clone())
+        for path in paths {
+            let other = self.design.pages.contains(path) && !self.own.contains(path);
+            if (other && !framed) || self.design.is_generated(path) {
+                continue;
+            }
+            if self.found.files.insert(path.clone()) || self.design.shared.contains(path) {
+                self.open.push(path.clone());
+            }
+        }
+    }
+
+    /// Take what the file `path` loads.
+    fn read(&mut self, path: &str) -> Result<(), DfwError> {
+        let ending = path.rsplit_once('.').map(|(_, ending)| ending);
+        let loads = match ending.unwrap_or_default().to_ascii_lowercase().as_str() {
+            "html" | "htm" => return self.page(path),
+            "svg" => Loads::of_page(&self.text(path)?),
+            "css" | "js" | "mjs" => Loads::of_text(&self.text(path)?),
+            _ => return Ok(()),
+        };
+        self.take(folder_of(path), loads);
+        Ok(())
+    }
+
+    fn text(&self, path: &str) -> Result<String, DfwError> {
+        let bytes = fs::read(self.design.folder.join(path))?;
+        Ok(String::from_utf8_lossy(&bytes).into_owned())
     }
 
     /// Take what a page loads, and every master and icon in it.
@@ -288,42 +302,39 @@ impl Reading<'_> {
             prop_values: false,
         };
         let composed = compose_html(&design.root, &html, options)?;
-        let mut styles = BTreeSet::new();
         let used = composed.instances.iter().map(|i| i.component.as_deref());
         for name in used.flatten().collect::<BTreeSet<_>>() {
-            if let Some(master) = design.lib.get(Some(name)) {
-                self.add(
-                    "",
-                    rel::inside(rel::DESIGN, &master.file).unwrap_or_default(),
-                );
-                styles.insert(master.styles.as_str());
-            }
-        }
-        // They are read as part of `design/system/components.css`.
-        for css in styles {
-            self.names(file::SYSTEM, css_names(css))?;
-        }
-        self.names(folder_of(page), page_names(&composed.html))
-    }
-
-    /// Take the files `names` stand for, and what the stylesheets among them load.
-    fn names(&mut self, dir: &str, names: Vec<String>) -> Result<(), DfwError> {
-        let mut open: Vec<(String, String)> =
-            names.into_iter().map(|n| (dir.to_string(), n)).collect();
-        let mut read = BTreeSet::new();
-        while let Some((dir, name)) = open.pop() {
-            let sheet = self
-                .add(&dir, &name)
-                .filter(|path| path.to_lowercase().ends_with(CSS));
-            let Some(sheet) = sheet.filter(|sheet| read.insert(sheet.clone())) else {
+            let Some(master) = design.lib.get(Some(name)) else {
                 continue;
             };
-            let css = fs::read(self.design.folder.join(&sheet))?;
-            let names = css_names(&String::from_utf8_lossy(&css));
-            let dir = folder_of(&sheet);
-            open.extend(names.into_iter().map(|n| (dir.to_string(), n)));
+            let place = rel::inside(rel::DESIGN, &master.file).unwrap_or_default();
+            if place.is_empty() {
+                continue;
+            }
+            self.found.files.insert(place.to_string());
+            // Its styles are read as part of `design/system/components.css`; its scripts are in no
+            // composed page, so what they name can start from the page or from the master.
+            self.take(file::SYSTEM, Loads::of_text(&master.styles));
+            let source = self.text(place)?.replace("{{base}}", FROM_TOP);
+            self.take(folder_of(place), Loads::of_scripts(&source));
+            self.take(folder_of(page), Loads::of_scripts(&source));
         }
+        self.take(folder_of(page), Loads::of_page(&composed.html));
         Ok(())
+    }
+
+    /// Take the files `loads` stands for, in a file of the folder `dir`.
+    fn take(&mut self, dir: &str, loads: Loads) {
+        let mut dirs = vec![dir.to_string()];
+        for base in &loads.bases {
+            let folder = base.rfind('/').map_or("", |end| &base[..=end]);
+            dirs.extend(place(dir, &format!("{folder}.")));
+        }
+        for (name, framed) in &loads.names {
+            for dir in &dirs {
+                self.add(dir, name, *framed);
+            }
+        }
     }
 }
 
@@ -356,58 +367,6 @@ fn place(dir: &str, written: &str) -> Option<String> {
         }
     }
     Some(parts.join("/"))
-}
-
-/// What a stylesheet may name.
-fn css_names(css: &str) -> Vec<String> {
-    CSS_NAME
-        .captures_iter(css)
-        .filter_map(|found| found.iter().skip(1).flatten().next())
-        .map(|name| name.as_str().to_string())
-        .collect()
-}
-
-/// What a composed page may load: the value of every attribute that does not lead elsewhere, and
-/// its styles. An icon is part of the page itself, under its name.
-fn page_names(html: &str) -> Vec<String> {
-    let mut names = Vec::new();
-    let mut in_style = false;
-    for token in Tokenizer::new(html) {
-        let tag = match token {
-            Token::Open(tag) => tag,
-            Token::RawText(text) if in_style => {
-                names.extend(css_names(&html[text]));
-                continue;
-            }
-            _ => continue,
-        };
-        in_style = tag.is(html, STYLE_TAG);
-        let is_link = LINKS.iter().any(|name| tag.is(html, name));
-        for a in &tag.attrs {
-            let name = html[a.name.clone()].to_ascii_lowercase();
-            let value = attr_value(html, a);
-            match name.as_str() {
-                name if GOES.contains(&name) || (is_link && name == attr::HREF) => {}
-                attr::STYLE => names.extend(css_names(&value)),
-                ICON | attr::MISSING_ICON => {
-                    let icon = file::icon(&value);
-                    names.push(format!("{FROM_TOP}{}/{}/{icon}", file::SYSTEM, file::ICONS));
-                }
-                // A master that is gone: its file has its name, as `dfw build` expects it.
-                attr::MISSING_COMPONENT => {
-                    let master = rel::master(&value);
-                    let master = rel::inside(rel::DESIGN, &master).unwrap_or_default();
-                    names.push(format!("{FROM_TOP}{master}"));
-                }
-                SRCSET => {
-                    let parts = value.split([',', ' ', '\n', '\t']);
-                    names.extend(parts.map(str::to_string));
-                }
-                _ => names.push(value),
-            }
-        }
-    }
-    names
 }
 
 #[cfg(test)]
@@ -551,6 +510,84 @@ mod tests {
             r#"<!-- <img src="../../assets/c.png"> -->"#,
         ] {
             assert_eq!(used(html), [""; 0], "{html}");
+        }
+    }
+
+    /// The ways to name a picture that a page can have and that were missed once.
+    #[test]
+    fn a_picture_counts_however_it_is_named() {
+        for html in [
+            "<style>/* don't */ p { background: url('../../assets/c.png') }</style>",
+            "<style>p { background: URL(../../assets/c.png) }</style>",
+            r#"<style>p { background: url(../../assets/\63\2e png) }</style>"#,
+            r#"<link rel="preload" imagesrcset="../../assets/c.png 2x">"#,
+            r#"<svg><path fill="url(../../assets/c.png#g)"/></svg>"#,
+            r#"<iframe srcdoc="<img src='../../assets/c.png'>"></iframe>"#,
+            r#"<base href="../../assets/"><img src="c.png">"#,
+            r#"<base href="../../assets/x.html"><img src="c.png">"#,
+            r#"<script>show("../../assets/c.png") // don't</script>"#,
+        ] {
+            assert_eq!(used(html), [PICTURE], "{html}");
+        }
+        let deep = format!("{}>", "<iframe/srcdoc=".repeat(20_000));
+        assert_eq!(used(&deep), [""; 0]);
+    }
+
+    /// A frame, an SVG file and a script load files of their own; a master's script does too.
+    #[test]
+    fn a_file_counts_with_the_files_it_loads() {
+        let root = project("<p>x</p>");
+        let place = |name: &str| rel::join(file::ASSETS, name);
+        let (frame, drawing, script) = (place("f.html"), place("f.svg"), place("f.js"));
+        write(&root, &frame, r#"<img src="c.png">"#);
+        write(&root, &drawing, r#"<svg><image href="c.png"/></svg>"#);
+        write(&root, &script, r#"import "./c.png";"#);
+        for (html, by) in [
+            (r#"<iframe src="../../assets/f.html"></iframe>"#, &frame),
+            (r#"<img src="../../assets/f.svg">"#, &drawing),
+            (r#"<script src="../../assets/f.js"></script>"#, &script),
+        ] {
+            write(&root, &page(SCREEN), html);
+            let found = files(&root, SCREEN).files;
+            assert!(found.contains(by) && found.contains(PICTURE), "{html}");
+        }
+        let master = format!("{BUTTON}<script src=\"{{{{base}}}}assets/f.js\"></script>");
+        write(&root, BUTTON_FILE, &master);
+        write(&root, &page(SCREEN), r#"<dfw-use c="button"></dfw-use>"#);
+        assert!(files(&root, SCREEN).files.contains(&script));
+    }
+
+    /// The page of another screen is one of its files, however it is named; shown in a frame it
+    /// is a part of this one.
+    #[test]
+    fn the_page_of_another_screen_counts_in_a_frame_only() {
+        for html in [
+            r#"<svg><a xlink:href="../cart/a.html"></a></svg>"#,
+            r#"<link rel="next" href="../cart/a.html">"#,
+            r#"<div data-href="../cart/a.html"></div>"#,
+            r#"<script>open("../cart/a.html")</script>"#,
+        ] {
+            let found = files(&project(html), SCREEN).files;
+            assert!(!found.contains(&page(CART)), "{html}");
+        }
+        let framed = project(r#"<iframe src="../cart/a.html"></iframe>"#);
+        assert!(files(&framed, SCREEN).files.contains(&page(CART)));
+    }
+
+    /// A name with an accent, as one character or two: the same file, on every system.
+    #[test]
+    fn an_accent_can_be_written_in_two_ways() {
+        let (one, apart) = ("m\u{1eab}u.png", "ma\u{302}\u{303}u.png");
+        for (on_disk, in_page) in [(one, apart), (apart, one)] {
+            let root = project(&format!("<img src=\"../../assets/{in_page}\">"));
+            for name in [on_disk, "m\u{1ea7}u.png"] {
+                write(&root, &rel::join(file::ASSETS, name), "x");
+            }
+            let found = files(&root, SCREEN).files;
+            let shown: Vec<_> = found.iter().filter(|f| !f.is_ascii()).collect();
+            assert_eq!(shown.len(), 1, "{shown:?}");
+            fs::remove_file(root.join(rel::design(shown[0]))).unwrap();
+            assert!(files(&root, SCREEN).misses(shown[0]));
         }
     }
 

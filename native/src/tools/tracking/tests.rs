@@ -159,6 +159,7 @@ fn a_mark_is_stale_when_its_own_design_changed() {
     assert_eq!(unchecked(&root).unwrap().len(), 1);
     mark(&root, &[CART], Some(Progress::Implemented)).unwrap();
     assert_eq!(told(&root)[1], "cart: implemented at v2");
+    assert_eq!(unchecked(&root).unwrap().len(), 1, "built is not compared");
     // Another machine's line ends change nothing; a token changes every screen.
     write_page(&root, SCREEN, "<p>home</p>\r\n");
     approve(&root, "v3");
@@ -211,10 +212,16 @@ fn a_file_of_another_shape_is_refused_and_stays() {
         json!({ (field::SCHEMA): SCHEMA, (field::SCREENS): { (CART): entry } }).to_string()
     };
     for (text, named) in [
-        ("<<<<<<< ours\n{}".to_string(), "both sides"),
+        ("<<<<<<< ours\n{}".to_string(), "one block of the two"),
+        ("{".into(), "version control"),
+        (
+            r#"{"schema":1,"screens":{"cart":{},"cart":{}}}"#.into(),
+            "\"cart\" is there twice",
+        ),
+        (r#"{"schema":2,"screens":{}}"#.into(), "newer dfw"),
         ("[]".into(), "\"schema\""),
         (
-            r#"{"schema":2,"screens":{}}"#.into(),
+            r#"{"schema":0,"screens":{}}"#.into(),
             "\"schema\" must be 1",
         ),
         (r#"{"schema":1,"screens":[]}"#.into(), "\"screens\" must be"),
@@ -262,7 +269,7 @@ fn keys_dfw_does_not_know_stay() {
 fn a_value_is_one_short_line() {
     let root = project("track-values");
     let long = "x".repeat(MAX_TEXT + 1);
-    for bad in ["", " ", "a\nb", "\u{1b}[31m", long.as_str()] {
+    for bad in ["", " ", "a\nb", "\u{1b}[31m", "a\u{202e}b", long.as_str()] {
         let err = edit(&root, &ids(&[CART]), &Edit::Link(tickets(&[bad]))).unwrap_err();
         assert!(!err.message().contains('\u{1b}'));
     }
@@ -284,4 +291,103 @@ fn writers_at_one_moment_all_count() {
     });
     let rows = overview(&root).unwrap().rows;
     assert_eq!(rows[1].links[1].1.len(), WRITERS);
+}
+
+/// Change the manifest entry of the screen `id`.
+fn change_entry(root: &Path, id: &str, key: &str, value: Value) {
+    let place = root.join(rel::MANIFEST);
+    let mut manifest = read_json(&place, None).unwrap();
+    for screen in manifest["screens"].as_array_mut().unwrap() {
+        if screen["id"] == id {
+            screen[key] = value.clone();
+        }
+    }
+    write_json(&place, &manifest).unwrap();
+}
+
+/// What the manifest asks of a screen is a part of its design; another screen's entry, the place
+/// in the list and the order of the keys are not.
+#[test]
+fn a_mark_is_stale_when_the_entry_of_its_screen_changed() {
+    for (key, value) in [
+        ("states", json!(["empty"])),
+        ("route", json!("/x")),
+        ("approvedVariant", json!("a")),
+        ("breakpoints", json!(["mobile"])),
+    ] {
+        let root = project("track-entry");
+        approve(&root, FIRST);
+        mark(&root, &[SCREEN, CART], Some(Progress::Verified)).unwrap();
+        change_entry(&root, CART, key, value);
+        approve(&root, "v2");
+        let rows = overview(&root).unwrap().rows;
+        assert_eq!((rows[0].stale, rows[1].stale), (false, true), "{key}");
+    }
+}
+
+#[test]
+fn a_mark_stays_when_the_manifest_is_only_put_in_another_order() {
+    let root = project("track-entry-order");
+    approve(&root, FIRST);
+    mark(&root, &[SCREEN, CART], Some(Progress::Verified)).unwrap();
+    let place = root.join(rel::MANIFEST);
+    let mut manifest = read_json(&place, None).unwrap();
+    let screens = manifest[field::SCREENS].as_array_mut().unwrap();
+    screens.reverse();
+    for screen in screens {
+        let entry = screen.as_object_mut().unwrap();
+        let id = entry.shift_remove("id").unwrap();
+        entry.insert(field::ID.into(), id);
+    }
+    write_json(&place, &manifest).unwrap();
+    let rows = overview(&root).unwrap().rows;
+    assert_eq!(rows[0].id, CART);
+    assert!(rows.iter().all(|r| r.is_checked()));
+    // All screens are shown in the breakpoints of the design.
+    manifest["breakpoints"] = json!([{ "id": "tablet", "width": 800 }]);
+    write_json(&place, &manifest).unwrap();
+    assert!(overview(&root).unwrap().rows.iter().all(|r| r.stale));
+}
+
+/// The manifest and the generated files are in no screen's list, and change every screen.
+#[test]
+fn a_mark_needs_the_approved_manifest_and_generated_files() {
+    const CSS: &str = "a{}";
+    let css = in_design::TOKENS_CSS;
+    let master = rel::join(file::SYSTEM, file::COMPONENTS);
+    let root = project("track-generated");
+    let write = |path: &str, text: &str| fs::write(root.join(rel::design(path)), text).unwrap();
+    write(css, CSS);
+    write(in_design::COMPONENTS_CSS, "b{}");
+    approve(&root, FIRST);
+    let verify = || mark(&root, &[SCREEN], Some(Progress::Verified));
+    write(css, "a{display:none}");
+    assert!(verify().unwrap_err().message().contains(css));
+    fs::remove_file(root.join(rel::design(css))).unwrap();
+    assert!(verify().is_err());
+    write(css, CSS);
+    write(in_design::COMPONENTS_CSS, "b{display:none}");
+    assert!(verify().is_err());
+    // Written again from a master another screen uses: this one is as it was approved.
+    write(
+        &rel::join(&master, BUTTON_MASTER),
+        "<dfw-component name=\"button\"></dfw-component>",
+    );
+    verify().unwrap();
+    assert!(mark(&root, &[CART], Some(Progress::Verified)).is_err());
+    change_entry(&root, CART, "route", json!("/x"));
+    assert!(verify().unwrap_err().message().contains(rel::MANIFEST));
+}
+
+/// An id the file could not be read with is refused before it is written.
+#[test]
+fn an_id_that_is_no_plain_name_is_refused() {
+    for id in ["x\ny", "constructor"] {
+        let root = project("track-id");
+        change_entry(&root, CART, "id", id.into());
+        let link = Edit::Link(tickets(&[TICKET]));
+        let err = edit(&root, &ids(&[id]), &link).unwrap_err();
+        assert!(err.message().contains("plain one"), "{}", err.message());
+        assert!(!root.join(rel::TRACKING).exists());
+    }
 }

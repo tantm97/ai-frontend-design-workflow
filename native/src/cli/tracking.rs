@@ -108,6 +108,11 @@ fn mark(ctx: &Ctx) -> Result<Edit, DfwError> {
     let status = ctx.args.text("status").unwrap_or_default();
     let route = ctx.args.text("route").map(|route| route.trim().to_string());
     let progress = Progress::parse(status);
+    if !status.is_empty() && progress.is_none() && status != NONE {
+        return Err(DfwError::new(format!(
+            "{status:?} is no status. {MARK_USAGE}"
+        )));
+    }
     if (progress.is_none() && status != NONE) || (status == NONE && route.is_some()) {
         return Err(usage(sub::MARK));
     }
@@ -138,8 +143,8 @@ fn table(rows: &[Row]) -> Vec<String> {
     rows.iter().zip(&cells).map(line).collect()
 }
 
-/// The lines `dfw status --screens` adds.
-pub fn report(all: &Overview) -> Vec<String> {
+/// The lines `dfw status --screens` adds. `g4`: the app is approved.
+pub fn report(all: &Overview, g4: bool) -> Vec<String> {
     let count = |p: Progress| all.rows.iter().filter(|r| r.progress == Some(p)).count();
     let stale = all.rows.iter().filter(|r| r.stale).count();
     let counts = Progress::ALL.map(|p| format!("{} {}", count(p), p.name()));
@@ -149,6 +154,9 @@ pub fn report(all: &Overview) -> Vec<String> {
         counts.join(", ")
     )];
     lines.extend(table(&all.rows));
+    if g4 && !all.rows.iter().all(Row::is_checked) {
+        lines.push("G4 is approved, but not every screen is verified as it is now.".into());
+    }
     if !all.unknown.is_empty() {
         lines.push(format!(
             "in {} but not in {}: {}",
