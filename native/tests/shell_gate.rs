@@ -519,14 +519,35 @@ fn a_file_tool_reaches_no_locked_design_by_a_parent_after_a_link() {
         });
         dfw(&root, &[command::MCP], &format!("{call}\n")).stdout
     };
+    // Absolute paths as text: a join on a verbatim path (`\\?\C:\x`) takes the `..` away. Windows
+    // itself does so too, before any link; a POSIX shell there follows the link first, and the
+    // gate refuses when one of the two readings is the design.
+    let verbatim = r"\\?\";
+    let shown = root.to_string_lossy().into_owned();
+    let plain = shown.strip_prefix(verbatim).unwrap_or(&shown);
+    let absolute = |path: &str| {
+        let text = format!("{plain}/{path}");
+        if cfg!(windows) {
+            let back = text.replace('/', r"\");
+            vec![
+                format!("{verbatim}{back}"),
+                format!("{verbatim}{text}"),
+                back,
+                text,
+            ]
+        } else {
+            vec![text]
+        }
+    };
     for path in [&page, rel::STATE] {
         let path = up(path);
-        for call in [
+        let mut calls = vec![
             edit(tool::WRITE, &path),
             edit(tool::EDIT, &path),
-            edit(tool::WRITE, &root.join(&path).to_string_lossy()),
             patch(&path),
-        ] {
+        ];
+        calls.extend(absolute(&path).iter().map(|path| edit(tool::WRITE, path)));
+        for call in calls {
             let out = from_folder(&root, &call).stdout;
             assert!(out.contains(reply::DENY), "{call}: {out}");
         }
