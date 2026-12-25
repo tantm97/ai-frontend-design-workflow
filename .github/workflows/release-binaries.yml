@@ -226,6 +226,9 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+      # Provenance: a signing certificate for this run, and the place the attestation is kept.
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
@@ -236,6 +239,12 @@ jobs:
         run: |
           sha256sum dfw-* > SHA256SUMS
           cat SHA256SUMS
+      # Signed: these files come from this workflow at this commit. A user checks it with
+      # `gh attestation verify` (README, Known limitations). Before publishing: without it no release.
+      - name: Provenance of every published file
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: dist/*
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
