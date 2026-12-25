@@ -19,7 +19,7 @@ use crate::core::paths::{file, project_paths, rel};
 use crate::core::state::{approved_versions, design_lock, OpenPart};
 use crate::core::util::{now_iso, read_json, write_json_inside, RESERVED_KEYS};
 use crate::design::malformed;
-use crate::design::manifest::{key as manifest_key, Screen};
+use crate::design::manifest::Screen;
 use crate::design::screen_files::{Design, ScreenFiles};
 use crate::workflow::approved_tree::ignore_cache;
 use crate::workflow::lock::{
@@ -150,7 +150,7 @@ pub fn overview(root: &Path) -> Result<Overview, DfwError> {
     let mut hashes = Hashes::new(&design);
     let mut rows = Vec::new();
     for (id, screen) in design.screens() {
-        if !screen.is_private() && !js::truthy(screen.value().get(manifest_key::ARCHIVED)) {
+        if !screen.is_left_out() {
             rows.push(row(&mut hashes, id, Some(screen), tracked.get(id))?);
         }
     }
@@ -200,20 +200,15 @@ pub fn edit(root: &Path, ids: &[String], edit: &Edit) -> Result<Vec<Row>, DfwErr
             && (screens.contains_key(id.as_str()) || (clears && before.contains_key(id)))
     };
     if let Some(id) = ids.iter().find(|id| !known(id)) {
-        let names: Vec<&str> = design.screens().map(|(id, _)| id).collect();
-        return Err(DfwError::new(format!(
-            "No screen \"{id}\" in {}. Screens: {}.",
-            rel::MANIFEST,
-            names.join(", ")
-        )));
+        return Err(no_screen(&design, id));
     }
     let mut hashes = Hashes::new(&design);
     let stamps = match edit {
         Edit::Mark {
             progress: Some(progress),
             ..
-        } if progress.needs_approval() => stamps(root, &mut hashes, &screens, ids)?,
-        _ => HashMap::new(),
+        } if progress.needs_approval() => stamps(root, &mut hashes, ids, &MARK)?,
+        _ => BTreeMap::new(),
     };
     let mut after = before.clone();
     for id in ids {
@@ -236,25 +231,72 @@ pub fn edit(root: &Path, ids: &[String], edit: &Edit) -> Result<Vec<Row>, DfwErr
     Ok(rows)
 }
 
-/// What a mark says of the design it was made for.
-struct Stamp {
-    version: String,
-    design_hash: String,
+fn no_screen(design: &Design, id: &str) -> DfwError {
+    let names: Vec<&str> = design.screens().map(|(id, _)| id).collect();
+    DfwError::new(format!(
+        "No screen \"{id}\" in {}. Screens: {}.",
+        rel::MANIFEST,
+        names.join(", ")
+    ))
 }
 
-/// The stamps of the screens `ids`, or why one of them is not as it was approved.
+/// The approved design a screen is as: its last version, and the hash of the screen's own files.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Stamp {
+    pub version: String,
+    pub design_hash: String,
+}
+
+/// What a command says when a screen is not as it was approved: the ends of the sentences that
+/// differ from one command to the next.
+pub struct Refusal {
+    /// After "No design is approved yet (G2), so ".
+    pub unapproved: &'static str,
+    /// After "These screens are not as design v1 was approved, so ".
+    pub changed: &'static str,
+    /// The last sentence.
+    pub end: &'static str,
+}
+
+const MARK: Refusal = Refusal {
+    unapproved: "no screen can be built from it. Until then: --status in-progress.",
+    changed: "a mark would not say what they were built from",
+    end: "Nothing was recorded.",
+};
+
+/// The stamps of the screens `ids`, which are all in the design and as they were approved; else
+/// the refusal that names each one that is not, with the files.
+pub fn approved_screens(
+    root: &Path,
+    design: &Design,
+    ids: &[String],
+    refusal: &Refusal,
+) -> Result<BTreeMap<String, Stamp>, DfwError> {
+    let known: BTreeSet<&str> = design.screens().map(|(id, _)| id).collect();
+    if let Some(id) = ids.iter().find(|id| !known.contains(id.as_str())) {
+        return Err(no_screen(design, id));
+    }
+    stamps(root, &mut Hashes::new(design), ids, refusal)
+}
+
+/// [`approved_screens`] with the hashes the caller has; a screen the design does not have is
+/// passed over.
 fn stamps(
     root: &Path,
     hashes: &mut Hashes,
-    screens: &BTreeMap<&str, Screen>,
     ids: &[String],
-) -> Result<HashMap<String, Stamp>, DfwError> {
+    refusal: &Refusal,
+) -> Result<BTreeMap<String, Stamp>, DfwError> {
+    let screens: BTreeMap<&str, Screen> = hashes.design.screens().collect();
     let state = require_state(root)?;
     let last = approved_versions(&state)
         .and_then(Value::as_array)
         .and_then(|all| all.last())
         .ok_or_else(|| {
-            DfwError::new("No design is approved yet (G2), so no screen can be built from it. Until then: --status in-progress.")
+            DfwError::new(format!(
+                "No design is approved yet (G2), so {}",
+                refusal.unapproved
+            ))
         })?;
     let version = js::to_string(last.get(state_key::VERSION));
     let Found::Lock(lock) = lock_of(&project_paths(root), last)? else {
@@ -270,7 +312,7 @@ fn stamps(
         .filter(of_all)
         .map(|d| d.file(root))
         .collect();
-    let mut stamps = HashMap::new();
+    let mut stamps = BTreeMap::new();
     let mut refused = Vec::new();
     for id in ids {
         let Some(screen) = screens.get(id.as_str()) else {
@@ -304,8 +346,10 @@ fn stamps(
         "Approve the change first (\"dfw approve G2\"), or put the approved files back."
     };
     Err(DfwError::new(format!(
-        "These screens are not as design {version} was approved, so a mark would not say what they were built from:\n{}\n{way} Nothing was recorded.",
-        refused.join("\n")
+        "These screens are not as design {version} was approved, so {}:\n{}\n{way} {}",
+        refusal.changed,
+        refused.join("\n"),
+        refusal.end
     )))
 }
 
@@ -596,10 +640,16 @@ fn must_be(at: &str, what: &str) -> DfwError {
     )
 }
 
-/// Text a terminal shows as it is: no control character, and none that turns the order round.
+/// Text a terminal shows as it is, with nothing in it that is not seen ([`is_unseen`]).
 fn plain(text: &str) -> bool {
-    let turns = |c: char| matches!(c, '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}');
-    !text.contains(|c: char| c.is_control() || turns(c))
+    !text.contains(is_unseen)
+}
+
+/// A control character, a line break of Unicode, or one that turns the order of the text round or is
+/// not seen. The joiners U+200C and U+200D belong to words and emoji.
+pub fn is_unseen(c: char) -> bool {
+    c.is_control()
+        || matches!(c, '\u{ad}' | '\u{61c}' | '\u{200b}' | '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}')
 }
 
 /// Whether the file can hold a screen under this id.

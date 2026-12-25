@@ -275,7 +275,16 @@ fn keys_dfw_does_not_know_stay() {
 fn a_value_is_one_short_line() {
     let root = project("track-values");
     let long = "x".repeat(MAX_TEXT + 1);
-    for bad in ["", " ", "a\nb", "\u{1b}[31m", "a\u{202e}b", long.as_str()] {
+    for bad in [
+        "",
+        " ",
+        "a\nb",
+        "\u{1b}[31m",
+        "a\u{202e}b",
+        "a\u{61c}b",
+        "a\u{200b}b",
+        long.as_str(),
+    ] {
         let err = edit(&root, &ids(&[CART]), &Edit::Link(tickets(&[bad]))).unwrap_err();
         assert!(!err.message().contains('\u{1b}'));
     }
@@ -434,4 +443,33 @@ fn an_id_that_is_no_plain_name_is_refused() {
         assert!(err.message().contains("plain one"), "{}", err.message());
         assert!(!root.join(rel::TRACKING).exists());
     }
+}
+
+#[test]
+fn approved_screens_are_given_with_their_version_or_refused_in_the_callers_words() {
+    let root = project("track-approved");
+    let words = Refusal {
+        unapproved: "nothing can be shown.",
+        changed: "nothing is shown",
+        end: "No image was made.",
+    };
+    let ask = |names: &[&str]| {
+        approved_screens(&root, &Design::read(&root).unwrap(), &ids(names), &words)
+            .map_err(|err| err.message().to_string())
+    };
+    assert_eq!(
+        ask(&[CART]).unwrap_err(),
+        "No design is approved yet (G2), so nothing can be shown."
+    );
+    approve(&root, FIRST);
+    let stamps = ask(&[CART, SCREEN, CART]).unwrap();
+    assert_eq!(stamps.keys().collect::<Vec<_>>(), [CART, SCREEN]);
+    assert!(stamps.values().all(|s| s.version == FIRST));
+    assert_ne!(stamps[CART].design_hash, stamps[SCREEN].design_hash);
+    assert!(ask(&[CART, GONE]).unwrap_err().contains(GONE));
+    write_page(&root, CART, "<p>other</p>");
+    assert!(ask(&[SCREEN]).is_ok(), "the others stay as approved");
+    let why = ask(&[SCREEN, CART]).unwrap_err();
+    assert!(why.contains("so nothing is shown:\n  cart: "), "{why}");
+    assert!(why.ends_with(words.end) && !why.contains("home: "), "{why}");
 }

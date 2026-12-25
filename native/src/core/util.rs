@@ -113,7 +113,12 @@ pub fn write_atomic(file: &Path, data: impl AsRef<[u8]>) -> Result<(), DfwError>
     } else {
         None
     };
-    let file = resolved.as_deref().unwrap_or(file);
+    exchange(resolved.as_deref().unwrap_or(file), data)
+}
+
+/// Put a new file with `data` in the place of `file`, whatever is there: a link is replaced, not
+/// followed.
+fn exchange(file: &Path, data: impl AsRef<[u8]>) -> Result<(), DfwError> {
     if let Some(dir) = file.parent() {
         fs::create_dir_all(dir).map_err(|err| DfwError::at(dir, &err))?;
     }
@@ -145,6 +150,32 @@ pub fn write_atomic_inside(
 ) -> Result<(), DfwError> {
     ensure_inside(root, file)?;
     write_atomic(file, data)
+}
+
+/// [`write_atomic_inside`] for a file dfw alone writes, below the folder `own` of the project (both
+/// relative to `root`): refused when `own`, a folder below it or the file is a symbolic link, also
+/// one that stays inside, so no other file of the project is written.
+pub fn write_atomic_unlinked(
+    root: &Path,
+    own: &str,
+    file: &str,
+    data: impl AsRef<[u8]>,
+) -> Result<(), DfwError> {
+    ensure_unlinked(root, own, file)?;
+    exchange(&root.join(file), data)
+}
+
+/// The refusal of [`write_atomic_unlinked`].
+pub fn ensure_unlinked(root: &Path, own: &str, file: &str) -> Result<(), DfwError> {
+    let below = |place: &&Path| place.starts_with(own);
+    let linked = |place: &&Path| root.join(place).is_symlink();
+    if let Some(link) = Path::new(file).ancestors().take_while(below).find(linked) {
+        return Err(DfwError::new(format!(
+            "{} is a symbolic link; dfw writes only a file of its own there. Remove the link, and run the command again.",
+            to_posix(&link.to_string_lossy())
+        )));
+    }
+    ensure_inside(root, &root.join(file))
 }
 
 /// The refusal of [`write_atomic_inside`]: `file`'s real path must stay under the real `root`.
@@ -1276,6 +1307,39 @@ mod tests {
             .file_type()
             .is_symlink());
         assert_eq!(fs::read_to_string(&file).unwrap(), "[]");
+    }
+
+    /// A file only dfw writes: no link is followed from its folder down, wherever it leads.
+    #[cfg(unix)]
+    #[test]
+    fn write_atomic_unlinked_follows_no_link() {
+        const OWN: &str = "own";
+        const FILE: &str = "own/sub/a.md";
+        const KEPT: &str = "kept.md";
+        const NEW: &str = "new";
+        let root = test_dir("atomic-unlinked");
+        let kept = root.join(KEPT);
+        fs::write(&kept, KEPT).unwrap();
+        let target = root.join(FILE);
+        for _ in 0..2 {
+            write_atomic_unlinked(&root, OWN, FILE, NEW).unwrap();
+        }
+        fs::remove_file(&target).unwrap();
+        for (to, place) in [(kept.as_path(), FILE), (&root, "own/sub"), (&root, OWN)] {
+            let place = root.join(place);
+            let _ = fs::remove_dir_all(&place);
+            std::os::unix::fs::symlink(to, &place).unwrap();
+            assert!(write_atomic_unlinked(&root, OWN, FILE, NEW).is_err());
+            assert!(place.is_symlink());
+            assert_eq!(fs::read_dir(&*root).unwrap().count(), 2, "{place:?}");
+            assert_eq!(fs::read_to_string(&kept).unwrap(), KEPT);
+            fs::remove_file(&place).unwrap();
+        }
+        // A link that comes after the check is replaced, and what it leads to stays.
+        std::os::unix::fs::symlink(&kept, root.join(OWN)).unwrap();
+        exchange(&root.join(OWN), NEW).unwrap();
+        assert!(!root.join(OWN).is_symlink());
+        assert_eq!(fs::read_to_string(&kept).unwrap(), KEPT);
     }
 
     /// `contracts.md` C9: two files named in the same second get two names; the first is kept,

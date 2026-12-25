@@ -200,6 +200,17 @@ describe('reopen', { skip: skipReason() }, () => {
     }
   });
 
+  test('for other tools: the open screens in the status, and a handoff only of what is as approved', () => {
+    const setup = approved(OPEN, append(CART));
+    const { design, next } = JSON.parse(same(['status', '--json'], { setup }).stdout);
+    assert.deepEqual([design.version, design.status, design.locked, design.approved, design.open], [2, 'draft', true, 'v1', ['cart']]);
+    assert.match(next, /change the design of cart/);
+    assert.equal(same(['handoff', '--screens', 'items'], { setup }).code, 0);
+    const r = same(['handoff', '--screens', 'cart'], { setup });
+    assert.equal(r.code, 1);
+    assert.match(r.stderr, /cart: design\/screens\/cart\/a\.html\nApprove the change first/);
+  });
+
   test('the marks of the screens: only the one that changed is stale', () => {
     const mark = ['screen', 'mark', 'items,cart', '--status', 'verified'];
     const r = same(['status', '--screens'], { setup: approved(mark, OPEN, append(CART), APPROVE) });
