@@ -22,7 +22,7 @@ function write(file, text, mode = 0o644) {
  * A home where Claude Code has dfw `plugin`, dfw's folder has the binaries `bins`, and
  * `~/.local/bin/dfw` is a link to the binary `link`, or the sh script `script`.
  */
-function withHome({ plugin = VERSION, bins = [plugin], link, script, name = 'home' }, use) {
+function withHome({ plugin = VERSION, bins = [plugin], link, script, name = 'home', first = '' }, use) {
   const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dfw-path-')));
   try {
     const home = path.join(tmp, name);
@@ -53,14 +53,14 @@ function withHome({ plugin = VERSION, bins = [plugin], link, script, name = 'hom
       DFW_TELEMETRY: 'off',
       FAKE_LOG: path.join(tmp, 'calls'),
       FAKE_LIST: '[]',
-      PATH: `${path.dirname(onPath)}:${fakebin}:/usr/bin:/bin`,
+      PATH: `${first}${path.dirname(onPath)}:${fakebin}:/usr/bin:/bin`,
     };
     const dfw = (...args) => {
       const r = spawnSync(nativeBinary(), args, { cwd: root, env, input: '{}', encoding: 'utf8', timeout: 60_000 });
       if (r.error) throw r.error;
       return r.stdout.split(home).join('<home>');
     };
-    return use({ home, onPath, dfw, row: () => dfw('doctor').match(/^.*dfw on PATH - (.*)$/m)?.[1] });
+    return use({ home, root, onPath, dfw, row: () => dfw('doctor').match(/^.*dfw on PATH - (.*)$/m)?.[1] });
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
@@ -114,16 +114,43 @@ describe('the dfw on PATH against the hooks', { skip: skipReason() || posix }, (
       row({ script: `${ran}; echo "dfw 0.4.0 (native)"` }),
       / runs 0\.4\.0, .* To mend it: remove or replace <home>\/\.local\/bin\/dfw$/,
     );
-    assert.equal(row({ script: 'echo "something else 0.4.0"' }), undefined);
     withHome({ script: ran }, (h) => {
       assert.doesNotMatch(h.dfw('hook', 'session-start'), /dfw on PATH/);
       assert.ok(!fs.existsSync(path.join(h.home, 'ran')), 'not started');
     });
   });
 
+  test('a program that gives no version gets a row', () => {
+    for (const [script, says] of [
+      ['exit 1', ''],
+      ['echo hello', 'hello'],
+      ['echo "dfw 0.8.0-rc.1"', 'dfw 0.8.0-rc.1'],
+    ])
+      assert.ok(row({ script })?.startsWith(`${FILE} gave no version (it printed "${says}") to "dfw version"`), script);
+    assert.deepEqual(start({ script: 'echo hello' }), []);
+  });
+
+  test('a relative folder first on PATH: named, not started', () => {
+    for (const [first, dir, shown] of [
+      ['bin:', 'bin', 'bin'],
+      [':', '.', ''],
+    ]) {
+      const home = { link: VERSION, first };
+      withHome(home, (h) => {
+        const inHere = path.join(h.root, dir, 'dfw');
+        assert.equal(h.row(), undefined, 'no dfw in it');
+        write(inHere, `#!/bin/sh\necho ran >> "$HOME/ran"\n`, 0o755);
+        const line = `PATH has the relative folder "${shown}" first, and here it holds a dfw: `;
+        assert.ok(h.row()?.startsWith(line), h.row());
+        assert.ok(h.dfw('hook', 'session-start').includes('dfw on PATH: PATH has the relative folder'));
+        assert.ok(!fs.existsSync(path.join(h.home, 'ran')), 'not started');
+      });
+    }
+  });
+
   test('a program that does not end costs doctor seconds, and gets a row', () => {
     const before = Date.now();
-    assert.match(row({ script: 'sleep 30' }), /did not answer "dfw --version" in 5 seconds/);
+    assert.match(row({ script: 'sleep 30' }), /did not answer in 5 seconds to "dfw version"/);
     assert.ok(Date.now() - before < 14_000);
   });
 });

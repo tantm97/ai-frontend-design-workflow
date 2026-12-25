@@ -508,7 +508,7 @@ pub fn find_in_path(
 }
 
 /// Whether a path is a file this user may run.
-fn is_program(path: &str) -> bool {
+pub fn is_program(path: &str) -> bool {
     let Ok(meta) = std::fs::metadata(path) else {
         return false;
     };

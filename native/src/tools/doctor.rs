@@ -128,9 +128,13 @@ fn installed_plugins_file() -> PathBuf {
 
 /// The `dfw` on PATH, only when a command typed in a shell runs another version than the hooks.
 fn check_path_dfw(report: &mut Report, root: &Path) {
-    use crate::tools::path_dfw::{hook_versions, on_path, PathDfw, LABEL};
+    use crate::tools::path_dfw::{hook_versions, on_path, relative_first, PathDfw, LABEL};
     let wanted = hook_versions(root);
     if wanted.is_empty() {
+        return;
+    }
+    if let Some(line) = relative_first() {
+        report.add(LABEL, false, &line);
         return;
     }
     let Some(found) = on_path().map(PathDfw::ask) else {

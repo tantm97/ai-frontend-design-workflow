@@ -16,7 +16,7 @@ use crate::core::js;
 use crate::core::paths::{
     canonicalize, claude_dir, file as names, global_dir, same_place, MANIFEST_VERSION,
 };
-use crate::core::process::{find_executable, plan_for, run_timed};
+use crate::core::process::{find_executable, is_program, plan_for, run_timed, PATH_VAR};
 use crate::core::util::plugin_manifest;
 use crate::core::word::command;
 
@@ -47,8 +47,8 @@ pub struct PathDfw {
     kind: Kind,
     /// The version that runs, not the one its folder is called after.
     version: Option<String>,
-    /// It was asked for its version and did not end.
-    silent: bool,
+    /// What it did when it was asked for its version and gave none.
+    failed: Option<String>,
 }
 
 /// The first `dfw` on `PATH`, with its version when files tell it.
@@ -59,7 +59,7 @@ pub fn on_path() -> Option<PathDfw> {
 /// On Windows the agent's shell is Git Bash, which also finds the script that has no extension.
 fn find() -> Option<PathBuf> {
     if cfg!(windows) {
-        let path = std::env::var_os(crate::core::process::PATH_VAR)?;
+        let path = std::env::var_os(PATH_VAR)?;
         return std::env::split_paths(&path)
             .filter(|dir| dir.is_absolute())
             .flat_map(|dir| ["dfw", "dfw.exe", "dfw.cmd"].map(|n| dir.join(n)))
@@ -74,8 +74,32 @@ fn read(file: PathBuf, bins: &Path) -> PathDfw {
         file,
         kind,
         version,
-        silent: false,
+        failed: None,
     }
+}
+
+/// A `dfw` in a relative (or empty) folder of `PATH` that comes before every other: a shell runs that
+/// one here. It is named and never started, since the folder may be a cloned repository's.
+pub fn relative_first() -> Option<String> {
+    let path = std::env::var_os(PATH_VAR)?;
+    let names = if cfg!(windows) {
+        &["dfw", "dfw.exe", "dfw.cmd"][..]
+    } else {
+        &[PLUGIN]
+    };
+    let dir = std::env::split_paths(&path).find(|dir| {
+        let dir = Path::new(".").join(dir);
+        names
+            .iter()
+            .any(|n| is_program(&dir.join(n).display().to_string()))
+    })?;
+    if dir.is_absolute() {
+        return None;
+    }
+    Some(format!(
+        "PATH has the relative folder \"{}\" first, and here it holds a {PLUGIN}: a shell in this folder runs that one, whatever it is; it was not started (take the folder out of PATH)",
+        dir.display()
+    ))
 }
 
 /// The version a launcher of `version` runs: its own binary, else the newest one there is
@@ -84,7 +108,7 @@ fn runs(version: String, bins: &Path) -> String {
     let there = |v: &str| {
         ["dfw", "dfw.exe"]
             .iter()
-            .any(|exe| bins.join(v).join(exe).is_file())
+            .any(|exe| is_program(&bins.join(v).join(exe).display().to_string()))
     };
     if there(&version) {
         return version;
@@ -224,26 +248,39 @@ impl PathDfw {
             let exe = self.file.display().to_string();
             let plan = plan_for(&exe, vec![command::VERSION.into()], cfg!(windows));
             let ran = run_timed(&plan, None, &[], PATIENCE);
-            self.silent = ran.timed_out;
             // "dfw 1.2.3 (native)"; another program of that name says something else.
             let mut words = ran.stdout.split_whitespace();
             self.version = words
                 .next()
                 .filter(|w| *w == PLUGIN)
                 .and_then(|_| is_version(words.next()?));
+            if self.version.is_none() {
+                self.failed = Some(if ran.timed_out {
+                    format!("did not answer in {} seconds", PATIENCE.as_secs())
+                } else {
+                    let line: String = ran
+                        .stdout
+                        .lines()
+                        .next()
+                        .unwrap_or("")
+                        .chars()
+                        .take(60)
+                        .collect();
+                    format!("gave no version (it printed \"{}\")", line.trim())
+                });
+            }
         }
         self
     }
 
     /// One line when this `dfw` has another version than the one the hooks run, `wanted`: the file,
-    /// both versions and what mends it; also when it did not answer.
+    /// both versions and what mends it; also when it was asked and gave no version.
     pub fn differs_from(&self, wanted: &str) -> Option<String> {
-        if self.silent {
+        if let Some(failed) = &self.failed {
             return Some(format!(
-                "{} did not answer \"{PLUGIN} {}\" in {} seconds, so a command typed in a shell may hang (remove or replace it)",
+                "{} {failed} to \"{PLUGIN} {}\", so a {PLUGIN} command typed in a shell may not run what the hooks run (remove or replace it)",
                 self.file.display(),
-                command::VERSION,
-                PATIENCE.as_secs()
+                command::VERSION
             ));
         }
         let version = self.version.as_deref()?;
@@ -288,6 +325,17 @@ mod tests {
     const OLD: &str = "0.6.11";
     const PLUGIN_VERSION: &str = "0.6.12";
 
+    /// A file the user may run.
+    fn program(file: &Path) {
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, "binary").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(file, fs::Permissions::from_mode(0o755)).unwrap();
+        }
+    }
+
     #[test]
     fn the_script_is_the_one_install_sh_writes() {
         assert!(include_str!("../../../install.sh").contains(SCRIPT_MARK));
@@ -298,8 +346,7 @@ mod tests {
         let tmp = test_dir("path-dfw");
         let bins = tmp.join("home/bin");
         let old = bins.join(OLD).join(PLUGIN);
-        fs::create_dir_all(old.parent().unwrap()).unwrap();
-        fs::write(&old, "binary").unwrap();
+        program(&old);
         let version = |file: &Path| read(file.to_path_buf(), &bins);
         // The folder of binaries itself on PATH: no link to point elsewhere.
         assert_eq!(version(&old).kind, Kind::Stranger);
@@ -320,8 +367,7 @@ mod tests {
             Some(OLD),
             "its binary is not there"
         );
-        fs::create_dir_all(bins.join("0.6.10")).unwrap();
-        fs::write(bins.join("0.6.10").join(PLUGIN), "binary").unwrap();
+        program(&bins.join("0.6.10").join(PLUGIN));
         let launcher = version(&own);
         assert_eq!(launcher.version.as_deref(), Some("0.6.10"));
         assert!(launcher
@@ -355,7 +401,7 @@ mod tests {
             file: "/x/dfw".into(),
             kind: Kind::Stranger,
             version: Some(version.into()),
-            silent: false,
+            failed: None,
         };
         assert_eq!(dfw(PLUGIN_VERSION).differs_from(PLUGIN_VERSION), None);
         assert!(dfw("0.6.9")
@@ -373,9 +419,15 @@ mod tests {
     fn a_launcher_runs_its_own_version_else_the_newest() {
         let bins = test_dir("path-dfw-runs");
         assert_eq!(runs(OLD.into(), &bins), OLD, "nothing installed");
-        for v in ["0.6.9", "0.6.10", "notes"] {
+        let put = |v: &str| {
             fs::create_dir_all(bins.join(v)).unwrap();
             fs::write(bins.join(v).join(PLUGIN), "").unwrap();
+        };
+        ["0.6.9", "0.6.10", "notes"].map(put);
+        #[cfg(unix)]
+        assert_eq!(runs(OLD.into(), &bins), OLD, "none of them can be run");
+        for v in ["0.6.9", "0.6.10", "notes"] {
+            program(&bins.join(v).join(PLUGIN));
         }
         fs::create_dir_all(bins.join("0.7.0")).unwrap();
         assert_eq!(runs(PLUGIN_VERSION.into(), &bins), "0.6.10");
