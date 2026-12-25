@@ -41,6 +41,7 @@ pub fn resolve(p: impl AsRef<Path>) -> PathBuf {
     } else {
         env::current_dir().unwrap_or_default().join(p)
     };
+    let joined = split_verbatim(joined);
     let mut parts: Vec<Component> = Vec::new();
     for part in joined.components() {
         match part {
@@ -66,6 +67,20 @@ pub fn resolve(p: impl AsRef<Path>) -> PathBuf {
     }
     out.into()
 }
+
+/// Only `\` parts the names of a verbatim path, so a `/` in one hides the `..` around it. A host may
+/// take it for a separator all the same: here it is one.
+fn split_verbatim(p: PathBuf) -> PathBuf {
+    match p.to_str() {
+        Some(text) if cfg!(windows) && text.starts_with(VERBATIM) && text.contains('/') => {
+            PathBuf::from(text.replace('/', MAIN_SEPARATOR_STR))
+        }
+        _ => p,
+    }
+}
+
+/// How a verbatim path starts: Windows takes the rest as it is.
+const VERBATIM: &str = r"\\?\";
 
 /// `toPosix`: the platform separator replaced by `/`.
 pub fn to_posix(p: &str) -> String {
@@ -292,7 +307,7 @@ pub fn strip_verbatim(p: PathBuf) -> PathBuf {
     if let Some(rest) = text.strip_prefix(r"\\?\UNC\") {
         return PathBuf::from(format!(r"\\{rest}"));
     }
-    match text.strip_prefix(r"\\?\") {
+    match text.strip_prefix(VERBATIM) {
         Some(rest) if rest.as_bytes().get(1) == Some(&b':') => PathBuf::from(rest),
         _ => p,
     }
@@ -737,6 +752,9 @@ mod tests {
                 (r"C:\", r"C:\"),
                 (r"\\?\C:\a\..\b\c", r"\\?\C:\b\c"),
                 (r"\\?\C:\", r"\\?\C:\"),
+                (r"\\?\C:\a/../b\c", r"\\?\C:\b\c"),
+                (r"\\?\C:\a/./b", r"\\?\C:\a\b"),
+                (r"\\?\C:\a\D:/../b", r"\\?\C:\a\b"),
                 (r"\\h\s\a\..\b", r"\\h\s\b"),
                 (r"\\?\UNC\h\s\a\..\b", r"\\?\UNC\h\s\b"),
             ]

@@ -539,8 +539,9 @@ fn a_file_tool_reaches_no_locked_design_by_a_parent_after_a_link() {
             vec![text]
         }
     };
-    for path in [&page, rel::STATE] {
-        let path = up(path);
+    // By the text alone, too: after the link this one leads elsewhere.
+    let beside = |path: &str| format!("l/../{path}");
+    for path in [up(&page), up(rel::STATE), beside(&page), beside(rel::STATE)] {
         let mut calls = vec![
             edit(tool::WRITE, &path),
             edit(tool::EDIT, &path),
@@ -552,6 +553,10 @@ fn a_file_tool_reaches_no_locked_design_by_a_parent_after_a_link() {
             assert!(out.contains(reply::DENY), "{call}: {out}");
         }
         assert!(can_write(&path).contains(r#"DENIED"#), "{path}");
+    }
+    for path in absolute(&format!("src/../{page}")) {
+        let (out, _) = shell(&root, &format!("echo x > '{path}'"), None);
+        assert!(out.to_string().contains(reply::DENY), "{path}: {out}");
     }
     for path in [r#"l/../a.ts"#, r#"l/../../src/a.ts"#] {
         assert_eq!(from_folder(&root, &edit(tool::WRITE, path)).stdout, "");
@@ -584,14 +589,13 @@ fn what_is_too_much_to_check_is_refused_while_a_design_is_locked() {
         let names = (0..n).map(|i| format!(" src/f{i}"));
         format!("touch{}", names.collect::<String>())
     };
+    let then_page = |n: usize| format!("touch {}; echo x > {page}", up(n) + r#"src/a"#);
     for (command, part) in [
         (format!("touch {long}"), r#"characters this system takes"#),
         (format!("touch {deep}"), r#"characters this system takes"#),
         (many(1001), r#"more than 1000 paths"#),
-        (
-            format!("touch {}; echo x > {page}", up(1000) + r#"src/a"#),
-            r#"approved and locked"#,
-        ),
+        (then_page(50), r#"need user approval"#),
+        (then_page(1000), r#"approved and locked"#),
     ] {
         let (out, _) = shell(&locked, &command, None);
         assert!(out.to_string().contains(part), "{part}: {out}");
