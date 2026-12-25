@@ -10,6 +10,9 @@ use std::time::Duration;
 
 use serde_json::Value;
 
+mod stays;
+use stays::Registration;
+
 use super::binary::{self, remove_node_binaries, RELEASE_REPO};
 use crate::browser::a11y::{axe_status, install_axe, AxeStatus};
 use crate::browser::download::install_browser;
@@ -20,7 +23,7 @@ use crate::core::host::{self, get_host, supported_hosts, Host, Status, HOSTS};
 use crate::core::host_settings::{Dialect, Settings};
 use crate::core::marketplace::{
     claude_installs, installed_plugins_file, is_dfw, is_name, is_path, name_of_folder,
-    own_marketplaces, Owner, Reach,
+    own_marketplaces, scope as scopes, Owner, Reach,
 };
 use crate::core::paths::{claude_dir, file, plugin_root, rel, resolve};
 use crate::core::process::{find_executable, plan_for, run_timed, Ran, Spawn};
@@ -893,7 +896,8 @@ pub fn install(opts: &InstallOptions) -> Result<(), DfwError> {
 
 /// `uninstall({ host, scope, quiet })`: remove dfw and its skills from the hosts. From another
 /// marketplace than dfw's own only what is provably dfw's is removed, and it stays registered: the
-/// user may have other plugins from it.
+/// user may have other plugins from it. dfw's own goes when nothing comes from it any more. For
+/// `project` and `local` only Claude Code is touched: Copilot has no scopes.
 pub fn uninstall(
     host: &str,
     scope: &str,
@@ -901,8 +905,10 @@ pub fn uninstall(
     quiet: bool,
 ) -> Result<(), DfwError> {
     let run = Runner { quiet };
+    let host = stays::host_for(host, scope)?;
     let asked = marketplace.map(named_marketplace).transpose()?;
     let hosts = resolve_hosts(host)?;
+    let here = env::current_dir().unwrap_or_default();
     hosts.iter().try_for_each(|h| plugins_known(h))?;
     let plugins = plugin_list()?;
     // `refused`: hosts where nothing of dfw was there; `failed`: where something of it is left.
@@ -916,7 +922,6 @@ pub fn uninstall(
             None if own.is_empty() => left_over(h, &plugins, scope),
             None => host_marketplace(h, scope),
         };
-        let here = env::current_dir().unwrap_or_default();
         // One of its skills is enough: dfw goes first, so an uninstall that stopped leaves those.
         let provable = plugins.iter().any(|p| {
             held(h, p, Some(Reach::Scope(scope, &here)))
@@ -939,18 +944,46 @@ pub fn uninstall(
             ));
             continue;
         }
-        if let (0, Some(why)) = (done.removed, done.refusal) {
-            refused.push(format!("{} removed nothing: {why}", h.name));
-            continue;
+        let mut rest = if h.id == host::id::CLAUDE {
+            stays::other_dfw(&claude_dir(), Reach::Scope(scope, &here))
+        } else {
+            Vec::new()
+        };
+        if let Some(why) = done.registration.stays() {
+            rest.push(format!("{}: {why}", h.name));
+        }
+        match done.refusal {
+            Some(_) if done.removed == 0 && done.registration.is_removed() => {
+                out(&ok(&format!(
+                    "{}: removed the registration of {MARKET}{}, no plugin was left.",
+                    h.name,
+                    done.registration.from_where(scope)
+                )));
+            }
+            Some(why) if done.removed == 0 => {
+                rest.insert(0, format!("{} removed nothing: {why}", h.name));
+                refused.push(rest.join("\n"));
+                continue;
+            }
+            _ => out(&ok(&format!(
+                "{}: removed dfw and its skills{}.",
+                h.name,
+                stays::from_where(scope, &here)
+            ))),
         }
         removed = true;
-        out(&ok(&format!("{}: removed dfw and its skills.", h.name)));
         for left in own.iter().filter(|m| **m != market) {
             out(&warn(&format!(
-                "{}: dfw from {left} is still installed (dfw uninstall --host {} --marketplace {left}).",
-                h.name, h.id
+                "{}: dfw from {left} is still installed (dfw uninstall --host {}{} --marketplace {left}).",
+                h.name,
+                h.id,
+                stays::options(scope, MARKET)
             )));
         }
+        rest.iter().for_each(|line| out(&warn(line)));
+    }
+    if removed && scope != scopes::USER {
+        stays::copilot_line().iter().for_each(|l| out(&warn(l)));
     }
     if !failed.is_empty() || !removed {
         failed.extend(refused);
@@ -985,6 +1018,27 @@ struct Uninstalled {
     left: Vec<String>,
     /// Its words about a plugin it does not have.
     refusal: Option<String>,
+    registration: Registration,
+}
+
+/// Removes the registration of dfw-marketplace, in Claude Code only when no plugin comes from it any
+/// more: every one of them would go along. For `project` and `local` that scope's only.
+fn unregister(
+    h: &Host,
+    run: &Runner,
+    scope: &str,
+    plugins: &[String],
+) -> Result<Registration, DfwError> {
+    if h.id == host::id::CLAUDE {
+        if let Some(why) = stays::needed(&claude_dir(), plugins) {
+            return Ok(Registration::Kept(why));
+        }
+    }
+    let was_there = stays::is_registered(h);
+    let ran = run.run(h.cli.unwrap_or_default(), &stays::removal(scope), true)?;
+    let refusal = (ran.status != Some(0)).then(|| host_words(&ran));
+    let is_there = stays::is_registered(h);
+    Ok(Registration::after(scope, was_there, is_there, refusal))
 }
 
 /// Whether `h` still records `plugin` from `market`. A plugin of Copilot that its settings do not
@@ -1005,7 +1059,7 @@ fn is_recorded(h: &Host, plugin: &str, market: &str, scope: &str) -> bool {
 fn host_words(ran: &Ran) -> String {
     let lines = ran.stderr.lines().chain(ran.stdout.lines());
     let first = lines.map(str::trim).find(|l| !l.is_empty());
-    first.unwrap_or("the call failed").to_string()
+    stays::shown(first.unwrap_or("the call failed"))
 }
 
 fn uninstall_from(
@@ -1059,7 +1113,7 @@ fn uninstall_from(
     }
     // It stays when something is left: removing it could take that along, or stop the next try.
     if market == MARKET && done.left.is_empty() {
-        run.run(cli, &["plugin", "marketplace", "remove", MARKET], true)?;
+        done.registration = unregister(h, run, scope, plugins)?;
     }
     Ok(done)
 }

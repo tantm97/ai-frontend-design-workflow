@@ -23,6 +23,49 @@ export const HOST_CLIS = ['claude', 'copilot'];
 /** Beside $FAKE_LOG: what the fake claude answers to `plugin list --json`. */
 export const CLAUDE_ROWS = 'claude-rows.json';
 
+/** Below the home: the plugins and the marketplaces Claude Code has. */
+export const CLAUDE_INSTALLS = '.claude/plugins/installed_plugins.json';
+export const CLAUDE_MARKETS = '.claude/plugins/known_marketplaces.json';
+
+/**
+ * What Claude Code 2.1.358 does with those two files on `plugin uninstall <id> --scope <s>` and
+ * `plugin marketplace remove <name> [--scope <s>]`, as tried with toy plugins. A test asks for it with
+ * FAKE_NODE (a Node.js) and FAKE_CHANGES (this file); FAKE_DECLARED are the scopes the marketplace is
+ * declared in, with commas (default `user`).
+ * @param {string[]} args the arguments of `claude`
+ * @returns {string | null} why it is refused
+ */
+function claudeChanges(args) {
+  const [home, here] = [process.env.HOME ?? '', process.cwd()];
+  const [list, known] = [CLAUDE_INSTALLS, CLAUDE_MARKETS].map((f) => path.join(home, f));
+  const data = JSON.parse(fs.readFileSync(list, 'utf8'));
+  const at = args.indexOf('--scope');
+  const scope = at < 0 ? undefined : args[at + 1];
+  if (args[1] === 'uninstall') {
+    const id = args[2];
+    const own = (e) => e.scope === (scope ?? 'user') && (e.scope === 'user' || fs.realpathSync(e.projectPath) === here);
+    const entries = data.plugins[id] ?? [];
+    if (!entries.some(own)) return `Plugin "${id}" is not installed in ${scope} scope`;
+    data.plugins[id] = entries.filter((e) => !own(e));
+    if (!data.plugins[id].length) delete data.plugins[id];
+  } else {
+    const name = args[3];
+    const markets = fs.existsSync(known) ? JSON.parse(fs.readFileSync(known, 'utf8')) : {};
+    if (!markets[name]) return `Marketplace '${name}' not found`;
+    const declared = (process.env.FAKE_DECLARED || 'user').split(',');
+    if (scope && !declared.includes(scope))
+      return `Marketplace '${name}' is not declared in ${scope} settings. Omit --scope to remove it from all scopes.`;
+    // Declared in another scope as well, it stays, and so do its plugins.
+    if (scope && declared.length > 1) return null;
+    // It takes every plugin of the marketplace along, in every scope and folder.
+    for (const id of Object.keys(data.plugins)) if (id.endsWith(`@${name}`)) delete data.plugins[id];
+    delete markets[name];
+    fs.writeFileSync(known, JSON.stringify(markets));
+  }
+  fs.writeFileSync(list, process.env.FAKE_BREAKS_LIST ? '{' : JSON.stringify(data));
+  return null;
+}
+
 /** A fake host CLI as an sh script (Linux, macOS; the golden recordings were made with it). */
 export const FAKE_CLI = `#!/bin/sh
 name=$(basename "$0")
@@ -52,6 +95,11 @@ if [ "$*" = "plugin marketplace list" ]; then
 fi
 if [ -n "$FAKE_FAIL" ]; then
   case "$*" in *"$FAKE_FAIL"*) echo "boom: $*" >&2; exit 1 ;; esac
+fi
+if [ "$name" = claude ] && [ -n "$FAKE_NODE" ] && [ -f "$HOME/${CLAUDE_INSTALLS}" ]; then
+  case "$*" in
+    "plugin uninstall "*|"plugin marketplace remove "*) "$FAKE_NODE" "$FAKE_CHANGES" --claude "$@" || exit 1 ;;
+  esac
 fi
 echo "done: $*"
 `;
@@ -150,7 +198,12 @@ export function callsOf(text, cli) {
 
 const self = fileURLToPath(import.meta.url);
 if (process.argv[1] && path.resolve(process.argv[1]) === self) {
-  const [bin] = process.argv.slice(2);
+  const [bin, ...args] = process.argv.slice(2);
+  if (bin === '--claude') {
+    const refused = claudeChanges(args);
+    if (refused) console.error(refused);
+    process.exit(refused ? 1 : 0);
+  }
   if (!bin) {
     console.error('usage: node tests/support/fake-hosts.mjs <fakebin dir>');
     process.exit(2);

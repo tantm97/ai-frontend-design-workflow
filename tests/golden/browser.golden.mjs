@@ -14,7 +14,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import net from 'node:net';
 import { spawn, spawnSync } from 'node:child_process';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
   REPO,
   NOW,
@@ -28,7 +28,7 @@ import {
   suite,
   expected,
 } from './harness.mjs';
-import { CLAUDE_ROWS, FAKE_BROWSER, refuseRealHosts, writeFakes } from '../support/fake-hosts.mjs';
+import { CLAUDE_INSTALLS, CLAUDE_MARKETS, CLAUDE_ROWS, FAKE_BROWSER, refuseRealHosts, writeFakes } from '../support/fake-hosts.mjs';
 
 const test = suite('browser');
 const FIX = path.join(REPO, 'tests', 'fixtures', 'inspector');
@@ -348,6 +348,9 @@ describe('tools: inspector', { skip: skipReason() }, () => {
 
 /* ---------------------------------------------------------------- fake host CLIs (tests/support/fake-hosts.mjs) */
 
+/** The fake `claude` changes its lists of plugins and marketplaces with this. */
+const FAKE_CHANGES = fileURLToPath(new URL('../support/fake-hosts.mjs', import.meta.url));
+
 /** Options for run2: the fake CLIs first on a PATH without anything else of the user's. */
 function withFakes({ env = {}, setup, ...rest } = {}) {
   refuseRealHosts(['/usr/bin', '/bin']);
@@ -364,6 +367,8 @@ function withFakes({ env = {}, setup, ...rest } = {}) {
       CHROME_PATH: '',
       FAKE_LOG: path.join(tmp, 'calls.log'),
       FAKE_LIST: '[]',
+      FAKE_NODE: process.execPath,
+      FAKE_CHANGES,
       ...(typeof env === 'function' ? env(tmp) : env),
     }),
     // What the binary says about itself (the recorded Node CLI said "on Node <version>").
@@ -1152,6 +1157,192 @@ describe('tools: install, uninstall, doctor (fake host CLIs)', { skip: skipReaso
       r.stdout,
       /\nWARN no duplicate upstream installs - .*dfw is installed from dfw-marketplace and acme: its hooks run once for each \(uninstall one: claude plugin uninstall dfw@acme\)\n/,
     );
+  });
+
+  /* uninstall --scope, and the marketplace that stays while something comes from it. */
+
+  /** A Claude Code with dfw and its skills from dfw-marketplace in each of `places` (`[scope, folder]`). */
+  const places =
+    (list, { extra = [], known = true } = {}) =>
+    (root, tmp) => {
+      claudeHas(['dfw-marketplace'])(root, tmp);
+      const file = path.join(tmp, 'home', CLAUDE_INSTALLS);
+      const data = JSON.parse(fs.readFileSync(file, 'utf8'));
+      const entries = (from) => from.map(([scope, dir]) => ({ scope, ...(dir && { projectPath: dir(root, tmp) }) }));
+      for (const id of Object.keys(data.plugins)) data.plugins[id] = entries(list).map((e) => ({ ...data.plugins[id][0], ...e }));
+      for (const [name, ...from] of extra) data.plugins[`${name}@dfw-marketplace`] = entries(from);
+      write(file, JSON.stringify(data));
+      if (known) write(path.join(tmp, 'home', CLAUDE_MARKETS), '{"dfw-marketplace":{"source":{"source":"github"}}}');
+    };
+  const here = (root) => root;
+  const folder = (name) => (_, tmp) => (fs.mkdirSync(path.join(tmp, name), { recursive: true }), path.join(tmp, name));
+  /** Uninstall, and what Claude Code has afterwards: `dfw`'s scopes, and whether the marketplace is known. */
+  const uninstall = (args, setup, env = {}) => {
+    const opts = withFakes({ setup, env });
+    const { after } = opts;
+    opts.after = (ctx) => {
+      const read = (f) => {
+        const file = path.join(ctx.tmp, 'home', f);
+        return fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '{}';
+      };
+      let dfw = null;
+      try {
+        dfw = (JSON.parse(read(CLAUDE_INSTALLS)).plugins?.['dfw@dfw-marketplace'] ?? []).map((e) => e.scope);
+      } catch {
+        // A list a test broke.
+      }
+      return { ...after(ctx), dfw, known: 'dfw-marketplace' in JSON.parse(read(CLAUDE_MARKETS)) };
+    };
+    return run2(['uninstall', ...args], opts).native;
+  };
+  const PROJECT = ['--scope', 'project'];
+  const removals = (r) => r.extra.calls.split('\n').filter((c) => c.includes('marketplace remove'));
+
+  plain('uninstall --scope project: Copilot and the user keep their dfw', () => {
+    const r = uninstall(PROJECT, both(places([['user'], ['project', here]]), copilotHas('dfw-marketplace')));
+    assert.equal(r.code, 0, r.stderr);
+    assert.deepEqual([r.extra.dfw, r.extra.known], [['user'], true]);
+    assert.doesNotMatch(r.extra.calls, /copilot plugin|marketplace remove/);
+    assert.match(r.extra.calls, /claude plugin uninstall hallmark@dfw-marketplace --scope project\n/);
+    assert.match(r.stdout, /Claude Code: removed dfw and its skills \(scope project, <root>\)\./);
+    assert.match(r.stdout, /Claude Code: dfw is still installed for your user \(dfw uninstall --host claude\)\./);
+    assert.match(r.stdout, /GitHub Copilot: dfw is still installed \(dfw uninstall --host copilot\)\./);
+    assert.match(r.stdout, /dfw-marketplace stays registered\. Still installed from it: dfw and its skills \(your user\)\./);
+  });
+
+  plain('uninstall --scope local: the project scope of the same folder stays', () => {
+    const r = uninstall(
+      ['--scope', 'local'],
+      places([
+        ['project', here],
+        ['local', here],
+      ]),
+    );
+    assert.equal(r.code, 0, r.stderr);
+    assert.deepEqual([r.extra.dfw, r.extra.known], [['project'], true]);
+    assert.match(r.stdout, /still installed in <root>, scope project \(there: dfw uninstall --host claude --scope project\)\./);
+  });
+
+  plain('uninstall --scope local: nothing there, and the message names where dfw is', () => {
+    const r = uninstall(['--scope', 'local'], places([['user']]));
+    assert.equal(r.code, 1);
+    assert.deepEqual([r.extra.dfw, r.extra.known], [['user'], true]);
+    assert.match(r.stderr, /Claude Code removed nothing: .*not installed in local scope\n.*dfw is still installed for your user/);
+    assert.doesNotMatch(r.stdout, /removed/);
+  });
+
+  plain('uninstall: a scope that cannot be meant is refused before any change', () => {
+    const setup = both(places([['user'], ['project', here]]), copilotHas('dfw-marketplace'));
+    const refused = (args, why) => {
+      const r = uninstall(args, setup);
+      assert.equal(r.code, 1, args.join(' '));
+      assert.match(r.stderr, why);
+      assert.doesNotMatch(r.extra.calls, / plugin /);
+    };
+    for (const host of ['copilot', 'all'])
+      for (const scope of ['project', 'local'])
+        refused(['--host', host, '--scope', scope], /GitHub Copilot has one installation for the user.*--host claude --scope/s);
+    for (const bad of [['--scope', 'projekt'], ['--scope', ''], ['--scope='], ['--scope', 'Project'], ['--scope', 'managed']])
+      refused(bad, /--scope must be user, project or local/);
+    refused(['--scope'], /--scope needs a value/);
+  });
+
+  plain('uninstall: another project keeps its dfw, with and without --scope', () => {
+    const user = uninstall([], places([['user'], ['project', folder('other')]]));
+    const project = uninstall(
+      PROJECT,
+      places([
+        ['project', here],
+        ['project', folder('other')],
+      ]),
+    );
+    for (const r of [user, project]) {
+      assert.equal(r.code, 0, r.stderr);
+      assert.deepEqual([r.extra.dfw, r.extra.known], [['project'], true]);
+      assert.match(r.stdout, /still installed in <tmp>\/other, scope project \(there: dfw uninstall --host claude --scope project\)\./);
+      assert.ok(!removals(r).some((c) => c.startsWith('claude')), r.extra.calls);
+    }
+    assert.match(user.stdout, /Claude Code: removed dfw and its skills\.\x1b/); // eslint-disable-line no-control-regex -- colours
+  });
+
+  plain('uninstall: another plugin of the marketplace, a managed dfw and a folder that is gone keep it registered', () => {
+    const tool = uninstall([], places([['user']], { extra: [['tool', ['user'], ['local', folder('other')]]] }));
+    assert.deepEqual([tool.code, tool.extra.known], [0, true]);
+    assert.match(tool.stdout, /Still installed from it: tool \(your user\); tool \(<tmp>\/other, scope local\)\./);
+    const managed = uninstall([], places([['user'], ['managed']]));
+    assert.deepEqual([managed.code, managed.extra.known, managed.extra.dfw], [0, true, ['managed']]);
+    assert.match(managed.stdout, /still installed by your organization \(managed\); dfw cannot remove it\./);
+    const gone = uninstall([], places([['user'], ['project', (_, tmp) => path.join(tmp, 'a\u001b[31mb')]]));
+    assert.deepEqual([gone.code, gone.extra.known], [0, true]);
+    assert.ok(gone.stdout.includes('in <tmp>/a\ufffd[31mb, scope project, a folder that does not exist any more.'), gone.stdout);
+    assert.ok(!gone.stdout.includes('\u001b[31mb'));
+  });
+
+  plain('uninstall --scope project: the last one takes the registration of that scope along', () => {
+    const last = places([['project', here]]);
+    const r = uninstall(PROJECT, last, { FAKE_DECLARED: 'project' });
+    assert.equal(r.code, 0, r.stderr);
+    assert.deepEqual([r.extra.dfw, r.extra.known], [[], false]);
+    assert.deepEqual(removals(r), ['claude plugin marketplace remove dfw-marketplace --scope project']);
+    // Registered for the user: it stays, and dfw does not pass on the advice to remove it everywhere.
+    const user = uninstall(PROJECT, last);
+    assert.equal(user.code, 0, user.stderr);
+    assert.deepEqual([user.extra.dfw, user.extra.known], [[], true]);
+    assert.match(
+      user.stdout,
+      /dfw-marketplace stays registered: .*is not declared in project settings\. To remove it: dfw uninstall --host claude\./,
+    );
+    assert.doesNotMatch(user.stdout, /Omit/);
+    assert.equal(removals(user).length, 1);
+  });
+
+  plain('uninstall --scope project: registered for the user too, it is not said to be gone', () => {
+    for (const from of [[['project', here]], []]) {
+      const r = uninstall(PROJECT, places(from), { FAKE_DECLARED: 'user,project' });
+      assert.equal(r.code, 0, r.stderr);
+      assert.equal(r.extra.known, true);
+      assert.match(r.stdout, /dfw-marketplace stays registered in another scope\. To remove it: dfw uninstall --host claude\./);
+      assert.doesNotMatch(r.stdout, /registration of dfw-marketplace, no plugin/);
+      if (!from.length) assert.match(r.stdout, /removed the registration of dfw-marketplace from scope project, no plugin was left\./);
+    }
+  });
+
+  plain('uninstall: one that stopped before the last step is finished, and says so', () => {
+    for (const [args, call] of [
+      [[], ''],
+      [PROJECT, ' --scope project'],
+    ]) {
+      const env = { FAKE_DECLARED: args[1] ?? 'user' };
+      const r = uninstall(['--host', 'claude', ...args], places([]), env);
+      assert.equal(r.code, 0, r.stderr);
+      assert.deepEqual(removals(r), [`claude plugin marketplace remove dfw-marketplace${call}`]);
+      assert.equal(r.extra.known, false);
+      assert.match(r.stdout, /Claude Code: removed the registration of dfw-marketplace, no plugin was left\./);
+      assert.doesNotMatch(r.stdout + r.stderr, /removed nothing/);
+    }
+  });
+
+  plain("uninstall --scope project: Copilot's settings that cannot be read do not stop it", () => {
+    const broken = (_, tmp) => write(path.join(tmp, 'home/.copilot/settings.json'), 'not json');
+    const r = uninstall(PROJECT, both(places([['project', here]]), broken));
+    assert.equal(r.code, 0, r.stderr);
+    assert.deepEqual(r.extra.dfw, []);
+    assert.match(r.stdout, /GitHub Copilot: dfw cannot tell whether it is installed there, .*settings\.json cannot be read/);
+  });
+
+  plain('uninstall: a list that cannot be read afterwards keeps the marketplace', () => {
+    const r = uninstall(['--host', 'claude'], places([['user']]), { FAKE_BREAKS_LIST: '1' });
+    assert.deepEqual(removals(r), []);
+    assert.equal(r.extra.known, true);
+    assert.match(r.stdout + r.stderr, /dfw-marketplace stays registered: .*installed_plugins\.json cannot be read/);
+  });
+
+  plain('uninstall --scope project from another marketplace names the dfw that is left with its command', () => {
+    const entry = (name, tmp, root) => ({ scope: 'project', projectPath: root });
+    const r = other(['uninstall', '--marketplace', 'acme', ...PROJECT], { setup: claudeHas(['acme', 'beta'], { entry }) });
+    assert.equal(r.code, 0, r.stderr);
+    assert.match(r.stdout, /dfw from beta is still installed \(dfw uninstall --host claude --scope project --marketplace beta\)/);
+    assert.doesNotMatch(r.extra.calls, /marketplace remove/);
   });
 
   test('setup: the marketplace repo is recorded; no flag is a usage error', () => {

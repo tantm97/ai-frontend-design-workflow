@@ -27,13 +27,13 @@
     },
     {
       "code": 0,
-      "stdout": "  dfw uninstall [--host ...] [--scope ...] [--marketplace <name>] [--quiet]   Remove them (project files stay)\n\nRun \"dfw help\" for every command.\n",
+      "stdout": "  dfw uninstall [--host ...] [--scope user|project|local] [--marketplace <name>] [--quiet]\n                                                Remove them (project files stay). --scope project or local: only this folder's, in Claude Code only\n\nRun \"dfw help\" for every command.\n",
       "stderr": "",
       "files": {}
     },
     {
       "code": 0,
-      "stdout": "  dfw uninstall [--host ...] [--scope ...] [--marketplace <name>] [--quiet]   Remove them (project files stay)\n\nRun \"dfw help\" for every command.\n",
+      "stdout": "  dfw uninstall [--host ...] [--scope user|project|local] [--marketplace <name>] [--quiet]\n                                                Remove them (project files stay). --scope project or local: only this folder's, in Claude Code only\n\nRun \"dfw help\" for every command.\n",
       "stderr": "",
       "files": {}
     },
@@ -100,7 +100,7 @@
     {
       "code": 1,
       "stdout": "",
-      "stderr": "Unknown option --force for \"dfw uninstall\".\n  dfw uninstall [--host ...] [--scope ...] [--marketplace <name>] [--quiet]   Remove them (project files stay)\n\nRun \"dfw help\" for every command.\n",
+      "stderr": "Unknown option --force for \"dfw uninstall\".\n  dfw uninstall [--host ...] [--scope user|project|local] [--marketplace <name>] [--quiet]\n                                                Remove them (project files stay). --scope project or local: only this folder's, in Claude Code only\n\nRun \"dfw help\" for every command.\n",
       "files": {}
     },
     {
