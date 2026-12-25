@@ -18,6 +18,7 @@ import {
   versionMismatch,
   workflowPipeCheck,
   staticLinuxCheck,
+  supplyChainCheck,
 } from './lib/checks.mjs';
 import { createHash } from 'node:crypto';
 import { joinParts, unwrap } from './knowledge.mjs';
@@ -119,6 +120,8 @@ for (const k of registry.knowledge || []) {
 // 3b. One release version everywhere (contracts.md C14).
 const versions = versionMismatch();
 if (versions) errors.push(versions);
+// 3c. The Rust version and the targets of the crate check are the ones of the release.
+errors.push(...supplyChainCheck());
 // The crate list of THIRD_PARTY_NOTICES.md covers exactly native/Cargo.lock, every crate with its
 // licence, on the release workflow's targets (cargo metadata itself: crate-licenses.mjs --check).
 errors.push(

@@ -471,6 +471,32 @@ export function versionMismatch(root = REPO_ROOT) {
         .join(', ')}. Bump them together.`;
 }
 
+/**
+ * What does not hold between the Rust files that name the same thing twice (dependencies-release.md
+ * DR6, DR11): `rust-version` is the toolchain that builds dfw, and native/deny.toml checks the crates
+ * of the targets that are released.
+ * @param {string} [root]
+ * @returns {string[]}
+ */
+export function supplyChainCheck(root = REPO_ROOT) {
+  const read = (rel) => fs.readFileSync(path.join(root, rel), 'utf8');
+  const errors = [];
+  const declared = /^rust-version = "([^"]+)"$/m.exec(read('native/Cargo.toml'))?.[1];
+  const channel = /^channel = "([^"]+)"$/m.exec(read('native/rust-toolchain.toml'))?.[1];
+  if (!declared || declared !== channel)
+    errors.push(
+      `native/Cargo.toml has rust-version ${declared ?? '(none)'}, native/rust-toolchain.toml channel ${channel ?? '(none)'}: raise them together`,
+    );
+  const listed = /^targets = \[([^\]]*)\]/m.exec(read('native/deny.toml'))?.[1] ?? '';
+  const checked = [...listed.matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+  const released = releaseTargets(read(`${WORKFLOWS_DIR}/release-binaries.yml`));
+  if (JSON.stringify([...checked].sort()) !== JSON.stringify([...released].sort()))
+    errors.push(
+      `native/deny.toml checks the targets ${checked.join(', ') || '(none)'}, release-binaries.yml builds ${released.join(', ')}`,
+    );
+  return errors;
+}
+
 /** Component paths a manifest names (`skills`, `agents`, `hooks`), as a flat list. */
 function componentPaths(manifest) {
   return ['skills', 'agents', 'hooks'].flatMap((k) => (manifest[k] === undefined ? [] : [manifest[k]].flat()));

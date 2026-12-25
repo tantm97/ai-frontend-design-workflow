@@ -14,6 +14,7 @@ import {
   trackedToolingCheck,
   workflowPipeCheck,
   staticLinuxCheck,
+  supplyChainCheck,
   STATIC_LINUX_STEP,
   WORKFLOWS_DIR,
 } from '../../scripts/lib/checks.mjs';
@@ -26,6 +27,7 @@ import {
   NO_OP_CC,
   MUSL_TARGET,
   MUSL_CC,
+  CARGO_DENY,
 } from '../../scripts/lib/check-steps.mjs';
 import { outputOf } from '../../scripts/lib/no-op-cc.mjs';
 import {
@@ -473,6 +475,37 @@ test('versions: core/manifest.json, package.json, package-lock.json and native/C
   assert.equal(versionMismatch(), null);
 });
 
+test('checks: rust-version is the pinned toolchain and native/deny.toml has the released targets; the repo does', () => {
+  const root = tmp('dfw-supply-');
+  const target = 'x86_64-unknown-linux-musl';
+  const files = {
+    'native/Cargo.toml': '[package]\nrust-version = "1.2.3"\n',
+    'native/rust-toolchain.toml': '[toolchain]\nchannel = "1.2.3"\n',
+    'native/deny.toml': `[graph]\ntargets = [\n  "${target}",\n]\n`,
+    [`${WORKFLOWS_DIR}/release-binaries.yml`]: `        include:\n          - { os: ubuntu, platform: linux-x64, target: ${target} }\n`,
+  };
+  for (const [rel, text] of Object.entries(files)) write(path.join(root, rel), text);
+  assert.deepEqual(supplyChainCheck(root), []);
+  write(path.join(root, 'native/rust-toolchain.toml'), '[toolchain]\nchannel = "1.2.4"\n');
+  assert.match(supplyChainCheck(root).join('\n'), /rust-version 1\.2\.3, .* channel 1\.2\.4: raise them together/);
+  write(path.join(root, 'native/deny.toml'), '[graph]\ntargets = []\n');
+  assert.match(
+    supplyChainCheck(root).join('\n'),
+    /deny\.toml checks the targets \(none\), release-binaries\.yml builds x86_64-unknown-linux-musl/,
+  );
+  assert.deepEqual(supplyChainCheck(), []);
+});
+
+test('checks: both workflows run the same cargo-deny, by version and hash', () => {
+  const steps = ['validate.yml', 'release-binaries.yml'].map((file) => {
+    const text = fs.readFileSync(path.join(REPO, WORKFLOWS_DIR, file), 'utf8');
+    assert.match(text, /sha256sum -c -/);
+    return [/CARGO_DENY: (\S+)/.exec(text)?.[1], /CARGO_DENY_SHA256: ([0-9a-f]{64})/.exec(text)?.[1]];
+  });
+  assert.ok(steps[0].every(Boolean));
+  assert.deepEqual(steps[0], steps[1]);
+});
+
 test('checks: tracked local tooling (AGENTS.md, docs/) is an error; vendored .claude/ folders are not; the repo has none', () => {
   const repoWith = (files) => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dfw-tooling-'));
@@ -589,6 +622,16 @@ test('check: the Rust tests on the musl target run on Linux with the target and 
   // A required target that is missing is not "not run": check.mjs fails on it.
   const windows = checkSteps({ platform: 'darwin' }).find((s) => s.target === WINDOWS_TARGET);
   assert.equal(notRunReason(windows, { ...ready, platform: 'darwin', installedTargets: [] }), null);
+});
+
+test('check: cargo deny runs when it is installed; otherwise not run, with the way to install it', () => {
+  const step = checkSteps().find((s) => s.cmd === CARGO_DENY);
+  assert.deepEqual(step.args, ['check']);
+  assert.equal(notRunReason(step, { installedTargets: [], onPath: () => true }), null);
+  assert.match(
+    notRunReason(step, { installedTargets: [], onPath: () => false }),
+    /cargo-deny is not on PATH \(cargo install --locked cargo-deny\)/,
+  );
 });
 
 test('no-op compiler: writes the -o file and the archive empty, and nothing for a probe', () => {
