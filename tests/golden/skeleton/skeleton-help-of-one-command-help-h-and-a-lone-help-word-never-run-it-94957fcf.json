@@ -69,7 +69,7 @@
     },
     {
       "code": 0,
-      "stdout": "  dfw status [--json]                           Phase, gates, design version, comments\n\nRun \"dfw help\" for every command.\n",
+      "stdout": "  dfw status [--screens] [--json]               Phase, gates, design version, comments; --screens: every screen with its implementation status and links\n\nRun \"dfw help\" for every command.\n",
       "stderr": "",
       "files": {}
     },

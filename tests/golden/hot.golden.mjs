@@ -15,6 +15,7 @@ import {
   runWith,
   git,
   copyDesign,
+  lockDesign,
   assertSame,
   skipReason,
   nativeBinary,
@@ -364,7 +365,7 @@ describe('hot: workflow commands', { skip: skipReason() }, () => {
     const ok = [
       [['approve', 'G1', '--note', 'Direction A'], {}],
       [['approve', 'g1', '--note=Direction "B"'], { state: st({ phase: 'direction' }) }],
-      [['approve', 'G4', '--note', 'Matches the design'], { state: verify }],
+      [['approve', 'G4', '--note', 'Matches the design'], { state: verify, setup: (root) => lockDesign(root, 'v1') }],
     ];
     for (const [args, opts] of ok) {
       const r = same(args, opts);
@@ -378,8 +379,8 @@ describe('hot: workflow commands', { skip: skipReason() }, () => {
       [['approve', 'XX', '--note', 'x'], {}],
       [['approve', '--note', 'x'], {}],
       [['approve', 'G4', '--note', 'x'], { state: FROZEN }],
-      // Forced to verify with a draft: there is no approved design to compare the app with.
-      [['approve', 'G4', '--note', 'x'], { state: st({ phase: 'verify' }) }],
+      // No lock: nothing says which design was approved, and so nothing to compare with.
+      [['approve', 'G4', '--note', 'x'], { state: verify }],
       // Forced to verify with a draft: there is no approved design to compare the app with.
       [['approve', 'G4', '--note', 'x'], { state: st({ phase: 'verify' }) }],
       [['approve', 'G1', '--note', 'x'], { state: null }],
@@ -1252,6 +1253,41 @@ describe('hot: hooks', { skip: skipReason() }, () => {
     };
     assert.match(pre([], edit('design/approval.lock.json')[0], own).stdout, /only dfw writes it/);
     assert.equal(pre([], edit('design/design.json')[0], own).stdout, '');
+  });
+
+  test('the lock leaves out the tracking file, and nothing beside it in the same call', () => {
+    const T = 'design/tracking.json';
+    const LOCKED = /[Dd]esign v1 is approved and locked/;
+    const patch = (...files) => {
+      const body = ['*** Begin Patch', ...files.map((f) => `*** Update File: ${f}\n@@\n-a\n+b`), '*** End Patch'].join('\n');
+      return pre(
+        [],
+        json((root) => ({ cwd: root, tool_name: 'apply_patch', tool_input: { patch: body } })),
+        { state: FROZEN },
+      );
+    };
+    const shell = (command) =>
+      pre(
+        [],
+        json((root) => ({ cwd: root, tool_name: 'Bash', tool_input: { command } })),
+        { state: FROZEN },
+      );
+    assert.equal(pre([], edit(T)[0], { state: FROZEN }).stdout, '');
+    assert.equal(patch(T).stdout, '');
+    for (const files of [
+      [T, 'design/design.json'],
+      ['design/screens/items/a.html', T],
+    ])
+      assert.match(patch(...files).stdout, LOCKED);
+    assert.match(patch(T, 'design/approval.lock.json').stdout, /only dfw writes it/);
+    // One command can put a link there and write through it.
+    for (const command of [`echo x > ${T}`, `ln -sf design.json ${T} && echo x > ${T}`]) {
+      const said = shell(command).stdout;
+      assert.match(said, /dfw screen mark <id>.*change the file with the Edit or Write tool/);
+      assert.doesNotMatch(said, /dfw reopen/);
+    }
+    assert.match(shell(`echo x > ${T}; echo x > design/design.json`).stdout, /dfw screen mark/);
+    assert.match(shell(`echo x > design/design.json; echo x > ${T}`).stdout, /dfw reopen/);
   });
 
   test('pre-tool-use: allowed and denied paths, in every workflow state, for both hosts', () => {

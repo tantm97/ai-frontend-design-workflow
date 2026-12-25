@@ -605,6 +605,22 @@ pub fn set_phase(
     )
 }
 
+/// G4 belongs to the verify phase of an approved design; else why it cannot be approved now.
+pub fn g4_can_be_approved(state: &Value) -> Result<(), DfwError> {
+    if state.get(field::PHASE).and_then(Value::as_str) != Some(VERIFY) {
+        return Err(DfwError::new(
+            "G4 is approved at the end of the verify phase.",
+        ));
+    }
+    // `dfw phase verify --force` gets here with a draft: there is nothing to compare an app with.
+    if current_approval(state)?.is_none() {
+        return Err(DfwError::new(
+            "G4 says that the app matches the approved design, and no design is approved (G2). Approve the design first: \"dfw phase concepts\", then \"dfw approve G2 --note ...\".",
+        ));
+    }
+    Ok(())
+}
+
 /// `approveGate(root, state, gate, { note, extra })`: records the approval in the state, the
 /// history and the decision log. The caller has the user's word for it (rule 1 of AGENTS.md).
 pub fn approve_gate(
@@ -627,16 +643,8 @@ pub fn approve_gate(
     if gate == gate::G1 && phase == Some(DISCOVERY) && note.is_none() {
         return Err(DfwError::new("G1 is normally approved during the direction phase. Pass --note to record what was approved."));
     }
-    if gate == gate::G4 && phase != Some(VERIFY) {
-        return Err(DfwError::new(
-            "G4 is approved at the end of the verify phase.",
-        ));
-    }
-    // `dfw phase verify --force` gets here with a draft: there is nothing to compare an app with.
-    if gate == gate::G4 && current_approval(state)?.is_none() {
-        return Err(DfwError::new(
-            "G4 says that the app matches the approved design, and no design is approved (G2). Approve the design first: \"dfw phase concepts\", then \"dfw approve G2 --note ...\".",
-        ));
+    if gate == gate::G4 {
+        g4_can_be_approved(state)?;
     }
     let at = now_iso();
     let mut record = Map::new();

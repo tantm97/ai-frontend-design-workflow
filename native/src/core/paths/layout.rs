@@ -33,7 +33,7 @@ pub mod file {
     pub const APPROVAL_LOCK: &str = "approval.lock.json";
     /// The history of the approvals, in [`DESIGN`].
     pub const CHANGELOG: &str = "CHANGELOG.md";
-    /// Kept for a later version: no design content, so its arrival changes no hash.
+    /// The links and the implementation status of the screens, in [`DESIGN`].
     pub const TRACKING: &str = "tracking.json";
 
     /// The workflow folder.
@@ -222,6 +222,8 @@ pub mod rel {
     pub const APPROVAL_LOCK: &str = "design/approval.lock.json";
     /// The history of the approvals.
     pub const CHANGELOG: &str = "design/CHANGELOG.md";
+    /// The links of the screens and where their implementation stands.
+    pub const TRACKING: &str = "design/tracking.json";
     /// The records of the approvals: dfw writes them, nobody else.
     pub const DESIGN_RECORDS: [&str; 2] = [APPROVAL_LOCK, CHANGELOG];
     /// The product brief at the project root.
