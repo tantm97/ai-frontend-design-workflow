@@ -13,6 +13,7 @@ pub mod http;
 pub mod js;
 pub mod level;
 pub mod lock;
+pub mod marketplace;
 pub mod paths;
 pub mod platform;
 pub mod presence;

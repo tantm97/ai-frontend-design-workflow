@@ -11,10 +11,11 @@ use crate::core::config::{allow_unverified_engine, global_config_path, key as co
 use crate::core::error::DfwError;
 use crate::core::host::HOSTS;
 use crate::core::js;
+use crate::core::marketplace::claude_search;
 use crate::core::paths::{claude_dir, file, global_dir, manifest_path, plugin_root, resolve};
 use crate::core::platform::{arch, node_arch, node_platform, os, system_libc, Libc};
 use crate::core::process::{plan_for, Spawn, PATH_VAR};
-use crate::core::util::{read_json, sha256, write_json, MARKETPLACE_NAME};
+use crate::core::util::{read_json, sha256, write_json};
 
 /// The Impeccable plugin, its skill, its launcher and its engine binary share this name.
 pub(crate) const IMPECCABLE: &str = "impeccable";
@@ -68,12 +69,11 @@ fn plugin_root_in(
         }
     }
     // 2. Plugin cache: <claudeDir>/plugins/cache/<marketplace>/<plugin>/<version>/
-    let cache = claude
-        .join("plugins")
-        .join("cache")
-        .join(MARKETPLACE_NAME)
-        .join(name);
-    if let Some(cached) = newest_dir(&cache).filter(|c| is_plugin(c)) {
+    let cache = claude.join("plugins").join("cache");
+    if let Some(cached) = claude_search(claude, own_root)
+        .iter()
+        .find_map(|market| newest_dir(&cache.join(market).join(name)).filter(|c| is_plugin(c)))
+    {
         return Ok(Some(cached));
     }
     // 2b. Other hosts' install directories (e.g. ~/.copilot/installed-plugins/dfw-marketplace/<plugin>).
@@ -487,7 +487,7 @@ pub fn taste_copy_lint_script() -> Result<Option<PathBuf>, DfwError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::util::test_dir;
+    use crate::core::util::{test_dir, MARKETPLACE_NAME};
 
     fn plugin(dir: &Path) {
         fs::create_dir_all(dir.join(".claude-plugin")).unwrap();
@@ -533,6 +533,16 @@ mod tests {
         let version = cache.join("1.0.0");
         plugin(&version);
         assert_eq!(find(&own), Some(version));
+        // A dfw that runs from another marketplace's cache uses that one's skills first.
+        let other = claude.join("plugins/cache/acme");
+        let (acme, acme_dfw) = (
+            other.join(IMPECCABLE).join("2.0.0"),
+            other.join("dfw/1.0.0"),
+        );
+        plugin(&acme);
+        plugin(&acme_dfw);
+        assert_eq!(find(&acme_dfw), Some(acme));
+        assert_ne!(find(&own), find(&acme_dfw));
         // 1b. A dev checkout (core/ next to plugins/) wins over the cache.
         let checkout = tmp.join("checkout");
         plugin(&installed(&checkout));

@@ -142,13 +142,14 @@ fn strict_form(args: &Args) -> Option<(&'static [&'static str], usize)> {
                 "host",
                 "scope",
                 "source",
+                "marketplace",
                 "no-runtime",
                 "no-binary",
                 "quiet",
             ],
             0,
         ),
-        (command::UNINSTALL, _) => (&["host", "scope", "quiet"], 0),
+        (command::UNINSTALL, _) => (&["host", "scope", "marketplace", "quiet"], 0),
         (command::SETUP, _) => (
             &[
                 "browser",

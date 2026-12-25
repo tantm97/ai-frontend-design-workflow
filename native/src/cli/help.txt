@@ -95,9 +95,9 @@ Stack and settings
   dfw setup --a11y                              Download axe-core (pinned, integrity-checked) for the rendered accessibility check
   dfw setup --binary                            Download the dfw binary of this plugin version (GitHub release, checked against SHA256SUMS)
   dfw setup --marketplace-repo <path>           Where the dfw-marketplace repository is (maintaining the vendored skills)
-  dfw install [--host auto|claude|copilot|all] [--scope user|project|local] [--source <path|owner/repo>] [--no-runtime] [--quiet]
-                                                Register dfw + its skills with Claude Code and/or GitHub Copilot (auto = every one installed)
-  dfw uninstall [--host ...] [--scope ...] [--quiet]   Remove them (project files stay)
+  dfw install [--host auto|claude|copilot|all] [--scope user|project|local] [--source <path|owner/repo>] [--marketplace <name>] [--no-runtime] [--quiet]
+                                                Register dfw + its skills with Claude Code and/or GitHub Copilot (auto = every one installed); from the marketplace dfw came from, or --marketplace
+  dfw uninstall [--host ...] [--scope ...] [--marketplace <name>] [--quiet]   Remove them (project files stay)
   dfw hook <name> [--host claude|copilot]       Hook entry point (stdin JSON from the host)
   dfw mcp                                       MCP server on stdio (for tools without a dfw plugin)
   dfw mcp install|uninstall <opencode|codex|cursor|all> [--print]   Add/remove dfw in that tool's MCP config

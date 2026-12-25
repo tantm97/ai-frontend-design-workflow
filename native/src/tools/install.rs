@@ -16,7 +16,8 @@ use crate::browser::download::install_browser;
 use crate::browser::launch::{browser_status, BrowserStatus};
 use crate::core::error::DfwError;
 use crate::core::host::{self, get_host, supported_hosts, Host, Status, HOSTS};
-use crate::core::paths::{file, plugin_root, rel, resolve};
+use crate::core::marketplace::{claude_marketplaces, claude_search, is_name, name_of_folder};
+use crate::core::paths::{claude_dir, file, plugin_root, rel, resolve};
 use crate::core::process::{find_executable, plan_for, run_timed, Ran, Spawn};
 use crate::core::util::make_temp_dir;
 use crate::core::util::{out, plugin_manifest, read_json};
@@ -24,7 +25,8 @@ use crate::core::util::{out, plugin_manifest, read_json};
 /// The key of the plugin manifest that lists the plugins dfw depends on.
 const MANIFEST_DEPENDENCIES: &str = "dependencies";
 
-/// The marketplace dfw and its skills are installed from.
+/// The marketplace dfw and its skills are installed from, unless the host has dfw from another one
+/// or the user names one.
 pub use crate::core::util::MARKETPLACE_NAME as MARKET;
 
 fn dim(s: &str) -> String {
@@ -111,6 +113,8 @@ mod listing {
     pub const NAME: &str = "name";
     /// The rows of a Copilot listing that wraps them in an object.
     pub const PLUGINS: &str = "plugins";
+    /// Where a marketplace of Copilot's listing comes from: `GitHub: owner/repo`, `Local: <folder>`.
+    pub const SOURCE: &str = "source";
 }
 
 /// What [`marketplace_action`] says to do with the marketplace.
@@ -149,6 +153,15 @@ pub fn marketplace_action(list_out: &str, source: &str, name: &str) -> &'static 
     let known: Vec<String> = ["repo", "path", "url", "directory"]
         .iter()
         .filter_map(|k| cur.get(k).and_then(Value::as_str))
+        // Copilot's listing has one field for the kind and the place.
+        .chain(
+            cur.get(listing::SOURCE)
+                .and_then(Value::as_str)
+                .and_then(|s| {
+                    s.strip_prefix("Local: ")
+                        .or_else(|| s.strip_prefix("GitHub: "))
+                }),
+        )
         .map(norm)
         .collect();
     if known.contains(&norm(source))
@@ -385,37 +398,144 @@ pub fn copilot_plugin_state(dir: &Path) -> (bool, String) {
     (true, "installed".to_string())
 }
 
+/// The marketplace `h` has dfw installed from, the default when it has none.
+pub fn host_marketplace(h: &Host) -> String {
+    let found = if h.id == host::id::CLAUDE {
+        let claude = claude_dir();
+        claude_search(&claude, plugin_root().as_deref())
+            .into_iter()
+            .next()
+            .filter(|_| !claude_marketplaces(&claude).is_empty())
+    } else {
+        h.dfw_marketplace()
+    };
+    found.unwrap_or_else(|| MARKET.to_string())
+}
+
+/// A `--marketplace` value, checked: it becomes an argument of a host CLI and a folder name.
+fn named_marketplace(name: &str) -> Result<String, DfwError> {
+    if is_name(name) {
+        return Ok(name.to_string());
+    }
+    Err(DfwError::new(format!(
+        "\"{name}\" is not a marketplace name (letters, digits, \".\", \"_\" and \"-\", starting with a letter or digit)."
+    )))
+}
+
+/// The marketplace `dfw install` was asked for, when `--marketplace` or the marketplace file of a
+/// `--source` folder names one.
+fn asked_marketplace(opts: &InstallOptions) -> Result<Option<String>, DfwError> {
+    let named = opts
+        .marketplace
+        .as_deref()
+        .map(named_marketplace)
+        .transpose()?;
+    let in_folder = opts
+        .source
+        .as_ref()
+        .and_then(|source| name_of_folder(&resolve(source)));
+    match (named, in_folder) {
+        (Some(named), Some(real)) if named != real => Err(DfwError::new(format!(
+            "The marketplace in {} is called \"{real}\", not \"{named}\".",
+            opts.source.as_deref().unwrap_or_default()
+        ))),
+        (named, in_folder) => Ok(named.or(in_folder)),
+    }
+}
+
+/// Registers or updates a marketplace that is not dfw's own. The user may have other plugins from
+/// it, so it is never removed or replaced.
+fn use_other_marketplace(
+    h: &Host,
+    run: &Runner,
+    scope: &str,
+    source: Option<&str>,
+    market: &str,
+) -> Result<(), DfwError> {
+    let cli = h.cli.unwrap_or_default();
+    let place = source.map(|s| format!(" from {s}")).unwrap_or_default();
+    step(&format!("{}: marketplace {market}{place}", h.name));
+    let mut list = run.run(cli, &["plugin", "marketplace", "list", "--json"], true)?;
+    if list.status != Some(0) {
+        list = run.run(cli, &["plugin", "marketplace", "list"], true)?;
+    }
+    let action = marketplace_action(&list.stdout, source.unwrap_or_default(), market);
+    match (action, source) {
+        (market::ADD, None) => Err(DfwError::new(format!(
+            "{} has no marketplace \"{market}\". Say where it is: --source <owner/repo or folder>.",
+            h.name
+        ))),
+        (market::ADD, Some(source)) => {
+            let mut args = vec!["plugin", "marketplace", "add", source];
+            if h.id == host::id::CLAUDE {
+                args.extend(["--scope", scope]);
+            }
+            run.run(cli, &args, false).map(|_| ())
+        }
+        (market::READD, Some(source)) => Err(DfwError::new(format!(
+            "The marketplace \"{market}\" of {} is registered from another source than {source}. Leave out --source to use it as it is, or remove it first: {cli} plugin marketplace remove {market}.",
+            h.name
+        ))),
+        _ => run
+            .run(cli, &["plugin", "marketplace", "update", market], false)
+            .map(|_| ()),
+    }
+}
+
+/// Registers or updates dfw's own marketplace in Claude Code.
+fn use_own_marketplace(run: &Runner, scope: &str, source: &str) -> Result<(), DfwError> {
+    step(&format!("Claude Code: marketplace {MARKET} from {source}"));
+    let mut list = run.run("claude", &["plugin", "marketplace", "list", "--json"], true)?;
+    if list.status != Some(0) {
+        list = run.run("claude", &["plugin", "marketplace", "list"], true)?;
+    }
+    let action = marketplace_action(&list.stdout, source, MARKET);
+    if action == market::UPDATE {
+        run.run(
+            "claude",
+            &["plugin", "marketplace", "update", MARKET],
+            false,
+        )?;
+    } else {
+        if action == market::READD {
+            run.run("claude", &["plugin", "marketplace", "remove", MARKET], true)?;
+        }
+        run.run(
+            "claude",
+            &["plugin", "marketplace", "add", source, "--scope", scope],
+            false,
+        )?;
+    }
+    Ok(())
+}
+
+/// How Copilot is told which installed plugin is meant: the bare name for dfw's own marketplace, as
+/// always, unless Copilot has dfw from another one; a bare name could then mean that one.
+fn copilot_id(h: &Host, plugin: &str, market: &str) -> String {
+    if market == MARKET && host_marketplace(h) == MARKET {
+        plugin.to_string()
+    } else {
+        format!("{plugin}@{market}")
+    }
+}
+
 /// `installInHost`: register the marketplace and install dfw + its skills in one host.
 /// Returns what the user does next.
 fn install_in_host(
     h: &Host,
     run: &Runner,
     scope: &str,
-    source: &str,
+    source: Option<&str>,
+    market: &str,
     plugins: &[String],
 ) -> Result<&'static str, DfwError> {
+    // dfw's own marketplace comes from its release repository unless --source says otherwise.
+    let own_source = source.unwrap_or(RELEASE_REPO);
     if h.id == host::id::CLAUDE {
-        step(&format!("Claude Code: marketplace {MARKET} from {source}"));
-        let mut list = run.run("claude", &["plugin", "marketplace", "list", "--json"], true)?;
-        if list.status != Some(0) {
-            list = run.run("claude", &["plugin", "marketplace", "list"], true)?;
-        }
-        let action = marketplace_action(&list.stdout, source, MARKET);
-        if action == market::UPDATE {
-            run.run(
-                "claude",
-                &["plugin", "marketplace", "update", MARKET],
-                false,
-            )?;
+        if market == MARKET {
+            use_own_marketplace(run, scope, own_source)?;
         } else {
-            if action == market::READD {
-                run.run("claude", &["plugin", "marketplace", "remove", MARKET], true)?;
-            }
-            run.run(
-                "claude",
-                &["plugin", "marketplace", "add", source, "--scope", scope],
-                false,
-            )?;
+            use_other_marketplace(h, run, scope, source, market)?;
         }
         step(&format!(
             "Claude Code plugins ({scope} scope): {}",
@@ -425,7 +545,7 @@ fn install_in_host(
         // Claude Code versions working. `plugin install` leaves an installed plugin at its
         // version, so `plugin update` follows it (both exit 0 when nothing changes).
         for p in plugins {
-            let plugin = format!("{p}@{MARKET}");
+            let plugin = format!("{p}@{market}");
             run.run(
                 "claude",
                 &["plugin", "install", &plugin, "--scope", scope],
@@ -440,9 +560,11 @@ fn install_in_host(
         return Ok("Restart Claude Code (or run /reload-plugins), open a project and type /dfw.");
     }
     if h.id == host::id::COPILOT {
-        step(&format!(
-            "GitHub Copilot: marketplace {MARKET} from {source}"
-        ));
+        if market == MARKET {
+            step(&format!(
+                "GitHub Copilot: marketplace {MARKET} from {own_source}"
+            ));
+        }
         // A dfw of the two-folder layout (or installed by path) is uninstalled first: an update
         // is not trusted to remove the old root hooks.json and agents/, which Copilot would load.
         let dfw_dir = h.dfw_plugin_dir().unwrap_or_default();
@@ -454,30 +576,39 @@ fn install_in_host(
         };
         let replaced = old_copilot_installs(&dfw_dir, &root_entries(&dfw_dir), &listed);
         if !replaced.is_empty() {
-            run.run("copilot", &["plugin", "uninstall", "dfw"], false)?;
+            run.run("copilot", &["plugin", "uninstall", PLUGIN], false)?;
         }
-        // An explicit --source replaces a marketplace registered from somewhere else ("add"
-        // alone would fail and keep it).
-        if source != RELEASE_REPO {
+        if market != MARKET {
+            use_other_marketplace(h, run, scope, source, market)?;
+        } else {
+            // An explicit --source replaces a marketplace registered from somewhere else ("add"
+            // alone would fail and keep it).
+            if own_source != RELEASE_REPO {
+                run.run(
+                    "copilot",
+                    &["plugin", "marketplace", "remove", MARKET],
+                    true,
+                )?;
+            }
+            // Already added -> update below.
             run.run(
                 "copilot",
-                &["plugin", "marketplace", "remove", MARKET],
+                &["plugin", "marketplace", "add", own_source],
+                true,
+            )?;
+            run.run(
+                "copilot",
+                &["plugin", "marketplace", "update", MARKET],
                 true,
             )?;
         }
-        // Already added -> update below.
-        run.run("copilot", &["plugin", "marketplace", "add", source], true)?;
-        run.run(
-            "copilot",
-            &["plugin", "marketplace", "update", MARKET],
-            true,
-        )?;
         step(&format!("GitHub Copilot plugins: {}", plugins.join(", ")));
         for p in plugins {
-            let plugin = format!("{p}@{MARKET}");
+            let plugin = format!("{p}@{market}");
             let r = run.run("copilot", &["plugin", "install", &plugin], true)?;
             if r.status != Some(0) {
-                run.run("copilot", &["plugin", "update", p], p != "dfw")?;
+                let installed = copilot_id(h, p, market);
+                run.run("copilot", &["plugin", "update", &installed], p != "dfw")?;
             }
         }
         for path in &replaced {
@@ -542,8 +673,11 @@ fn self_command() -> Result<String, DfwError> {
 pub struct InstallOptions {
     pub host: String,
     pub scope: String,
-    /// The marketplace: a GitHub repository or a local clone.
-    pub source: String,
+    /// Where the marketplace is, a GitHub repository or a folder; `None` is dfw's release
+    /// repository, or for another marketplace the source it is registered from.
+    pub source: Option<String>,
+    /// The marketplace's name; `None` is the one of `source`, else the one dfw came from.
+    pub marketplace: Option<String>,
     /// Also set up what renders and checks need (browser, axe-core, the Impeccable engine).
     pub runtime: bool,
     pub quiet: bool,
@@ -552,17 +686,24 @@ pub struct InstallOptions {
 /// `install(opts)`: register dfw and its skills with the hosts, set up the runtime, run doctor.
 pub fn install(opts: &InstallOptions) -> Result<(), DfwError> {
     let run = Runner { quiet: opts.quiet };
+    let asked = asked_marketplace(opts)?;
     let hosts = resolve_hosts(&opts.host)?;
     let names: Vec<&str> = hosts.iter().map(|h| h.name).collect();
     step(&format!("Hosts: {} · dfw binary", names.join(", ")));
     let plugins = plugin_list()?;
     let mut next = Vec::new();
     for h in hosts {
+        let market = match (&asked, &opts.source) {
+            (Some(name), _) => name.clone(),
+            (None, Some(_)) => MARKET.to_string(),
+            (None, None) => host_marketplace(h),
+        };
         next.push(install_in_host(
             h,
             &run,
             &opts.scope,
-            &opts.source,
+            opts.source.as_deref(),
+            &market,
             &plugins,
         )?);
     }
@@ -613,29 +754,46 @@ pub fn install(opts: &InstallOptions) -> Result<(), DfwError> {
     Ok(())
 }
 
-/// `uninstall({ host, scope, quiet })`: remove dfw and its skills from the hosts.
-pub fn uninstall(host: &str, scope: &str, quiet: bool) -> Result<(), DfwError> {
+/// `uninstall({ host, scope, quiet })`: remove dfw and its skills from the hosts. Another marketplace
+/// than dfw's own stays registered: the user may have other plugins from it.
+pub fn uninstall(
+    host: &str,
+    scope: &str,
+    marketplace: Option<&str>,
+    quiet: bool,
+) -> Result<(), DfwError> {
     let run = Runner { quiet };
+    let asked = marketplace.map(named_marketplace).transpose()?;
     for h in resolve_hosts(host)? {
+        let market = asked.clone().unwrap_or_else(|| host_marketplace(h));
         if h.id == host::id::CLAUDE {
             for p in plugin_list()? {
-                let plugin = format!("{p}@{MARKET}");
+                let plugin = format!("{p}@{market}");
                 run.run(
                     "claude",
                     &["plugin", "uninstall", &plugin, "--scope", scope],
                     true,
                 )?;
             }
-            run.run("claude", &["plugin", "marketplace", "remove", MARKET], true)?;
-        } else if h.id == host::id::COPILOT {
-            for p in plugin_list()? {
-                run.run("copilot", &["plugin", "uninstall", &p], true)?;
+            if market == MARKET {
+                run.run("claude", &["plugin", "marketplace", "remove", MARKET], true)?;
             }
-            run.run(
-                "copilot",
-                &["plugin", "marketplace", "remove", MARKET],
-                true,
-            )?;
+        } else if h.id == host::id::COPILOT {
+            // Named before the first removal changes what Copilot has.
+            let ids: Vec<String> = plugin_list()?
+                .iter()
+                .map(|p| copilot_id(h, p, &market))
+                .collect();
+            for plugin in &ids {
+                run.run("copilot", &["plugin", "uninstall", plugin], true)?;
+            }
+            if market == MARKET {
+                run.run(
+                    "copilot",
+                    &["plugin", "marketplace", "remove", MARKET],
+                    true,
+                )?;
+            }
         }
         out(&ok(&format!("{}: removed dfw and its skills.", h.name)));
     }

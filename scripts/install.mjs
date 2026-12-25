@@ -16,13 +16,14 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const REPO = 'tantm97/ai-frontend-design-workflow';
-const VERSION = JSON.parse(fs.readFileSync(path.join(ROOT, 'core', 'manifest.json'), 'utf8')).version;
+const { version: VERSION, repository } = JSON.parse(fs.readFileSync(path.join(ROOT, 'core', 'manifest.json'), 'utf8'));
+/** `owner/repo` of the releases (scripts/validate.mjs checks its form). */
+const REPO = new URL(repository).pathname.slice(1);
 
 function help() {
   console.log(`ai-frontend-design-workflow (dfw ${VERSION}) installer
 
-  npx github:${REPO} [install] [--host auto|claude|copilot|all] [--scope user|project|local] [--source <path|owner/repo>] [--no-runtime]
+  npx github:${REPO} [install] [--host auto|claude|copilot|all] [--scope user|project|local] [--source <path|owner/repo>] [--marketplace <name>] [--no-runtime]
   npx github:${REPO} uninstall [--host ...] [--scope ...]
   npx github:${REPO} doctor
 
@@ -32,6 +33,7 @@ function help() {
   --host        auto (default: every supported tool found on PATH), claude, copilot, all
   --scope       user (default, all projects), project (shared in .claude/settings.json), local
   --source      marketplace source; default ${REPO} (use a local clone path while developing)
+  --marketplace the marketplace's name; default: the one dfw is installed from, else dfw-marketplace
   --no-runtime  skip the browser check/download and the Impeccable engine
 
   No Node.js? curl -fsSL https://raw.githubusercontent.com/${REPO}/main/install.sh | sh`);

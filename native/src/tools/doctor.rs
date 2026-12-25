@@ -3,7 +3,7 @@
 //! handler in `cli/tools.rs` prints them; this module only finds them out, in report order.
 
 use std::env;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::Duration;
 
 use serde_json::{json, Value};
@@ -13,14 +13,15 @@ use crate::browser::launch::{browser_status, BrowserStatus};
 use crate::core::error::DfwError;
 use crate::core::host::{self, Host, Status, HOSTS};
 use crate::core::js;
+use crate::core::marketplace::{claude_marketplaces, installed_plugins_file, load_problems};
 use crate::core::paths::{claude_dir, global_dir};
 use crate::core::process::{find_executable, plan_for, run_timed};
-use crate::core::util::read_json;
+use crate::core::util::{read_json, MARKETPLACE_NAME};
 use crate::review::locate::{
     impeccable_engine, plugin_root_of, sloplint_script, taste_copy_lint_script,
 };
 use crate::tools::binary::binary_status;
-use crate::tools::install::copilot_plugin_state;
+use crate::tools::install::{copilot_plugin_state, host_marketplace, plugin_list};
 use crate::tools::mcp_install::mcp_installed;
 use crate::workflow::committed::History;
 use crate::workflow::lock::approved_differences;
@@ -86,7 +87,7 @@ pub fn doctor_checks(root: &Path) -> Result<Vec<Check>, DfwError> {
     check_duplicate_installs(&mut report)?;
     check_project(&mut report, root)?;
     for host in HOSTS.iter().filter(|h| h.status != Status::Internal) {
-        check_host(&mut report, host)?;
+        check_host(&mut report, host, root)?;
     }
     report.add(
         "global config dir",
@@ -116,13 +117,27 @@ fn version_of(bin: &str) -> (bool, String, String) {
 mod installed {
     /// The installed plugins, by id (`<plugin>@<marketplace>`).
     pub const PLUGINS: &str = "plugins";
-    /// The id dfw is installed under.
-    pub const DFW: &str = "dfw@dfw-marketplace";
 }
 
-/// Claude Code's list of installed plugins.
-fn installed_plugins_file() -> PathBuf {
-    claude_dir().join("plugins").join("installed_plugins.json")
+/// The marketplace a missing design skill is installed from: the one dfw came from, in the first host
+/// that has dfw from another one than its own.
+fn skills_marketplace() -> String {
+    HOSTS
+        .iter()
+        .filter(|h| h.status == Status::Supported)
+        .map(host_marketplace)
+        .find(|m| m != MARKETPLACE_NAME)
+        .filter(|_| !claude_marketplaces(&claude_dir()).contains(&MARKETPLACE_NAME.to_string()))
+        .unwrap_or_else(|| MARKETPLACE_NAME.to_string())
+}
+
+/// ` (from <marketplace>)`, only for another marketplace than dfw's own.
+fn from_other(market: &str) -> String {
+    if market == MARKETPLACE_NAME {
+        String::new()
+    } else {
+        format!(" (from {market})")
+    }
 }
 
 /// The running binary: its version and where it is.
@@ -151,13 +166,14 @@ fn check_programs(report: &mut Report) {
 
 /// Where each vendored design skill's plugin is installed.
 fn check_plugins(report: &mut Report) -> Result<(), DfwError> {
+    let market = skills_marketplace();
     for name in DESIGN_PLUGINS {
         let r = plugin_root_of(name)?;
         report.add(
             &format!("plugin {name}"),
             r.is_some(),
             &r.map_or_else(
-                || "not found (install from dfw-marketplace)".to_string(),
+                || format!("not found (install from {market})"),
                 |p| p.display().to_string(),
             ),
         );
@@ -219,7 +235,8 @@ fn check_browser_tools(report: &mut Report) {
 
 /// Duplicate installs of the same upstream skills from other marketplaces load twice.
 fn check_duplicate_installs(report: &mut Report) -> Result<(), DfwError> {
-    let installed = read_json(&installed_plugins_file(), Some(Value::Null))?;
+    let claude = claude_dir();
+    let installed = read_json(&installed_plugins_file(&claude), Some(Value::Null))?;
     let Some(plugins) = installed.get(installed::PLUGINS).filter(|p| js::truthy(p)) else {
         report.add(
             "duplicate install check",
@@ -228,22 +245,37 @@ fn check_duplicate_installs(report: &mut Report) -> Result<(), DfwError> {
         );
         return Ok(());
     };
+    let from = claude_marketplaces(&claude);
+    let own = match from.as_slice() {
+        [] => vec![MARKETPLACE_NAME.to_string()],
+        _ => from.clone(),
+    };
     let dups: Vec<&str> = plugins
         .as_object()
         .into_iter()
         .flat_map(|map| map.keys())
         .map(String::as_str)
         .filter(|n| {
-            UPSTREAM_PLUGINS.contains(&n.split('@').next().unwrap_or_default())
-                && !n.ends_with("@dfw-marketplace")
+            let (plugin, market) = n.split_once('@').unwrap_or((n, ""));
+            UPSTREAM_PLUGINS.contains(&plugin) && !own.iter().any(|m| m == market)
         })
         .collect();
-    let detail = if dups.is_empty() {
-        String::new()
-    } else {
-        format!("also installed outside dfw-marketplace: {} (skills would load twice; consider disabling them)", dups.join(", "))
-    };
-    report.add("no duplicate upstream installs", dups.is_empty(), &detail);
+    let mut found = Vec::new();
+    if !dups.is_empty() {
+        found.push(format!(
+            "also installed outside {}: {} (skills would load twice; consider disabling them)",
+            own.join(" and "),
+            dups.join(", ")
+        ));
+    }
+    if let [_, .., last] = from.as_slice() {
+        found.push(format!("dfw is installed from {}: its hooks run once for each (uninstall one: claude plugin uninstall dfw@{last})", from.join(" and ")));
+    }
+    report.add(
+        "no duplicate upstream installs",
+        found.is_empty(),
+        &found.join("; "),
+    );
     Ok(())
 }
 
@@ -293,9 +325,32 @@ fn check_project(report: &mut Report, root: &Path) -> Result<(), DfwError> {
     Ok(())
 }
 
+/// Whether Claude Code has the dfw plugin and loads it in the project at `root`: it loads nothing of
+/// a plugin whose dependency is missing or turned off, and shows that only on its plugin screen.
+fn claude_plugin_state(h: &Host, root: &Path) -> Result<(bool, String), DfwError> {
+    let claude = claude_dir();
+    // A broken file is an error here; the lookups below read it loosely.
+    read_json(&installed_plugins_file(&claude), Some(json!({})))?;
+    if claude_marketplaces(&claude).is_empty() {
+        return Ok((false, format!("missing (dfw install --host {})", h.id)));
+    }
+    let from = from_other(&host_marketplace(h));
+    let problems = load_problems(&claude, root, &plugin_list()?[1..]);
+    if problems.is_empty() {
+        return Ok((true, format!("installed{from}")));
+    }
+    Ok((
+        false,
+        format!(
+            "installed{from}, but Claude Code does not load it, so none of its hooks and gates run: {}",
+            problems.join("; ")
+        ),
+    ))
+}
+
 /// One host: its CLI and whether the dfw plugin is installed in it, or its MCP setup when
 /// its plugin is still planned.
-fn check_host(report: &mut Report, h: &Host) -> Result<(), DfwError> {
+fn check_host(report: &mut Report, h: &Host, root: &Path) -> Result<(), DfwError> {
     let name = format!("host {}", h.name);
     let cli = h.cli.unwrap_or_default();
     if h.status != Status::Supported {
@@ -320,19 +375,16 @@ fn check_host(report: &mut Report, h: &Host) -> Result<(), DfwError> {
         return Ok(());
     }
     let (plugin, state) = if h.id == host::id::CLAUDE {
-        let installed = read_json(&installed_plugins_file(), Some(json!({})))?
-            .get(installed::PLUGINS)
-            .and_then(|p| p.get(installed::DFW))
-            .is_some_and(js::truthy);
-        let state = if installed {
-            "installed".to_string()
-        } else {
-            format!("missing (dfw install --host {})", h.id)
-        };
-        (installed, state)
+        claude_plugin_state(h, root)?
     } else {
         // Copilot: also says when the installed folder still has the two-folder layout.
-        copilot_plugin_state(&h.dfw_plugin_dir().unwrap_or_default())
+        let (ok, state) = copilot_plugin_state(&h.dfw_plugin_dir().unwrap_or_default());
+        let from = if ok {
+            from_other(&host_marketplace(h))
+        } else {
+            String::new()
+        };
+        (ok, format!("{state}{from}"))
     };
     report.add(
         &name,

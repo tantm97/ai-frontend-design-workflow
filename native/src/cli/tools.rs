@@ -11,7 +11,7 @@ use crate::core::error::DfwError;
 use crate::core::js;
 use crate::core::paths::{project_paths, rel, resolve};
 use crate::core::util::{out, read_json, to_json_compact, to_json_pretty, ArgValue, Args};
-use crate::tools::binary::{install_binary, RELEASE_REPO};
+use crate::tools::binary::install_binary;
 use crate::tools::doctor::doctor_checks;
 use crate::tools::inspector::{
     format_plan, insp_key, inspector_setup, parse_insp_path, plan_key, PACKAGE, VERSION,
@@ -38,6 +38,11 @@ fn flag_or(a: &Args, key: &str, fallback: &str) -> String {
         .filter(|t| !t.is_empty())
         .unwrap_or(fallback)
         .to_string()
+}
+
+/// The value of a flag, when it has one.
+fn text_of(a: &Args, key: &str) -> Option<String> {
+    a.text(key).filter(|t| !t.is_empty()).map(str::to_string)
 }
 
 /// `dfw inspector setup [--write] [--json]` (`cmdInspector`).
@@ -80,7 +85,8 @@ fn cmd_install(ctx: &Ctx) -> Result<i32, DfwError> {
     install(&InstallOptions {
         host: flag_or(a, "host", "auto"),
         scope: flag_or(a, "scope", "user"),
-        source: flag_or(a, "source", RELEASE_REPO),
+        source: text_of(a, "source"),
+        marketplace: text_of(a, "marketplace"),
         runtime: !a.truthy("no-runtime"),
         quiet: a.truthy("quiet"),
     })?;
@@ -93,6 +99,7 @@ fn cmd_uninstall(ctx: &Ctx) -> Result<i32, DfwError> {
     uninstall(
         &flag_or(a, "host", "auto"),
         &flag_or(a, "scope", "user"),
+        text_of(a, "marketplace").as_deref(),
         a.truthy("quiet"),
     )?;
     Ok(0)

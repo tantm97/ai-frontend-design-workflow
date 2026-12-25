@@ -13,6 +13,7 @@ import {
   hooksCheck,
   leftoverCheck,
   layoutCheck,
+  repositoryCheck,
   trackedToolingCheck,
   vendoredChecks,
   versionMismatch,
@@ -71,6 +72,8 @@ for (const file of [path.join('.claude-plugin', 'marketplace.json'), path.join('
 }
 // The one dfw plugin folder for every host: layout, manifests, host text, marketplace entries.
 errors.push(...layoutCheck());
+// install.sh downloads from the repository of core/manifest.json.
+errors.push(...repositoryCheck());
 // Local tooling (AGENTS.md, openspec/, docs/, .claude/) is never tracked.
 errors.push(...trackedToolingCheck());
 // CI steps that pass or fail by timing: a pipe into grep -q under pipefail.

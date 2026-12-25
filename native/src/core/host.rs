@@ -19,7 +19,8 @@ use regex::{Captures, Regex};
 use serde_json::{json, Map, Value};
 
 use super::error::DfwError;
-use super::paths::env_nonempty;
+use super::marketplace::{from_path, ordered, ENABLED_PLUGINS, PLUGIN};
+use super::paths::{env_nonempty, plugin_root};
 use super::util::{ArgValue, MARKETPLACE_NAME};
 
 mod wire;
@@ -105,7 +106,7 @@ pub static HOSTS: [Host; 6] = [
             ("HOST_SETTINGS", "your Copilot configuration (`~/.copilot/`)"),
             (
                 "DFW_CLI",
-                "`dfw` is a CLI. If `dfw` is not on your PATH, run it as `~/.copilot/installed-plugins/dfw-marketplace/dfw/bin/dfw` (`dfw install --host copilot` also links it into `~/.local/bin`).",
+                "`dfw` is a CLI. If `dfw` is not on your PATH, run it as `~/.copilot/installed-plugins/dfw-marketplace/dfw/bin/dfw` (installed from another marketplace: its name in place of `dfw-marketplace`; `dfw install --host copilot` also links it into `~/.local/bin`).",
             ),
             ("INVOKE_SKILL", "Load a skill by its name (for example `impeccable`, `frontend-design`); custom agents by their name (for example `screen-builder`)."),
         ]),
@@ -181,6 +182,13 @@ impl Host {
     }
 }
 
+impl Host {
+    /// The marketplace the installed dfw came from, for the hosts [`Host::dfw_plugin_dir`] knows.
+    pub fn dfw_marketplace(&self) -> Option<String> {
+        (self.id == id::COPILOT).then(|| copilot_plugin_dirs().marketplace)
+    }
+}
+
 /// Result of [`copilot_plugin_dirs`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CopilotPluginDirs {
@@ -188,16 +196,19 @@ pub struct CopilotPluginDirs {
     pub root: PathBuf,
     /// Folder of the dfw plugin.
     pub dfw: PathBuf,
+    /// The marketplace they come from.
+    pub marketplace: String,
 }
 
-/// `copilotPluginDirs()`: where Copilot keeps dfw-marketplace plugins. A marketplace added from a
+/// `copilotPluginDirs()`: where Copilot keeps the plugins of the marketplace dfw came from: the one
+/// of the running plugin, else dfw-marketplace, else another one that has dfw installed. A marketplace added from a
 /// local directory is used in place (`<dir>/plugins/dfw`, the one folder every host installs); a
 /// GitHub one is copied to `installed-plugins/`.
 pub fn copilot_plugin_dirs() -> CopilotPluginDirs {
     let home = env_nonempty("COPILOT_HOME")
         .map(PathBuf::from)
         .unwrap_or_else(|| env::home_dir().unwrap_or_default().join(".copilot"));
-    copilot_plugin_dirs_in(&home)
+    copilot_plugin_dirs_in(&home, plugin_root().as_deref())
 }
 
 /// The keys of Copilot's `settings.json` that name a local marketplace:
@@ -210,32 +221,62 @@ mod copilot_settings {
     pub const PATH: &str = "path";
 }
 
+/// The folder of the marketplaces Copilot copies its plugins into.
+const INSTALLED_PLUGINS: &str = "installed-plugins";
+
+/// Whether `dir` holds dfw's launcher.
+fn has_launcher(dir: &Path) -> bool {
+    dir.join("bin").join(PLUGIN).exists()
+}
+
 /// [`copilot_plugin_dirs`] for a given Copilot home, so tests need no environment variable.
-fn copilot_plugin_dirs_in(home: &Path) -> CopilotPluginDirs {
+fn copilot_plugin_dirs_in(home: &Path, own_root: Option<&Path>) -> CopilotPluginDirs {
     // An unreadable or broken settings file means "not a local marketplace", as in Node.
-    let settings: Option<Value> = fs::read_to_string(home.join("settings.json"))
+    let settings: Value = fs::read_to_string(home.join("settings.json"))
         .ok()
-        .and_then(|text| serde_json::from_str(&text).ok());
-    let source = settings.as_ref().and_then(|s| {
-        s.get(copilot_settings::EXTRA_KNOWN_MARKETPLACES)?
-            .get(MARKETPLACE_NAME)?
-            .get(copilot_settings::SOURCE)
-    });
-    let local = source
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or(Value::Null);
+    let copies = home.join(INSTALLED_PLUGINS);
+    let default = copilot_dirs_of(&copies, &settings, MARKETPLACE_NAME);
+    let own = from_path(own_root, &copies).filter(|m| m != MARKETPLACE_NAME);
+    if own.is_none() && has_launcher(&default.dfw) {
+        return default;
+    }
+    let turned_on = settings
+        .get(ENABLED_PLUGINS)
+        .and_then(Value::as_object)
+        .into_iter()
+        .flatten()
+        .filter(|(_, on)| **on == Value::Bool(true))
+        .filter_map(|(id, _)| id.strip_prefix(PLUGIN)?.strip_prefix('@'))
+        .map(str::to_string);
+    let copied = fs::read_dir(&copies)
+        .into_iter()
+        .flatten()
+        .filter_map(|e| e.ok()?.file_name().into_string().ok());
+    own.into_iter()
+        .chain(ordered(turned_on.chain(copied).collect()))
+        .map(|market| copilot_dirs_of(&copies, &settings, &market))
+        .find(|dirs| has_launcher(&dirs.dfw))
+        .unwrap_or(default)
+}
+
+/// Where Copilot keeps the plugins of one marketplace.
+fn copilot_dirs_of(copies: &Path, settings: &Value, market: &str) -> CopilotPluginDirs {
+    let local = settings
+        .get(copilot_settings::EXTRA_KNOWN_MARKETPLACES)
+        .and_then(|m| m.get(market)?.get(copilot_settings::SOURCE))
         .filter(|s| s.get(copilot_settings::SOURCE).and_then(Value::as_str) == Some("directory"))
         .and_then(|s| s.get(copilot_settings::PATH)?.as_str())
         .filter(|p| !p.is_empty());
-    if let Some(dir) = local {
-        let root = Path::new(dir).join("plugins");
-        return CopilotPluginDirs {
-            dfw: root.join("dfw"),
-            root,
-        };
-    }
-    let root = home.join("installed-plugins").join(MARKETPLACE_NAME);
+    let root = match local {
+        Some(dir) => Path::new(dir).join("plugins"),
+        None => copies.join(market),
+    };
     CopilotPluginDirs {
-        dfw: root.join("dfw"),
+        dfw: root.join(PLUGIN),
         root,
+        marketplace: market.to_string(),
     }
 }
 
@@ -950,28 +991,64 @@ mod tests {
     fn copilot_plugin_dirs_follow_the_marketplace_source() {
         const SETTINGS: &str = "settings.json";
         const DFW: &str = "dfw";
+        const PLUGINS: &str = "plugins";
+        const ZETA: &str = "zeta";
         let home = test_dir("copilot-home");
         let installed = home.join("installed-plugins").join(MARKETPLACE_NAME);
         assert_eq!(
-            copilot_plugin_dirs_in(&home),
+            copilot_plugin_dirs_in(&home, None),
             CopilotPluginDirs {
                 dfw: installed.join(DFW),
-                root: installed.clone()
+                root: installed.clone(),
+                marketplace: MARKETPLACE_NAME.into(),
             }
         );
         fs::write(home.join(SETTINGS), "{ broken").unwrap();
-        assert_eq!(copilot_plugin_dirs_in(&home).root, installed);
+        assert_eq!(copilot_plugin_dirs_in(&home, None).root, installed);
         fs::write(home.join(SETTINGS), r#"{"extraKnownMarketplaces":{"dfw-marketplace":{"source":{"source":"github","repo":"x/y"}}}}"#).unwrap();
-        assert_eq!(copilot_plugin_dirs_in(&home).root, installed);
+        assert_eq!(copilot_plugin_dirs_in(&home, None).root, installed);
         fs::write(home.join(SETTINGS), r#"{"extraKnownMarketplaces":{"dfw-marketplace":{"source":{"source":"directory","path":"/repo"}}}}"#).unwrap();
-        let local = Path::new("/repo").join("plugins");
+        let local = Path::new("/repo").join(PLUGINS);
         assert_eq!(
-            copilot_plugin_dirs_in(&home),
+            copilot_plugin_dirs_in(&home, None),
             CopilotPluginDirs {
                 dfw: local.join(DFW),
-                root: local
+                root: local,
+                marketplace: MARKETPLACE_NAME.into(),
             }
         );
+        // Another marketplace: a copy of dfw, or one read in place that is turned on.
+        let settings = |on: bool, path: &Path| {
+            json!({
+                "extraKnownMarketplaces": { "acme": { "source": { "source": "directory", "path": path } } },
+                "enabledPlugins": { "dfw@acme": on },
+            })
+            .to_string()
+        };
+        let launcher = |dir: &Path| {
+            let bin = dir.join("bin");
+            fs::create_dir_all(&bin).unwrap();
+            fs::write(bin.join(DFW), "").unwrap();
+        };
+        let market = |own: Option<&Path>| copilot_plugin_dirs_in(&home, own).marketplace;
+        let folder = home.join("acme-folder");
+        launcher(&folder.join(PLUGINS).join(DFW));
+        fs::write(home.join(SETTINGS), settings(false, &folder)).unwrap();
+        assert_eq!(market(None), MARKETPLACE_NAME, "turned off");
+        fs::write(home.join(SETTINGS), settings(true, &folder)).unwrap();
+        assert_eq!(
+            copilot_plugin_dirs_in(&home, None).dfw,
+            folder.join(PLUGINS).join(DFW)
+        );
+        let copies = home.join(INSTALLED_PLUGINS);
+        launcher(&copies.join("_direct").join(DFW));
+        launcher(&copies.join(ZETA).join(DFW));
+        fs::write(home.join(SETTINGS), "{}").unwrap();
+        assert_eq!(market(None), ZETA);
+        // The default wins, unless the running plugin is another one.
+        launcher(&installed.join(DFW));
+        assert_eq!(market(None), MARKETPLACE_NAME);
+        assert_eq!(market(Some(&copies.join(ZETA).join(DFW))), ZETA);
         fs::remove_dir_all(&home).unwrap();
     }
 }

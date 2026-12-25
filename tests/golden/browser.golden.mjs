@@ -6,7 +6,7 @@
 // always present, first on a PATH that holds nothing else but /usr/bin:/bin) and a temporary
 // HOME and DFW_HOME. Nothing is downloaded: install runs with --no-runtime --no-binary.
 // The tests that need a real browser run only with DFW_TEST_CHROME=1.
-import { describe } from 'node:test';
+import { describe, test as plain } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -358,7 +358,7 @@ function withFakes({ env = {}, setup, ...rest } = {}) {
       CHROME_PATH: '',
       FAKE_LOG: path.join(tmp, 'calls.log'),
       FAKE_LIST: '[]',
-      ...env,
+      ...(typeof env === 'function' ? env(tmp) : env),
     }),
     // What the binary says about itself (the recorded Node CLI said "on Node <version>").
     normalize: (t) => t.replace(/· dfw binary/, '· dfw <runtime>').replace(/^(\s*ok {3}dfw runtime) - .*$/m, '$1 - <runtime>'),
@@ -647,6 +647,147 @@ describe('tools: install, uninstall, doctor (fake host CLIs)', { skip: skipReaso
     const noLock = same(run2(['doctor'], withFakes({ state, setup: unlocked })));
     assert.equal(noLock.code, 0);
     assert.match(noLock.stdout, /\nWARN approved design matches its lock - no lock: design\/approval\.lock\.json does not exist\n/);
+  });
+
+  /* Another marketplace may carry dfw under its own name (assertions only; the recordings above hold the default). */
+
+  const SKILLS = ['frontend-design', 'ux-research', 'ui-ux-pro-max', 'impeccable', 'emil-design-eng', 'hallmark', 'taste-reference'];
+  const write = (file, text) => (fs.mkdirSync(path.dirname(file), { recursive: true }), fs.writeFileSync(file, text));
+  /**
+   * dfw and its skills installed and enabled in Claude Code from `markets`, as Claude Code records
+   * it. `skip` are not installed; `project` puts settings in the project.
+   */
+  const claudeHas =
+    (markets, { skip = [], settings = {}, project } = {}) =>
+    (root, tmp) => {
+      const claude = path.join(tmp, 'home', '.claude');
+      const plugins = {};
+      const enabledPlugins = {};
+      for (const market of markets)
+        for (const name of ['dfw', ...SKILLS].filter((n) => !skip.includes(n))) {
+          const installPath = path.join(claude, 'plugins', 'cache', market, name, '1.0.0');
+          write(
+            path.join(installPath, '.claude-plugin', 'plugin.json'),
+            JSON.stringify({ name, ...(name === 'dfw' && { dependencies: SKILLS }) }),
+          );
+          plugins[`${name}@${market}`] = [{ scope: 'user', installPath, version: '1.0.0' }];
+          enabledPlugins[`${name}@${market}`] = true;
+        }
+      write(path.join(claude, 'plugins', 'installed_plugins.json'), JSON.stringify({ version: 2, plugins }));
+      write(path.join(claude, 'settings.json'), JSON.stringify({ enabledPlugins: { ...enabledPlugins, ...settings } }));
+      if (project) write(path.join(root, '.claude', 'settings.json'), JSON.stringify({ enabledPlugins: project }));
+    };
+  const copilotHas = (market) => (root, tmp) => {
+    for (const name of ['dfw', ...SKILLS])
+      write(path.join(tmp, 'home', '.copilot', 'installed-plugins', market, name, 'plugin.json'), JSON.stringify({ name }));
+    write(path.join(tmp, 'home', '.copilot', 'installed-plugins', market, 'dfw', 'bin', 'dfw'), '');
+  };
+  const both =
+    (...setups) =>
+    (root, tmp) =>
+      setups.forEach((s) => s(root, tmp));
+  const other = (args, opts) => run2(args, withFakes(opts)).native;
+  const LIST = (name, repo = 'acme/plugins') => JSON.stringify([{ name, source: 'github', repo }]);
+  const row = (r, host = 'Claude Code') => r.stdout.split('\n').find((l) => l.includes(`host ${host} - `));
+
+  plain('another marketplace: doctor finds dfw and its skills, and names no duplicate', () => {
+    // The dfw that runs is the installed one, not this repository, whose own plugins/ would be found.
+    const env = (tmp) => ({ DFW_PLUGIN_ROOT: path.join(tmp, 'home/.claude/plugins/cache/acme/dfw/1.0.0') });
+    const r = other(['doctor'], { env, setup: both(claudeHas(['acme']), copilotHas('acme')) });
+    assert.equal(row(r), 'ok   host Claude Code - 9.9.9 (fake claude); dfw plugin installed (from acme)');
+    assert.equal(row(r, 'GitHub Copilot'), 'ok   host GitHub Copilot - 9.9.9 (fake copilot); dfw plugin installed (from acme)');
+    for (const name of SKILLS)
+      assert.ok(r.stdout.includes(`\nok   plugin ${name} - <tmp>/home/.claude/plugins/cache/acme/${name}/1.0.0\n`), name);
+    assert.match(r.stdout, /\nok {3}no duplicate upstream installs\s*\n/);
+    const missing = other(['doctor'], { env, setup: claudeHas(['acme'], { skip: ['hallmark'] }) });
+    assert.match(missing.stdout, /\nWARN plugin hallmark - not found \(install from acme\)\n/);
+  });
+
+  plain('another marketplace: install and uninstall stay with the one dfw came from', () => {
+    const env = { FAKE_LIST: LIST('acme') };
+    const setup = both(claudeHas(['acme']), copilotHas('acme'));
+    const calls = other(INSTALL, { env, setup }).extra.calls;
+    assert.match(
+      calls,
+      /claude plugin marketplace update acme\nclaude plugin install dfw@acme --scope user\nclaude plugin update dfw@acme --scope user\n/,
+    );
+    assert.match(calls, /copilot plugin marketplace update acme\ncopilot plugin install dfw@acme\n/);
+    assert.doesNotMatch(calls, /dfw-marketplace|marketplace (add|remove)/);
+    const gone = other(['uninstall'], { env, setup }).extra.calls;
+    assert.match(gone, /claude plugin uninstall dfw@acme --scope user\n/);
+    assert.match(gone, /copilot plugin uninstall dfw@acme\n/);
+    assert.doesNotMatch(gone, /dfw-marketplace|marketplace remove/);
+    // Named otherwise than what Copilot has: the bare name would take the plugin from acme.
+    const named = other(['uninstall', '--host', 'copilot', '--marketplace', 'dfw-marketplace'], { env, setup }).extra.calls;
+    assert.match(named, /copilot plugin uninstall dfw@dfw-marketplace\n/);
+  });
+
+  plain('install --marketplace: registered, not registered, from another source, a bad name', () => {
+    const named = [...INSTALL, '--marketplace', 'acme'];
+    const ok = other(named, { env: { FAKE_LIST: LIST('acme') } });
+    assert.equal(ok.code, 0, ok.stderr);
+    assert.match(ok.extra.calls, /claude plugin marketplace update acme\nclaude plugin install dfw@acme /);
+    const none = other(named);
+    assert.equal(none.code, 1);
+    assert.match(none.stderr, /has no marketplace "acme".*--source <owner\/repo or folder>/s);
+    assert.doesNotMatch(none.extra.calls, /install dfw|marketplace (add|remove)/);
+    const added = other([...named, '--source', 'acme/plugins']);
+    assert.equal(added.code, 0, added.stderr);
+    assert.match(added.extra.calls, /claude plugin marketplace add acme\/plugins --scope user\nclaude plugin install dfw@acme /);
+    assert.match(added.extra.calls, /copilot plugin marketplace add acme\/plugins\n/);
+    const moved = other([...named, '--source', 'someone/else'], { env: { FAKE_LIST: LIST('acme') } });
+    assert.equal(moved.code, 1);
+    assert.match(moved.stderr, /"acme" .*another source/);
+    assert.doesNotMatch(moved.extra.calls, /marketplace (add|remove|update)|install dfw/);
+    for (const bad of ['../x', '-x', 'a@b', 'a b', '_direct']) {
+      const r = other([...INSTALL, `--marketplace=${bad}`]);
+      assert.equal(r.code, 1, bad);
+      assert.match(r.stderr, /is not a marketplace name/);
+      assert.equal(r.extra.calls, '', bad);
+    }
+  });
+
+  plain('install --source <folder>: the name comes from the marketplace file in it', () => {
+    const setup = (root) => {
+      for (const f of ['.claude-plugin', '.github/plugin'])
+        write(path.join(root, 'market', f, 'marketplace.json'), '{"name":"acme","plugins":[]}');
+    };
+    const r = other([...INSTALL, '--source', './market'], { setup });
+    assert.equal(r.code, 0, r.stderr);
+    assert.match(r.extra.calls, /claude plugin marketplace add \.\/market --scope user\nclaude plugin install dfw@acme /);
+    assert.match(r.extra.calls, /copilot plugin marketplace add \.\/market\n.*copilot plugin install dfw@acme\n/s);
+    const wrong = other([...INSTALL, '--source', './market', '--marketplace', 'other'], { setup });
+    assert.equal(wrong.code, 1);
+    assert.match(wrong.stderr, /is called "acme", not "other"/);
+  });
+
+  plain('doctor: dfw does not load when a plugin it depends on is missing or turned off', () => {
+    const NOT = (market) =>
+      `dfw plugin installed${market === 'acme' ? ' (from acme)' : ''}, but Claude Code does not load it, so none of its hooks and gates run: `;
+    for (const market of ['dfw-marketplace', 'acme']) {
+      const doctor = (opts) => row(other(['doctor'], { setup: claudeHas([market], opts) }));
+      assert.ok(doctor({}).startsWith('ok   '), market);
+      assert.equal(
+        doctor({ skip: ['hallmark'] }),
+        `WARN host Claude Code - 9.9.9 (fake claude); ${NOT(market)}hallmark@${market} is not installed (claude plugin install hallmark@${market})`,
+      );
+      assert.equal(
+        doctor({ project: { [`hallmark@${market}`]: false } }),
+        `WARN host Claude Code - 9.9.9 (fake claude); ${NOT(market)}hallmark@${market} is turned off in <root>/.claude/settings.json (set it to true there)`,
+      );
+      // The project's settings win over the user's; a dfw that is itself turned off asks nothing.
+      const off = { [`hallmark@${market}`]: false };
+      assert.ok(doctor({ settings: off, project: { [`hallmark@${market}`]: true } }).startsWith('ok   '));
+      assert.ok(doctor({ settings: { ...off, [`dfw@${market}`]: false } }).startsWith('ok   '));
+    }
+  });
+
+  plain('doctor: dfw installed from two marketplaces', () => {
+    const r = other(['doctor'], { setup: claudeHas(['acme', 'dfw-marketplace']) });
+    assert.match(
+      r.stdout,
+      /\nWARN no duplicate upstream installs - .*dfw is installed from dfw-marketplace and acme: its hooks run once for each \(uninstall one: claude plugin uninstall dfw@acme\)\n/,
+    );
   });
 
   test('setup: the marketplace repo is recorded; no flag is a usage error', () => {
