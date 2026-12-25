@@ -14,10 +14,13 @@ const STEP: usize = 8;
 /// `STEP` is quadratic, and 3 is about the middle of the two (their geometric mean).
 const LIMIT: u32 = 3;
 
-/// One try: the halves take turns this often, and the shortest time of each half counts, so a burst
-/// of load in one half does not. Halves that take long need fewer turns.
+/// One try: the halves take turns up to this often, and the shortest time of each half counts, so a
+/// burst of load in one half does not. A try within the limit ends after [`FEW`] turns, for one
+/// alone can be a burst in the small half that hides growth, or as soon as it has taken
+/// [`SETTLED`]: that is longer than a burst. One over the limit goes on, but not past [`LONG`].
 const ROUNDS: usize = 12;
 const FEW: usize = 3;
+const SETTLED: Duration = Duration::from_millis(300);
 const LONG: Duration = Duration::from_secs(1);
 
 /// Small inputs take microseconds, so a whole try can lie within one burst of load, and one lucky
@@ -86,11 +89,13 @@ fn growth(
 fn shortest(small: impl Fn() -> Duration, big: impl Fn() -> Duration) -> (Duration, Duration) {
     let started = Instant::now();
     let mut least = (Duration::MAX, Duration::MAX);
-    for round in 0..ROUNDS {
-        if round >= FEW && started.elapsed() > LONG {
+    for round in 1..=ROUNDS {
+        least = (least.0.min(small()), least.1.min(big()));
+        let (few, taken) = (round >= FEW, started.elapsed());
+        let within = least.1 <= least.0 * LIMIT;
+        if within && (few || taken > SETTLED) || few && taken > LONG {
             break;
         }
-        least = (least.0.min(small()), least.1.min(big()));
     }
     least
 }
