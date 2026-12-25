@@ -743,6 +743,11 @@ impl ShellPaths {
         }
         ShellPaths { paths, capped }
     }
+
+    /// The paths, absolute.
+    pub fn written(&self) -> impl Iterator<Item = &Path> {
+        self.paths.iter().map(|(_, path)| path.abs.as_path())
+    }
 }
 
 /// The refusal of the first shell target that writes one of dfw's global settings files.

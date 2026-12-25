@@ -16,7 +16,6 @@ use serde_json::{json, Value};
 #[path = "support/product.rs"]
 mod product;
 use layout::{file, rel};
-#[cfg(unix)]
 use product::fixture;
 use product::test_dir::TestDir;
 use product::{host_id, layout, wire, word};
@@ -313,4 +312,105 @@ fn the_hook_starts_no_git() {
     assert!(!started.exists());
     run(&[command::REOPEN, flag::REASON, "x"], &Value::Null);
     assert!(started.exists(), "the stand-in works");
+}
+
+/// The hook's answer for `payload` when the session was opened in `folder`.
+fn from_folder(folder: &Path, payload: &Value) -> Ran {
+    let ran = dfw(
+        folder,
+        &[command::HOOK, hook_name::PRE_TOOL_USE],
+        &payload.to_string(),
+    );
+    assert_eq!(ran.code, 0, "{}", ran.stderr);
+    ran
+}
+
+/// A session opened in a folder that holds several projects, or in another project: the project
+/// of the written file decides, not the one of the session.
+#[test]
+fn a_locked_design_is_refused_from_a_session_outside_its_project() {
+    let shared = TestDir::new(r#"shell-gate-shared"#);
+    for (name, locked) in [(r#"shop"#, true), (r#"draft"#, false)] {
+        let made = if locked {
+            locked_project(name)
+        } else {
+            project(name)
+        };
+        fs::rename(made.as_path(), shared.join(name)).unwrap();
+    }
+    let (shop, draft) = (shared.join(r#"shop"#), shared.join(r#"draft"#));
+    let page = rel::join(rel::DESIGN, fixture::HTML_FILE);
+    let write = |cwd: &Path, path: &Path| {
+        from_folder(
+            cwd,
+            &json!({ r#"cwd"#: cwd, r#"tool_name"#: tool::WRITE, r#"tool_input"#: { r#"file_path"#: path } }),
+        )
+    };
+    let run = |cwd: &Path, text: &str| {
+        from_folder(
+            cwd,
+            &json!({ r#"cwd"#: cwd, r#"tool_name"#: tool::alias::BASH, r#"tool_input"#: { r#"command"#: text } }),
+        )
+    };
+    let root = shop.to_string_lossy().replace('\\', "/");
+    for cwd in [shared.as_path(), draft.as_path()] {
+        for ran in [
+            write(cwd, &shop.join(&page)),
+            run(cwd, &format!("echo x > '{root}/{page}'")),
+            run(cwd, &format!("cd '{root}' && echo x > {page}")),
+        ] {
+            assert!(
+                ran.stdout.contains(r#"approved and locked"#),
+                "{}",
+                ran.stdout
+            );
+            assert!(ran.stdout.contains(r#"--root"#), "{}", ran.stdout);
+        }
+        assert!(run(cwd, &format!("rm -rf '{root}/design'"))
+            .stdout
+            .contains(reply::DENY));
+        assert!(run(cwd, &format!("rm -rf '{root}'"))
+            .stdout
+            .contains(r#"holds this project"#));
+        let state = write(cwd, &state_file(&shop));
+        assert!(state.stdout.contains(r#"only dfw commands change it"#));
+    }
+    // What the project lets through stays free, and so does a folder without a project.
+    for path in [
+        shop.join(r#"b.txt"#),
+        draft.join(&page),
+        shared.join(r#"c.txt"#),
+    ] {
+        assert_eq!(write(&shared, &path).stdout, "", "{}", path.display());
+    }
+    // From its own folder the answer needs no other root.
+    let own = write(&shop, &shop.join(&page));
+    assert!(own.stdout.contains(r#"approved and locked"#));
+    assert!(!own.stdout.contains(r#"--root"#));
+    // A broken state of the session's own project does not open the other one.
+    fs::write(state_file(&draft), "{").unwrap();
+    assert!(write(&draft, &shop.join(&page))
+        .stdout
+        .contains(reply::DENY));
+    // A folder of the design that is made a project of its own does not hide the one around it.
+    let inner = shop.join(rel::DESIGN).join(rel::DFW);
+    fs::create_dir_all(&inner).unwrap();
+    fs::copy(state_file(&shop), inner.join(file::STATE)).unwrap();
+    fs::write(inner.join(file::STATE), r#"{"schema":2,"active":false}"#).unwrap();
+    assert!(write(&shared, &shop.join(&page))
+        .stdout
+        .contains(reply::DENY));
+}
+
+/// A link in the shared folder that leads into a project names the project's file.
+#[cfg(unix)]
+#[test]
+fn a_link_into_a_locked_design_is_refused_from_outside_its_project() {
+    let shop = locked_project(r#"linked"#);
+    let shared = TestDir::new(r#"shell-gate-links"#);
+    let file = shop.join(rel::DESIGN).join(fixture::HTML_FILE);
+    fs::write(&file, "x").unwrap();
+    std::os::unix::fs::symlink(&file, shared.join(fixture::HTML_FILE)).unwrap();
+    let payload = json!({ r#"cwd"#: shared.as_path(), r#"tool_name"#: tool::WRITE, r#"tool_input"#: { r#"file_path"#: shared.join(fixture::HTML_FILE) } });
+    assert!(from_folder(&shared, &payload).stdout.contains(reply::DENY));
 }
