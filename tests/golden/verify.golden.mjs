@@ -109,7 +109,7 @@ describe('verify', { skip: skipReason() }, () => {
       const http = require('node:http'), fs = require('node:fs'), path = require('node:path');
       const [root, port] = process.argv.slice(1);
       const page = path.join(root, 'design/screens/items/a.html');
-      http.createServer((req, res) => {
+      const app = http.createServer((req, res) => {
         const at = req.url.split('?')[0];
         const send = (code, body, head = {}) => (res.writeHead(code, { 'content-type': 'text/html', ...head }), res.end(body));
         if (at.startsWith('/design/') || at === '/same') return send(200, fs.readFileSync(page));
@@ -117,8 +117,14 @@ describe('verify', { skip: skipReason() }, () => {
         if (at === '/moved') return send(302, '', { location: '/login' });
         if (at === '/script') return send(200, '<script>location.replace("/login")</script>');
         if (at === '/login') return send(200, 'sign in');
+        if (at === '/port') return send(302, '', { location: 'http://127.0.0.1:' + other.address().port + '/port' });
+        if (at === '/hash') return send(200, '<script>location.hash = "#/login?next=secret"</script>sign in');
+        if (at === '/blank') return send(200, '');
         send(404, 'nothing here');
-      }).listen(0, '127.0.0.1', function () { fs.writeFileSync(port, String(this.address().port)); });`;
+      });
+      const other = http.createServer((req, res) => res.end('another app'));
+      other.listen(0, '127.0.0.1', () =>
+        app.listen(0, '127.0.0.1', () => fs.writeFileSync(port, String(app.address().port))));`;
     /** @type {import('node:child_process').ChildProcess[]} */
     const children = [];
     let app = '';
@@ -153,6 +159,8 @@ describe('verify', { skip: skipReason() }, () => {
       assert.deepEqual(schemaProblems(schema, JSON.parse(same.files[FILE])), []);
       assert.doesNotMatch(same.files[FILE] + same.stdout, /secret|127\.0\.0\.1/);
 
+      assert.equal(compare('/same#/cart').code, 0);
+
       const other = compare('/other');
       assert.equal(other.code, 0, other.stdout + other.stderr);
       assert.ok(JSON.parse(other.files[FILE]).screens.items.check.differs > 0.5);
@@ -161,10 +169,15 @@ describe('verify', { skip: skipReason() }, () => {
         ['/gone', /answered 404/],
         ['/moved', /ended at \/login/],
         ['/script', /ended at \/login/],
+        ['/port', /ended at http:\/\/127\.0\.0\.1:\d+\/port/],
+        ['/hash#/cart', /ended at \/hash#\/login/],
+        ['/hash', /ended at \/hash#\/login/],
+        ['/blank', /one plain colour/],
       ]) {
         const r = compare(page);
         assert.equal(r.code, 2, `${page}: ${r.stdout}${r.stderr}`);
         assert.match(r.stdout, why);
+        assert.doesNotMatch(r.stdout + r.stderr, /secret/);
         assert.ok(!(FILE in r.files), page);
       }
     } finally {

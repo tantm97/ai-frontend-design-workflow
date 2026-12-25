@@ -15,7 +15,7 @@ use crate::core::paths::{file, project_paths, rel, resolve, ProjectPaths};
 use crate::core::process::{is_alive, Pid};
 use crate::core::util::read_json;
 use crate::design::manifest::{self, key};
-use crate::workflow::server::field as record;
+use crate::workflow::server::{field as record, is_web};
 use crate::workflow::state::{field, load_state, state_field_error};
 
 /// What to shoot, as the flags of `dfw shoot` give it. A text flag given alone reads `"true"`,
@@ -272,7 +272,8 @@ fn states_and_themes(
 /// The Studio's URL when it runs, and the manifest; the errors `cmdShoot` gives without them.
 fn running_studio(p: &ProjectPaths) -> Result<(Value, Value), DfwError> {
     let info = read_json(&p.studio, Some(Value::Null))?;
-    if !js::truthy(&info) || !Pid::of(info.get(record::PID)).is_some_and(is_alive) {
+    let runs = Pid::of(info.get(record::PID)).is_some_and(is_alive);
+    if !runs || !is_web(text(&info, record::URL)) {
         return Err(DfwError::new(
             "Start the studio first (dfw studio start) or pass --url.",
         ));
@@ -541,6 +542,9 @@ mod tests {
         );
         write_json(&p.manifest, &json!({ "screens": [] })).unwrap();
         assert!(jobs().unwrap().is_empty());
+        let odd = json!({ "pid": std::process::id(), "url": "file:///x" });
+        write_json(&p.studio, &odd).unwrap();
+        assert!(jobs().is_err(), "no page of a server");
         write_json(&p.studio, &json!({ "pid": 0, "url": STUDIO_URL })).unwrap();
         assert!(jobs().is_err());
     }

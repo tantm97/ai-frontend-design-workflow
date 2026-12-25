@@ -289,7 +289,7 @@ fn verify_report(all: &[Compared]) -> Vec<String> {
         }
     }
     if all.iter().any(|screen| screen.outcome.is_ok()) {
-        lines.push("Nothing is marked. Look at the images: real data always differs. Then: dfw screen mark <id> --status verified".into());
+        lines.push("Nothing is marked. Look at the images: real data always differs, and a page that was still loading may hardly differ. Then: dfw screen mark <id> --status verified".into());
     }
     lines
 }

@@ -526,6 +526,12 @@ fn a_comparison_with_a_design_that_changed_meanwhile_is_not_kept() {
         route: "/".into(),
         differs: 0.0,
     };
+    let odd = Checked {
+        route: "/\u{202e}".into(),
+        ..checked.clone()
+    };
+    let why = record_check(&root, CART, &odd).unwrap_err();
+    assert!(why.message().contains("cannot be kept"), "unreadable");
     write_page(&root, CART, "<p>other</p>");
     assert!(!record_check(&root, CART, &checked).unwrap(), "edited");
     approve(&root, "v2");

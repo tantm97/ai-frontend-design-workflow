@@ -216,6 +216,63 @@ fn a_page_that_was_not_seen_records_nothing_and_stops_no_other() {
     assert!(all[1].outcome.is_ok() && recorded(&root).contains(SCREEN));
 }
 
+/// An empty page, or one that still loads, would hardly differ from a mostly white design.
+#[test]
+fn a_page_that_shows_nothing_is_not_compared() {
+    let root = project("verify-blank");
+    let all = run(&root, &ask(&[CART, SCREEN]), |job| {
+        let blank = job.url.ends_with(CART) && job.width == 8;
+        picture(job, if is_app(job) && !blank { 2 } else { 0 })
+    })
+    .unwrap();
+    let why = all[0].outcome.as_ref().unwrap_err();
+    assert!(why.starts_with("the app: the page is one plain colour"));
+    assert!(why.ends_with("(desktop)"), "{why}");
+    assert!(all[1].outcome.is_ok() && !recorded(&root).contains(CART));
+}
+
+#[test]
+fn the_images_of_the_run_before_do_not_stay_beside_a_page_that_was_not_seen() {
+    let root = project("verify-old-images");
+    run(&root, &ask(&[CART, SCREEN]), draw).unwrap();
+    run(&root, &ask(&[CART]), |job| failure(job, "gone")).unwrap();
+    for name in ["mobile-design.png", "mobile-app.png", "desktop-diff.png"] {
+        assert!(!root.join(image_of(CART, name)).exists(), "{name}");
+        assert!(root.join(image_of(SCREEN, name)).exists(), "{name}");
+    }
+}
+
+/// What is accepted can be read again, wherever the route came from; the rest is refused first.
+#[test]
+fn every_route_that_is_accepted_can_be_read_again() {
+    const UNSEEN: &str = "invisible";
+    let root = project("verify-routes");
+    let long = format!("/{}", "a".repeat(5000));
+    for good in ["/", "/a b", "/é/\"x\"", "/می\u{200c}خواهم", long.as_str()] {
+        set_cart(&root, key::ROUTE, good);
+        run(&root, &ask(&[CART]), draw).unwrap()[0]
+            .outcome
+            .as_ref()
+            .unwrap();
+        let row = &tracking::overview(&root).unwrap().rows[1];
+        assert_eq!(row.check.as_ref().unwrap().route, good);
+    }
+    fs::remove_file(root.join(rel::TRACKING)).unwrap();
+    let all = (0..=0x10_ffff).filter_map(char::from_u32);
+    let odd: Vec<char> = all.filter(|c| !tracking::plain(&c.to_string())).collect();
+    assert!(odd.contains(&'\u{202e}') && odd.contains(&'\u{85}'));
+    for c in odd {
+        let with = |route: String| Request {
+            route: Some(route),
+            ..ask(&[CART])
+        };
+        assert!(refused(&root, &with(format!("/a{c}b"))).contains(UNSEEN));
+        assert!(refused(&root, &with(format!("/a?{c}"))).contains(UNSEEN));
+    }
+    set_cart(&root, key::ROUTE, "/\u{202e}");
+    assert!(refused(&root, &ask(&[CART])).contains(UNSEEN));
+}
+
 #[test]
 fn a_design_that_changes_during_the_run_is_not_recorded() {
     let root = project("verify-moved");

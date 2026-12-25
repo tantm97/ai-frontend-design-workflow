@@ -7,17 +7,19 @@
 //! in ([`Shooting`]), so the rest is tested without a browser.
 
 use std::collections::{BTreeMap, HashSet};
+use std::fs;
 use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value};
 
-use crate::browser::pixeldiff::{diff_images, Pair, THRESHOLD};
+use crate::browser::pixeldiff::{decode_rgba, diff_images, Pair, THRESHOLD};
 use crate::browser::screenshot::{Job, ShotResult};
 use crate::browser::shoot::shoot_breakpoints;
 use crate::core::config::Breakpoint;
 use crate::core::error::DfwError;
 use crate::core::js;
 use crate::core::paths::{file, project_paths, rel};
+use crate::core::util::ensure_inside;
 use crate::design::manifest::{file_name_of, items, key, Screen};
 use crate::design::screen_files::Design;
 use crate::design::tokens::relative_path;
@@ -159,6 +161,9 @@ pub fn verify_screens(
             ]
         })
         .collect();
+    for plan in &plans {
+        forget_images(root, plan, &breakpoints);
+    }
     let results = shoot(&jobs)?;
     let per_screen = results.chunks(2 * breakpoints.len());
     Ok(plans
@@ -285,6 +290,30 @@ fn image(plan: &Plan, at: &Breakpoint, what: &str) -> PathBuf {
     plan.folder.join(format!("{}-{what}.png", at.id))
 }
 
+/// How a reason names the page of the app.
+const APP_PAGE: &str = "the app";
+
+/// Remove the images of the run before: beside a page that is not seen now they would look like its.
+fn forget_images(root: &Path, plan: &Plan, breakpoints: &[Breakpoint]) {
+    for at in breakpoints {
+        for what in [field::DESIGN, field::APP, field::DIFF] {
+            let file = image(plan, at, what);
+            if ensure_inside(root, &file).is_ok() {
+                let _ = fs::remove_file(file);
+            }
+        }
+    }
+}
+
+/// Whether an image shows nothing: every pixel has the colour of the first.
+fn is_blank(file: &Path) -> bool {
+    decode_rgba(file).is_ok_and(|image| {
+        let mut pixels = image.rgba.chunks_exact(4);
+        let first = pixels.next();
+        pixels.all(|pixel| Some(pixel) == first)
+    })
+}
+
 fn job(root: &Path, plan: &Plan, at: &Breakpoint, what: &str, url: String) -> Job {
     Job {
         url,
@@ -309,9 +338,15 @@ fn compare(
     let pairs = breakpoints.iter().zip(results.chunks(2));
     let mut failed: Vec<(String, Vec<&str>)> = Vec::new();
     for (at, pair) in pairs {
-        for (what, result) in ["the design", "the app"].iter().zip(pair) {
-            if !result.ok {
-                let why = result.error.as_deref().unwrap_or("no screenshot");
+        for (what, result) in ["the design", APP_PAGE].iter().zip(pair) {
+            // An empty page hardly differs from a mostly white design.
+            let blank = result.ok && *what == APP_PAGE && is_blank(&result.out);
+            if !result.ok || blank {
+                let why = if blank {
+                    "the page is one plain colour: it is empty, or was still loading"
+                } else {
+                    result.error.as_deref().unwrap_or("no screenshot")
+                };
                 // The browser names the address it could not open, with its query.
                 let why = why.replace(&plan.page.url, &plan.page.shown);
                 let why = format!("{what}: {why}");

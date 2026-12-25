@@ -5,6 +5,7 @@
 //! No refusal repeats the address, or a route after its path: both can hold a secret.
 
 use crate::core::error::DfwError;
+use crate::tools::tracking::plain;
 
 const SCHEMES: [&str; 2] = ["http://", "https://"];
 
@@ -68,8 +69,8 @@ impl Base {
         if let Some(why) = odd_path(path) {
             return refuse(why);
         }
-        if rest.contains(char::is_control) {
-            return refuse("is followed by a control character");
+        if !plain(rest) {
+            return refuse("is followed by a control or an invisible character");
         }
         // An app that routes behind `#` has its placeholders there.
         let fragment = rest.split_once('#').map_or("", |(_, fragment)| fragment);
@@ -135,8 +136,8 @@ fn odd_path(path: &str) -> Option<&'static str> {
     if path.starts_with("//") {
         return Some("starts with \"//\", which names another host");
     }
-    if path.contains(|c: char| c == '\\' || c.is_control()) {
-        return Some("has a backslash or a control character");
+    if path.contains('\\') || !plain(path) {
+        return Some("has a backslash, or a control or an invisible character");
     }
     let up = |part: &str| part.to_ascii_lowercase().replace("%2e", ".") == "..";
     path.split('/')
@@ -246,6 +247,8 @@ mod tests {
             "/a/%2e%2E/b",
             "/a/.%2e",
             "/a?x\n",
+            "/a\u{202e}b",
+            "/a#\u{2066}",
         ] {
             let why = url("http://localhost/shop", route).unwrap_err();
             assert!(why.contains("\"cart\"") && why.contains("--route"), "{why}");

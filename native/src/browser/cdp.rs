@@ -832,13 +832,14 @@ impl Page {
             .and_then(base64_decode)
             .ok_or_else(|| DfwError::internal("Page.captureScreenshot: no image data"))?;
         if let Some(out) = opts.path {
+            // Before the folder is made: a link must not get one outside the project either.
+            if let Some(root) = opts.inside {
+                crate::core::util::ensure_inside(root, out)?;
+            }
             if let Some(dir) = out.parent() {
                 fs::create_dir_all(dir)?;
             }
-            match opts.inside {
-                Some(root) => crate::core::util::write_atomic_inside(root, out, &buf)?,
-                None => crate::core::util::write_atomic(out, &buf)?,
-            }
+            crate::core::util::write_atomic(out, &buf)?;
         }
         Ok(buf)
     }

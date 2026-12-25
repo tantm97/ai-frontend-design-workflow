@@ -235,14 +235,19 @@ pub fn record_check(root: &Path, id: &str, checked: &Checked) -> Result<bool, Df
         return Err(no_key(id));
     }
     if now.is_ok_and(|now| now.get(id) == Some(&checked.stamp)) {
-        let entry = tracked.entry(ids[0].clone()).or_insert_with(|| json!({}));
-        entry[field::CHECK] = json!({
+        let check = json!({
             (field::VERSION): checked.stamp.version,
             (field::AT): now_iso(),
             (field::DESIGN_HASH): checked.stamp.design_hash,
             (field::ROUTE): checked.route,
             (field::DIFFERS): checked.differs,
         });
+        // What `read` refuses is never written: the file would be of no use from then on.
+        checked_shape(&check, field::CHECK).map_err(|_| {
+            DfwError::new("the comparison holds a text that cannot be kept (a control or an invisible character)")
+        })?;
+        let entry = tracked.entry(ids[0].clone()).or_insert_with(|| json!({}));
+        entry[field::CHECK] = check;
         write(root, &tracked)?;
         return Ok(true);
     }
@@ -760,10 +765,12 @@ fn must_be(at: &str, what: &str) -> DfwError {
     )
 }
 
-/// Text a terminal shows as it is: no control character, and none that turns the order round.
-fn plain(text: &str) -> bool {
-    let turns = |c: char| matches!(c, '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}');
-    !text.contains(|c: char| c.is_control() || turns(c))
+/// Text a terminal shows as it is: no control character, no line break of Unicode, none that turns
+/// the order round and none that is not seen. The joiners U+200C and U+200D belong to words and
+/// emoji. This one rule is for what the file holds and for what is asked to go into it.
+pub fn plain(text: &str) -> bool {
+    let unseen = |c: char| matches!(c, '\u{ad}' | '\u{61c}' | '\u{200b}' | '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}');
+    !text.contains(|c: char| c.is_control() || unseen(c))
 }
 
 /// Whether the file can hold a screen under this id.

@@ -174,6 +174,12 @@ pub fn report(all: &Overview, g4: bool) -> Vec<String> {
         counts.join(", ")
     )];
     lines.extend(table(&all.rows));
+    if all.rows.iter().any(|row| row.check.is_some()) {
+        lines.push(
+            "A small share is no proof that a screen looks right: look at the images (dfw verify)."
+                .into(),
+        );
+    }
     if g4 && !all.rows.iter().all(Row::is_checked) {
         lines.push("G4 is approved, but not every screen is verified as it is now.".into());
     }

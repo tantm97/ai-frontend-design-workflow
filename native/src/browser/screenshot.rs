@@ -117,15 +117,18 @@ fn shoot(renderer: &Renderer, job: &Job) -> Result<(), DfwError> {
     shot
 }
 
-/// Where the page `asked` ended: its status, and `host` and `path`, each with the one asked for.
-/// The browser reads both addresses, so another spelling of one path is no other path.
+/// Where the page `asked` ended: its status, and `origin`, `path` and `hash`, each with the one
+/// asked for. The browser reads both addresses, so another spelling of one path is no other path.
+/// Of a fragment only a route counts (`#/cart`), and never what follows it: that can be a secret.
 const WHERE: &str = r#"(asked) => {
   const nav = performance.getEntriesByType('navigation')[0];
   const want = new URL(asked);
+  const routed = (hash) => (/^#!?\//.test(hash) ? hash.split(/[?&=]/)[0] : '');
   return {
     status: (nav && nav.responseStatus) || 0,
-    host: [location.hostname, want.hostname],
+    origin: [location.origin, want.origin],
     path: [location.pathname, want.pathname],
+    hash: [routed(location.hash), routed(want.hash)],
   };
 }"#;
 
@@ -135,12 +138,16 @@ fn stayed(found: &Value) -> Result<(), DfwError> {
         let text = |i: usize| found[key][i].as_str().unwrap_or_default();
         (text(0), text(1))
     };
-    let ((host, want_host), (path, want_path)) = (pair("host"), pair("path"));
-    if host != want_host {
-        return Err(DfwError::new(format!("ended at {host}{path}")));
+    let (origin, want_origin) = pair("origin");
+    let ((path, want_path), (hash, want_hash)) = (pair("path"), pair("hash"));
+    if origin != want_origin {
+        return Err(DfwError::new(format!("ended at {origin}{path}{hash}")));
     }
-    if path.trim_end_matches('/') != want_path.trim_end_matches('/') {
-        return Err(DfwError::new(format!("ended at {path}")));
+    // An app that starts at `/` may add `#/` by itself.
+    let same_path = path.trim_end_matches('/') == want_path.trim_end_matches('/');
+    let bare = |hash: &str| hash.trim_end_matches(['/', '!', '#']).to_string();
+    if !same_path || bare(hash) != bare(want_hash) {
+        return Err(DfwError::new(format!("ended at {path}{hash}")));
     }
     match found["status"].as_u64().unwrap_or(0) {
         0 => Err(DfwError::new(
@@ -162,18 +169,35 @@ mod tests {
 
     #[test]
     fn a_page_that_was_not_seen_is_named() {
-        const HOST: &str = "localhost";
+        const HOST: &str = "http://localhost:3000";
         const PAGE: &str = "/cart";
-        let told = |status: u64, host: &str, path: &str| {
-            let found = json!({ "status": status, "host": [host, HOST], "path": [path, PAGE] });
+        const CART: &str = "#/cart";
+        const LOGIN: &str = "#/login";
+        let at = |status: u64, origin: &str, path: &str, hash: [&str; 2]| {
+            let found = json!({ "status": status, "origin": [origin, HOST], "path": [path, PAGE], "hash": hash });
             stayed(&found).map_err(|err| err.message().to_string())
         };
+        let told = |status, origin: &str, path: &str| at(status, origin, path, ["", ""]);
         assert_eq!(told(200, HOST, PAGE), Ok(()));
         assert_eq!(told(304, HOST, "/cart/"), Ok(()));
         let login = told(200, HOST, "/login");
         assert_eq!(login.unwrap_err(), "ended at /login");
-        let other = told(200, "id.example", PAGE);
-        assert_eq!(other.unwrap_err(), "ended at id.example/cart");
+        for origin in [
+            "http://id.example:3000",
+            "http://localhost:4000",
+            "https://localhost:3000",
+        ] {
+            let other = told(200, origin, PAGE);
+            assert_eq!(other.unwrap_err(), format!("ended at {origin}/cart"));
+        }
+        let routed = |hash: [&str; 2]| at(200, HOST, PAGE, hash);
+        for same in [[CART, CART], ["#/cart/", CART], ["#/", ""], ["#!/", ""]] {
+            assert_eq!(routed(same), Ok(()), "{same:?}");
+        }
+        for other in [[LOGIN, CART], [LOGIN, ""], ["", CART]] {
+            let want = format!("ended at /cart{}", other[0]);
+            assert_eq!(routed(other).unwrap_err(), want);
+        }
         assert_eq!(told(404, HOST, PAGE).unwrap_err(), "answered 404");
         assert!(told(0, HOST, PAGE).is_err());
         assert!(stayed(&Value::Null).is_err());
