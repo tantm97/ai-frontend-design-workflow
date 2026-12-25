@@ -27,7 +27,7 @@ use crate::workflow::gate_command::accepts_loss;
 use crate::workflow::gates::WriteGate;
 use crate::workflow::guards::guards;
 
-pub(crate) mod names;
+pub mod names;
 use names::{arg, key, tool, SERVER};
 
 /// The value of `{{SKILL_DIR}}` for the host "mcp" (`core::host`).

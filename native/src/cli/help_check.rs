@@ -74,7 +74,7 @@ const GROUPS: [Group; 10] = [
     },
 ];
 
-/// Flags every command takes, read in `main.rs` and `cli/mod.rs`, explained once in the help's
+/// Flags every command takes, read in `lib.rs` and `cli/mod.rs`, explained once in the help's
 /// head rather than on each command line.
 const GLOBAL: [&str; 3] = ["root", "help", "version"];
 
