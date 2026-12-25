@@ -12,7 +12,7 @@
     {
       "code": 1,
       "stdout": "",
-      "stderr": "These screens are not as design v1 was approved, so a handoff would not say what was approved:\n  checkout: design/screens/checkout/a.html\nApprove the change first (\"dfw approve G2\"), or put the approved files back. Nothing was written.\n",
+      "stderr": "These screens are not as design v1 was approved, so a handoff would not say what was approved:\n  checkout: design/screens/checkout/a.html\nApprove the change first (\"dfw approve G2\"), or put the approved files back. Nothing was written, and a file from before is of the design it names.\n",
       "files": {}
     }
   ]

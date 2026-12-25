@@ -4,16 +4,16 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use regex::{Captures, Regex};
 use serde_json::{json, Value};
 
-use super::breakpoints;
+use super::sizes;
 use crate::core::error::DfwError;
 use crate::core::js;
 use crate::core::paths::{file, in_design, rel};
-use crate::core::util::{ensure_inside, write_atomic_inside};
+use crate::core::util::{ensure_unlinked, write_atomic_unlinked};
 use crate::design::manifest::{blueprint, file_name_of, items, key, Manifest, Screen, Variant};
 use crate::design::screen_files::{is_shared, Design};
 use crate::tools::tracking::{approved_screens, is_unseen, Refusal};
@@ -30,12 +30,14 @@ mod slice_key {
 const REFUSAL: Refusal = Refusal {
     unapproved: "there is nothing to hand over.",
     changed: "a handoff would not say what was approved",
-    end: "Nothing was written.",
+    end: "Nothing was written, and a file from before is of the design it names.",
 };
 
 /// What an empty list says, and a text the design does not have.
 const NONE: &str = "none";
 const NOT_THERE: &str = "not in the design";
+/// The settings can have breakpoints, a person's own ones too: nobody approved them.
+const NO_SIZES: &str = "none are approved (design/design.json names none)";
 
 /// The file written for one screen.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -57,32 +59,38 @@ impl Slice {
     }
 }
 
-/// Write the files of the screens `ids`, all of them or none.
+/// Write the files of the screens `ids`. A refusal comes before the first one is written; a disk that
+/// fails at a later one leaves those before it.
 pub fn write_slices(root: &Path, ids: &[String]) -> Result<Vec<Slice>, DfwError> {
     let design = Design::read(root)?;
     let stamps = approved_screens(root, &design, ids, &REFUSAL)?;
     let state = require_state(root)?;
     let last = approved_versions(&state).and_then(|all| all.as_array()?.last());
     let mut slices = Vec::new();
-    let mut texts: Vec<(PathBuf, String)> = Vec::new();
+    let mut texts = Vec::new();
     for (id, screen) in design.screens() {
         let Some(stamp) = stamps.get(id) else {
             continue;
         };
+        if screen.is_left_out() {
+            return Err(DfwError::new(format!(
+                "The screen \"{id}\" is archived or an exploration (\"_\"), and nobody builds it. {}",
+                REFUSAL.end
+            )));
+        }
         check_name(id, &design)?;
         // Its parts are plain names, so the id is the path.
         let path = format!("{}/{id}.md", rel::HANDOFF_SCREENS);
-        let file = root.join(&path);
-        ensure_inside(root, &file)?;
-        texts.push((file, text_of(root, &design, id, screen, last)?));
+        ensure_unlinked(root, rel::HANDOFF, &path)?;
+        texts.push(text_of(&design, id, screen, last)?);
         slices.push(Slice {
             id: id.to_string(),
             version: stamp.version.clone(),
             file: path,
         });
     }
-    for (file, text) in texts {
-        write_atomic_inside(root, &file, text)?;
+    for (slice, text) in slices.iter().zip(texts) {
+        write_atomic_unlinked(root, rel::HANDOFF, &slice.file, text)?;
     }
     Ok(slices)
 }
@@ -101,7 +109,6 @@ fn check_name(id: &str, design: &Design) -> Result<(), DfwError> {
 
 /// The file for one screen; `approval` is the entry of the approved version.
 fn text_of(
-    root: &Path,
     design: &Design,
     id: &str,
     screen: Screen,
@@ -126,6 +133,12 @@ fn text_of(
         used.partition(|f| rel::under(&masters, f));
     let of_design = |files: &[&String]| listed(files.iter().map(|f| rel::design(f)));
 
+    let sizes = js::truthy_value(m.get(key::BREAKPOINTS))
+        .map(|list| sizes(Some(list)))
+        .transpose()?
+        .filter(|list| !list.is_empty())
+        .map(|list| list.join(", "));
+
     let values = BTreeMap::from([
         ("id", id.to_string()),
         (
@@ -149,7 +162,10 @@ fn text_of(
             "states",
             words(screen.declared_states_checked(Manifest(m))?),
         ),
-        ("breakpoints", line(&breakpoints(root, m)?.join(", "))),
+        (
+            "breakpoints",
+            sizes.map_or(NO_SIZES.to_string(), |s| line(&s)),
+        ),
         ("themes", words(items(m.get(key::THEMES)))),
         ("components", of_design(&components)),
         ("files", of_design(&others)),

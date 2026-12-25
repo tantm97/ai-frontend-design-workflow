@@ -149,6 +149,11 @@ fn breakpoints(root: &Path, m: &Value) -> Result<Vec<String>, DfwError> {
             get_path(&config, "studio.breakpoints")
         }
     };
+    sizes(list)
+}
+
+/// A list of breakpoints in words: `mobile 390px`.
+fn sizes(list: Option<&Value>) -> Result<Vec<String>, DfwError> {
     let shown = items(list, "m.breakpoints")?.iter().map(|b| {
         format!(
             "{} {}px",

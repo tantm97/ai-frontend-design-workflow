@@ -19,7 +19,7 @@ use crate::core::paths::{file, project_paths, rel};
 use crate::core::state::{approved_versions, design_lock};
 use crate::core::util::{now_iso, read_json, write_json_inside, RESERVED_KEYS};
 use crate::design::malformed;
-use crate::design::manifest::{key as manifest_key, Screen};
+use crate::design::manifest::Screen;
 use crate::design::screen_files::{Design, ScreenFiles};
 use crate::workflow::approved_tree::ignore_cache;
 use crate::workflow::lock::{
@@ -150,7 +150,7 @@ pub fn overview(root: &Path) -> Result<Overview, DfwError> {
     let mut hashes = Hashes::new(&design);
     let mut rows = Vec::new();
     for (id, screen) in design.screens() {
-        if !screen.is_private() && !js::truthy(screen.value().get(manifest_key::ARCHIVED)) {
+        if !screen.is_left_out() {
             rows.push(row(&mut hashes, id, Some(screen), tracked.get(id))?);
         }
     }

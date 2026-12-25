@@ -68,7 +68,7 @@ fn text(root: &Path) -> String {
     let design = Design::read(root).unwrap();
     let (id, screen) = design.screens().next().unwrap();
     let approval = json!({ (field::VERSION): "v1", (field::HASH): "abc", (field::AT): "then" });
-    text_of(root, &design, id, screen, Some(&approval)).unwrap()
+    text_of(&design, id, screen, Some(&approval)).unwrap()
 }
 
 /// The entries of the section `name`.

@@ -115,24 +115,72 @@ describe('handoff --screens', { skip: skipReason() }, () => {
     }
   });
 
-  test('an id that is a path, a folder that is a link', () => {
+  test('an id that is a path', () => {
     for (const id of ['../../README', '/tmp/x', 'a\\b', 'con', '.x']) {
       const odd = { id, variants: [{ id: 'a', file: 'screens/odd/a.html' }] };
       const r = same(['handoff', '--screens', `cart,${id}`], { state, setup: project([screen('cart'), odd]) });
       assert.deepEqual([r.code, r.files], [1, {}], id);
       assert.match(r.stderr, /cannot be the name of a file/);
     }
+  });
+
+  test('a link in the place of a folder or of the file is refused, also when it stays in the project', () => {
     if (process.platform === 'win32') return;
-    let left = ['not read'];
-    const link = (root) => {
-      const outside = path.join(root, '..', 'outside');
-      fs.mkdirSync(outside);
-      fs.symlinkSync(outside, path.join(root, FOLDER));
-      assert.throws(() => dfw(root, 'handoff', '--screens', 'cart'));
-      left = fs.readdirSync(outside);
+    const screens = [screen('cart'), screen('orders/list')];
+    const KEPT = 'design/assets/keep.md';
+    /** Where the link is, and what it leads to. */
+    const links = [
+      ['design/handoff', 'assets'],
+      [FOLDER, '../assets'],
+      [FOLDER, '../../../outside'],
+      [`${FOLDER}/orders`, '../v1.md'],
+      [`${FOLDER}/orders`, '../../assets'],
+      [`${FOLDER}/cart.md`, '../v1.md'],
+      [`${FOLDER}/cart.md`, '../../../NOTES.md'],
+      [`${FOLDER}/cart.md`, '../../assets/new.md'],
+    ];
+    for (const [place, target] of links) {
+      const link = (root) => {
+        fs.mkdirSync(path.join(root, '..', 'outside'), { recursive: true });
+        write(root, KEPT, 'kept');
+        lockDesign(root, 'v1');
+        fs.rmSync(path.join(root, place), { recursive: true, force: true });
+        fs.mkdirSync(path.dirname(path.join(root, place)), { recursive: true });
+        fs.symlinkSync(target, path.join(root, place));
+      };
+      let left = {};
+      const read = (root) => {
+        const notes = path.join(root, 'NOTES.md');
+        fs.writeFileSync(notes, 'mine');
+        assert.throws(() => dfw(root, 'handoff', '--screens', 'cart,orders/list'), `${place} -> ${target}`);
+        left = { notes: fs.readFileSync(notes, 'utf8'), outside: fs.readdirSync(path.join(root, '..', 'outside')) };
+      };
+      const r = same(['handoff', '--screens', 'cart,orders/list'], { state, setup: project(screens, link, read) });
+      assert.deepEqual([r.code, r.files, left], [1, {}, { notes: 'mine', outside: [] }], `${place} -> ${target}`);
+      assert.ok(r.stderr.includes(`${place} is a symbolic link`), r.stderr);
+    }
+  });
+
+  test('breakpoints: those of the design, never those of the settings', () => {
+    const bare = (root) => {
+      const file = path.join(root, 'design/design.json');
+      const { breakpoints, ...design } = JSON.parse(fs.readFileSync(file, 'utf8'));
+      assert.ok(breakpoints);
+      write(root, 'design/design.json', design);
+      lockDesign(root, 'v1');
     };
-    const r = same(['handoff', '--screens', 'cart'], { state, setup: project(two, link) });
-    assert.deepEqual([r.code, r.files, left], [1, {}, []]);
-    assert.match(r.stderr, /leads outside the project/);
+    const own = (root) => write(root, '.dfw/config.local.json', { studio: { breakpoints: [{ id: 'watch', width: 111 }] } });
+    const r = same(['handoff', '--screens', 'cart'], { state, setup: project(two, bare, own) });
+    assert.equal(r.code, 0, r.stderr);
+    assert.match(r.files[`${FOLDER}/cart.md`], /^- Breakpoints: none are approved/m);
+  });
+
+  test('an archived screen and an exploration are not handed over', () => {
+    const screens = [screen('cart'), screen('old', { archived: true }), screen('_idea')];
+    for (const id of ['old', '_idea']) {
+      const r = same(['handoff', '--screens', `cart,${id}`], { state, setup: project(screens) });
+      assert.deepEqual([r.code, r.files], [1, {}], id);
+      assert.ok(r.stderr.includes(`"${id}" is archived or an exploration`), r.stderr);
+    }
   });
 });

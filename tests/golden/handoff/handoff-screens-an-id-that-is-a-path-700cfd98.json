@@ -1,5 +1,5 @@
 {
-  "test": "handoff --screens > an id that is a path, a folder that is a link",
+  "test": "handoff --screens > an id that is a path",
   "results": [
     {
       "code": 1,
@@ -29,12 +29,6 @@
       "code": 1,
       "stdout": "",
       "stderr": "The id \".x\" cannot be the name of a file. Give it a plain one in design/design.json (letters, digits, \"-\", \"_\", \".\"; at most 100 characters).\n",
-      "files": {}
-    },
-    {
-      "code": 1,
-      "stdout": "",
-      "stderr": "design/handoff/screens/cart.md leads outside the project (to <tmp>/outside/cart.md) through a symbolic link; dfw does not write there. Replace the link with a regular file, or remove it, and run the command again.\n",
       "files": {}
     }
   ]

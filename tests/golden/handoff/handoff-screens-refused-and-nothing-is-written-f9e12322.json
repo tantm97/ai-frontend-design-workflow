@@ -16,19 +16,19 @@
     {
       "code": 1,
       "stdout": "",
-      "stderr": "These screens are not as design v1 was approved, so a handoff would not say what was approved:\n  checkout: design/system/components/button.html\nPut the approved files back (\"git checkout -- <file>\"), or, when the user wants the change, run \"dfw reopen --reason <why>\" and approve it. Nothing was written.\n",
+      "stderr": "These screens are not as design v1 was approved, so a handoff would not say what was approved:\n  checkout: design/system/components/button.html\nPut the approved files back (\"git checkout -- <file>\"), or, when the user wants the change, run \"dfw reopen --reason <why>\" and approve it. Nothing was written, and a file from before is of the design it names.\n",
       "files": {}
     },
     {
       "code": 1,
       "stdout": "",
-      "stderr": "These screens are not as design v1 was approved, so a handoff would not say what was approved:\n  checkout: design/tokens/tokens.json\nPut the approved files back (\"git checkout -- <file>\"), or, when the user wants the change, run \"dfw reopen --reason <why>\" and approve it. Nothing was written.\n",
+      "stderr": "These screens are not as design v1 was approved, so a handoff would not say what was approved:\n  checkout: design/tokens/tokens.json\nPut the approved files back (\"git checkout -- <file>\"), or, when the user wants the change, run \"dfw reopen --reason <why>\" and approve it. Nothing was written, and a file from before is of the design it names.\n",
       "files": {}
     },
     {
       "code": 1,
       "stdout": "",
-      "stderr": "These screens are not as design v1 was approved, so a handoff would not say what was approved:\n  checkout: design/design.json\nPut the approved files back (\"git checkout -- <file>\"), or, when the user wants the change, run \"dfw reopen --reason <why>\" and approve it. Nothing was written.\n",
+      "stderr": "These screens are not as design v1 was approved, so a handoff would not say what was approved:\n  checkout: design/design.json\nPut the approved files back (\"git checkout -- <file>\"), or, when the user wants the change, run \"dfw reopen --reason <why>\" and approve it. Nothing was written, and a file from before is of the design it names.\n",
       "files": {}
     },
     {
