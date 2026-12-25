@@ -304,18 +304,20 @@ fn kill_tree(child: &mut Child) {
 
 /// End everything `leader` started, also when it ended itself: a child started with
 /// [`lead_group`], whose group is signalled. The one place dfw sends a signal to a negative pid, a
-/// group it made itself (P10 is about pids read from files); the system gives the number to no
-/// other process while the group has members. On Windows `taskkill /T` ends the tree of a leader
-/// that still runs.
+/// group it made itself (P10 is about pids read from files). The system gives the number to no
+/// other process while the leader was not waited for or the group has members; after that some
+/// milliseconds are left in which all pids would have to be used once. On Windows `taskkill /T`
+/// ends the tree of a leader that still runs.
 pub fn end_group(leader: &Child) {
-    let pid = leader.id();
+    let pid = leader.id().to_string();
     let mut c = if cfg!(windows) {
         let mut c = Command::new("taskkill");
-        c.args(["/T", "/F", "/PID", &pid.to_string()]);
+        c.args(["/T", "/F", "/PID", &pid]);
         c
     } else {
-        let mut c = Command::new("kill");
-        c.args(["-KILL", "--", &format!("-{pid}")]);
+        // The `kill` of the shell: a small Linux image has no program of that name.
+        let mut c = Command::new("/bin/sh");
+        c.args(["-c", "kill -s KILL -- \"-$1\"", "sh", &pid]);
         c
     };
     let _ = c
