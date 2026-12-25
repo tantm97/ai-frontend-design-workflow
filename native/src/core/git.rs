@@ -59,6 +59,16 @@ const SETTINGS: [(&str, &str); 4] = [
 
 /// What git says, in English, for a folder without a repository.
 const NO_REPOSITORY: &str = "not a git repository";
+/// What git says when it stops at an object that is not in the clone. The words differ from version
+/// to version, and for `cat-file` a newer one does not stop: it answers [`MISSING`], as for a name
+/// that leads nowhere. Other words are [`GitError::Refused`], which is no answer either.
+const NOT_HERE: [&str; 3] = [
+    "promisor remote",
+    "unable to read tree",
+    "not a tree object",
+];
+/// The end of an answer of `git cat-file` for what it did not find.
+const MISSING: &str = " missing";
 
 /// Why git gave no answer.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -67,9 +77,14 @@ pub enum GitError {
     NoRepository,
     /// It ran past its time.
     OutOfTime,
+    /// An object of the history is not in this clone, so the history does not say everything.
+    Incomplete,
     /// Any other refusal, in git's own words.
     Refused(String),
 }
+
+/// What a clone without every object is, and the way out.
+pub const INCOMPLETE: &str = "This clone does not have the contents of every file in the history, and dfw fetches nothing. Run \"git fetch --refetch --filter=blob:limit=1g\", then run the command again. If that does not help, \"git fsck\" names what is missing.";
 
 impl From<GitError> for DfwError {
     fn from(err: GitError) -> DfwError {
@@ -84,6 +99,7 @@ impl From<GitError> for DfwError {
                 "git did not answer within {} seconds. Run \"git status\" in the project to see what holds it up, then run the command again.",
                 CALL_TIMEOUT.as_secs()
             ),
+            GitError::Incomplete => INCOMPLETE.to_string(),
             GitError::Refused(words) => format!("git refused:\n{words}"),
         })
     }
@@ -279,6 +295,9 @@ impl Git {
         }
         let words = String::from_utf8_lossy(&ran.stderr).trim().to_string();
         match ran.status {
+            Some(code) if code != 0 && NOT_HERE.iter().any(|said| words.contains(said)) => {
+                Err(GitError::Incomplete)
+            }
             Some(code) => Ok((code, ran.stdout, words)),
             None => Err(GitError::Refused(words)),
         }
@@ -368,7 +387,7 @@ impl Git {
         let names: Vec<String> = rules.iter().map(|f| format!("{commit}:{f}")).collect();
         let entries: String = rules
             .iter()
-            .zip(self.ids_of(&names)?)
+            .zip(self.known_ids(&names)?)
             .filter_map(|(file, id)| Some(format!("100644 {}\t{file}\0", id?)))
             .collect();
         if !entries.is_empty() {
@@ -519,16 +538,73 @@ impl Git {
         format!("{commit}:{}{path}", self.prefix)
     }
 
-    /// The ids of the files with these names ([`Git::at`]); `None` where there is none.
+    /// The ids of the files with these names ([`Git::at`]); `None` where there is none, and where the
+    /// object is not in this clone: [`Git::lacks_any`] tells them apart.
     pub fn ids_of(&self, names: &[String]) -> Result<Vec<Option<String>>, GitError> {
-        let answer = self.asked(
-            &["cat-file", "--batch-check=%(objecttype) %(objectname)"],
-            names,
-        )?;
+        let answer = self.kinds_of(names)?;
         Ok(answer
             .iter()
             .map(|line| line.strip_prefix("blob ").map(str::to_string))
             .collect())
+    }
+
+    /// [`Git::ids_of`], and an error when a commit has one of the files and this clone does not.
+    fn known_ids(&self, names: &[String]) -> Result<Vec<Option<String>>, GitError> {
+        let ids = self.ids_of(names)?;
+        let none = names.iter().zip(&ids).filter(|(_, id)| id.is_none());
+        match self.lacks_any(none.map(|(name, _)| name.as_str()))? {
+            true => Err(GitError::Incomplete),
+            false => Ok(ids),
+        }
+    }
+
+    /// Whether a commit has a file with one of these `names` ([`Git::at`]), for which
+    /// [`Git::ids_of`] gave no id: the folder it is in names it, and only its object is not here.
+    /// Every version of git gives one answer for that and for a name that leads nowhere.
+    pub fn lacks_any<'a>(&self, names: impl Iterator<Item = &'a str>) -> Result<bool, GitError> {
+        let mut open: BTreeSet<String> = names.map(str::to_string).collect();
+        while !open.is_empty() {
+            // Each folder, and the entries of it that were not found.
+            let mut folders: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+            for name in &open {
+                let Some((commit, path)) = name.split_once(':') else {
+                    continue;
+                };
+                if path.is_empty() {
+                    // The top folder of a commit: there always is one.
+                    return Ok(true);
+                }
+                let (folder, entry) = path.rsplit_once('/').unwrap_or(("", path));
+                let entries = folders.entry(format!("{commit}:{folder}")).or_default();
+                entries.insert(entry.to_string());
+            }
+            let asked: Vec<String> = folders.keys().cloned().collect();
+            let kinds = self.kinds_of(&asked)?;
+            open = BTreeSet::new();
+            let mut trees: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+            for ((folder, entries), kind) in folders.into_iter().zip(kinds) {
+                if let Some(id) = kind.strip_prefix("tree ") {
+                    trees.entry(id.to_string()).or_default().extend(entries);
+                } else if kind.ends_with(MISSING) {
+                    open.insert(folder);
+                }
+            }
+            let ids: Vec<String> = trees.keys().cloned().collect();
+            for (tree, entries) in self.objects("tree", &ids)?.iter().zip(trees.values()) {
+                if entries_of(tree, ids[0].len() / 2).any(|name| entries.contains(&name)) {
+                    return Ok(true);
+                }
+            }
+        }
+        Ok(false)
+    }
+
+    /// The kind and the id of what each of `names` leads to, else a text that ends with [`MISSING`].
+    fn kinds_of(&self, names: &[String]) -> Result<Vec<String>, GitError> {
+        self.asked(
+            &["cat-file", "--batch-check=%(objecttype) %(objectname)"],
+            names,
+        )
     }
 
     /// The id git gives each of the project's `files` when it is added now, with the filters of
@@ -562,11 +638,20 @@ impl Git {
 
     /// The bytes of a file as git stores them: no program of a filter runs.
     pub fn blob(&self, id: &str) -> Result<Vec<u8>, GitError> {
-        self.answer(&["cat-file", "blob", id])
+        let read = self.blobs(&[id.to_string()])?;
+        Ok(read.into_iter().next().unwrap_or_default())
     }
 
     /// The bytes of each file of `ids`, as [`Git::blob`] gives them, in one call.
     pub fn blobs(&self, ids: &[String]) -> Result<Vec<Vec<u8>>, GitError> {
+        self.objects("blob", ids)
+    }
+
+    /// The bytes of each object of `ids`, all of one `kind`, in one call.
+    fn objects(&self, kind: &str, ids: &[String]) -> Result<Vec<Vec<u8>>, GitError> {
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
         let mut input = ids.join("\n").into_bytes();
         input.push(b'\n');
         let (code, out, words) = self.call(&["cat-file", "--batch"], Some(input))?;
@@ -574,20 +659,33 @@ impl Git {
             return Err(GitError::Refused(words));
         }
         let mut rest = out.as_slice();
-        let mut blobs = Vec::with_capacity(ids.len());
+        let mut objects = Vec::with_capacity(ids.len());
         for id in ids {
-            // `<id> blob <size>`, the bytes, a line end.
-            let answer = split_line(rest).and_then(|(head, after)| {
-                let size: usize = head.strip_prefix(&format!("{id} blob "))?.parse().ok()?;
+            // `<id> <kind> <size>`, the bytes, a line end; or `<id> missing`.
+            let head = split_line(rest);
+            if head
+                .as_ref()
+                .is_some_and(|(head, _)| head.ends_with(MISSING))
+            {
+                return Err(GitError::Incomplete);
+            }
+            let answer = head.and_then(|(head, after)| {
+                let size: usize = head.strip_prefix(&format!("{id} {kind} "))?.parse().ok()?;
                 Some((after.get(..size)?, after.get(size + 1..)?))
             });
             let Some((bytes, after)) = answer else {
                 return Err(GitError::Refused(format!("{id}: no such file")));
             };
-            blobs.push(bytes.to_vec());
+            objects.push(bytes.to_vec());
             rest = after;
         }
-        Ok(blobs)
+        Ok(objects)
+    }
+
+    /// Whether this clone has the objects with these ids.
+    pub fn has_all(&self, ids: &[String]) -> Result<bool, GitError> {
+        let kinds = self.kinds_of(ids)?;
+        Ok(!kinds.iter().any(|kind| kind.ends_with(MISSING)))
     }
 
     /// The files of the project in `commit`; no links and no submodules.
@@ -662,6 +760,23 @@ fn split_line(out: &[u8]) -> Option<(String, &[u8])> {
     let end = out.iter().position(|b| *b == b'\n')?;
     let line = String::from_utf8_lossy(&out[..end]).into_owned();
     Some((line, &out[end + 1..]))
+}
+
+/// The names in the folder that git stores as `tree`: `<mode> <name>`, a NUL and an id of `id`
+/// bytes for each. A repository in it (a submodule) is left out: its object is never here.
+fn entries_of(tree: &[u8], id: usize) -> impl Iterator<Item = String> + '_ {
+    const SUBMODULE: &str = "160000";
+    let mut rest = tree;
+    std::iter::from_fn(move || {
+        let end = rest.iter().position(|b| *b == 0)?;
+        let entry = String::from_utf8_lossy(&rest[..end]).into_owned();
+        rest = rest.get(end + 1 + id..)?;
+        Some(entry)
+    })
+    .filter_map(|entry| {
+        let (mode, name) = entry.split_once(' ')?;
+        (mode != SUBMODULE).then(|| name.to_string())
+    })
 }
 
 fn text_lines(out: &[u8]) -> Vec<String> {

@@ -59,9 +59,17 @@ pub mod message {
         format!("dfw gate: this project is in review-only mode; no files may be modified except under {}/. Report findings instead.", rel::DFW)
     }
 
-    /// A write to the design while design `v{version}` is locked.
+    /// A write to the design while design `v{version}` is locked. The state can be another
+    /// project's: a version that is not a number, as dfw writes it, is not repeated.
     pub fn locked(version: &str) -> String {
-        format!("dfw gate: design v{version} is approved and locked. Visual changes to an approved design need user approval: ask the user, then run \"dfw reopen --reason <why>\".")
+        let number =
+            (1..=9).contains(&version.len()) && version.bytes().all(|b| b.is_ascii_digit());
+        let design = if number {
+            format!("design v{version}")
+        } else {
+            "the design".into()
+        };
+        format!("dfw gate: {design} is approved and locked. Visual changes to an approved design need user approval: ask the user, then run \"dfw reopen --reason <why>\".")
     }
 
     /// A write to a file in dfw's global folder that decides its behaviour.
@@ -76,7 +84,7 @@ pub mod message {
 
     /// A shell command that would remove, move or copy over the whole project folder.
     pub fn holds_project(folder: &str) -> String {
-        format!("dfw gate: \"{folder}\" holds this project, with its design and dfw's gate files; a shell command may not remove, move or replace it as a whole.")
+        format!("dfw gate: \"{folder}\" holds this project, with its design and dfw's gate files; a shell command may not remove, move or replace it as a whole. If the user wants that, they do it themselves in a terminal.")
     }
 
     /// A shell command that writes a refused path: what writes it, the gate's reason, the next
@@ -749,6 +757,11 @@ impl ShellPaths {
             }
         }
         ShellPaths { paths, capped }
+    }
+
+    /// The paths, absolute.
+    pub fn written(&self) -> impl Iterator<Item = &Path> {
+        self.paths.iter().map(|(_, path)| path.abs.as_path())
     }
 }
 

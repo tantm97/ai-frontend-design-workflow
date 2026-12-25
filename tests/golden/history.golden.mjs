@@ -53,6 +53,11 @@ const approved =
   };
 /** `git <args>` that is expected to stop half way. */
 const stops = (root, ...args) => assert.throws(() => git(root, ...args));
+/** The object `name` leads to is gone from the repository, which is no clone. */
+const without = (name) => (root) => {
+  const id = git(root, 'rev-parse', name).trim();
+  fs.rmSync(path.join(root, '.git/objects', id.slice(0, 2), id.slice(2)), { force: true });
+};
 /** The project moved into `folder` of the repository, which stays at the top; `env` then has its new place. */
 const into = (folder, env) => (root) => {
   const to = path.join(root, folder);
@@ -628,6 +633,8 @@ describe('history: approve', { skip: skipReason() }, () => {
         /^Nothing was deleted or approved: .*\n {2}design\/screens\/items\/b\.html\n.*git add design/m,
       );
       refuses(prunes(twice((root) => (added(root), git(root, 'commit', '-q', '-m', 'x')))), /^ {2}design\/screens\/_dir\/a\.html$/m);
+      // The last commit names it, and git could not give it back.
+      refuses(prunes(twice(without(`HEAD:${other('b')}`))), /"git fetch --refetch --filter=blob:limit=1g"/);
       refuses(prunes(twice((root) => (approve(root), commitAll(root)))), /already approved/);
       refuses(same(['approve', 'G1', '--note', 'ok', '--prune'], { state: draft }), /--prune is for "dfw approve G2"/);
     });
@@ -1222,17 +1229,61 @@ describe('history: an earlier version', { skip: skipReason() }, () => {
     assert.equal(reopened.code, 0, reopened.stderr);
   });
 
-  test('a clone without the contents: the next step works', () => {
-    const partial = (root) => {
+  // What git says about an object it does not have differs from version to version, so none of it is
+  // in what dfw prints.
+  const NOT_KNOWN = [/not known whether a commit holds design v1/, /"git fetch --refetch --filter=blob:limit=1g"/];
+  const unknown = (r, code) => {
+    assert.equal(r.code, code, r.stdout + r.stderr);
+    for (const part of NOT_KNOWN) assert.match(r.stdout + r.stderr, part);
+    assert.doesNotMatch(r.stdout + r.stderr, /in no commit|No commit|promisor|git refused/);
+  };
+  /** The project as a clone made with `--filter=<filter>`. */
+  const partial =
+    (filter, ...list) =>
+    (root) => {
       const origin = `${root}-origin`;
-      steps(...three.slice(0, 5))(root);
+      steps(...list)(root);
       fs.renameSync(root, origin);
       git(origin, 'config', 'uploadpack.allowFilter', 'true');
-      git(path.dirname(root), 'clone', '-q', '--filter=blob:none', `file://${origin}`, root);
+      git(path.dirname(root), 'clone', '-q', `--filter=${filter}`, `file://${origin}`, root);
     };
-    ask(partial, 'v1', 3, /"git fetch --refetch --filter=blob:limit=1g"/);
+
+  test('a clone without the contents: the next step works', () => {
+    const cloned = partial('blob:none', ...three.slice(0, 5));
+    unknown(same(['verify-snapshot', 'v1'], { state, setup: cloned }), 3);
     const fetched = (root) => git(root, 'fetch', '-q', '--refetch', '--filter=blob:limit=1g');
-    ask(steps(partial, fetched), 'v1', 0, COMMIT);
+    ask(steps(cloned, fetched), 'v1', 0, COMMIT);
+    // Without the contents of any older version, and without their folders.
+    for (const filter of ['blob:none', 'tree:0']) unknown(same(['verify-snapshot', 'v1'], { state, setup: partial(filter, ...three) }), 3);
+  });
+
+  test('an object that is not here is never taken for a version in no commit', () => {
+    const first = 'HEAD~2';
+    // The lock, a page, a folder on the way to the lock, and every folder of the commit.
+    const gone = [LOCK, PAGE, 'design', ''].map((name) => without(`${first}:${name}`));
+    for (const harm of gone) unknown(same(['verify-snapshot', 'v1'], { state, setup: steps(...three, harm) }), 3);
+    const setup = steps(...three, gone[0]);
+    unknown(same(['handoff', 'v1'], { state, setup }), 1);
+    const doctor = runWith(nativeBinary(), [], ['doctor'], { state, setup });
+    assert.match(doctor.stdout, /approved v1 can be read back.*not known whether a commit holds design v1/);
+    // Another commit has all of v1.
+    const twice = [lock('v1'), commitAll, edit, commitAll, draftOf(2), edit, commitAll];
+    ask(steps(...twice, without(`HEAD~1:${PAGE}`)), 'v1', 0, COMMIT);
+  });
+
+  test('reopen: an object that is not here is not known, and not lost', () => {
+    const only = [lock('v1'), commitAll, edit, commitAll];
+    const setups = [LOCK, PAGE].map((name) => steps(...only, without(`HEAD~1:${name}`)));
+    // The lock has not changed since, so without it the last commit is not whole either.
+    for (const setup of [...setups, partial('blob:none', ...only)]) unknown(same(REOPEN, { state, setup }), 1);
+    const given = same(LOST, { state, setup: setups[1] });
+    assert.equal(given.code, 0, given.stderr);
+    assert.equal(JSON.parse(given.files['.dfw/state.json']).history.pop().lost, 'incomplete');
+    // The files are the approved ones, and git could not give this one back.
+    unknown(same(REOPEN, { state, setup: steps(lock('v1'), commitAll, without(`HEAD:${PAGE}`)) }), 1);
+    // An earlier version that is not here does not hide what to do about this one.
+    const uncommitted = steps(partial('blob:none', ...three.slice(0, 5)), edit, lock('v3'));
+    assert.match(same(REOPEN, { state, setup: uncommitted }).stderr, /Design v3 is not committed.*git add design/s);
   });
 
   /** The folder `verify-snapshot v1` prints, and what is in it. */

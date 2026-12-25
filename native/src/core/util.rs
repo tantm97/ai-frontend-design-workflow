@@ -59,6 +59,18 @@ pub fn read_json(file: &Path, fallback: Option<Value>) -> Result<Value, DfwError
     })
 }
 
+/// Refuse a file that is there and is no regular file, before it is read: a pipe would keep the
+/// reader waiting. The write hook reads files of projects it does not know.
+pub fn require_regular(file: &Path) -> Result<(), DfwError> {
+    match fs::metadata(file) {
+        Ok(found) if !found.is_file() => Err(DfwError::new(format!(
+            "{} is not a regular file, so dfw does not read it. Remove it, or bring the file back from version control.",
+            file.display()
+        ))),
+        _ => Ok(()),
+    }
+}
+
 /// `writeJson(file, data)`: two-space indentation and a trailing newline, written to a temporary
 /// file and renamed so a reader never sees half a file.
 pub fn write_json(file: &Path, data: &Value) -> Result<(), DfwError> {

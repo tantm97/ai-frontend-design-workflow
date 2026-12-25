@@ -1157,6 +1157,29 @@ fn binary_tests_start_dfw_through_the_home_helper() {
     );
 }
 
+/// Binary tests start every process that may live long through `home::start`, one at a time: on
+/// macOS a process started at the same moment can inherit another one's pipe and hold it open
+/// (`testing.md` T9).
+#[test]
+fn binary_tests_start_processes_one_at_a_time() {
+    let mut found = Vec::new();
+    for (rel, lines) in test_sources(&["tests/support/home.rs"]) {
+        if !rel.starts_with("tests/") {
+            continue;
+        }
+        for (i, line) in lines.iter().enumerate() {
+            if line.contains(".spawn()") || line.contains("cmd.output()") {
+                found.push(format!("{rel}:{}: {}", i + 1, line.trim()));
+            }
+        }
+    }
+    assert!(
+        found.is_empty(),
+        "binary tests start a process by themselves; use home::start (tests/support/home.rs) or run::run (tests/support/run.rs):\n{}",
+        found.join("\n")
+    );
+}
+
 /// A test makes its temporary folder only through `core::test_dir` (`testing.md` T9): its guard
 /// removes the folder when dropped. Folders made by hand under the system temporary directory
 /// were never removed and filled the disk (3.6 GB of `dfw-native-*` folders).

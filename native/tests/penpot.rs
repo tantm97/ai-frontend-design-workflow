@@ -26,6 +26,8 @@ const DRY_RUN: &str = "Dry run";
 const CHANGES: &str = "changes.json";
 #[path = "support/home.rs"]
 mod home;
+#[path = "support/run.rs"]
+mod run;
 
 const DFW: &str = env!("CARGO_BIN_EXE_dfw");
 
@@ -65,7 +67,7 @@ fn project(label: &str) -> TestDir {
 fn cli(root: &Path, args: &[&str]) -> (i32, String, String) {
     let mut cmd = home::command(DFW, root, &root.join(".user"), &root.join(".home"));
     cmd.args(args).env("DFW_PLUGIN_ROOT", repo().join("core"));
-    let out = cmd.output().unwrap();
+    let out = run::run(cmd, "");
     (
         out.status.code().unwrap_or(-1),
         String::from_utf8_lossy(&out.stdout).into_owned(),

@@ -13,7 +13,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Command;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Mutex;
 
@@ -31,6 +31,8 @@ use word::{command, flag, sub};
 mod home;
 #[path = "support/repo.rs"]
 mod repo;
+#[path = "support/run.rs"]
+mod run;
 
 const DFW: &str = env!("CARGO_BIN_EXE_dfw");
 
@@ -58,11 +60,8 @@ struct Ran {
 fn dfw(case: &Path, args: &[&str]) -> Ran {
     let home = case.join("home");
     let mut cmd: Command = home::command(DFW, &project(case), &home, &home.join(file::DFW));
-    cmd.args(args)
-        .env("DFW_TELEMETRY", "0")
-        .env("DFW_NOW", NOW)
-        .stdin(Stdio::null());
-    let out = cmd.output().unwrap();
+    cmd.args(args).env("DFW_TELEMETRY", "0").env("DFW_NOW", NOW);
+    let out = run::run(cmd, "");
     Ran {
         code: out.status.code(),
         stdout: String::from_utf8_lossy(&out.stdout).into_owned(),

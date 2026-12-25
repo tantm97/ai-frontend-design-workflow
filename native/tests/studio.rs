@@ -55,12 +55,11 @@ fn cli(root: &Path, args: &[&str]) -> (i32, String, String) {
 /// process the command started that keeps its output pipes open (Windows hands inheritable
 /// handles down to every child) would otherwise stall the whole test run.
 fn output_within(mut cmd: Command, stdin: &str, limit: Duration) -> Output {
-    let mut child = cmd
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
+    let mut child = home::start(
+        cmd.stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped()),
+    );
     // A command that does not read its stdin may have closed it already.
     let _ = child.stdin.take().unwrap().write_all(stdin.as_bytes());
     let (mut out, mut err) = (child.stdout.take().unwrap(), child.stderr.take().unwrap());
