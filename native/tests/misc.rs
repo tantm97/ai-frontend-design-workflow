@@ -13,11 +13,9 @@ use std::process::Command;
 
 use serde_json::{json, Value};
 
-#[path = "support/product.rs"]
-mod product;
+use dfw::testing::test_dir::TestDir;
+use dfw::testing::{fixture, layout, mcp_names, names, word};
 use layout::rel;
-use product::test_dir::TestDir;
-use product::{fixture, layout, mcp_names, names, word};
 
 use fixture::HTML_FILE;
 

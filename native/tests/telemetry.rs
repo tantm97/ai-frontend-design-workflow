@@ -18,11 +18,9 @@ use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
-#[path = "support/product.rs"]
-mod product;
+use dfw::testing::test_dir::TestDir;
+use dfw::testing::{fixture, host_id, layout, names, telemetry_wire, wire, word};
 use layout::rel;
-use product::test_dir::TestDir;
-use product::{fixture, host_id, layout, names, telemetry_wire, wire, word};
 
 use wire::{event, tool};
 

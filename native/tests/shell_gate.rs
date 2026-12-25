@@ -12,12 +12,10 @@ use std::process::Command;
 
 use serde_json::{json, Value};
 
-#[path = "support/product.rs"]
-mod product;
+use dfw::testing::fixture;
+use dfw::testing::test_dir::TestDir;
+use dfw::testing::{host_id, layout, wire, word};
 use layout::{file, rel};
-use product::fixture;
-use product::test_dir::TestDir;
-use product::{host_id, layout, wire, word};
 
 use wire::{reply, tool};
 use word::{command, flag, hook_name};
