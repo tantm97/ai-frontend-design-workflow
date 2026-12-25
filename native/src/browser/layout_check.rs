@@ -25,7 +25,7 @@ use crate::core::config::{load_config, studio_breakpoints, Breakpoint};
 use crate::core::error::DfwError;
 use crate::core::js;
 use crate::core::level::{finding, Level};
-use crate::core::paths::{file_url, project_paths, rel, resolve, to_posix};
+use crate::core::paths::{file_url, in_design, project_paths, resolve, to_posix, Places, Project};
 use crate::core::util::read_json;
 use crate::design::compose::{
     build_composed, build_system, compose_html, load_components, ComposeOptions,
@@ -347,7 +347,12 @@ pub(crate) fn manifest_breakpoints(manifest: &Value, config: &Value) -> Vec<Brea
     }
 }
 
-fn screen_jobs(manifest: &Value, bps: &[Breakpoint], opts: &LayoutOptions) -> Vec<RenderJob> {
+fn screen_jobs(
+    places: &Places,
+    manifest: &Value,
+    bps: &[Breakpoint],
+    opts: &LayoutOptions,
+) -> Vec<RenderJob> {
     let mut jobs = Vec::new();
     for s in list(manifest, key::SCREENS) {
         let id = js::to_string(s.get(key::ID));
@@ -367,7 +372,7 @@ fn screen_jobs(manifest: &Value, bps: &[Breakpoint], opts: &LayoutOptions) -> Ve
                 |bp: &Breakpoint, state: Option<String>, stress: bool, reflow: bool| RenderJob {
                     screen: id.clone(),
                     variant: js::to_string(v.get(key::ID)),
-                    rel: rel::design(&js::to_string(v.get(key::FILE))),
+                    rel: places.design(&js::to_string(v.get(key::FILE))),
                     bp: bp.clone(),
                     state,
                     stress,
@@ -391,12 +396,12 @@ fn screen_jobs(manifest: &Value, bps: &[Breakpoint], opts: &LayoutOptions) -> Ve
 }
 
 /// The render of the Design System page: at the first desktop breakpoint, else the first one.
-fn system_job(bps: &[Breakpoint]) -> Option<RenderJob> {
+fn system_job(places: &Places, bps: &[Breakpoint]) -> Option<RenderJob> {
     let bp = bps.iter().find(|b| b.width >= 1280).or(bps.first())?;
     Some(RenderJob {
         screen: "_system".into(),
         variant: "page".into(),
-        rel: rel::SYSTEM_PAGE.to_string(),
+        rel: places.design(in_design::SYSTEM_PAGE),
         bp: bp.clone(),
         state: None,
         stress: false,
@@ -410,6 +415,7 @@ fn system_job(bps: &[Breakpoint]) -> Option<RenderJob> {
 /// variant without a file has nothing to render. Nothing is covered when a master changed while
 /// components.css was rebuilt (not `masters_kept`): the pages may mix the two.
 fn coverage(
+    places: &Places,
     manifest: &Value,
     bps: &[Breakpoint],
     has_page: bool,
@@ -426,7 +432,7 @@ fn coverage(
     };
     let worked = |job: &RenderJob| results.iter().any(|(r, m)| m.is_ok() && r == job);
     let mut screens: Ordered<bool> = Vec::new();
-    for job in screen_jobs(manifest, bps, &full) {
+    for job in screen_jobs(places, manifest, bps, &full) {
         if !has_file(&job.rel) {
             continue;
         }
@@ -438,7 +444,7 @@ fn coverage(
     }
     let page = if !has_page {
         SystemPage::None
-    } else if system_job(bps).is_some_and(|job| worked(&job)) {
+    } else if system_job(places, bps).is_some_and(|job| worked(&job)) {
         SystemPage::Rendered
     } else {
         SystemPage::Missed
@@ -449,10 +455,10 @@ fn coverage(
 
 /// Write the composed Design System page to `.dfw/build/design/system/index.html` with its
 /// local CSS inlined, like `build_composed` does for screens.
-fn build_system_page(root: &Path) -> Result<PathBuf, DfwError> {
+fn build_system_page(root: &Project) -> Result<PathBuf, DfwError> {
     let regex = |source| Regex::new(source).map_err(|err| DfwError::internal(err.to_string()));
     let p = project_paths(root);
-    let out_dir = p.build.join(rel::SYSTEM);
+    let out_dir = p.build.join(root.design(in_design::SYSTEM));
     let sys_out = out_dir.join("index.html");
     fs::create_dir_all(&out_dir)?;
     let page = render_system_page(root, "../")?;
@@ -541,13 +547,13 @@ pub enum LayoutResult {
 }
 
 /// `layoutCheck(root, opts)`: run the rendered layout check.
-pub fn layout_check(root: &Path, opts: &LayoutOptions) -> Result<LayoutResult, DfwError> {
+pub fn layout_check(root: &Project, opts: &LayoutOptions) -> Result<LayoutResult, DfwError> {
     layout_check_with(root, opts, &LaunchOptions::default())
 }
 
 /// [`layout_check`] with launch options for the browser.
 pub fn layout_check_with(
-    root: &Path,
+    root: &Project,
     opts: &LayoutOptions,
     launch: &LaunchOptions,
 ) -> Result<LayoutResult, DfwError> {
@@ -566,7 +572,7 @@ pub fn layout_check_with(
     if let Some(only) = &opts.bp {
         bps.retain(|b| only.contains(&b.id));
     }
-    let mut jobs = screen_jobs(&manifest, &bps, opts);
+    let mut jobs = screen_jobs(&root.places, &manifest, &bps, opts);
     let mut rels: Vec<String> = Vec::new();
     for job in &jobs {
         if !rels.contains(&job.rel) {
@@ -578,9 +584,12 @@ pub fn layout_check_with(
         .map(|built| (built.rel, built.out))
         .collect();
     if opts.system && has_page {
-        files.push((rel::SYSTEM_PAGE.to_string(), build_system_page(root)?));
+        files.push((
+            root.design(in_design::SYSTEM_PAGE).to_string(),
+            build_system_page(root)?,
+        ));
         // Node renders nothing without a breakpoint and then fails on `r.bp.id`.
-        jobs.push(system_job(&bps).ok_or_else(|| {
+        jobs.push(system_job(&root.places, &bps).ok_or_else(|| {
             DfwError::internal("Cannot read properties of undefined (reading 'id')")
         })?);
     }
@@ -613,8 +622,9 @@ pub fn layout_check_with(
             (job, measured)
         })
         .collect();
-    let has_file = |rel: &str| snapshot.has_screen_file(rel);
+    let has_file = |rel: &str| snapshot.has_screen_file(&root.places, rel);
     let (screens, page) = coverage(
+        &root.places,
         &manifest,
         &all_bps,
         has_page,
@@ -623,7 +633,7 @@ pub fn layout_check_with(
         has_file,
     );
     Ok(LayoutResult::Ran {
-        findings: findings_of(&results),
+        findings: findings_of(&root.places, &results),
         renders: results.len(),
         covered: Covered {
             snapshot,
@@ -724,7 +734,7 @@ fn more_instances(more: usize) -> String {
 // Over 120 lines, as in layoutCheck: the per-render rules, then the two cross-screen
 // comparisons, in the order Node reports them, each next to its message text.
 #[rustfmt::skip]
-fn findings_of(results: &[(RenderJob, Result<Measure, String>)]) -> Vec<Finding> {
+fn findings_of(places: &Places, results: &[(RenderJob, Result<Measure, String>)]) -> Vec<Finding> {
     let n = js::number;
     let mut findings = Vec::new();
     let layout = |level, rule: &str, file: &str, message: String| Finding { level, rule: rule.to_string(), file: file.to_string(), message, source: "layout" };
@@ -809,7 +819,7 @@ fn findings_of(results: &[(RenderJob, Result<Measure, String>)]) -> Vec<Finding>
     let before_at = |key: &str| key.split('@').next().unwrap_or_default().to_string();
     for (key, by_sig) in sigs.iter().filter(|(_, by_sig)| by_sig.len() > 1) {
         let variants: Vec<String> = by_sig.iter().map(|(sig, screens)| format!("{}: {sig}", screens.join(", "))).collect();
-        findings.push(layout(Level::Warn.as_str(), rule::CONSISTENCY, rel::MANIFEST, format!("Component {} renders differently across screens ({}). A screen is overriding the master; fix the master or the screen.", before_at(key), variants.join(" | "))));
+        findings.push(layout(Level::Warn.as_str(), rule::CONSISTENCY, &places.design(in_design::MANIFEST), format!("Component {} renders differently across screens ({}). A screen is overriding the master; fix the master or the screen.", before_at(key), variants.join(" | "))));
     }
     // Variants that only restyle the same structure should be themes (compare at the same breakpoint, default state).
     struct Shape<'a> {
@@ -833,7 +843,7 @@ fn findings_of(results: &[(RenderJob, Result<Measure, String>)]) -> Vec<Finding>
                     continue;
                 }
                 seen_pairs.push(pair);
-                findings.push(layout(Level::Warn.as_str(), "variant-cosmetic", b.rel, format!("{screen}: variants \"{}\" and \"{}\" have the same component structure ({} components in the same order). A variant should be a different layout or flow; a restyle belongs in a theme ({}/).", a.variant, b.variant, a.n, rel::THEMES)));
+                findings.push(layout(Level::Warn.as_str(), "variant-cosmetic", b.rel, format!("{screen}: variants \"{}\" and \"{}\" have the same component structure ({} components in the same order). A variant should be a different layout or flow; a restyle belongs in a theme ({}/).", a.variant, b.variant, a.n, places.design(in_design::THEMES))));
             }
         }
     }
@@ -844,7 +854,7 @@ fn findings_of(results: &[(RenderJob, Result<Measure, String>)]) -> Vec<Finding>
 #[rustfmt::skip]
 mod tests {
     use super::*;
-    use crate::core::fixture::{variant_page, COMPOSED_PAGE, SCREEN, SCREEN_PAGE_B};
+    use crate::core::fixture::{rel, variant_page, COMPOSED_PAGE, SCREEN, SCREEN_PAGE_B};
 
     /// The breakpoints the jobs render at.
     const DESKTOP: &str = "desktop";
@@ -868,7 +878,7 @@ mod tests {
     }
 
     fn lines(results: &[(RenderJob, Result<Measure, String>)]) -> Vec<String> {
-        findings_of(results).iter().map(|f| format!("{} {} {} {}", f.level, f.rule, f.file, f.message)).collect()
+        findings_of(&Places::default(), results).iter().map(|f| format!("{} {} {} {}", f.level, f.rule, f.file, f.message)).collect()
     }
 
     /// The JavaScript that runs in the page is one self-contained function, and the two helpers
@@ -965,7 +975,7 @@ mod tests {
             let mode = if j.reflow { " reflow" } else if j.stress { " stress" } else { "" };
             format!("{}/{}@{}{}{mode}", j.screen, j.variant, j.bp.id, j.state.as_ref().map(|s| format!("[{s}]")).unwrap_or_default())
         };
-        let names = |opts: &LayoutOptions| screen_jobs(&manifest, &bps, opts).iter().map(name).collect::<Vec<_>>();
+        let names = |opts: &LayoutOptions| screen_jobs(&Places::default(), &manifest, &bps, opts).iter().map(name).collect::<Vec<_>>();
         let only_a = LayoutOptions { screens: Some(vec!["a".into()]), states: true, ..LayoutOptions::default() };
         assert_eq!(names(&only_a), [
             "a/v1@reflow reflow", A_DESKTOP, "a/v1@desktop stress", "a/v1@desktop[error]", "a/v1@desktop[loading]",
@@ -977,7 +987,7 @@ mod tests {
         assert_eq!(names(&b_states)[..2], [B_DESKTOP, "b/v1@desktop[empty]"]);
         let none = LayoutOptions { screens: Some(vec![]), ..LayoutOptions::default() };
         assert_eq!(names(&none), Vec::<String>::new());
-        assert_eq!(screen_jobs(&manifest, &bps, &plain)[0].rel, rel::screen(&variant_page("a", "v1")));
+        assert_eq!(screen_jobs(&Places::default(), &manifest, &bps, &plain)[0].rel, rel::screen(&variant_page("a", "v1")));
     }
 
     /// A screen is covered by a run that rendered all a full check renders of it, and only then.
@@ -998,15 +1008,15 @@ mod tests {
             if let Some(only) = &opts.bp {
                 bps.retain(|b| only.contains(&b.id));
             }
-            let mut jobs = screen_jobs(&manifest, &bps, opts);
-            jobs.extend(system_job(&bps).filter(|_| opts.system));
+            let mut jobs = screen_jobs(&Places::default(), &manifest, &bps, opts);
+            jobs.extend(system_job(&Places::default(), &bps).filter(|_| opts.system));
             jobs.into_iter().map(|j| {
                 let failed = j.rel == missing || fails(&j);
                 (j, if failed { Err("no".into()) } else { Ok(Measure::default()) })
             }).collect::<Vec<_>>()
         };
         let covered = |opts: &LayoutOptions, fails: &dyn Fn(&RenderJob) -> bool| {
-            coverage(&manifest, &bps, true, true, &run(opts, fails), |rel| rel != missing)
+            coverage(&Places::default(), &manifest, &bps, true, true, &run(opts, fails), |rel| rel != missing)
         };
         let all_work = |_: &RenderJob| false;
         let ids = |ids: &[&str]| ids.iter().map(|s| s.to_string()).collect::<Vec<_>>();
@@ -1024,8 +1034,8 @@ mod tests {
         let one_state = |j: &RenderJob| j.state().is_some() && j.bp.id == MOBILE;
         assert_eq!(covered(&full, &one_state).0, ids(&[PLAIN]), "one render failed");
         assert_eq!(covered(&full, &|j| j.system).1, SystemPage::Missed, "the page failed");
-        assert_eq!(coverage(&manifest, &bps, false, true, &run(&full, &all_work), |_| true).1, SystemPage::None, "no component");
-        assert_eq!(coverage(&manifest, &bps, true, false, &run(&full, &all_work), |_| true), (ids(&[]), SystemPage::Missed), "a master changed meanwhile");
+        assert_eq!(coverage(&Places::default(), &manifest, &bps, false, true, &run(&full, &all_work), |_| true).1, SystemPage::None, "no component");
+        assert_eq!(coverage(&Places::default(), &manifest, &bps, true, false, &run(&full, &all_work), |_| true), (ids(&[]), SystemPage::Missed), "a master changed meanwhile");
     }
 
     #[test]
@@ -1093,7 +1103,7 @@ mod tests {
             format!("warn variant-cosmetic {} home: variants \"a\" and \"b\" have the same component structure (3 components in the same order). A variant should be a different layout or flow; a restyle belongs in a theme ({}/).", rel::screen(SCREEN_PAGE_B), rel::THEMES),
         ]);
         assert_eq!(
-            crate::core::util::to_json_compact(&findings_of(&results)[1].to_json()).split("\"message\"").next().unwrap(),
+            crate::core::util::to_json_compact(&findings_of(&Places::default(), &results)[1].to_json()).split("\"message\"").next().unwrap(),
             format!("{{\"level\":\"warn\",\"rule\":\"variant-cosmetic\",\"file\":\"{}\",\"line\":1,", rel::screen(SCREEN_PAGE_B))
         );
     }

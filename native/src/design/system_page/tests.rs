@@ -1,16 +1,18 @@
 //! The system page cases of `tests/unit/system.test.mjs`, `studio-presence.test.mjs` and
 //! `audit-fixes.test.mjs`; each test's doc comment is the title of the JS test it ports.
 
+use crate::core::fixture::rel;
 use crate::core::fixture::LOGO_MASTER;
 use crate::core::js;
 use std::fs;
+use std::path::Path;
 
 use regex::Regex;
 
 use super::components::{describe_text, Parts};
 use super::text::{alias, bullets, encode_uri, has_heading, md_parts, part_body, sentences};
 use super::*;
-use crate::core::paths::rel;
+use crate::core::paths::Project;
 use crate::core::util::{copy_dir, test_dir};
 use crate::design::compose::{build_system, compose_html, ComposeOptions};
 use crate::design::icons::add_icons;
@@ -38,7 +40,7 @@ fn project() -> crate::core::test_dir::TestDir {
 }
 
 /// Test fixture only: put starter-kit masters into a project (the CLI never copies them).
-fn use_kit(root: &Path, names: Option<&[&str]>) {
+fn use_kit(root: &Project, names: Option<&[&str]>) {
     let dir = root.join(rel::COMPONENTS);
     fs::create_dir_all(&dir).unwrap();
     let kit = kit_components().unwrap();
@@ -75,7 +77,7 @@ fn use_kit(root: &Path, names: Option<&[&str]>) {
 }
 
 fn composed(
-    root: &Path,
+    root: &Project,
     base: &str,
     compose_base: Option<&str>,
 ) -> crate::design::compose::Composed {

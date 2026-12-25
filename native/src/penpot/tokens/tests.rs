@@ -2,8 +2,10 @@
 //! The CLI case is in native/tests/penpot.rs (it needs the binary).
 
 use super::*;
+use crate::core::fixture::rel;
 use crate::core::fixture::DARK_THEME;
 use crate::core::js;
+use crate::core::paths::{Places, Project};
 use crate::core::util::{test_dir, PROTO};
 use crate::design::tokens::tokens_to_declarations;
 use std::path::PathBuf;
@@ -75,7 +77,7 @@ fn project(tokens: bool) -> crate::core::test_dir::TestDir {
     root
 }
 
-fn import(root: &Path, file: &Path, prune: bool) -> TokenImport {
+fn import(root: &Project, file: &Path, prune: bool) -> TokenImport {
     import_penpot_tokens(root, file, None, false, prune).unwrap()
 }
 
@@ -389,7 +391,11 @@ fn shadow_and_typography_composites() {
 fn export_structure_sets_themes_metadata() {
     let mut themes = Map::new();
     themes.insert(DARK.into(), fixture("dfw-theme-dark.json"));
-    let (doc, report) = dfw_to_penpot(Some(&fixture("dfw-tokens.json")), &themes);
+    let (doc, report) = dfw_to_penpot(
+        &Places::default(),
+        Some(&fixture("dfw-tokens.json")),
+        &themes,
+    );
     let keys: Vec<&String> = doc.as_object().unwrap().keys().collect();
     assert_eq!(keys, [BASE_SET, DARK_SET, key::THEMES, key::METADATA]);
     assert_json(
@@ -737,7 +743,7 @@ fn a_description_edited_in_penpot_keeps_the_exact_dfw_value() {
         COLOR_GROUP: { "$type": dtcg::COLOR, BRAND: { "$value": { "colorSpace": color_space::OKLCH, "components": [0.6, 0.15, 250] }, "$description": "Brand" } },
         MOTION: { "$type": dtcg::DURATION, FAST: { "$value": { "value": 0.2, "unit": "s" } } },
     });
-    let mut pen = dfw_to_penpot(Some(&cur), &Map::new()).0[BASE_SET].clone();
+    let mut pen = dfw_to_penpot(&Places::default(), Some(&cur), &Map::new()).0[BASE_SET].clone();
     pen[COLOR_GROUP][BRAND][key::DESCRIPTION] = "Brand colour".into();
     pen[MOTION][FAST][key::DESCRIPTION] = "Quick".into();
     let m = merge_set(Some(&cur), &pen, BASE_SET, false).unwrap();

@@ -6,15 +6,13 @@
 //! (milliseconds). Every tool runs only with `checks.onEdit: "full"`; full checks otherwise run
 //! at gates and on "dfw check".
 
-use std::path::PathBuf;
-
 use serde_json::Value;
 
 use crate::core::config::load_config;
 use crate::core::config::{checks_max_findings, checks_on_edit, checks_timeout_ms, OnEdit};
 use crate::core::error::DfwError;
 use crate::core::host::{HookInput, HookResult, Host};
-use crate::core::paths::{is_content_or_elsewhere, rel, resolve};
+use crate::core::paths::{in_design, resolve, Places, Project};
 use crate::design::compose::build_system;
 use crate::design::tokens::build_tokens;
 use crate::tools::check::{extname, format_report, run_checks, CheckOptions, UI_EXT};
@@ -28,8 +26,8 @@ use super::user_prompt_submit::{delivers_on_prompt, inbox_for};
 /// The token folder of `design/`: a JSON file there rebuilds `tokens.css`.
 const TOKENS_DIR: &str = "tokens/";
 
-fn design_json(rel: &str, dir: &str) -> bool {
-    let prefix = rel::design(dir);
+fn design_json(places: &Places, rel: &str, dir: &str) -> bool {
+    let prefix = places.design(dir);
     rel.starts_with(&prefix)
         && rel.ends_with(".json")
         && rel.len() >= prefix.len() + ".json".len()
@@ -39,16 +37,16 @@ fn design_json(rel: &str, dir: &str) -> bool {
 /// Whether the checks look at a project-relative file: a UI file or design JSON, inside the
 /// project (only ".." and "../x" are outside: "..x.html" is a file in it), and
 /// content of the design when it lies in `design/`.
-fn is_checked(rel: &str) -> bool {
+fn is_checked(places: &Places, rel: &str) -> bool {
     rel != ".."
         && !rel.starts_with("../")
-        && is_content_or_elsewhere(rel)
-        && (UI_EXT.contains(&extname(rel)) || design_json(rel, ""))
+        && places.is_content_or_elsewhere(rel)
+        && (UI_EXT.contains(&extname(rel)) || design_json(places, rel, ""))
 }
 
 /// What an edit asks the checks to look at.
 struct Edited {
-    root: PathBuf,
+    root: Project,
     config: Value,
     /// Project-relative files of the edit that the checks run on.
     targets: Vec<String>,
@@ -72,11 +70,11 @@ fn edited(input: &HookInput) -> Result<Option<Edited>, DfwError> {
     if checks_on_edit(&config, Some(&root))? == OnEdit::Off {
         return Ok(None);
     }
-    let root = resolve(&root);
+    let root = Project::at(resolve(&root))?;
     let targets: Vec<String> = files
         .iter()
         .map(|f| relative(&root, f))
-        .filter(|rel| is_checked(rel))
+        .filter(|rel| is_checked(&root.places, rel))
         .collect();
     Ok((!targets.is_empty()).then_some(Edited {
         root,
@@ -97,10 +95,16 @@ fn post_tool_use_checks(input: &HookInput) -> Result<Option<String>, DfwError> {
     };
     // Keep generated files in sync. A failure here is reported by lint.
     let rebuild = || -> Result<(), DfwError> {
-        if targets.iter().any(|t| design_json(t, TOKENS_DIR)) {
+        if targets
+            .iter()
+            .any(|t| design_json(&root.places, t, TOKENS_DIR))
+        {
             build_tokens(&root)?;
         }
-        if targets.iter().any(|t| rel::under(rel::COMPONENTS, t)) {
+        if targets
+            .iter()
+            .any(|t| root.places.under(in_design::COMPONENTS, t))
+        {
             build_system(&root)?;
         }
         Ok(())
@@ -142,6 +146,7 @@ pub fn post_tool_use(input: &HookInput, host: &Host) -> Result<Option<HookResult
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::fixture::rel;
     use crate::core::fixture::{APP_DIR, APP_TSX, DARK_THEME};
     use crate::core::paths::file;
 
@@ -155,20 +160,35 @@ mod tests {
         const JSON_FILE: &str = "a.json";
         /// A JSON file name with a line break.
         const LINE_BREAK: &str = "a\nb.json";
-        assert!(design_json(rel::MANIFEST, ""));
-        assert!(design_json(&rel::design(BARE_EXTENSION), ""));
-        assert!(!design_json(&rel::design(NO_DOT), ""));
+        assert!(design_json(&Places::default(), rel::MANIFEST, ""));
+        assert!(design_json(
+            &Places::default(),
+            &rel::design(BARE_EXTENSION),
+            ""
+        ));
+        assert!(!design_json(&Places::default(), &rel::design(NO_DOT), ""));
         assert!(!design_json(
+            &Places::default(),
             &rel::join(APP_DIR, &rel::design(JSON_FILE)),
             ""
         ));
-        assert!(design_json(&rel::join(rel::THEMES, DARK_THEME), TOKENS_DIR));
         assert!(design_json(
+            &Places::default(),
+            &rel::join(rel::THEMES, DARK_THEME),
+            TOKENS_DIR
+        ));
+        assert!(design_json(
+            &Places::default(),
             &rel::join(rel::TOKENS, BARE_EXTENSION),
             TOKENS_DIR
         ));
-        assert!(!design_json(&rel::design(file::TOKENS_JSON), TOKENS_DIR));
         assert!(!design_json(
+            &Places::default(),
+            &rel::design(file::TOKENS_JSON),
+            TOKENS_DIR
+        ));
+        assert!(!design_json(
+            &Places::default(),
             &rel::join(rel::TOKENS, LINE_BREAK),
             TOKENS_DIR
         ));
@@ -177,12 +197,12 @@ mod tests {
     /// d: a file whose name starts with two dots is in the project (tests/unit/node-stable)
     #[test]
     fn only_dot_dot_and_dot_dot_slash_are_outside() {
-        assert!(is_checked("..x.html"));
-        assert!(is_checked("..x/y.css"));
-        assert!(is_checked(APP_TSX));
-        assert!(!is_checked("../x.html"));
-        assert!(!is_checked(".."));
-        assert!(!is_checked(&rel::approved("v1/a.html")));
-        assert!(!is_checked("README.md"));
+        assert!(is_checked(&Places::default(), "..x.html"));
+        assert!(is_checked(&Places::default(), "..x/y.css"));
+        assert!(is_checked(&Places::default(), APP_TSX));
+        assert!(!is_checked(&Places::default(), "../x.html"));
+        assert!(!is_checked(&Places::default(), ".."));
+        assert!(!is_checked(&Places::default(), &rel::approved("v1/a.html")));
+        assert!(!is_checked(&Places::default(), "README.md"));
     }
 }

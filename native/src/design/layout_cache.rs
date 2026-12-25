@@ -22,7 +22,7 @@ use crate::core::config::{key as config_key, load_config_quietly};
 use crate::core::error::DfwError;
 use crate::core::js;
 use crate::core::lock;
-use crate::core::paths::{file, in_design, project_paths, rel, resolve, ProjectPaths};
+use crate::core::paths::{file, in_design, project_paths, resolve, Places, Project, ProjectPaths};
 use crate::core::util::{design_files, get_path, read_json, sha256, write_json_inside};
 use crate::design::manifest::{key as manifest_key, Manifest};
 
@@ -204,14 +204,14 @@ impl Inputs {
 pub struct Snapshot(Inputs);
 
 impl Snapshot {
-    pub fn take(root: &Path) -> Result<Snapshot, DfwError> {
+    pub fn take(root: &Project) -> Result<Snapshot, DfwError> {
         Ok(Snapshot(Inputs::read(root, &project_paths(root))?))
     }
 
     /// The inputs after `rebuild` wrote components.css (an input too), and whether the masters
     /// are still those from before it: else the styles may be older than the masters.
     pub fn after(
-        root: &Path,
+        root: &Project,
         rebuild: impl FnOnce() -> Result<(), DfwError>,
     ) -> Result<(Snapshot, bool), DfwError> {
         let before = Snapshot::take(root)?;
@@ -222,9 +222,9 @@ impl Snapshot {
     }
 
     /// Whether the screen file `rel` (relative to the project root) was there.
-    pub fn has_screen_file(&self, rel: &str) -> bool {
+    pub fn has_screen_file(&self, places: &Places, rel: &str) -> bool {
         let mut files = self.0.screens.iter().flat_map(|s| &s.files);
-        files.any(|(f, exists, _)| *exists && rel::design(f) == rel)
+        files.any(|(f, exists, _)| *exists && places.design(f) == rel)
     }
 }
 
@@ -325,7 +325,7 @@ fn is_page_pending(cache: &Value) -> bool {
 
 /// `changedScreens`: screens whose files (or the masters and shared files they use) changed
 /// since a check covered them ([`record_checked`]).
-pub fn changed_screens(root: &Path) -> Result<Changed, DfwError> {
+pub fn changed_screens(root: &Project) -> Result<Changed, DfwError> {
     let p = project_paths(root);
     let cache = read_cache(&p);
     let now = Inputs::read(root, &p)?;
@@ -367,7 +367,7 @@ const LOCK_WAIT: Duration = Duration::from_millis(500);
 /// `markChecked`: record what a run covered in `.dfw/layout-cache.json` (the receipt of a check
 /// is tied to the exact content that was measured). The other screens keep their entries, unless
 /// a shared input changed: then they have none and are to be checked.
-pub fn record_checked(root: &Path, run: &Covered) -> Result<(), DfwError> {
+pub fn record_checked(root: &Project, run: &Covered) -> Result<(), DfwError> {
     let now = &run.snapshot.0;
     let nothing_to_render =
         run.page == SystemPage::None && !now.screens.iter().any(ScreenInputs::has_file);
@@ -438,7 +438,7 @@ fn next_cache(run: &Covered, old: &Value, shared_changed: bool) -> Map<String, V
 
 /// Record the whole design as checked without checking it: the golden tests' starting point
 /// (`__debug mark-checked`). A real check calls [`record_checked`].
-pub fn mark_checked(root: &Path) -> Result<(), DfwError> {
+pub fn mark_checked(root: &Project) -> Result<(), DfwError> {
     let snapshot = Snapshot::take(root)?;
     let screens = snapshot.0.screens.iter().map(|s| s.id.clone()).collect();
     record_checked(
@@ -454,9 +454,11 @@ pub fn mark_checked(root: &Path) -> Result<(), DfwError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::fixture::rel;
     use crate::core::fixture::{BUTTON_MASTER, HTML_FILE_B, SCREEN, SCREEN_INDEX, SCREEN_PAGE};
+    use crate::core::paths::dfw_paths;
+    use crate::core::paths::file;
     use crate::core::paths::is_content;
-    use crate::core::paths::{file, rel};
     use crate::core::util::list_files;
     use crate::core::util::test_dir;
 
@@ -684,12 +686,12 @@ mod tests {
     }
 
     /// Record a run that covered `screens`.
-    fn record(root: &Path, screens: &[&str], page: SystemPage) {
+    fn record(root: &Project, screens: &[&str], page: SystemPage) {
         let run = covered(root, screens, page);
         record_checked(root, &run).unwrap();
     }
 
-    fn covered(root: &Path, screens: &[&str], page: SystemPage) -> Covered {
+    fn covered(root: &Project, screens: &[&str], page: SystemPage) -> Covered {
         Covered {
             snapshot: Snapshot::take(root).unwrap(),
             screens: screens.iter().map(|s| s.to_string()).collect(),
@@ -697,7 +699,7 @@ mod tests {
         }
     }
 
-    fn changed(root: &Path) -> Vec<String> {
+    fn changed(root: &Project) -> Vec<String> {
         changed_screens(root).unwrap().screens
     }
 
@@ -706,7 +708,7 @@ mod tests {
     #[test]
     fn a_run_over_one_screen_keeps_the_other_to_be_checked() {
         let root = checked_project("layout-record-one");
-        fs::remove_file(project_paths(&root).layout_cache).unwrap();
+        fs::remove_file(dfw_paths(&root).layout_cache).unwrap();
         record(&root, &[ONE], SystemPage::Rendered);
         assert_eq!(changed(&root), [TWO], "nothing was checked before");
         record(&root, &[TWO], SystemPage::Missed);
@@ -723,7 +725,7 @@ mod tests {
     #[test]
     fn a_run_that_covered_nothing_records_nothing() {
         let root = checked_project("layout-record-nothing");
-        let cache = project_paths(&root).layout_cache;
+        let cache = dfw_paths(&root).layout_cache;
         fs::remove_file(&cache).unwrap();
         for page in [SystemPage::Missed, SystemPage::None] {
             record(&root, &NONE, page);
@@ -988,7 +990,7 @@ mod tests {
     #[test]
     fn a_cache_of_an_older_dfw_is_checked_once() {
         let root = checked_project("layout-record-old");
-        let path = project_paths(&root).layout_cache;
+        let path = dfw_paths(&root).layout_cache;
         let mut cache = read_json(&path, None).unwrap();
         // What that dfw hashed: the breakpoints (here the config's) and the manifest's states.
         let config = load_config_quietly(&root).unwrap();
@@ -1021,7 +1023,7 @@ mod tests {
     #[test]
     fn a_broken_cache_counts_as_empty() {
         let root = checked_project("layout-record-broken");
-        let cache = project_paths(&root).layout_cache;
+        let cache = dfw_paths(&root).layout_cache;
         for text in ["<<<<<<< HEAD\n{}", "[]", "null", "\"x\""] {
             fs::write(&cache, text).unwrap();
             assert_eq!(changed(&root), [ONE, TWO], "{text}");

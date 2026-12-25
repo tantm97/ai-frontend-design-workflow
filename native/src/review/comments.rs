@@ -15,8 +15,7 @@ use crate::core::error::DfwError;
 use crate::core::js;
 use crate::core::js::regex::fixed_regex;
 use crate::core::lock::{self, LockTimes};
-use crate::core::paths::SafeName;
-use crate::core::paths::{file, project_paths, rel};
+use crate::core::paths::{dfw_paths, file, project_paths, rel, Project, Recorded, SafeName};
 use crate::core::util::{
     create_first_free, iso_from_millis, now_iso, read_json, to_json_pretty, write_json_inside,
 };
@@ -78,12 +77,12 @@ pub fn try_locked<T>(
 }
 
 fn lock_path(root: &Path) -> PathBuf {
-    project_paths(root).reviews.join(file::REVIEWS_LOCK)
+    dfw_paths(root).reviews.join(file::REVIEWS_LOCK)
 }
 
 /// The session files (`rv_*.json`) of a project, oldest first.
 pub fn session_files(root: &Path) -> Result<Vec<PathBuf>, DfwError> {
-    let dir = project_paths(root).reviews;
+    let dir = dfw_paths(root).reviews;
     if !dir.exists() {
         return Ok(Vec::new());
     }
@@ -147,7 +146,7 @@ fn new_session_unlocked(
     root: &Path,
     design_version: Option<&str>,
 ) -> Result<Session, DfwError> {
-    let p = project_paths(root);
+    let p = dfw_paths(root);
     let state = read_json(&p.state, Some(json!({})))?;
     if state.is_null() {
         return Err(DfwError::new(
@@ -205,7 +204,7 @@ fn create_session(_held: &Held, root: &Path, session: Value) -> Result<Session, 
     };
     let (file, id) = create_first_free(
         root,
-        &project_paths(root).reviews,
+        &dfw_paths(root).reviews,
         file::JSON_EXT,
         id_at,
         |id| (to_json_pretty(&with_id(id)) + "\n").into_bytes(),
@@ -307,7 +306,7 @@ pub fn safe_design_file(f: &str) -> bool {
 /// the file alone when the id is in neither; `None` when the file does not exist or its name is
 /// not a safe design file name.
 pub fn locate_source(
-    root: &Path,
+    root: &Project,
     design_file: Option<&str>,
     dfw_id: Option<&str>,
 ) -> Result<Option<String>, DfwError> {
@@ -315,6 +314,7 @@ pub fn locate_source(
         return Ok(None);
     };
     let abs = project_paths(root).design.join(design_file);
+    let name = Recorded::design(design_file);
     if !abs.exists() {
         return Ok(None);
     }
@@ -322,25 +322,29 @@ pub fn locate_source(
         let text = String::from_utf8_lossy(&fs::read(&abs)?).into_owned();
         if let Some(at) = id_offset(&text, id) {
             let line = line_of(&text, at);
-            return Ok(Some(format!("{}:{line}", rel::design(design_file))));
+            return Ok(Some(format!("{}:{line}", name.as_str())));
         }
         // A master that cannot be read gives no line; the comment is still kept.
+        let named = |path: &str| {
+            let name = root.places.recorded(path);
+            name.as_ref().map_or(path, Recorded::as_str).to_string()
+        };
         if let Ok(Some((master, line))) = master_line(root, id) {
-            return Ok(Some(format!("{master}:{line}")));
+            return Ok(Some(format!("{}:{line}", named(&master))));
         }
     }
-    Ok(Some(rel::design(design_file)))
+    Ok(Some(name.as_str().to_string()))
 }
 
 /// `addComment(root, input)`: store a new open comment in the current session and return it.
 /// `input` is the feedback a provider posts: `comment` (required), `screen`, `variant`,
 /// `breakpoint`, `state`, `theme`, `file` (relative to `design/`), `target`, `screenshot`,
 /// `provider`, `url`.
-pub fn add_comment(root: &Path, input: &Value) -> Result<Value, DfwError> {
+pub fn add_comment(root: &Project, input: &Value) -> Result<Value, DfwError> {
     locked(root, |held| add_comment_unlocked(held, root, input))
 }
 
-fn add_comment_unlocked(held: &Held, root: &Path, input: &Value) -> Result<Value, DfwError> {
+fn add_comment_unlocked(held: &Held, root: &Project, input: &Value) -> Result<Value, DfwError> {
     let text = match input.get(field::COMMENT) {
         None | Some(Value::Null) => "",
         Some(Value::String(text)) => js::trim(text),
@@ -386,7 +390,7 @@ fn add_comment_unlocked(held: &Held, root: &Path, input: &Value) -> Result<Value
         (field::THEME, Some(or_null(field::THEME))),
         (
             field::FILE,
-            Some(design_file.map_or(Value::Null, |f| rel::design(f).into())),
+            Some(design_file.map_or(Value::Null, |f| Recorded::design(f).as_str().into())),
         ),
         (field::TARGET, Some(Value::Object(target))),
         (field::COMMENT, Some(text.into())),
@@ -624,6 +628,7 @@ fn update_comment_unlocked(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::fixture::rel;
     use crate::core::fixture::{
         index_page, APP_COMPONENT, OUTSIDE_PAGE, REVIEW_SESSION, SCREEN, SCREEN_PAGE,
     };

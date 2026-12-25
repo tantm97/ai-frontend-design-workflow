@@ -129,6 +129,12 @@ mod tests {
             .collect()
     }
 
+    /// The route another layer builds its addresses with is this one.
+    #[test]
+    fn the_design_route_is_one() {
+        assert_eq!(super::DESIGN_BASE, crate::core::paths::route::DESIGN);
+    }
+
     /// `ALL` and `penpot::ALL` name every path of this file under its own name, so the refusal
     /// tests reach a path added later too.
     #[test]

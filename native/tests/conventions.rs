@@ -471,8 +471,12 @@ fn exit_codes_are_named() {
 }
 
 /// The files that name the project layout, and so may spell it: `core::paths` and its
-/// `layout` module.
-const LAYOUT_HOME: [&str; 2] = ["src/core/paths.rs", "src/core/paths/layout.rs"];
+/// `layout` and `places` modules.
+const LAYOUT_HOME: [&str; 3] = [
+    "src/core/paths.rs",
+    "src/core/paths/layout.rs",
+    "src/core/paths/places.rs",
+];
 
 /// The design system's folders and files are named once, in `core::paths` (`ProjectPaths`
 /// fields, `file`, `in_design`, `rel`), never spelled in a `join` or a message. The Penpot set
@@ -511,7 +515,7 @@ fn design_system_paths_are_core_paths() {
     }
     assert!(
         found.is_empty(),
-        "design system paths spelled out; use core::paths (ProjectPaths, file, in_design, rel):\n{}",
+        "design system paths spelled out; use core::paths (ProjectPaths, Project::design with a name of in_design, file, rel):\n{}",
         found.join("\n")
     );
 }
@@ -579,7 +583,35 @@ fn project_layout_paths_are_core_paths() {
     }
     assert!(
         found.is_empty(),
-        "project paths spelled out; use core::paths (ProjectPaths, file, in_design, rel):\n{}",
+        "project paths spelled out; use core::paths (ProjectPaths, Project::design with a name of in_design, file, rel):\n{}",
+        found.join("\n")
+    );
+}
+
+/// Where a project has its design and its two documents is a value, `core::paths::Places`: a
+/// name of `in_design` or `doc` becomes a path only through it (`Project::design`,
+/// `Project::doc_path`), never by a join of its own, which would hold for the default folder only.
+#[test]
+fn only_places_make_a_path_of_a_design_name() {
+    let own_way = [
+        "join(file::DESIGN",
+        "join(rel::DESIGN",
+        "root.join(in_design::",
+        "root.join(doc::",
+        "join(\"PRODUCT.md\")",
+        "join(\"DESIGN.md\")",
+    ];
+    let mut found = Vec::new();
+    for (rel, lines) in product_sources(&LAYOUT_HOME) {
+        for (i, code) in lines.iter().enumerate() {
+            if own_way.iter().any(|s| code.contains(s)) {
+                found.push(format!("{rel}:{}: {}", i + 1, code.trim()));
+            }
+        }
+    }
+    assert!(
+        found.is_empty(),
+        "a path of the design made without the project's places; use core::paths (Project::design, Project::design_path, Project::doc_path):\n{}",
         found.join("\n")
     );
 }
@@ -693,8 +725,10 @@ fn tests_build_project_paths_from_core_paths() {
         "join(\"edits\")",
         "join(\"shots\")",
     ];
+    // `fixture::rel` is where the tests' paths of a default project are spelled.
+    let homes = [&LAYOUT_HOME[..], &["src/core/fixture.rs"]].concat();
     let mut found = Vec::new();
-    for (rel, lines) in test_sources(&LAYOUT_HOME) {
+    for (rel, lines) in test_sources(&homes) {
         for (i, code) in lines.iter().enumerate() {
             let code_but_urls = without_raw_strings(code).replace("/design/", "/");
             if spelled.iter().any(|s| code_but_urls.contains(s)) {

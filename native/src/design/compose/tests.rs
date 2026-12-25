@@ -1,11 +1,13 @@
 //! The cases of tests/unit/compose.test.mjs (through `compose_html` and the build outputs).
 
 use super::*;
+use crate::core::fixture::rel;
 use crate::core::fixture::{
     APP_SHELL_MASTER, COMPOSED_PAGE, DIVIDER_MASTER, HTML_FILE_B, INDEX_FILE, LOGO_MASTER,
     MISSING_HTML_FILE, NESTED_PAGE, PLAIN_PAGE,
 };
 use crate::core::paths::file;
+use crate::core::paths::Project;
 use crate::core::util::test_dir;
 
 fn project(files: &[(&str, &str)]) -> crate::core::test_dir::TestDir {
@@ -22,7 +24,7 @@ fn master(name: &str, tpl: &str, attrs: &str) -> String {
     format!("<dfw-component name=\"{name}\"{attrs}>\n<template>\n{tpl}\n</template>\n</dfw-component>\n")
 }
 
-fn compose(root: &Path, html: &str) -> Composed {
+fn compose(root: &Project, html: &str) -> Composed {
     compose_html(root, html, ComposeOptions::default()).unwrap()
 }
 
@@ -302,6 +304,12 @@ fn icons_head_and_build_outputs() {
     let html = fs::read_to_string(&out[0].out).unwrap();
     assert!(html.starts_with("<html>\n<head>\n<base href=\"../../../../../design/screens/s/\">\n<link rel=\"stylesheet\" href=\"../../fonts.css\">\n<style data-dfw-inlined=\"../../tokens/tokens.css\">\n:root{}\n</style>\n<style data-dfw-inlined=\"../../styles/base.css\">\nbody{margin:0}\n</style>"), "{html}");
     assert_eq!(list_icons(&root).unwrap(), ["x"]);
-    assert_eq!(design_base_for(&rel::screen(NESTED_PAGE)), "../../");
-    assert_eq!(design_base_for(&rel::design(INDEX_FILE)), "./");
+    assert_eq!(
+        design_base_for(&Places::default(), &rel::screen(NESTED_PAGE)),
+        "../../"
+    );
+    assert_eq!(
+        design_base_for(&Places::default(), &rel::design(INDEX_FILE)),
+        "./"
+    );
 }

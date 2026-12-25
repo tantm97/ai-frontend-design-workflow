@@ -1,8 +1,10 @@
+use crate::core::fixture::rel;
 use std::cell::RefCell;
 use std::fs;
 
 use super::*;
 use crate::core::fixture::{screen_page, variant_page, SCREEN};
+use crate::core::paths::dfw_paths;
 use crate::core::test_dir::TestDir;
 use crate::core::util::{design_files, test_dir, write_atomic, write_json};
 use crate::workflow::lock::{content_hash, field as lock_key, hash_of, LockedFile};
@@ -31,7 +33,7 @@ fn project(label: &str) -> TestDir {
     root
 }
 
-fn approve(root: &Path, version: &str) {
+fn approve(root: &Project, version: &str) {
     let design = project_paths(root).design;
     let files: Vec<LockedFile> = design_files(&design)
         .unwrap()
@@ -57,7 +59,7 @@ fn approve(root: &Path, version: &str) {
 }
 
 /// Change `design/design.json` and approve it.
-fn redesign(root: &Path, change: impl FnOnce(&mut Value)) {
+fn redesign(root: &Project, change: impl FnOnce(&mut Value)) {
     let file = root.join(rel::MANIFEST);
     let mut manifest = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
     change(&mut manifest);
@@ -93,7 +95,7 @@ fn failure(job: &Job, why: &str) -> ShotResult {
 }
 
 /// Set a value of the second screen.
-fn set_cart(root: &Path, name: &str, value: impl Into<Value>) {
+fn set_cart(root: &Project, name: &str, value: impl Into<Value>) {
     redesign(root, |m| m[key::SCREENS][1][name] = value.into());
 }
 
@@ -122,7 +124,7 @@ fn ask(screens: &[&str]) -> Request {
 
 /// Run with `one` for each shot.
 fn run(
-    root: &Path,
+    root: &Project,
     request: &Request,
     one: impl Fn(&Job) -> ShotResult,
 ) -> Result<Vec<Compared>, String> {
@@ -131,7 +133,7 @@ fn run(
 }
 
 /// The refusal of a request; the browser must not have started.
-fn refused(root: &Path, request: &Request) -> String {
+fn refused(root: &Project, request: &Request) -> String {
     let why = run(root, request, |_| panic!("the browser started")).unwrap_err();
     assert!(!root.join(rel::TRACKING).exists(), "{why}");
     why
@@ -321,7 +323,7 @@ fn a_wrong_request_starts_no_browser() {
         let why = refused(&root, &with(&[CART], "/"));
         assert!(why.contains(key::BREAKPOINTS), "{bad}: {why}");
     }
-    fs::remove_file(project_paths(&root).studio).unwrap();
+    fs::remove_file(dfw_paths(&root).studio).unwrap();
     rename(WIDE);
     assert!(refused(&root, &with(&[CART], "/")).contains("dfw studio start"));
 }
@@ -420,7 +422,7 @@ fn an_id_becomes_a_folder_only_when_it_is_a_plain_name() {
 fn a_folder_that_leads_out_of_the_project_gets_no_image() {
     let root = project("verify-link");
     let outside = test_dir("verify-link-outside");
-    std::os::unix::fs::symlink(&*outside, project_paths(&root).shots).unwrap();
+    std::os::unix::fs::symlink(&*outside, dfw_paths(&root).shots).unwrap();
     // The screenshots of the real browser refuse the link themselves; here they are there.
     let all = run(&root, &ask(&[CART]), draw).unwrap();
     assert!(all[0].outcome.is_err());
@@ -466,7 +468,7 @@ fn an_app_is_compared_without_the_screens_that_name_no_single_page() {
     );
 
     // Nothing to open: neither a Studio nor a browser is needed to say so.
-    fs::remove_file(project_paths(&root).studio).unwrap();
+    fs::remove_file(&project_paths(&root).studio).unwrap();
     let only = Request {
         whole_app: true,
         ..ask(&[CART])

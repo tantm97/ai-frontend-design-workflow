@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::core::js::regex::fixed_regex;
+use crate::core::paths::{Places, Project};
 use crate::design::compose::{attr, ComponentDef};
 use crate::design::html::{self, Tag};
 
@@ -57,7 +58,11 @@ fn has_word(text: &str, word: &str) -> bool {
 /// `masterSource`: `design/system/components/<file>:<line>` for a master change: the CSS rule
 /// that sets the property (variant/size rules first), else the element in the template (by
 /// tag/class), else the component tag. `None` when the change is not on a component.
-pub fn master_source(root: &Path, change: &Value, lib: Option<&Library>) -> Option<MasterSource> {
+pub fn master_source(
+    root: &Project,
+    change: &Value,
+    lib: Option<&Library>,
+) -> Option<MasterSource> {
     let comp = js::truthy_value(change.get(field::COMPONENT))?;
     let comp_name = comp.get(wire::NAME).and_then(Value::as_str);
     let loaded;
@@ -69,7 +74,7 @@ pub fn master_source(root: &Path, change: &Value, lib: Option<&Library>) -> Opti
         }
     };
     let def = lib.and_then(|lib| lib.get(comp_name));
-    let rel = master_file(def, comp);
+    let rel = master_file(&root.places, def, comp);
     let abs = root.join(&rel);
     if !abs.exists() {
         return Some(MasterSource {
@@ -95,10 +100,10 @@ pub fn master_source(root: &Path, change: &Value, lib: Option<&Library>) -> Opti
 }
 
 /// The master's file, relative to the project: the library's, else named after the component.
-fn master_file(def: Option<&ComponentDef>, comp: &Value) -> String {
+fn master_file(places: &Places, def: Option<&ComponentDef>, comp: &Value) -> String {
     match def.map(|d| d.file.as_str()).filter(|f| !f.is_empty()) {
         Some(file) => file.to_string(),
-        None => rel::master(&js::to_string(comp.get(wire::NAME))),
+        None => places.master(&js::to_string(comp.get(wire::NAME))),
     }
 }
 

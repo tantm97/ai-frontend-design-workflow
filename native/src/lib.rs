@@ -42,7 +42,11 @@ use crate::core::util::{parse_args, require_flag_values, wants_help, Args};
 #[doc(hidden)]
 pub mod testing {
     pub use crate::core::host::{id as host_id, wire};
-    pub use crate::core::paths::layout;
+    /// The layout, with the paths of a project that has the default places.
+    pub mod layout {
+        pub use crate::core::fixture::rel;
+        pub use crate::core::paths::layout::*;
+    }
     pub use crate::core::{fixture, test_dir, word};
     pub use crate::telemetry::wire as telemetry_wire;
     pub use crate::tools::mcp::names as mcp_names;

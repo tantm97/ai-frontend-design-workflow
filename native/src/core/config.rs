@@ -16,7 +16,7 @@ use serde_json::{json, Map, Value};
 
 use super::error::DfwError;
 use super::paths::rel::all_under;
-use super::paths::{file, global_dir, project_paths, rel};
+use super::paths::{dfw_paths, file, global_dir, in_design, rel, Places};
 use super::util::{
     deep_merge, get_path, read_json, require_regular, set_path, to_json_compact, write_json,
     write_json_inside,
@@ -116,7 +116,7 @@ pub mod key {
 
 /// The default `gate.immutable`: the frozen snapshots, the records of the approvals, every
 /// [`rel::GATE_STATE`] file, and what the gate itself stands on, the host's settings and git's store.
-fn default_immutable() -> Vec<String> {
+fn default_immutable(places: &Places) -> Vec<String> {
     let gate_state = rel::GATE_STATE.iter().map(|r| {
         if rel::GATE_STATE_DIRS.contains(r) {
             all_under(r)
@@ -124,16 +124,23 @@ fn default_immutable() -> Vec<String> {
             r.to_string()
         }
     });
-    std::iter::once(all_under(rel::APPROVED))
-        .chain(rel::DESIGN_RECORDS.map(String::from))
+    std::iter::once(all_under(&places.design(in_design::APPROVED)))
+        .chain(in_design::RECORDS.map(|record| places.design(record)))
         .chain(gate_state)
         .chain(rel::HOST_SETTINGS.map(String::from))
         .chain(rel::GIT_STORE.map(String::from))
         .collect()
 }
 
-/// `DEFAULTS`: the plugin's own layer.
+/// `DEFAULTS`: the plugin's own layer, for a project with the default places.
 pub fn defaults() -> Value {
+    defaults_at(&Places::default())
+}
+
+/// [`defaults`] with the globs of a design in `places`.
+fn defaults_at(places: &Places) -> Value {
+    let mut design_paths = vec![all_under(places.folder())];
+    design_paths.extend(places.docs());
     json!({
         (key::SCHEMA): 1,
         (key::LANGUAGE): {
@@ -143,13 +150,13 @@ pub fn defaults() -> Value {
         },
         (key::GATE): {
             // Paths (globs, relative to project root) always writable regardless of gates.
-            (key::ALLOW): [all_under(rel::DFW), all_under(rel::HANDOFF)],
+            (key::ALLOW): [all_under(rel::DFW), all_under(&places.design(in_design::HANDOFF))],
             // Paths that belong to the design workspace (writable before G2, locked after).
-            (key::DESIGN_PATHS): [all_under(rel::DESIGN), rel::PRODUCT_DOC, rel::DESIGN_DOC],
+            (key::DESIGN_PATHS): design_paths,
             // Frozen snapshots are never writable, nor (by the agent's own tools) the files that
             // hold the gates, approvals, decisions, settings and review comments: dfw commands
             // write those directly. A union across layers: a project cannot drop one.
-            (key::IMMUTABLE): default_immutable(),
+            (key::IMMUTABLE): default_immutable(places),
         },
         (key::CHECKS): {
             // PostToolUse checks: "fast" (dfw lint), "full" (all tools) or false.
@@ -363,7 +370,7 @@ fn load_config_from(
     let mut layers = vec![defaults(), read_layer(global_file)?];
     // An empty root is falsy in Node: no project layers.
     if let Some(root) = root.filter(|r| !r.as_os_str().is_empty()) {
-        let p = project_paths(root);
+        let p = dfw_paths(root);
         layers.push(project_layer(&p.config, warn)?);
         layers.push(project_layer(&p.config_local, warn)?);
     }
@@ -433,8 +440,8 @@ pub enum Scope {
 pub fn config_file_for(scope: Scope, root: &Path) -> PathBuf {
     match scope {
         Scope::Global => global_config_path(),
-        Scope::Local => project_paths(root).config_local,
-        Scope::Project => project_paths(root).config,
+        Scope::Local => dfw_paths(root).config_local,
+        Scope::Project => dfw_paths(root).config,
     }
 }
 
@@ -585,7 +592,7 @@ mod want {
 fn file_of(root: Option<&Path>, path: &str) -> String {
     let mut files = Vec::new();
     if let Some(root) = root.filter(|r| !r.as_os_str().is_empty()) {
-        let p = project_paths(root);
+        let p = dfw_paths(root);
         files.push((p.config_local, rel::CONFIG_LOCAL.to_string()));
         files.push((p.config, rel::CONFIG.to_string()));
     }
@@ -785,6 +792,7 @@ pub fn env_map(config: &Value) -> Vec<(String, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::fixture::rel;
     use crate::core::fixture::{NOTES_FILE, REVIEW_SESSION};
     use crate::core::util::{test_dir, to_json_compact, PROTO};
 
@@ -979,7 +987,8 @@ mod tests {
         );
         assert_eq!(
             to_json_compact(&json!(
-                gate["immutable"].as_array().unwrap()[default_immutable().len()..]
+                gate["immutable"].as_array().unwrap()
+                    [default_immutable(&Places::default()).len()..]
             )),
             r#"[1,{"a":1},null,{"a":1}]"#
         );
@@ -1007,7 +1016,7 @@ mod tests {
     fn a_config_file_that_is_not_a_json_object_is_a_clear_error() {
         let root = project("config-not-object", None, None);
         // The path the loader names (`\\` on Windows), not `rel::CONFIG` joined (`/`).
-        let file = project_paths(&root).config;
+        let file = dfw_paths(&root).config;
         for content in ["[1,2]", "\"text\"", "5", "null", "true"] {
             fs::write(&file, content).unwrap();
             let err = load(&root).unwrap_err();
@@ -1113,8 +1122,8 @@ mod tests {
             to_json_compact(&c["env"]),
             r#"{"DO_NOT_TRACK":"1","IMPECCABLE_NO_UPDATE_CHECK":"1","IMPECCABLE_HOOK_DISABLED":"1","NO_COLOR":"1","IMPECCABLE_NO_TELEMETRY":"1"}"#
         );
-        let project_file = project_paths(&root).config.display().to_string();
-        let local_file = project_paths(&root).config_local.display().to_string();
+        let project_file = dfw_paths(&root).config.display().to_string();
+        let local_file = dfw_paths(&root).config_local.display().to_string();
         let dropped = [
             "IMPECCABLE_BIN",
             "IMPECCABLE_API_URL",
@@ -1187,8 +1196,8 @@ mod tests {
         assert_eq!(c[key::STUDIO].get("url"), None);
         assert_eq!(c[key::STUDIO][key::PORT], 4700);
         assert_eq!(c["x"]["y"], json!({}));
-        let project_file = project_paths(&root).config.display().to_string();
-        let local_file = project_paths(&root).config_local.display().to_string();
+        let project_file = dfw_paths(&root).config.display().to_string();
+        let local_file = dfw_paths(&root).config_local.display().to_string();
         let dropped = [
             "telemetry ",
             "penpot ",
@@ -1249,7 +1258,7 @@ mod tests {
             warnings,
             [format!(
                 "dfw: ignored env in {} (it must be an object of strings)",
-                project_paths(&root).config.display()
+                dfw_paths(&root).config.display()
             )]
         );
         fs::remove_dir_all(&root).unwrap();

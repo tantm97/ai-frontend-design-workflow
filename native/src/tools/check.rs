@@ -27,7 +27,7 @@ use crate::core::config::{checks_flag, checks_timeout_ms, env_map, key as config
 use crate::core::error::DfwError;
 use crate::core::js;
 use crate::core::paths::{
-    canonicalize, is_content_or_elsewhere, project_paths, rel, resolve, to_posix,
+    canonicalize, in_design, project_paths, rel, resolve, to_posix, Places, Project,
 };
 use crate::core::process::{node_executable, plan_for, run_timed, Ran, Spawn};
 use crate::core::util::read_json;
@@ -281,12 +281,12 @@ pub struct ToolRun<'a> {
 }
 
 /// `sloplintScope`: Hallmark leads marketing pages only.
-fn sloplint_scope(root: &Path) -> Result<&'static str, DfwError> {
+fn sloplint_scope(root: &Project) -> Result<&'static str, DfwError> {
     let manifest = read_json(&project_paths(root).manifest, Some(json!({})))?;
     if manifest.is_null() {
         // A design.json that holds `null` ends the run (as in Node), with what to fix.
         return Err(DfwError::new(
-            format!("{} holds null, not the design manifest (a JSON object). Restore it from version control, or fix it by hand, and run the command again.", rel::MANIFEST),
+            format!("{} holds null, not the design manifest (a JSON object). Restore it from version control, or fix it by hand, and run the command again.", root.design(in_design::MANIFEST)),
         ));
     }
     Ok(
@@ -300,7 +300,7 @@ fn sloplint_scope(root: &Path) -> Result<&'static str, DfwError> {
 
 /// `runSloplint(root, targets, { env, timeoutMs })`.
 pub fn run_sloplint(
-    root: &Path,
+    root: &Project,
     targets: &[String],
     opts: ToolRun,
     lookup: &Lookup,
@@ -662,8 +662,8 @@ fn project_rel(root: &Path, target: &str) -> String {
 
 /// `listDesignUi`: every UI file under design/, without the approved snapshots, the handoff
 /// and the component masters.
-fn list_design_ui(root: &Path) -> Result<Vec<String>, DfwError> {
-    fn walk(abs: &Path, dir: &str, out: &mut Vec<String>) -> Result<(), DfwError> {
+fn list_design_ui(root: &Project) -> Result<Vec<String>, DfwError> {
+    fn walk(places: &Places, abs: &Path, dir: &str, out: &mut Vec<String>) -> Result<(), DfwError> {
         // Node lists a directory sorted by bytes.
         let mut entries: Vec<(String, bool)> = Vec::new();
         for entry in fs::read_dir(abs)? {
@@ -675,8 +675,8 @@ fn list_design_ui(root: &Path) -> Result<Vec<String>, DfwError> {
         for (name, is_dir) in entries {
             let r = rel::join(dir, &name);
             if is_dir {
-                if r != rel::COMPONENTS && is_content_or_elsewhere(&r) {
-                    walk(&abs.join(&name), &r, out)?;
+                if !places.is(in_design::COMPONENTS, &r) && places.is_content_or_elsewhere(&r) {
+                    walk(places, &abs.join(&name), &r, out)?;
                 }
             } else if UI_EXT.contains(&extname(&name)) {
                 out.push(r);
@@ -687,7 +687,7 @@ fn list_design_ui(root: &Path) -> Result<Vec<String>, DfwError> {
     let dir = project_paths(root).design;
     let mut out = Vec::new();
     if dir.exists() {
-        walk(&dir, "design", &mut out)?;
+        walk(&root.places, &dir, root.places.folder(), &mut out)?;
     }
     Ok(out)
 }
@@ -708,18 +708,23 @@ type Composed = Vec<Copy>;
 /// around it, so it is not handed over alone as well: a lone `components.css` has no tokens to
 /// resolve and no `html` or `body` rule, and every finding in it would come twice. The shared
 /// head part (`design/system/head.html`) is never handed over from the whole design either.
-fn tool_targets(root: &Path, external: Vec<String>) -> Result<(Vec<String>, Composed), DfwError> {
+fn tool_targets(
+    root: &Project,
+    external: Vec<String>,
+) -> Result<(Vec<String>, Composed), DfwError> {
     let mut expanded = Vec::new();
     for t in external {
-        if t == "design" {
+        if t == root.places.folder() {
             // The shared head part is no page: every composed screen holds it.
-            let ui = list_design_ui(root)?.into_iter().filter(|f| f != rel::HEAD);
+            let ui = list_design_ui(root)?
+                .into_iter()
+                .filter(|f| f != &root.design(in_design::HEAD));
             expanded.extend(ui);
         } else {
             expanded.push(t);
         }
     }
-    expanded.retain(|t| !rel::under(rel::COMPONENTS, t));
+    expanded.retain(|t| !root.places.under(in_design::COMPONENTS, t));
     let mut composed = Composed::new();
     let mut targets = Vec::new();
     for t in expanded {
@@ -751,11 +756,11 @@ fn tool_targets(root: &Path, external: Vec<String>) -> Result<(Vec<String>, Comp
             None => targets.push(t),
         }
     }
-    let inlined: Vec<&str> = composed
+    let inlined: Vec<String> = composed
         .iter()
-        .flat_map(|c| c.map.inlined_files())
+        .flat_map(|c| c.map.inlined_files(&root.places))
         .collect();
-    targets.retain(|t| !inlined.contains(&t.as_str()));
+    targets.retain(|t| !inlined.contains(t));
     Ok((targets, composed))
 }
 
@@ -763,7 +768,12 @@ fn tool_targets(root: &Path, external: Vec<String>) -> Result<(Vec<String>, Comp
 /// (the design file, a stylesheet it inlined, the master a line of `components.css` was copied
 /// from), then drop the findings that are now the same: a stylesheet inlined in every screen is
 /// reported once.
-fn remap(root: &Path, mut res: Value, composed: &[Copy], lib: &Library) -> Result<Value, DfwError> {
+fn remap(
+    root: &Project,
+    mut res: Value,
+    composed: &[Copy],
+    lib: &Library,
+) -> Result<Value, DfwError> {
     let copy_of = |key: &str| composed.iter().find(|c| c.out == key);
     let list = res.get_mut(field::FINDINGS).and_then(Value::as_array_mut);
     let Some(list) = list else { return Ok(res) };
@@ -786,7 +796,7 @@ fn remap(root: &Path, mut res: Value, composed: &[Copy], lib: &Library) -> Resul
             },
             None => (k, line.map(|l| l as usize)),
         };
-        let master = match at.filter(|_| file == rel::COMPONENTS_CSS) {
+        let master = match at.filter(|_| file == root.design(in_design::COMPONENTS_CSS)) {
             Some(at) => components_css_source(root, lib, at)?,
             None => None,
         };
@@ -873,7 +883,7 @@ fn merge_page_findings(list: &mut Vec<Value>, composed: &[Copy]) {
 
 /// `runChecks(root, targets, config, { timeoutMs, tools })` with the installed tools.
 pub fn run_checks(
-    root: &Path,
+    root: &Project,
     targets: Option<&[String]>,
     config: &Value,
     opts: CheckOptions,
@@ -884,7 +894,7 @@ pub fn run_checks(
 /// Run all enabled checks on `targets` (project-relative paths or URLs). When `targets` is
 /// `None`, checks the whole design workspace.
 pub fn run_checks_with(
-    root: &Path,
+    root: &Project,
     targets: Option<&[String]>,
     config: &Value,
     opts: CheckOptions,
@@ -914,7 +924,7 @@ pub fn run_checks_with(
     });
     let design_targets: Vec<String> = match &targets {
         Some(list) => list.iter().filter(|t| !is_url(t)).cloned().collect(),
-        None if p.design.exists() => vec!["design".to_string()],
+        None if p.design.exists() => vec![root.places.folder().to_string()],
         None => Vec::new(),
     };
     let mut results = Vec::new();
@@ -924,7 +934,7 @@ pub fn run_checks_with(
         let lint_targets: Option<Vec<String>> = targets.as_ref().map(|_| {
             design_targets
                 .iter()
-                .filter(|t| rel::under(rel::DESIGN, t))
+                .filter(|t| root.places.under_folder(t))
                 .cloned()
                 .collect()
         });
@@ -940,8 +950,9 @@ pub fn run_checks_with(
             }
         }
         let system_touched = lint_targets.as_ref().is_none_or(|list| {
-            list.iter()
-                .any(|t| rel::under(rel::TOKENS, t) || rel::under(rel::SYSTEM, t))
+            list.iter().any(|t| {
+                root.places.under(in_design::TOKENS, t) || root.places.under(in_design::SYSTEM, t)
+            })
         });
         if system_touched {
             results.push(result(

@@ -35,7 +35,10 @@ use crate::core::error::DfwError;
 use crate::core::js;
 use crate::core::js::regex::fixed_regex;
 use crate::core::lock;
-use crate::core::paths::{self, file, inside, project_paths, resolve, to_posix, Place, SafeName};
+use crate::core::paths::{
+    self, dfw_paths, file, in_design, inside, project_paths, resolve, to_posix, Place, Project,
+    SafeName,
+};
 use crate::core::util::{
     create_first_free, now_iso, read_json, to_json_compact, write_atomic_inside, FoldedGlobs,
 };
@@ -179,20 +182,15 @@ pub struct DesignFile {
 /// `resolveDesignFile`: a design file named relative to `design/` or to the project root,
 /// with the edit boundary enforced on real paths: inside `design/`, not inside
 /// `design/approved/`, an existing `.html` file.
-pub fn resolve_design_file(root: &Path, file: Option<&Value>) -> Result<DesignFile, DfwError> {
+pub fn resolve_design_file(root: &Project, file: Option<&Value>) -> Result<DesignFile, DfwError> {
     let file = match file {
         Some(Value::String(file)) if !file.is_empty() => file,
         _ => return Err(DfwError::new("No source file for this frame.")),
     };
     let p = project_paths(root);
     let rel = file.trim_start_matches('/');
-    let rel = paths::rel::inside(paths::rel::DESIGN, rel).unwrap_or(rel);
-    let missing = || {
-        DfwError::new(format!(
-            "{} does not exist.",
-            paths::rel::design(&to_posix(rel))
-        ))
-    };
+    let rel = root.places.below(rel).unwrap_or(rel);
+    let missing = || DfwError::new(format!("{} does not exist.", root.design(&to_posix(rel))));
     // Real paths: on a case-insensitive file system "Approved/x.html" IS the frozen file, and a
     // symlink may leave design/.
     let (abs, in_design) = match inside(&p.design, &p.design.join(rel)) {
@@ -202,7 +200,7 @@ pub fn resolve_design_file(root: &Path, file: Option<&Value>) -> Result<DesignFi
         _ => {
             return Err(DfwError::new(format!(
                 "Edits are limited to files under {}/.",
-                paths::rel::DESIGN
+                root.places.folder()
             )))
         }
     };
@@ -214,14 +212,14 @@ pub fn resolve_design_file(root: &Path, file: Option<&Value>) -> Result<DesignFi
         .strip_prefix(resolve(root))
         .map(|w| to_posix(&w.to_string_lossy()))
         .unwrap_or_default();
-    let real = paths::rel::design(&to_posix(&in_design.to_string_lossy()));
+    let real = root.design(&to_posix(&in_design.to_string_lossy()));
     // The folder the snapshots really are in (`design/approved` may link to `design/.snapshots`),
     // matched without case too.
-    let mut frozen = vec![paths::rel::all_under(paths::rel::APPROVED)];
+    let mut frozen = vec![paths::rel::all_under(&root.design(in_design::APPROVED))];
     if let Place::Inside { rel: snapshots, .. } = inside(&p.design, &p.approved) {
         let snapshots = to_posix(&snapshots.to_string_lossy());
         if !snapshots.is_empty() && !snapshots.contains(['*', '?']) {
-            frozen.push(paths::rel::all_under(&paths::rel::design(&snapshots)));
+            frozen.push(paths::rel::all_under(&root.design(&snapshots)));
         }
     }
     let by_name = FoldedGlobs::new(&frozen)
@@ -230,11 +228,11 @@ pub fn resolve_design_file(root: &Path, file: Option<&Value>) -> Result<DesignFi
     if by_name || !matches!(inside(&p.approved, &abs), Place::Outside(_)) {
         return Err(DfwError::new(format!(
             "{}/ is frozen; edits there are refused.",
-            paths::rel::APPROVED
+            root.design(in_design::APPROVED)
         )));
     }
     // The records of the approvals, by the same names.
-    if let Some(record) = FoldedGlobs::new(&paths::rel::DESIGN_RECORDS.map(String::from))
+    if let Some(record) = FoldedGlobs::new(&in_design::RECORDS.map(|name| root.design(name)))
         .first_match(&[&written, &real])
     {
         return Err(DfwError::new(format!(
@@ -255,18 +253,18 @@ pub fn resolve_design_file(root: &Path, file: Option<&Value>) -> Result<DesignFi
 /// `assertEditable`: Studio edits follow the write gate: refused once the design is approved
 /// and locked (G2), or in review-only mode. `file`, relative to the project, may be in the part of
 /// a locked design that is open.
-fn assert_editable(root: &Path, file: Option<&str>) -> Result<(), DfwError> {
-    let state = read_json(&project_paths(root).state, Some(Value::Null))?;
+fn assert_editable(root: &Project, file: Option<&str>) -> Result<(), DfwError> {
+    let state = read_json(&dfw_paths(root).state, Some(Value::Null))?;
     if !js::truthy(Some(&state)) || state.get(field::ACTIVE) == Some(&Value::Bool(false)) {
         return Ok(());
     }
     let open = OpenPart::of(&state);
-    let lets = |open: &OpenPart| file.is_none_or(|file| open.holds(file));
+    let lets = |open: &OpenPart| file.is_none_or(|file| open.lets(&root.places, file));
     if let Some(version) = design_lock(&state).filter(|_| !open.as_ref().is_some_and(lets)) {
         if let Some(open) = open {
             return Err(DfwError::new(format!(
                 "Studio edits are refused here: {}",
-                open.refusal(&version)
+                open.refusal(&version, &root.places)
             )));
         }
         return Err(DfwError::new(format!(
@@ -281,7 +279,7 @@ fn assert_editable(root: &Path, file: Option<&str>) -> Result<(), DfwError> {
     Ok(())
 }
 
-fn component_def(root: &Path, el: &Located) -> Result<ComponentDef, DfwError> {
+fn component_def(root: &Project, el: &Located) -> Result<ComponentDef, DfwError> {
     let name = el.attrs.nonempty("c").or(el.attrs.get(attr::COMPONENT));
     load_components(root)?.get(name).cloned().ok_or_else(|| {
         DfwError::new(format!(
@@ -323,7 +321,7 @@ fn with_attr(text: &str, el: &Located, name: &str, value: Option<&str>) -> Strin
 
 /// `transform`: the new source text for an edit op `{op, id, value, prop, ref, position,
 /// maxWidth}`; a refusal is an error and nothing is written.
-pub fn transform(root: &Path, text: &str, op: &Value) -> Result<String, DfwError> {
+pub fn transform(root: &Project, text: &str, op: &Value) -> Result<String, DfwError> {
     let field = |key: &str| op.get(key);
     let shown = |key: &str| js::to_string(field(key));
     let el = locate_own(root, text, field(key::ID))?;
@@ -381,7 +379,7 @@ fn edit_text(text: &str, el: &Located, id: &str, op: &Value) -> Result<String, D
 
 /// Ops "variant" and "size" (`kind`): one of the values the instance's component declares.
 fn edit_choice(
-    root: &Path,
+    root: &Project,
     text: &str,
     el: &Located,
     id: &str,
@@ -415,7 +413,7 @@ fn edit_choice(
 
 /// Op "prop": a prop the instance's component declares, set or (no value) removed.
 fn edit_prop(
-    root: &Path,
+    root: &Project,
     text: &str,
     el: &Located,
     id: &str,
@@ -447,7 +445,7 @@ fn edit_prop(
 /// Op "spacing": a gap, padding or margin of the inline style, set to a space token or (no
 /// value) removed.
 fn edit_spacing(
-    root: &Path,
+    root: &Project,
     text: &str,
     el: &Located,
     value: Option<&Value>,
@@ -479,7 +477,7 @@ fn edit_spacing(
 }
 
 /// Op "move": the element before or after another element, or inside an empty container.
-fn edit_move(root: &Path, text: &str, el: &Located, op: &Value) -> Result<String, DfwError> {
+fn edit_move(root: &Project, text: &str, el: &Located, op: &Value) -> Result<String, DfwError> {
     let position = op.get(key::POSITION).and_then(Value::as_str);
     let Some(position) =
         position.filter(|p| [position::BEFORE, position::AFTER, position::INSIDE].contains(p))
@@ -503,7 +501,7 @@ fn edit_move(root: &Path, text: &str, el: &Located, op: &Value) -> Result<String
 
 /// Op "layout": one resize property of the element's rule in the layout block at a
 /// breakpoint, or (no prop) the whole rule reset.
-fn edit_layout(root: &Path, text: &str, id: &str, op: &Value) -> Result<String, DfwError> {
+fn edit_layout(root: &Project, text: &str, id: &str, op: &Value) -> Result<String, DfwError> {
     let shown = |key: &str| js::to_string(op.get(key));
     // No prop: reset the element's whole rule at this breakpoint scope.
     let prop = match js::present(op.get(key::PROP)) {
@@ -540,7 +538,7 @@ fn edit_layout(root: &Path, text: &str, id: &str, op: &Value) -> Result<String, 
 }
 
 fn edits_dir(root: &Path) -> PathBuf {
-    project_paths(root).edits
+    dfw_paths(root).edits
 }
 
 /// The journal records, oldest first (`readdirSync(...).filter(.json).sort()`).
@@ -618,7 +616,7 @@ impl EditResult {
 
 /// `applyEdit`: apply one edit op `{file, op, id, value, prop, ref, position, maxWidth}` to
 /// its design file and journal it for undo.
-pub fn apply_edit(root: &Path, op: &Value) -> Result<EditResult, DfwError> {
+pub fn apply_edit(root: &Project, op: &Value) -> Result<EditResult, DfwError> {
     let _held = edit_lock(root)?;
     assert_editable(root, None)?;
     let DesignFile { abs, rel } = resolve_design_file(root, op.get(key::FILE))?;
@@ -691,7 +689,7 @@ impl UndoResult {
 }
 
 /// `undoEdit`: undo the most recent edit; refused when the file changed since.
-pub fn undo_edit(root: &Path) -> Result<UndoResult, DfwError> {
+pub fn undo_edit(root: &Project) -> Result<UndoResult, DfwError> {
     let _held = edit_lock(root)?;
     assert_editable(root, None)?;
     let dir = edits_dir(root);

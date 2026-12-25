@@ -4,13 +4,12 @@
 
 use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
 
 use serde_json::Value;
 
 use super::lock::{
     approved_differences, differences, fits, hash_of, lock_of, locked_doc, short_hash,
-    snapshot_dir, verify_snapshot, Difference, Found, Lock, LockedFile, ROOT_DOCS,
+    snapshot_dir, verify_snapshot, Difference, Found, Lock, LockedFile,
 };
 use super::state::{approved_versions, current_approval, field as state_key, state_field_error};
 use crate::core::error::{exit, DfwError};
@@ -18,7 +17,7 @@ use crate::core::git::{
     Commits, Git, GitError, LockElsewhere, TreeFile, INCOMPLETE, SEARCH_TIMEOUT,
 };
 use crate::core::js;
-use crate::core::paths::{file, is_content, project_paths, rel};
+use crate::core::paths::{doc, file, in_design, is_content, project_paths, rel, Places, Project};
 use crate::core::util::design_files;
 
 /// Why git does not hold a version, as a record of the loss says it.
@@ -97,18 +96,22 @@ fn short_id(commit: &str) -> &str {
     commit.get(..SHORT_ID).unwrap_or(commit)
 }
 
-impl std::fmt::Display for Source {
-    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+impl Source {
+    /// Where that is, in a project with these places.
+    pub fn told(&self, places: &Places) -> String {
         match self {
-            Source::Design => write!(f, "{}/ has its files", rel::DESIGN),
-            Source::Copy => write!(f, "its copy in {}/ is as it was approved", rel::APPROVED),
+            Source::Design => format!("{}/ has its files", places.folder()),
+            Source::Copy => format!(
+                "its copy in {}/ is as it was approved",
+                places.design(in_design::APPROVED)
+            ),
             Source::Commit(Place { commit, folder }) => {
-                write!(f, "commit {} holds it", short_id(commit))?;
-                match folder.as_deref() {
-                    None => Ok(()),
-                    Some("") => write!(f, ", with the project at the top of the repository"),
-                    Some(folder) => write!(f, ", with the project in {folder}"),
-                }
+                let moved = match folder.as_deref() {
+                    None => String::new(),
+                    Some("") => ", with the project at the top of the repository".to_string(),
+                    Some(folder) => format!(", with the project in {folder}"),
+                };
+                format!("commit {} holds it{moved}", short_id(commit))
             }
         }
     }
@@ -116,7 +119,7 @@ impl std::fmt::Display for Source {
 
 /// The places approved versions are read back from. Its searches together have the time of one.
 pub struct History<'a> {
-    root: &'a Path,
+    root: &'a Project,
     state: &'a Value,
     git: Result<Git, GitError>,
     elsewhere: Elsewhere,
@@ -126,7 +129,7 @@ pub struct History<'a> {
 type Elsewhere = OnceCell<Result<Vec<LockElsewhere>, GitError>>;
 
 impl<'a> History<'a> {
-    pub fn open(root: &'a Path, state: &'a Value) -> Self {
+    pub fn open(root: &'a Project, state: &'a Value) -> Self {
         let git = Git::open(root).map(Git::for_a_search);
         History {
             root,
@@ -215,7 +218,7 @@ impl History<'_> {
             return Ok(Vec::new());
         };
         let links = self.git_in(folder.as_deref())?.links(commit)?;
-        let is_design = |path: &String| rel::inside(rel::DESIGN, path).is_some_and(is_content);
+        let is_design = |path: &String| self.root.places.below(path).is_some_and(is_content);
         Ok(links
             .into_iter()
             .map(|f| f.path)
@@ -246,7 +249,9 @@ impl History<'_> {
                 let copy = snapshot_dir(&p, &lock.version)?;
                 let from = |locked: &&LockedFile| match source {
                     Source::Copy => copy.join(&locked.path),
-                    _ => self.root.join(&places_of(&locked.path)[0]),
+                    _ => self
+                        .root
+                        .join(&places_of(&self.root.places, &locked.path)[0]),
                 };
                 let read = listed.iter().map(from).map(std::fs::read);
                 read.collect::<Result<_, _>>()?
@@ -255,7 +260,7 @@ impl History<'_> {
         let files = listed.iter().zip(contents);
         Ok(files
             .map(|(locked, bytes)| Stored {
-                path: places_of(&locked.path)[0].clone(),
+                path: places_of(&self.root.places, &locked.path)[0].clone(),
                 approved: fits(&bytes, &locked.sha256),
                 bytes,
             })
@@ -264,22 +269,32 @@ impl History<'_> {
 }
 
 /// What a person can do that dfw has no time for.
-const BY_HAND_LOCKS: &str = "\"git log --oneline --all -- ':(top,glob)**/design/approval.lock.json'\" lists the commits that wrote a lock.";
-const BY_HAND: &str = "\"git log --oneline --all -- ':(top,glob)**/design/approval.lock.json'\" lists the commits that wrote a lock, and \"git worktree add <folder> <commit>\" writes the files of one into a folder of its own.";
+fn by_hand_locks(places: &Places) -> String {
+    let lock = places.design(in_design::APPROVAL_LOCK);
+    format!(
+        "\"git log --oneline --all -- ':(top,glob)**/{lock}'\" lists the commits that wrote a lock"
+    )
+}
+
+/// The same, with the way to the files of a version.
+fn by_hand(places: &Places) -> String {
+    let locks = by_hand_locks(places);
+    format!("{locks}, and \"git worktree add <folder> <commit>\" writes the files of one into a folder of its own.")
+}
 
 /// Most files a message names.
 const SHOWN: usize = 10;
 
 /// An approval as the state has it.
 struct Approval<'a> {
-    root: &'a Path,
+    root: &'a Project,
     state: &'a Value,
     version: String,
     hash: String,
 }
 
 /// Where the approval `appr` (the current one of `state`) stands.
-pub fn standing(root: &Path, state: &Value, appr: &Value) -> Result<Standing, DfwError> {
+pub fn standing(root: &Project, state: &Value, appr: &Value) -> Result<Standing, DfwError> {
     let approval = Approval::new(root, state, appr);
     if approval.copy()?.is_some() {
         return Ok(Standing::Held);
@@ -288,7 +303,7 @@ pub fn standing(root: &Path, state: &Value, appr: &Value) -> Result<Standing, Df
 }
 
 impl<'a> Approval<'a> {
-    fn new(root: &'a Path, state: &'a Value, appr: &Value) -> Self {
+    fn new(root: &'a Project, state: &'a Value, appr: &Value) -> Self {
         let text = |key: &str| js::to_string(appr.get(key));
         Approval {
             root,
@@ -350,7 +365,7 @@ impl<'a> Approval<'a> {
         } else if let Some((commit, files)) = nearest {
             format!("No commit holds design {version} as it was approved. Commit {} has its lock, but there these files are missing or different:\n{}\nThe approved files were never committed, their commit was dropped (a squash merge, an amended commit), or an attribute or a filter set after the approval changed what git stores.", short_id(&commit), listed(&files))
         } else if late {
-            format!("No commit of this folder holds design {version}. If the project was in another folder of the repository before, a commit may hold it there: the history is too long to look at every folder within {} seconds. {}", SEARCH_TIMEOUT.as_secs(), BY_HAND)
+            format!("No commit of this folder holds design {version}. If the project was in another folder of the repository before, a commit may hold it there: the history is too long to look at every folder within {} seconds. {}", SEARCH_TIMEOUT.as_secs(), by_hand(&self.root.places))
         } else {
             format!("Design {version} is in no commit: it was never committed, or its commit was dropped (a squash merge, an amended commit).")
         }))
@@ -372,7 +387,7 @@ impl<'a> Approval<'a> {
     fn needs_git(&self, err: GitError) -> String {
         let version = &self.version;
         match err {
-            GitError::OutOfTime => format!("The search for design {version} in the git history ran out of time after {} seconds, so it is not known whether a commit holds it. The history is too long, and another run gives the same. {BY_HAND}", SEARCH_TIMEOUT.as_secs()),
+            GitError::OutOfTime => format!("The search for design {version} in the git history ran out of time after {} seconds, so it is not known whether a commit holds it. The history is too long, and another run gives the same. {}", SEARCH_TIMEOUT.as_secs(), by_hand(&self.root.places)),
             GitError::NotInstalled => format!("Reading design {version} back needs git, which was not found on PATH. Install git and run the command again."),
             GitError::NoRepository => format!("Reading design {version} back needs git, and this project is in no git repository."),
             GitError::Incomplete => format!("It is not known whether a commit holds design {version}. {INCOMPLETE}"),
@@ -427,7 +442,7 @@ impl<'a> Approval<'a> {
         let (why, message) = match err {
             GitError::OutOfTime => (
                 Why::OutOfTime,
-                format!("The search for design {version} in the git history ran out of time, so it is not known whether git holds it. Nothing was changed. The history is too long, and another run gives the same. These files are not the approved ones any more:\n{}\n{BY_HAND_LOCKS} Take the files back from the one of {version} with \"git restore --source <commit> -- <file>\", remove a file that was added since, commit the design, and run the command again.", listed(&changed)),
+                format!("The search for design {version} in the git history ran out of time, so it is not known whether git holds it. Nothing was changed. The history is too long, and another run gives the same. These files are not the approved ones any more:\n{}\n{}. Take the files back from the one of {version} with \"git restore --source <commit> -- <file>\", remove a file that was added since, commit the design, and run the command again.", listed(&changed), by_hand_locks(&self.root.places)),
             ),
             GitError::NotInstalled => (
                 Why::NoGit,
@@ -482,11 +497,14 @@ impl<'a> Approval<'a> {
             return Ok(Standing::Unfinished(format!("A {what} is in progress, and design {version} is not in this branch yet. Nothing was changed. Finish or abort the {what}, then run \"dfw reopen\" again.")));
         }
         let lost = |why, files, message| Ok(Standing::Lost(self.loss(why, files, message)));
-        if !git.ignored(&[rel::APPROVAL_LOCK])?.is_empty() {
+        if !git
+            .ignored(&[&self.root.design(in_design::APPROVAL_LOCK)])?
+            .is_empty()
+        {
             return lost(
                 Why::NotCommitted,
-                vec![rel::APPROVAL_LOCK.to_string()],
-                format!("git ignores {0}, so no commit holds design {version}. Nothing was changed. \"git check-ignore -v {0}\" prints the rule: change it, commit the lock with\n  {1}\nand run the command again.", rel::APPROVAL_LOCK, self.commit_command(Some(git))),
+                vec![self.root.design(in_design::APPROVAL_LOCK)],
+                format!("git ignores {0}, so no commit holds design {version}. Nothing was changed. \"git check-ignore -v {0}\" prints the rule: change it, commit the lock with\n  {1}\nand run the command again.", self.root.design(in_design::APPROVAL_LOCK), self.commit_command(Some(git))),
             );
         }
         let mut uncommitted = None;
@@ -532,7 +550,7 @@ impl<'a> Approval<'a> {
             return lost(Why::OtherBranch, files, format!("{first}No commit of this branch holds design {version}, but \"{name}\" does. Nothing was changed. Merge it, or take its {}, then run the command again.", rel::STATE));
         }
         if approved {
-            let message = format!("{first}If a commit hook changes the design files, a new commit gives the same result: keep {}/ out of that hook, or, if the user explicitly accepts that no commit holds {version} as approved, run the command with --accept-lost (it is recorded).", rel::DESIGN);
+            let message = format!("{first}If a commit hook changes the design files, a new commit gives the same result: keep {}/ out of that hook, or, if the user explicitly accepts that no commit holds {version} as approved, run the command with --accept-lost (it is recorded).", self.root.places.folder());
             return lost(Why::NotCommitted, files, message);
         }
         let message = format!("No commit holds design {version} (sha256 {}), and these files are not the approved ones any more:\n{}\nNothing was changed. {}", short_hash(&self.hash), listed(&files), self.give_up());
@@ -547,11 +565,11 @@ impl<'a> Approval<'a> {
         };
         let held: BTreeSet<String> = content_of(&lock)
             .filter(|f| {
-                let place = &places_of(&f.path)[0];
+                let place = &places_of(&self.root.places, &f.path)[0];
                 let mut tree = head.tree.iter();
                 tree.any(|t| t.path == *place && f.blob.as_deref() == Some(t.id.as_str()))
             })
-            .map(|f| places_of(&f.path)[0].clone())
+            .map(|f| places_of(&self.root.places, &f.path)[0].clone())
             .collect();
         !files.is_empty() && files.iter().all(|f| held.contains(f))
     }
@@ -596,7 +614,9 @@ impl<'a> Approval<'a> {
     /// With [`GitError::Incomplete`] when none does, and one of them has a lock or a file that is not
     /// in this clone.
     fn find(&self, git: &Git, place: &str, commits: &Commits) -> Result<Search, GitError> {
-        let copy = rel::join(&rel::approved(&self.version), file::APPROVAL_LOCK);
+        let copy = git
+            .places()
+            .approved(&rel::join(&self.version, file::APPROVAL_LOCK));
         let commits = git.commits(commits)?;
         let asked: Vec<String> = commits
             .iter()
@@ -687,11 +707,11 @@ impl<'a> Approval<'a> {
     fn not_in(&self, git: &Git, head: &Head) -> Result<Vec<String>, GitError> {
         let lock = match lock_of(&project_paths(self.root), &self.entry()) {
             Ok(Found::Lock(lock)) => lock,
-            _ => return Ok(vec![rel::APPROVAL_LOCK.to_string()]),
+            _ => return Ok(vec![self.root.design(in_design::APPROVAL_LOCK)]),
         };
         let mut files = missing(git, Git::HEAD, &head.tree, &lock, &mut Read::default())?;
         if !head.has_lock {
-            files.push(rel::APPROVAL_LOCK.to_string());
+            files.push(self.root.design(in_design::APPROVAL_LOCK));
         }
         Ok(files)
     }
@@ -741,7 +761,7 @@ impl Read {
         if f.blob.as_deref() != Some(id) {
             return Ok(false);
         }
-        let place = |f: &LockedFile| places_of(&f.path)[0].clone();
+        let place = |f: &LockedFile| places_of(git.places(), &f.path)[0].clone();
         if !self.filtered.contains_key(commit) {
             let files: Vec<String> = content_of(lock).map(place).collect();
             let filtered = git.filtered(commit, &files)?;
@@ -788,10 +808,10 @@ pub fn content_of(lock: &Lock) -> impl Iterator<Item = &LockedFile> {
 /// The names a file of the lock may have in `commit`: its own when the lock has its id, else (a lock
 /// of 0.6) also its place in the copy.
 fn names_at(git: &Git, commit: &str, lock: &Lock, f: &LockedFile) -> Vec<String> {
-    let mut places = places_of(&f.path);
+    let mut places = places_of(git.places(), &f.path);
     match f.blob {
         Some(_) => places.truncate(1),
-        None => places.push(rel::join(&rel::approved(&lock.version), &f.path)),
+        None => places.push(copy_of(git.places(), lock, &f.path)),
     }
     places.iter().map(|place| git.at(commit, place)).collect()
 }
@@ -895,26 +915,23 @@ impl Head {
 }
 
 /// The name git has for the lock: its folder may be tracked as `Design`.
-fn lock_place(git: &Git, root: &Path) -> Result<String, GitError> {
-    let name = if root.join(rel::APPROVAL_LOCK).exists() {
-        git.names(&[rel::APPROVAL_LOCK.to_string()])?
+fn lock_place(git: &Git, root: &Project) -> Result<String, GitError> {
+    let name = if root.join(root.design(in_design::APPROVAL_LOCK)).exists() {
+        git.names(&[root.design(in_design::APPROVAL_LOCK)])?
             .pop()
             .flatten()
     } else {
         None
     };
-    Ok(name.unwrap_or_else(|| rel::APPROVAL_LOCK.to_string()))
+    Ok(name.unwrap_or_else(|| root.design(in_design::APPROVAL_LOCK)))
 }
 
 /// The files on disk that belong to an approved version, relative to the project.
-fn content(root: &Path) -> Result<Vec<String>, DfwError> {
+fn content(root: &Project) -> Result<Vec<String>, DfwError> {
     let design = design_files(&project_paths(root).design)?;
-    let docs = ROOT_DOCS.into_iter().filter(|doc| root.join(doc).exists());
-    Ok(design
-        .iter()
-        .map(|f| rel::design(f))
-        .chain(docs.map(str::to_string))
-        .collect())
+    let docs = root.places.docs();
+    let docs = docs.into_iter().filter(|doc| root.join(doc).exists());
+    Ok(design.iter().map(|f| root.design(f)).chain(docs).collect())
 }
 
 /// The files of a commit by name, and by name without letter case.
@@ -956,8 +973,8 @@ impl<'a> Names<'a> {
         locked: &LockedFile,
         read: &mut Read,
     ) -> Result<Option<&'a TreeFile>, GitError> {
-        let copy = rel::join(&rel::approved(&lock.version), &locked.path);
-        for place in places_of(&locked.path).iter().chain([&copy]) {
+        let copy = copy_of(git.places(), lock, &locked.path);
+        for place in places_of(git.places(), &locked.path).iter().chain([&copy]) {
             let Some(found) = self.get(place) else {
                 continue;
             };
@@ -981,25 +998,30 @@ fn missing(
     let mut out = Vec::new();
     for locked in content_of(lock) {
         if names.holds(git, commit, lock, locked, read)?.is_none() {
-            out.push(places_of(&locked.path)[0].clone());
+            out.push(places_of(git.places(), &locked.path)[0].clone());
         }
     }
     Ok(out)
 }
 
-/// Where in the project a file of a lock is: a root document has the path of a file that `design/`
-/// may have instead.
-pub fn places_of(path: &str) -> Vec<String> {
-    let doc = ROOT_DOCS.iter().find(|doc| path == locked_doc(doc));
-    doc.map(|doc| doc.to_string())
+/// Where in a project with these places a file of a lock is: a root document has the path of a file
+/// that the design folder may have instead.
+pub fn places_of(places: &Places, path: &str) -> Vec<String> {
+    let doc = doc::ALL.iter().find(|name| path == locked_doc(name));
+    doc.map(|name| places.doc(name))
         .into_iter()
-        .chain([rel::design(path)])
+        .chain([places.design(path)])
         .collect()
+}
+
+/// Where the copy of 0.6 has the file `path` of `lock`.
+fn copy_of(places: &Places, lock: &Lock, path: &str) -> String {
+    places.approved(&rel::join(&lock.version, path))
 }
 
 /// What the user has to do so that the approved design can be opened again; `None` when a commit
 /// holds it already.
-pub fn commit_reminder(root: &Path, state: &Value) -> Result<Option<String>, DfwError> {
+pub fn commit_reminder(root: &Project, state: &Value) -> Result<Option<String>, DfwError> {
     let Some(appr) = current_approval(state)? else {
         return Ok(None);
     };
@@ -1026,7 +1048,7 @@ fn all_here(git: &Git, ids: &[String]) -> Result<(), GitError> {
 ///
 /// # Errors
 /// Also when it holds one whose content is not in this clone: git could not give it back.
-pub fn not_in_last_commit(root: &Path, files: &[String]) -> Result<Vec<String>, DfwError> {
+pub fn not_in_last_commit(root: &Project, files: &[String]) -> Result<Vec<String>, DfwError> {
     if files.is_empty() {
         return Ok(Vec::new());
     }
@@ -1065,10 +1087,11 @@ pub fn listed(files: &[String]) -> String {
 }
 
 /// The commands that commit the design, its documents and the workflow's records.
-pub fn commit_command(root: &Path, git: Option<&Git>) -> String {
-    let there = [rel::DESIGN, rel::PRODUCT_DOC, rel::DESIGN_DOC, rel::DFW];
-    let there: Vec<&str> = there
-        .into_iter()
+pub fn commit_command(root: &Project, git: Option<&Git>) -> String {
+    let docs = root.places.docs();
+    let there: Vec<&str> = std::iter::once(root.places.folder())
+        .chain(docs.iter().map(String::as_str))
+        .chain([rel::DFW])
         .filter(|f| root.join(f).exists())
         .collect();
     // git refuses the whole command when it names an ignored folder.
@@ -1087,6 +1110,7 @@ pub fn commit_command(root: &Path, git: Option<&Git>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::fixture::rel;
     use crate::core::git::tests::repository;
     use serde_json::json;
 

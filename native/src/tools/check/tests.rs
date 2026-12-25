@@ -3,6 +3,7 @@
 // Over 800 lines: every tool and every way it can fail runs through a stand-in, with the
 // stand-ins' texts and the expected findings written out.
 
+use crate::core::fixture::rel;
 use std::cell::{Cell, RefCell};
 use std::fs;
 use std::path::{Path, PathBuf};

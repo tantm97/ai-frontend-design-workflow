@@ -2,8 +2,10 @@
 //! penpot-hardening.test.mjs.
 
 use super::*;
+use crate::core::fixture::rel;
 use crate::core::fixture::{BUTTON_MASTER, ITEMS_PAGE, OUTSIDE_JSON};
 use crate::core::js;
+use crate::core::paths::{Places, Project};
 use crate::design::tokens::dir_names;
 use crate::penpot::export::tests::{
     design_hash, draft, fixture_export, project, read, with_export,
@@ -21,7 +23,7 @@ fn frozen() -> Value {
     json!({ "version": 2, "status": "approved", "locked": true })
 }
 
-fn run(root: &Path, changes: &Value, state: Option<&Value>, dry_run: bool) -> ChangeImport {
+fn run(root: &Project, changes: &Value, state: Option<&Value>, dry_run: bool) -> ChangeImport {
     import_changes(
         root,
         &mut changes.clone(),
@@ -60,7 +62,7 @@ fn writes_feedback_comments_and_a_token_diff() {
         .all(|c| c["provider"] == "penpot" && c["status"] == "open"));
     let add = by_id(&list, "items.add");
     assert!(text(add).contains("Text changed: \"Add item\" -> \"Add stock\""));
-    assert_eq!(add["file"], rel::screen(ITEMS_PAGE));
+    assert_eq!(add["file"], root.places.screen(ITEMS_PAGE));
     assert_eq!(add["breakpoint"], "desktop");
     assert_eq!(
         add[comment::TARGET]["selector"],
@@ -68,7 +70,7 @@ fn writes_feedback_comments_and_a_token_diff() {
     );
     let source = add[comment::TARGET][comment::SOURCE].as_str().unwrap();
     let line = source
-        .strip_prefix(&format!("{}:", rel::screen(ITEMS_PAGE)))
+        .strip_prefix(&format!("{}:", root.places.screen(ITEMS_PAGE)))
         .unwrap();
     assert!(line.parse::<u32>().is_ok(), "{source}");
     let panel = text(by_id(&list, "items.panel"));
@@ -129,7 +131,9 @@ fn frozen_design_comments_only_and_a_dry_run_writes_nothing() {
         .iter()
         .all(|c| text(c)
             .contains("frozen: discuss with the user; applying this needs \"dfw reopen\"")));
-    assert!(format_import_changes(&r, false).contains("The design is frozen (G2)"));
+    assert!(
+        format_import_changes(&Places::default(), &r, false).contains("The design is frozen (G2)")
+    );
 }
 
 /// penpot import: a dry run whose token comparison fails leaves no temporary file behind
@@ -229,10 +233,10 @@ fn import_writes_master_comments() {
     // primary root, primary text, ghost root, ghost label, Penpot comment
     assert_eq!(list.len(), 5);
     assert!(list.iter().all(|c| c["provider"] == "penpot"
-        && c["file"] == rel::component(BUTTON_MASTER)
+        && c["file"] == root.places.component(BUTTON_MASTER)
         && c["screen"].is_null()));
     for c in &list {
-        let primary = format!("Change the master {} (component \"button\", variant \"primary\"): it affects every screen using it", rel::component(BUTTON_MASTER));
+        let primary = format!("Change the master {} (component \"button\", variant \"primary\"): it affects every screen using it", root.places.component(BUTTON_MASTER));
         assert!(
             text(c).contains(&primary) || text(c).contains(&primary.replace("primary", "ghost")),
             "{}",
@@ -249,7 +253,7 @@ fn import_writes_master_comments() {
         to_json_compact(&root1[comment::TARGET]["component"]),
         r#"{"name":"button","variant":"primary","size":null}"#
     );
-    let button = rel::component(BUTTON_MASTER);
+    let button = root.places.component(BUTTON_MASTER);
     assert_eq!(
         root1[comment::TARGET][comment::SOURCE],
         format!("{button}:4")
@@ -282,7 +286,7 @@ fn import_writes_master_comments() {
         .find(|c| text(c).starts_with("[Penpot comment on master button / primary]"))
         .unwrap();
     assert!(text(thread).contains("Designer: Primary should feel heavier."));
-    let summary = format_import_changes(&r, false);
+    let summary = format_import_changes(&Places::default(), &r, false);
     assert!(summary.contains("1 component fill") && summary.contains("master -> button/primary"));
     // Re-sending the same changes adds nothing; a new edit on one element adds one comment.
     assert_eq!(run(&root, &changes, None, false).comments.len(), 0);

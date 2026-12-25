@@ -6,7 +6,7 @@ use serde_json::Value;
 
 use super::{folder_of, is_shared, place, Design};
 use crate::core::error::DfwError;
-use crate::core::paths::{file, rel};
+use crate::core::paths::{doc, file, in_design, rel, Recorded};
 use crate::core::state::OpenPart;
 use crate::core::util::{sha256, to_json_compact};
 use crate::design::manifest::key;
@@ -26,11 +26,12 @@ impl Design {
     /// What to open for the screens `ids`: the files of all their variants, their folder, and what
     /// only they load. `shared`: also what all screens share.
     pub fn opening(&self, ids: &[String], shared: bool) -> Result<Opening, DfwError> {
+        let places = &self.project.places;
         let names: Vec<&str> = self.screens().map(|(id, _)| id).collect();
         if let Some(id) = ids.iter().find(|id| !names.contains(&id.as_str())) {
             return Err(DfwError::new(format!(
                 "No screen \"{id}\" in {}. Screens: {}.",
-                rel::MANIFEST,
+                places.design(in_design::MANIFEST),
                 names.join(", ")
             )));
         }
@@ -54,11 +55,13 @@ impl Design {
         let in_shared = |path: &str| is_shared(path) || rel::under(file::SYSTEM, path);
         let masters = own
             .iter()
-            .map(|path| (rel::design(path), path))
-            .filter(|(place, _)| rel::under(rel::COMPONENTS, place))
-            .map(|(place, path)| {
+            .filter(|path| rel::under(in_design::COMPONENTS, path))
+            .map(|path| {
                 let users = others.iter().filter(|(_, files)| files.contains(path));
-                (place, users.map(|(id, _)| id.clone()).collect())
+                (
+                    places.design(path),
+                    users.map(|(id, _)| id.clone()).collect(),
+                )
             })
             .collect();
         // A folder with a page of another screen, or the folder of all screens, is not theirs.
@@ -67,12 +70,12 @@ impl Design {
                 && !others.values().flatten().any(|path| rel::under(dir, path))
         });
         own.retain(|path| !in_shared(path) && !others.values().any(|files| files.contains(path)));
-        let mut files: Vec<String> = own.iter().map(|path| rel::design(path)).collect();
-        files.push(rel::MANIFEST.to_string());
-        let mut folders: Vec<String> = folders.iter().map(|dir| rel::design(dir)).collect();
+        let mut files: Vec<Recorded> = own.iter().map(|path| Recorded::design(path)).collect();
+        files.push(Recorded::design(in_design::MANIFEST));
+        let mut folders: Vec<Recorded> = folders.iter().map(|dir| Recorded::design(dir)).collect();
         if shared {
-            files.extend([rel::PRODUCT_DOC, rel::DESIGN_DOC].map(String::from));
-            folders.extend(SHARED_FOLDERS.map(rel::design));
+            files.extend(doc::ALL.map(Recorded::doc));
+            folders.extend(SHARED_FOLDERS.map(Recorded::design));
         }
         Ok(Opening {
             part: OpenPart {
