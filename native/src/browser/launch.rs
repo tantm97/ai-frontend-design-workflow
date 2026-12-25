@@ -359,7 +359,9 @@ impl Browser {
                     exited_within(&mut proc, 1500);
                 }
             }
-            end_helpers(&proc);
+            // A helper process of Chrome (the network service) can outlive it by seconds on a busy
+            // machine, and write a profile again that was removed.
+            process::end_rest_of_group(&proc);
         }
         self.conn.close();
         // Our own temporary profile directory (created by make_temp_dir below).
@@ -387,15 +389,6 @@ fn exited_within(proc: &mut Child, ms: u64) -> bool {
     }
 }
 
-/// The browser ended by itself: end what it left. A helper process of Chrome (the network service)
-/// can outlive it by seconds on a busy machine, and write a profile again that was removed.
-/// Nothing on Windows: `taskkill` finds no tree once the browser is gone.
-fn end_helpers(browser: &Child) {
-    if cfg!(unix) {
-        process::end_group(browser);
-    }
-}
-
 /// `rmSync(dir, { recursive, force, maxRetries: 3 })`: the browser's helpers may still be
 /// writing for a moment after it ended.
 fn remove_dir(dir: &Path) {
@@ -419,7 +412,7 @@ struct Guard {
     watchdog: Child,
 }
 
-// $1 = browser pid, which leads its process group ([`end_helpers`]), $2 = profile directory.
+// $1 = browser pid, which leads its process group ([`process::lead_group`]), $2 = profile directory.
 // Signals of the terminal's process group must not end the watchdog before it has done its work.
 #[cfg(unix)]
 const WATCHDOG: &str = r#"trap '' INT HUP TERM
@@ -428,8 +421,9 @@ kill "$1" 2>/dev/null
 n=0
 while kill -0 "$1" 2>/dev/null && [ "$n" -lt 30 ]; do sleep 0.1; n=$((n+1)); done
 kill -9 "$1" 2>/dev/null
-kill -s KILL -- "-$1" 2>/dev/null
-for _ in 1 2 3 4; do rm -rf "$2"; sleep 0.1; [ -e "$2" ] || break; done"#;
+n=0
+while kill -s KILL -- "-$1" 2>/dev/null && [ "$n" -lt 40 ]; do sleep 0.025; n=$((n+1)); done
+rm -rf "$2""#;
 
 #[cfg(unix)]
 fn guard_process(pid: u32, data_dir: &Path) -> Option<Guard> {
@@ -530,6 +524,7 @@ pub fn launch_with(opts: &LaunchOptions) -> Result<Browser, DfwError> {
             process::end_group(&proc);
             let _ = proc.kill();
             let _ = proc.wait();
+            process::end_rest_of_group(&proc);
             remove_dir(&data_dir);
             if let Some(guard) = guard {
                 guard.disarm();

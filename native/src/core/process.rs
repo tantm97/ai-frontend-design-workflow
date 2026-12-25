@@ -310,17 +310,32 @@ fn kill_tree(child: &mut Child) {
 /// ends the tree of a leader that still runs.
 pub fn end_group(leader: &Child) {
     let pid = leader.id().to_string();
-    let mut c = if cfg!(windows) {
-        let mut c = Command::new("taskkill");
-        c.args(["/T", "/F", "/PID", &pid]);
-        c
+    if cfg!(windows) {
+        quiet(Command::new("taskkill").args(["/T", "/F", "/PID", &pid]));
     } else {
         // The `kill` of the shell: a small Linux image has no program of that name.
-        let mut c = Command::new("/bin/sh");
-        c.args(["-c", "kill -s KILL -- \"-$1\"", "sh", &pid]);
-        c
-    };
-    let _ = c
+        const KILL: &str = r#"kill -s KILL -- "-$1""#;
+        quiet(Command::new(SHELL).args(["-c", KILL, "sh", &pid]));
+    }
+}
+
+/// [`end_group`] of a leader that was waited for, until its group has no member. Once is not enough:
+/// a process that is just being started can miss the signal. At most about a second: in a
+/// container without an init the ended ones stay listed. Nothing on Windows: `taskkill` finds no
+/// tree once the leader is gone.
+pub fn end_rest_of_group(leader: &Child) {
+    const KILL_ALL: &str = r#"n=0
+while kill -s KILL -- "-$1" && [ "$n" -lt 40 ]; do sleep 0.025; n=$((n+1)); done"#;
+    if cfg!(unix) {
+        let pid = leader.id().to_string();
+        quiet(Command::new(SHELL).args(["-c", KILL_ALL, "sh", &pid]));
+    }
+}
+
+const SHELL: &str = "/bin/sh";
+
+fn quiet(command: &mut Command) {
+    let _ = command
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
