@@ -28,9 +28,10 @@ export const CLAUDE_INSTALLS = '.claude/plugins/installed_plugins.json';
 export const CLAUDE_MARKETS = '.claude/plugins/known_marketplaces.json';
 
 /**
- * What Claude Code 2.1.358 does with those two files on `plugin uninstall <id> --scope <s>` and
- * `plugin marketplace remove <name> [--scope <s>]`, as tried with toy plugins. A test asks for it with
- * FAKE_NODE (a Node.js) and FAKE_CHANGES (this file); FAKE_DECLARED are the scopes the marketplace is
+ * What Claude Code 2.1.358 does with those two files on `plugin install|uninstall <id> --scope <s>`,
+ * `plugin marketplace add <source>` and `plugin marketplace remove <name> [--scope <s>]`, as tried with
+ * toy plugins. An `add` of a folder needs its marketplace file; the other sources are dfw's. A test asks for it with
+ * FAKE_NODE (a Node.js) and FAKE_CHANGES (this file); FAKE_LACKS is a plugin the release does not have; FAKE_DECLARED are the scopes the marketplace is
  * declared in, with commas (default `user`).
  * @param {string[]} args the arguments of `claude`
  * @returns {string | null} why it is refused
@@ -41,7 +42,31 @@ function claudeChanges(args) {
   const data = JSON.parse(fs.readFileSync(list, 'utf8'));
   const at = args.indexOf('--scope');
   const scope = at < 0 ? undefined : args[at + 1];
-  if (args[1] === 'uninstall') {
+  const markets = fs.existsSync(known) ? JSON.parse(fs.readFileSync(known, 'utf8')) : {};
+  if (args[2] === 'add') {
+    const source = args[3];
+    const folder = /^[./]/.test(source) ? path.resolve(source) : null;
+    const file = folder && path.join(folder, '.claude-plugin', 'marketplace.json');
+    if (file && !fs.existsSync(file)) return `Failed to add marketplace: no marketplace file in ${folder}`;
+    const { name } = file ? JSON.parse(fs.readFileSync(file, 'utf8')) : { name: 'dfw-marketplace' };
+    if (!folder && markets[name]?.source.source === 'directory')
+      return `Cannot add marketplace "${name}": its source doesn't match its extraKnownMarketplaces entry`;
+    markets[name] = { source: sourceOf(source, folder) };
+    fs.writeFileSync(known, JSON.stringify(markets));
+    return null;
+  }
+  if (args[1] === 'install') {
+    const [plugin, name] = args[2].split('@');
+    const from = markets[name]?.source ?? {};
+    const file = from.path && path.join(from.path, '.claude-plugin/marketplace.json');
+    const has = file && fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')).plugins.map((p) => p.name) : null;
+    if (has ? !has.includes(plugin) : from.repo && plugin === process.env.FAKE_LACKS)
+      return `Plugin "${plugin}" not found in marketplace "${name}"`;
+    const [id, project] = [args[2], scope === 'user' ? {} : { projectPath: here }];
+    const entries = (data.plugins[id] ??= []);
+    if (!entries.some((e) => e.scope === scope && (scope === 'user' || e.projectPath === here)))
+      entries.push({ scope, ...project, installPath: path.join(home, '.claude/plugins/cache', ...id.split('@').reverse()) });
+  } else if (args[1] === 'uninstall') {
     const id = args[2];
     const own = (e) => e.scope === (scope ?? 'user') && (e.scope === 'user' || fs.realpathSync(e.projectPath) === here);
     const entries = data.plugins[id] ?? [];
@@ -50,7 +75,6 @@ function claudeChanges(args) {
     if (!data.plugins[id].length) delete data.plugins[id];
   } else {
     const name = args[3];
-    const markets = fs.existsSync(known) ? JSON.parse(fs.readFileSync(known, 'utf8')) : {};
     if (!markets[name]) return `Marketplace '${name}' not found`;
     const declared = (process.env.FAKE_DECLARED || 'user').split(',');
     if (scope && !declared.includes(scope))
@@ -63,6 +87,34 @@ function claudeChanges(args) {
     fs.writeFileSync(known, JSON.stringify(markets));
   }
   fs.writeFileSync(list, process.env.FAKE_BREAKS_LIST ? '{' : JSON.stringify(data));
+  return null;
+}
+
+/** A source as both hosts write it. */
+function sourceOf(source, folder) {
+  if (folder) return { source: 'directory', path: folder };
+  const [repo, ref] = source.split('#');
+  return { source: 'github', repo, ...(ref && { ref }) };
+}
+
+/**
+ * What Copilot CLI 1.0.129 does with its settings on `plugin marketplace add|remove`: the old
+ * registration goes before the new source is looked at. A test asks for it with FAKE_COPILOT.
+ * @param {string[]} args the arguments of `copilot`
+ * @returns {string | null} why it is refused
+ */
+function copilotChanges(args) {
+  const file = path.join(process.env.HOME ?? '', '.copilot/settings.json');
+  const settings = JSON.parse(fs.readFileSync(file, 'utf8'));
+  const known = (settings.extraKnownMarketplaces ??= {});
+  if (args[2] === 'remove') delete known[args[3]];
+  else {
+    const source = args[3];
+    const folder = /^[./]/.test(source) ? path.resolve(source) : null;
+    if (folder && !fs.existsSync(path.join(folder, '.claude-plugin/marketplace.json'))) return `No marketplace in ${source}`;
+    known['dfw-marketplace'] = { source: sourceOf(source, folder) };
+  }
+  fs.writeFileSync(file, JSON.stringify(settings));
   return null;
 }
 
@@ -98,7 +150,12 @@ if [ -n "$FAKE_FAIL" ]; then
 fi
 if [ "$name" = claude ] && [ -n "$FAKE_NODE" ] && [ -f "$HOME/${CLAUDE_INSTALLS}" ]; then
   case "$*" in
-    "plugin uninstall "*|"plugin marketplace remove "*) "$FAKE_NODE" "$FAKE_CHANGES" --claude "$@" || exit 1 ;;
+    "plugin install "*|"plugin uninstall "*|"plugin marketplace add "*|"plugin marketplace remove "*) "$FAKE_NODE" "$FAKE_CHANGES" --claude "$@" || exit 1 ;;
+  esac
+fi
+if [ "$name" = copilot ] && [ -n "$FAKE_COPILOT" ]; then
+  case "$*" in
+    "plugin marketplace add "*|"plugin marketplace remove "*) "$FAKE_NODE" "$FAKE_CHANGES" --copilot "$@" || exit 1 ;;
   esac
 fi
 echo "done: $*"
@@ -199,8 +256,8 @@ export function callsOf(text, cli) {
 const self = fileURLToPath(import.meta.url);
 if (process.argv[1] && path.resolve(process.argv[1]) === self) {
   const [bin, ...args] = process.argv.slice(2);
-  if (bin === '--claude') {
-    const refused = claudeChanges(args);
+  if (bin === '--claude' || bin === '--copilot') {
+    const refused = bin === '--claude' ? claudeChanges(args) : copilotChanges(args);
     if (refused) console.error(refused);
     process.exit(refused ? 1 : 0);
   }
