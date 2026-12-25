@@ -43,6 +43,11 @@ pub mod key {
     pub const REVIEW_SHORTCUT: &str = "review.shortcut";
     /// Where the user reviews the designs: `studio` (the default) or `penpot`.
     pub const REVIEW_CANVAS: &str = "review.canvas";
+    /// The document of requirements the project started from (`dfw init --from`).
+    pub const REQUIREMENTS: &str = "requirements";
+    /// Its path from the project (committed project config only).
+    pub const REQUIREMENTS_FILE: &str = "requirements.file";
+    pub const FILE: &str = "file";
     /// The marketplace clone `dfw install --repo` recorded (global config only).
     pub const MARKETPLACE_REPO: &str = "marketplaceRepo";
 
@@ -492,8 +497,7 @@ pub fn set_config_value(
     value: Value,
 ) -> Result<PathBuf, DfwError> {
     let file = config_file_for(scope, root);
-    let mut data = read_layer(&file)?;
-    set_path(&mut data, key, value)?;
+    let data = layer_with(&file, key, value)?;
     // A project layer is a file of the project: a link must not send the write out of it. The
     // global file may be a link the user made on purpose (a dotfiles folder).
     if scope == Scope::Global {
@@ -502,6 +506,23 @@ pub fn set_config_value(
         write_json_inside(root, &file, &data)?;
     }
     Ok(file)
+}
+
+/// The error [`set_config_value`] would give, before anything is written: a file that cannot be
+/// read, or holds something else where the key goes.
+pub fn check_config_value(
+    scope: Scope,
+    root: &Path,
+    key: &str,
+    value: Value,
+) -> Result<(), DfwError> {
+    layer_with(&config_file_for(scope, root), key, value).map(|_| ())
+}
+
+fn layer_with(file: &Path, key: &str, value: Value) -> Result<Value, DfwError> {
+    let mut data = read_layer(file)?;
+    set_path(&mut data, key, value)?;
+    Ok(data)
 }
 
 /// `allowUnverifiedEngine(globalFile)`: the opt-in to run an Impeccable engine dfw cannot

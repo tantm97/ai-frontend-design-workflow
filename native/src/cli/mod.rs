@@ -37,6 +37,8 @@ pub(crate) mod flag_key {
     pub const APP: &str = "app";
     pub const SCREENS: &str = "screens";
     pub const SHARED: &str = "shared";
+    /// The document of requirements a project starts from (`dfw init`).
+    pub const FROM: &str = "from";
     pub const STRICT: &str = "strict";
     pub const ACCENT: &str = "accent";
     pub const SIGNATURE: &str = "signature";
@@ -188,6 +190,9 @@ fn strict_form(args: &Args) -> Option<(&'static [&'static str], usize)> {
         }
         (command::SCREEN, Some(sub::LINK | sub::UNLINK)) => (&tracking::FLAGS_OF_LINK, 2),
         (command::SCREEN, Some(sub::MARK)) => (&tracking::FLAGS_OF_MARK, 2),
+        (command::INIT, _) if args.get(flag_key::FROM).is_some() => {
+            (&["from", "mode", "product", "canvas", "root"], 0)
+        }
         (command::STATUS, _) if of_screens(args) => (&["screens", "app", "json", "root"], 0),
         (command::VERIFY, _) => (&browser::FLAGS_OF_VERIFY, 0),
         (command::REOPEN, _)
