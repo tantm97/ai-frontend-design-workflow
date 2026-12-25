@@ -130,11 +130,14 @@ impl Drop for Studio {
 
 impl Studio {
     fn start(root: &Path) -> Studio {
-        let port = TcpListener::bind((LOOPBACK, 0))
-            .unwrap()
-            .local_addr()
-            .unwrap()
-            .port();
+        // With `home::alone`: another Studio started now would inherit the listener and keep the port.
+        let port = home::alone(|| {
+            TcpListener::bind((LOOPBACK, 0))
+                .unwrap()
+                .local_addr()
+                .unwrap()
+                .port()
+        });
         let home = root.join(".home");
         let mut cmd = home::command(DFW, root, &home, &home.join("dfw"));
         let root_arg = root.to_string_lossy().into_owned();
