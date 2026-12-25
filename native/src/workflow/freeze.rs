@@ -5,6 +5,7 @@ use std::path::Path;
 
 use serde_json::{json, Map, Value};
 
+use crate::core::config::key;
 use crate::core::error::DfwError;
 use crate::core::git::Git;
 use crate::core::js;
@@ -47,20 +48,46 @@ struct Taken {
     /// Relative to the project, as the disk spells it.
     place: String,
     name: String,
-    /// The name of the root document it is.
-    doc: Option<&'static str>,
+    /// Its path in the lock.
+    path: String,
+    /// Whether it is a root document.
+    is_doc: bool,
 }
 
-impl Taken {
-    /// Its path in the lock.
-    fn path(&self, places: &Places) -> String {
-        let folder = places.folder().chars().count() + 1;
-        match self.doc {
-            Some(name) => locked_doc(name),
-            // git may have the folder as `Design/`.
-            None => self.name.chars().skip(folder).collect(),
+/// git's name for a file of the design, as the design folder and the name below it.
+fn parted<'a>(places: &Places, name: &'a str) -> Option<(&'a str, &'a str)> {
+    let depth = places.folder().split('/').count();
+    let (end, _) = name.match_indices('/').nth(depth - 1)?;
+    Some((&name[..end], &name[end + 1..]))
+}
+
+/// The path in the lock of the design file git has as `name`. A folder git names in another way
+/// than the config, but for letter case (`Design/`), is refused: no search in the commits would
+/// find the approved version.
+fn path_in_lock(places: &Places, name: &str) -> Result<String, DfwError> {
+    let same = |own: &str| own.to_lowercase() == places.folder().to_lowercase();
+    match parted(places, name) {
+        Some((own, below)) if same(own) => Ok(below.to_string()),
+        other => {
+            let own = other.map_or(name, |(own, _)| own);
+            Err(DfwError::new(format!(
+                "The project names its design folder \"{}\", and git has it as \"{}\": the names look alike, but a commit could not be found by the first. Rename the folder to a name without special characters, set {}.{} to it with \"dfw config set\", and run the command again.",
+                escaped(places.folder()),
+                escaped(own),
+                key::PATHS,
+                key::PATHS_DESIGN
+            )))
         }
     }
+}
+
+/// A name with its characters outside ASCII as numbers: two names can look the same.
+fn escaped(name: &str) -> String {
+    let as_number = |c: char| match c.is_ascii() {
+        true => c.to_string(),
+        false => c.escape_unicode().to_string(),
+    };
+    name.chars().map(as_number).collect()
 }
 
 /// Refuse a design that is a link, or has one in it or for a document: the lock would not have what
@@ -114,7 +141,16 @@ fn taken_by_git(git: &Git, root: &Project) -> Result<Vec<Taken>, DfwError> {
                     .iter()
                     .find(|(doc, _)| *doc == place)
                     .map(|(_, doc)| *doc);
-                taken.push(Taken { place, name, doc });
+                let path = match doc {
+                    Some(name) => locked_doc(name),
+                    None => path_in_lock(&root.places, &name)?,
+                };
+                taken.push(Taken {
+                    place,
+                    name,
+                    path,
+                    is_doc: doc.is_some(),
+                });
             }
             None => left_out.push(place),
         }
@@ -142,12 +178,12 @@ fn measured(root: &Project) -> Result<Vec<LockedFile>, DfwError> {
     let mut design = Vec::new();
     let mut docs = Vec::new();
     for (file, blob) in taken.iter().zip(blobs) {
-        let list = match file.doc.is_some() {
+        let list = match file.is_doc {
             true => &mut docs,
             false => &mut design,
         };
         list.push(LockedFile {
-            path: file.path(&root.places),
+            path: file.path.clone(),
             sha256: content_hash(&fs::read(root.join(&file.place))?),
             blob: Some(blob),
         });
@@ -819,6 +855,33 @@ mod tests {
 
     /// e: a comment file or snapshot version from input never leaves design/
     /// (tests/unit/node-stable.test.mjs; the snapshot part)
+    /// git can have the folder in another letter case or, on macOS, in another Unicode form.
+    #[test]
+    fn a_file_has_its_name_below_the_folder_or_none() {
+        const PAGE: &str = "screens/a.html";
+        const ACCENTS: &str = "thi\u{1ebf}t/ui";
+        const APART: &str = "thie\u{302}\u{301}t/ui";
+        let path = |config: &str, git: &str| {
+            let name = format!("{git}/{PAGE}");
+            path_in_lock(&Places::in_folder(config), &name)
+        };
+        for (config, git) in [
+            (rel::DESIGN, "Design"),
+            (ACCENTS, ACCENTS),
+            (ACCENTS, "Thi\u{1ebe}t/UI"),
+        ] {
+            assert_eq!(path(config, git).unwrap(), PAGE, "{git}");
+        }
+        for (config, git) in [(APART, ACCENTS), (ACCENTS, APART)] {
+            let refused = path(config, git).unwrap_err();
+            let said = refused.message();
+            assert!(
+                said.contains("u{1ebf}") && said.contains("u{301}"),
+                "{said}"
+            );
+        }
+    }
+
     #[test]
     fn a_snapshot_version_from_input_never_leaves_design() {
         let root = test_dir("freeze-name");

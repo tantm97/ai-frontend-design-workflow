@@ -48,6 +48,17 @@ pub enum Key {
     Docs,
 }
 
+/// A mark that is written after its letter and stands on it: an accent as a character of its own.
+pub fn is_mark(c: char) -> bool {
+    matches!(c, '\u{300}'..='\u{36f}' | '\u{3099}' | '\u{309a}')
+}
+
+/// The parts of a Korean syllable after its first, and the signs that are a letter too (ohm,
+/// kelvin, angstrom).
+fn is_part_or_sign(c: char) -> bool {
+    matches!(c, '\u{1161}'..='\u{1175}' | '\u{11a8}'..='\u{11c2}' | '\u{2126}' | '\u{212a}' | '\u{212b}')
+}
+
 /// Why the design cannot be in `folder`.
 fn refused_folder(folder: &str) -> Option<String> {
     if folder.is_empty() {
@@ -62,6 +73,14 @@ fn refused_folder(folder: &str) -> Option<String> {
         return Some(format!(
             "cannot have {c:?}; it is a path below the project, with \"/\" between its folders"
         ));
+    }
+    // git on macOS writes such a name composed, so its commits and the config would name two
+    // folders. The forms this does not know are refused at the approval, by git's own name.
+    if folder.chars().any(|c| is_mark(c) || is_part_or_sign(c)) {
+        return Some(
+            "has a letter in parts or as a sign, which git can store as another name. Write each letter with its accent as one character, or use a name without accents"
+                .into(),
+        );
     }
     folder.split('/').find_map(refused_name)
 }
@@ -160,6 +179,10 @@ mod tests {
             "com¹",
             "nul .txt",
             "CONIN$",
+            "thie\u{302}\u{301}t/ui",
+            "\u{212a}it",
+            "\u{1112}\u{1161}\u{11ab}",
+            "\u{30ab}\u{3099}",
             ".dfw",
             ".DFW/x",
             ".git",

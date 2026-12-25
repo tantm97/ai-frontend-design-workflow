@@ -64,8 +64,16 @@ impl Shop {
     /// A project whose design is a draft in `design`.
     fn draft(label: &str, design: &str, docs: &str) -> Shop {
         let shop = Shop::empty(label);
-        if (design, docs) != (file::DESIGN, ".") {
+        if docs != "." {
             shop.runs(&[command::CONFIG, sub::SET, DOCS, docs]);
+        }
+        shop.with_design(design)
+    }
+
+    /// The project with a draft in `design`.
+    fn with_design(self, design: &str) -> Shop {
+        let shop = self;
+        if design != file::DESIGN {
             shop.runs(&[command::CONFIG, sub::SET, DESIGN, design]);
         }
         shop.runs(&[command::INIT]);
@@ -781,4 +789,78 @@ fn every_command_does_the_same_at_other_places() {
         "reopen --reason y --accept-lost",
         "phase direction --force --reason x",
     ]);
+}
+
+/// One folder of the user, with each accent in its letter, and with letter and accents apart.
+const COMPOSED: &str = "thi\u{1ebf}t k\u{1ebf}";
+const APART: &str = "thie\u{302}\u{301}t ke\u{302}\u{301}";
+
+/// git on macOS keeps the composed name of a folder. A place in the other form would give an
+/// approval with file names that nothing has.
+#[test]
+fn a_place_has_each_letter_and_its_accent_as_one_character() {
+    const WHY: &str = "as one character";
+    let shop = Shop::empty("forms");
+    fs::create_dir_all(shop.root.join(APART)).unwrap();
+    let apart = at(APART, "ui");
+    shop.refuses(&[command::CONFIG, sub::SET, DESIGN, &apart], &[WHY]);
+    let shop = Shop::draft("forms-by-hand", &at(COMPOSED, "ui"), ".");
+    shop.config(&json!({ "design": apart }));
+    let accepted = [flag::ACCEPT_FINDINGS, flag::ACCEPT_UNVERIFIED];
+    let approve = [&[command::APPROVE, "G2", flag::NOTE, "ok"][..], &accepted].concat();
+    shop.refuses(&approve, &[WHY]);
+    shop.refuses(&[command::CHECK], &[WHY]);
+}
+
+/// The folder on the disk can be in the other form than the config: the approval has the right
+/// names, and is read back.
+#[test]
+fn a_design_below_a_folder_with_accents_is_approved_and_read_back() {
+    for on_disk in [COMPOSED, APART] {
+        let shop = Shop::empty("forms-approved");
+        fs::create_dir_all(shop.root.join(on_disk)).unwrap();
+        let design = at(COMPOSED, "ui");
+        let shop = shop.with_design(&design);
+        shop.approve();
+        let lock = shop.json(&at(&design, file::APPROVAL_LOCK));
+        let files = lock["files"].as_array().unwrap();
+        assert!(files.iter().any(|f| f["path"] == PAGE), "{lock}");
+        shop.runs(&[command::VERIFY_SNAPSHOT]);
+        shop.write(&at(&design, PAGE), "<main>two</main>");
+        shop.reopen();
+    }
+}
+
+/// Whatever name a command gives the folder above a locked design, when the disk takes that name
+/// for this folder. On a disk that keeps the names apart it is another folder.
+#[test]
+fn no_other_name_of_the_folder_above_a_locked_design_removes_it() {
+    for (on_disk, set, typed) in [
+        (COMPOSED, COMPOSED, APART),
+        (APART, COMPOSED, COMPOSED),
+        (APART, COMPOSED, APART),
+        ("stra\u{df}e", "stra\u{df}e", "strasse"),
+    ] {
+        let shop = Shop::empty("names-above");
+        fs::create_dir_all(shop.root.join(on_disk)).unwrap();
+        let shop = shop.with_design(&at(set, "ui"));
+        shop.approve();
+        let one = shop.root.join(typed).join("ui").join(PAGE).exists();
+        for command in [
+            format!("rm -rf '{typed}'"),
+            format!("mv '{typed}' old"),
+            format!("rm -rf '{typed}/ui'"),
+            format!("cd '{typed}' && rm -rf ui"),
+        ] {
+            let said = shop
+                .hook(tool::alias::BASH, json!({ (input::COMMAND): command }))
+                .0;
+            assert_eq!(!said.is_empty(), one, "{on_disk:?}: {command:?} {said}");
+        }
+        let free = format!("rm -rf '{typed}-old'");
+        let said = shop
+            .hook(tool::alias::BASH, json!({ (input::COMMAND): free }))
+            .0;
+        assert!(said.is_empty(), "{said}");
+    }
 }

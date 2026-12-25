@@ -447,9 +447,10 @@ impl RealPaths {
         let (up, exists) = self.folder(folder);
         let here = up?.join(name);
         // Nothing is in a folder that does not exist, so no link either. The name keeps the case
-        // it was written in (`shell_refusal` looks up the stored case for a refused target).
+        // it was written in (`shell_refusal` looks up the stored case for a refused target); one
+        // with accents is taken as the disk has it, which can be another form of the same letters.
         let link = exists && fs::symlink_metadata(&here).is_ok_and(|m| m.file_type().is_symlink());
-        if link {
+        if link || (exists && !is_ascii(name.as_ref())) {
             real_path(&here)
         } else {
             Some(here)
@@ -512,6 +513,11 @@ impl GlobalFiles {
         };
         refused.then(|| Decision::deny(Why::Global, message::global(&shown(abs))))
     }
+}
+
+/// Whether each letter of `p` has one form on every disk.
+fn is_ascii(p: &Path) -> bool {
+    p.as_os_str().as_encoded_bytes().is_ascii()
 }
 
 /// A path for a message: under the home as `~/...`.
@@ -1188,6 +1194,8 @@ pub fn shell_refusal(
     let mut reals = RealPaths::default();
     let real_root = real_path(root);
     let snapshots = Snapshots::of(root, config, places);
+    let mut folders = places.each().map(|places| Path::new(places.folder()));
+    let named_beyond_ascii = !folders.all(is_ascii);
     let decide =
         |place: &Place, abs: &Path| decide_at(root, &snapshots, state, &globs, place.clone(), abs);
     for (i, p) in &paths.paths {
@@ -1278,8 +1286,10 @@ pub fn shell_refusal(
             let mut decision = judge(&place);
             // A refused target that exists is decided again by its real path, in the letter case
             // stored on disk (macOS, Windows), as a file tool's path is: `design/Handoff` is the
-            // allowed `design/handoff` there. Only refusals pay for the lookup (PF3).
-            if !decision.allow {
+            // allowed `design/handoff` there. Only refusals pay for the lookup (PF3), and every
+            // target when the design's folder has a name the disk can take for one in other
+            // letters: `strasse` is `straße` on macOS.
+            if !decision.allow || named_beyond_ascii {
                 let stored = Some(&p.abs)
                     .filter(|abs| fs::symlink_metadata(abs).is_ok())
                     .and_then(|abs| real_path(abs));
