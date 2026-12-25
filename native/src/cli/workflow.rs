@@ -1020,6 +1020,10 @@ pub(super) fn debug_hot(ctx: &Ctx) -> Result<i32, DfwError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::fixture::{screen_page, SCREEN};
+    use crate::core::git::tests::repository;
+    use crate::core::test_dir::TestDir;
+    use crate::core::util::{parse_args, write_json};
 
     fn in_phase(phase: &str) -> Value {
         json!({ (field::PHASE): phase })
@@ -1029,6 +1033,76 @@ mod tests {
         g1: false,
         ds: false,
     };
+
+    /// The screen of [`open_for_one`] that is not open.
+    const OTHER: &str = "cart";
+
+    fn screen(id: &str, title: &str) -> Value {
+        json!({
+            (manifest_key::ID): id,
+            (manifest_key::TITLE): title,
+            (manifest_key::VARIANTS): [{
+                (manifest_key::ID): "a",
+                (manifest_key::FILE): rel::join(file::SCREENS, &screen_page(id)),
+            }],
+        })
+    }
+
+    fn write_manifest(root: &Path, screens: &[Value]) {
+        let doc = json!({ (manifest_key::SCREENS): screens });
+        write_json(&root.join(rel::MANIFEST), &doc).unwrap();
+    }
+
+    /// A design of two screens whose draft v2 is open for [`SCREEN`].
+    fn open_for_one(label: &str) -> (TestDir, Value) {
+        let root = repository(label);
+        for id in [SCREEN, OTHER] {
+            fs::create_dir_all(root.join(rel::screen(id))).unwrap();
+            fs::write(root.join(rel::screen(&screen_page(id))), "<p>").unwrap();
+        }
+        write_manifest(&root, &[screen(SCREEN, SCREEN), screen(OTHER, OTHER)]);
+        let design = Design::read(&root).unwrap();
+        let part = design.opening(&[SCREEN.into()], false).unwrap().part;
+        let state = json!({ (field::DESIGN): {
+            (field::VERSION): 2,
+            (field::STATUS): "draft",
+            (field::LOCKED): true,
+            (field::OPEN): part.to_json(),
+        } });
+        (root, state)
+    }
+
+    fn typed(argv: &[&str]) -> Ctx {
+        let argv: Vec<String> = argv.iter().map(|word| word.to_string()).collect();
+        let args = parse_args(&argv);
+        Ctx { argv, args }
+    }
+
+    /// Opening more takes the manifest as it is then, so a change outside the open entries would
+    /// never be seen again.
+    #[test]
+    fn a_wider_opening_does_not_hide_a_change_of_the_manifest() {
+        const CHANGED: &str = "Changed";
+        let (root, state) = open_for_one("reopen-wider");
+        let more = typed(&[command::REOPEN, "--screens", OTHER]);
+        write_manifest(&root, &[screen(SCREEN, CHANGED), screen(OTHER, OTHER)]);
+        let wider = opening(&more, &root, &state).unwrap().unwrap();
+        assert_eq!(wider.part.screens, [SCREEN, OTHER]);
+        write_manifest(&root, &[screen(SCREEN, SCREEN), screen(OTHER, CHANGED)]);
+        let err = opening(&more, &root, &state).err().unwrap();
+        let says = format!("changed outside the entries of {SCREEN}");
+        assert!(err.message().contains(&says), "{}", err.message());
+    }
+
+    /// The files that were not chosen are those of every screen.
+    #[test]
+    fn a_design_open_in_part_is_not_pruned() {
+        let (root, mut state) = open_for_one("reopen-prune");
+        let asked = typed(&[command::APPROVE, gate::G2, "--prune"]);
+        let err = approve_g2(&root, &asked.args, &mut state, "ok".into()).unwrap_err();
+        let says = "--prune deletes files of every screen";
+        assert!(err.message().starts_with(says), "{}", err.message());
+    }
 
     /// The review steps tell the agent to give the Studio link and start the wait.
     #[test]
