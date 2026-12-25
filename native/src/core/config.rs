@@ -360,6 +360,33 @@ pub fn load_config_quietly(root: &Path) -> Result<Value, DfwError> {
     load_config_from(&global_config_path(), Some(root), &mut |_| {})
 }
 
+/// A config file that cannot be read, and why.
+pub struct Unreadable {
+    pub file: PathBuf,
+    pub why: DfwError,
+}
+
+/// [`load_config`] for a gate that must not be off: a file that cannot be read is an empty layer,
+/// and is named.
+pub fn load_readable_config(root: &Path) -> Result<(Value, Vec<Unreadable>), DfwError> {
+    let mut unreadable = Vec::new();
+    let mut leave_out = |file: &Path, why| {
+        unreadable.push(Unreadable {
+            file: file.to_path_buf(),
+            why,
+        });
+        Ok(Value::Object(Map::new()))
+    };
+    let global = global_config_path();
+    let config = merge_layers(
+        &global,
+        Some(root),
+        &mut |m| eprintln!("{m}"),
+        &mut leave_out,
+    )?;
+    Ok((config, unreadable))
+}
+
 /// [`load_config`] with the global file and the warning sink given, so tests need no environment
 /// variable.
 fn load_config_from(
@@ -367,12 +394,24 @@ fn load_config_from(
     root: Option<&Path>,
     warn: &mut dyn FnMut(String),
 ) -> Result<Value, DfwError> {
-    let mut layers = vec![defaults(), read_layer(global_file)?];
+    merge_layers(global_file, root, warn, &mut |_, err| Err(err))
+}
+
+/// The layers of [`load_config`], merged. `broken` gives the layer of a file that cannot be read.
+fn merge_layers(
+    global_file: &Path,
+    root: Option<&Path>,
+    warn: &mut dyn FnMut(String),
+    broken: &mut dyn FnMut(&Path, DfwError) -> Result<Value, DfwError>,
+) -> Result<Value, DfwError> {
+    let global = read_layer(global_file).or_else(|err| broken(global_file, err))?;
+    let mut layers = vec![defaults(), global];
     // An empty root is falsy in Node: no project layers.
     if let Some(root) = root.filter(|r| !r.as_os_str().is_empty()) {
         let p = dfw_paths(root);
-        layers.push(project_layer(&p.config, warn)?);
-        layers.push(project_layer(&p.config_local, warn)?);
+        for file in [&p.config, &p.config_local] {
+            layers.push(project_layer(file, warn).or_else(|err| broken(file, err))?);
+        }
     }
     let mut merged = Value::Object(Map::new());
     for layer in &layers {
@@ -1158,6 +1197,33 @@ mod tests {
         );
         assert_eq!(warnings[0], format!("dfw: ignored env.IMPECCABLE_BIN in {project_file} (a project config cannot set it; use the global config: dfw config set env.IMPECCABLE_BIN <value> --global)"));
         fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// A gate that must not be off reads what it can: the protections of the other files stay, and
+    /// the broken file is named. Every other reader gets the error.
+    #[test]
+    fn a_file_that_cannot_be_read_is_left_out_for_the_gate() {
+        const MARKERS: &str = "<<<<<<< HEAD\n{}\n";
+        let root = project(
+            "config-unreadable",
+            Some(MARKERS),
+            Some(r#"{"gate":{"immutable":["local/**"]}}"#),
+        );
+        let global = root.join("home-config.json");
+        fs::write(&global, r#"{"gate":{"immutable":["vendor/**"]}}"#).unwrap();
+        assert!(load_config_from(&global, Some(&root), &mut |_| {}).is_err());
+        let mut broken = Vec::new();
+        let config = merge_layers(&global, Some(&root), &mut |_| {}, &mut |file, _| {
+            broken.push(file.to_path_buf());
+            Ok(json!({}))
+        });
+        let config = config.unwrap();
+        assert_eq!(broken, [root.join(rel::CONFIG)]);
+        let kept = gate_immutable(&config);
+        for glob in ["vendor/**", "local/**", rel::STATE] {
+            assert!(kept.iter().any(|g| g == glob), "{glob}: {kept:?}");
+        }
+        assert_eq!(gate_design_paths(&config), gate_design_paths(&defaults()));
     }
 
     /// A project layer cannot set a global-only section or a key that names what runs or where

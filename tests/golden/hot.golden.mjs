@@ -1641,11 +1641,11 @@ describe('hot: hooks', { skip: skipReason() }, () => {
       JSON.parse(same(['hook', 'pre-tool-use'], hookOpts(src[0], { env: { DFW_HOST: 'copilot' } })).stdout).permissionDecision,
       'deny',
     );
-    // gate.allow of the project config opens a path of a locked design.
+    // gate.allow of the project config does not open a path of a locked design.
     const allow = (root) => write(root, '.dfw/config.json', { gate: { allow: ['design/notes/**'] } });
     const [note] = edit('design/notes/a.md', { tool: 'Write' });
     assert.notEqual(pre([], note, { state: FROZEN }).stdout, '');
-    assert.equal(pre([], note, { state: FROZEN, setup: allow }).stdout, '');
+    assert.notEqual(pre([], note, { state: FROZEN, setup: allow }).stdout, '');
     assert.equal(
       sameButStderr(['hook', 'pre-tool-use'], hookOpts(src[0], { setup: (root) => write(root, '.dfw/config.json', '{ nope') })).stdout,
       '',
