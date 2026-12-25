@@ -162,7 +162,7 @@ mod tests {
             (
                 vec![
                     command::REOPEN,
-                    "--screens",
+                    flag::SCREENS,
                     "cart",
                     "--catch-up",
                     "--reason=x",

@@ -875,8 +875,9 @@ pub fn wants_help(argv: &[String], args: &Args) -> bool {
 
 /// `VALUE_FLAGS` of cli.mjs: flags that take a value. Given without one they would read as `true`:
 /// a level 1 decision, a 1 second timeout, an approval note "true", a TypeError in path.resolve.
-pub const VALUE_FLAGS: [&str; 62] = [
+pub const VALUE_FLAGS: [&str; 63] = [
     "root",
+    "from",
     "app",
     "port",
     "host",
