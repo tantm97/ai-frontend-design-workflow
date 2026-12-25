@@ -1,15 +1,17 @@
 #!/usr/bin/env node
 // Build vendored plugins from the lock (the lock is the INPUT; builds are reproducible).
-//   node scripts/build.mjs            the Studio's injected bundles (build-overlay.mjs), then every
+//   node scripts/build.mjs            the release version (from native/Cargo.toml, lib/version.mjs), the
+//                                     Studio's injected bundles (build-overlay.mjs), then every
 //                                     plugin + marketplace.json + notices
 //   node scripts/build.mjs --only id  rebuild one plugin
 //   node scripts/build.mjs --check    rebuild into a temp dir and fail if committed plugins, the
-//                                     committed bundles or THIRD_PARTY_NOTICES.md differ
+//                                     committed bundles, THIRD_PARTY_NOTICES.md or a version differ
 import fs from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
 import { buildAll, REPO_ROOT, NOTICES, loadLock, loadRegistry, listFiles, noticesText, strayPlugins } from './lib/build.mjs';
+import { syncVersions, versionMismatch } from './lib/version.mjs';
 
 const args = process.argv.slice(2);
 const only = args.includes('--only') ? args[args.indexOf('--only') + 1].split(',') : undefined;
@@ -23,6 +25,8 @@ function overlay(check) {
 }
 
 try {
+  // First: the plugin manifests take their version from core/manifest.json.
+  if (!only && !args.includes('--check')) for (const file of syncVersions(REPO_ROOT)) console.log(`version written: ${file}`);
   if (!only) overlay(args.includes('--check'));
   if (args.includes('--check')) {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dfw-build-check-'));
@@ -54,6 +58,8 @@ try {
     }
     fs.rmSync(tmp, { recursive: true, force: true });
     if (!only) {
+      const versions = versionMismatch(REPO_ROOT);
+      if (versions) diffs.push(versions);
       const notices = path.join(REPO_ROOT, NOTICES);
       const committed = fs.existsSync(notices) ? fs.readFileSync(notices, 'utf8') : null;
       if (committed !== noticesText(loadRegistry(), loadLock()))

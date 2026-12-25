@@ -15,11 +15,11 @@ import {
   layoutCheck,
   trackedToolingCheck,
   vendoredChecks,
-  versionMismatch,
   workflowPipeCheck,
   staticLinuxCheck,
   supplyChainCheck,
 } from './lib/checks.mjs';
+import { versionMismatch } from './lib/version.mjs';
 import { createHash } from 'node:crypto';
 import { joinParts, unwrap } from './knowledge.mjs';
 import { listProblems, releaseTargets } from './crate-licenses.mjs';
@@ -118,7 +118,7 @@ for (const k of registry.knowledge || []) {
 }
 
 // 3b. One release version everywhere (contracts.md C14).
-const versions = versionMismatch();
+const versions = versionMismatch(REPO_ROOT);
 if (versions) errors.push(versions);
 // 3c. The Rust version and the targets of the crate check are the ones of the release.
 errors.push(...supplyChainCheck());
