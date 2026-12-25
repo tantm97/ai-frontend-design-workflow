@@ -13,6 +13,7 @@ use crate::core::host::{file_tools, mode, tool, HookInput, HookResult, Host};
 use crate::core::js;
 use crate::core::paths::{
     find_project_root, home_dir, is_content, project_dir_from_env, project_paths, resolve,
+    LONGEST_PATH,
 };
 use crate::core::presence::key as presence;
 use crate::core::util::{now_iso, write_json_inside};
@@ -20,11 +21,10 @@ use crate::design::html::{Attr, Quote, Token, Tokenizer};
 use crate::workflow::gate_command::{self, Answer, Session};
 use crate::workflow::gates::{
     files_from_tool_input, message as gate_message, relative, shell_global_refusal, shell_refusal,
-    GlobalFiles, RealPaths, ShellPaths, WriteGate,
+    too_long_for_a_path, GlobalFiles, RealPaths, ShellPaths, WriteGate,
 };
 use crate::workflow::guards::{guards, Guard};
 use crate::workflow::shell::{read as read_shell, Reading, MAX_TARGETS};
-use crate::workflow::state::field;
 
 use crate::core::host::input as payload;
 
@@ -110,17 +110,18 @@ pub fn root_from(input: &HookInput) -> Result<PathBuf, DfwError> {
 /// `toolFiles(input)`: absolute paths of the files the tool call writes. Relative paths
 /// (apply_patch bodies) are relative to the session's cwd, not the project root.
 pub fn tool_files(input: &HookInput) -> Result<Vec<PathBuf>, DfwError> {
-    Ok(named_files(input)?.iter().map(resolve).collect())
+    let (cwd, files) = named_files(input)?;
+    Ok(files.iter().map(|f| resolve(cwd.join(f))).collect())
 }
 
-/// The files the tool call names, from its working directory and with their `..` as written.
-fn named_files(input: &HookInput) -> Result<Vec<PathBuf>, DfwError> {
+/// The files the tool call names as it writes them, and the folder they are seen from.
+fn named_files(input: &HookInput) -> Result<(PathBuf, Vec<PathBuf>), DfwError> {
     let files = files_from_tool_input(input.tool_name.as_deref(), &input.tool_input)?;
     if files.is_empty() {
-        return Ok(Vec::new());
+        return Ok((PathBuf::new(), Vec::new()));
     }
-    let cwd = session_cwd(input)?;
-    Ok(files.iter().map(|f| cwd.join(f)).collect())
+    let files = files.into_iter().map(PathBuf::from).collect();
+    Ok((session_cwd(input)?, files))
 }
 
 /// `preToolUse(input)`: refuse a write the gate protects a file from; otherwise note what is edited.
@@ -130,11 +131,12 @@ pub fn pre_tool_use(input: &HookInput, host: &Host) -> Result<Option<HookResult>
     }
     // By every place each may be: a host may take a `..` away before it writes, or not.
     let mut reals = RealPaths::default();
-    let named = named_files(input)?;
-    let files: Vec<PathBuf> = named.iter().flat_map(|f| reals.readings(f)).collect();
-    if files.is_empty() {
+    let (cwd, named) = named_files(input)?;
+    if named.is_empty() {
         return Ok(None);
     }
+    let readings = named.iter().flat_map(|f| reals.readings(&cwd, f));
+    let files: Vec<PathBuf> = readings.collect();
     // dfw's global settings are refused in any folder, before the project's state is read.
     let global = GlobalFiles::default();
     if let Some(refused) = files.iter().find_map(|f| global.refusal(f, false)) {
@@ -151,16 +153,32 @@ pub fn pre_tool_use(input: &HookInput, host: &Host) -> Result<Option<HookResult>
     if let Some(reason) = refused {
         return Ok(Some(HookResult::Deny(reason)));
     }
-    if let Some(own) = guards.iter().find(|guard| guard.own && active(guard)) {
+    if named.iter().any(|f| too_long_for_a_path(f)) && guards.iter().any(Guard::locks) {
+        let reason = gate_message::too_long_to_check(LONGEST_PATH);
+        return Ok(Some(HookResult::Deny(reason)));
+    }
+    if let Some(own) = guards.iter().find(|guard| guard.own && guard.active()) {
         // Presence is a nicety: it never blocks an edit.
         let _ = note_presence(&own.root, &input.tool_input, &files[0]);
     }
     Ok(None)
 }
 
-/// Whether the workflow of a project is not paused.
-fn active(guard: &Guard) -> bool {
-    guard.gate.state.get(field::ACTIVE) != Some(&Value::Bool(false))
+/// Whether an approved design is locked in the session's project, or in one that holds a file the
+/// tool call names, by the text of its path.
+fn locks_a_design(input: &HookInput) -> Result<bool, DfwError> {
+    let files = tool_files(input)?;
+    let (guards, _) = guards(&root_from(input)?, files.iter().map(PathBuf::as_path));
+    Ok(guards.iter().any(Guard::locks))
+}
+
+/// The answer to a tool call that could not be checked in time: a refusal while a design is
+/// locked, else none.
+pub fn too_late(input: &HookInput) -> Option<HookResult> {
+    let writes = input.tool_name.as_deref() == Some(tool::SHELL)
+        || tool_files(input).is_ok_and(|files| !files.is_empty());
+    let refuse = writes && locks_a_design(input).unwrap_or(false);
+    refuse.then(|| HookResult::Deny(gate_message::too_late_to_check()))
 }
 
 /// The refusal of the first project that gives one. What went wrong in a project (`trouble`: one
@@ -254,15 +272,13 @@ fn write_refusal(
     reading: &Reading,
 ) -> Result<Option<String>, DfwError> {
     let paths = ShellPaths::new(cwd, reading);
-    if reading.capped || paths.capped {
-        eprintln!("{}", gate_message::too_many_targets(MAX_TARGETS));
-    }
     if let Some(reason) = shell_global_refusal(reading, &paths) {
         return Ok(Some(reason));
     }
     let (mut guards, trouble) = guards(&root_from(input)?, paths.written());
-    first_refusal(&mut guards, trouble, |guard| {
-        if !active(guard) {
+    let locked = guards.iter().any(Guard::locks);
+    let refused = first_refusal(&mut guards, trouble, |guard| {
+        if !guard.active() {
             return Ok(None);
         }
         let config = load_config(Some(&guard.root))?;
@@ -275,7 +291,19 @@ fn write_refusal(
             &paths,
             file_tools(host),
         ))
-    })
+    })?;
+    if refused.is_some() {
+        return Ok(refused);
+    }
+    // What was not looked at is not let through while a design is locked.
+    if reading.capped || paths.capped {
+        if locked {
+            return Ok(Some(gate_message::too_many_to_check(MAX_TARGETS)));
+        }
+        eprintln!("{}", gate_message::too_many_targets(MAX_TARGETS));
+    }
+    let too_long = paths.too_long && locked;
+    Ok(too_long.then(|| gate_message::too_long_to_check(LONGEST_PATH)))
 }
 
 /// `notePresence(root, input, absFile)`: tell the Studio what the agent is about to edit
@@ -326,6 +354,7 @@ mod tests {
     use crate::core::fixture::{APP_MODULE, DEMO_PAGE};
     use crate::core::paths::{file, rel};
     use crate::core::util::test_dir;
+    use crate::workflow::state::field;
     use crate::workflow::state::load_gate_state;
 
     /// presence: the hook names the element the agent is about to edit

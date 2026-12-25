@@ -8,7 +8,7 @@
 
 use std::env;
 use std::io::{self, BufRead, Read, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -21,11 +21,11 @@ use crate::core::config::load_config;
 use crate::core::error::DfwError;
 use crate::core::host::render_text;
 use crate::core::js;
-use crate::core::paths::{find_project_root, resolve, MANIFEST_VERSION};
+use crate::core::paths::{find_project_root, resolve, LONGEST_PATH, MANIFEST_VERSION};
 use crate::core::util::{parse_args, plugin_manifest, to_json_compact};
 use crate::workflow::gate_command::accepts_loss;
-use crate::workflow::gates::{RealPaths, WriteGate};
-use crate::workflow::guards::guards;
+use crate::workflow::gates::{message as gate_message, too_long_for_a_path, RealPaths, WriteGate};
+use crate::workflow::guards::{guards, Guard};
 
 pub mod names;
 use names::{arg, key, tool, SERVER};
@@ -301,7 +301,7 @@ fn can_write(files: Option<&Value>, cwd: Option<&Value>) -> Result<ToolResult, T
     let root = find_project_root(Some(&base));
     let failed = |err: DfwError| err.message().to_string();
     let mut reals = RealPaths::default();
-    let mut places = |file: &str| reals.readings(&base.join(file));
+    let mut places = |file: &str| reals.readings(&base, Path::new(file));
     let written: Vec<PathBuf> = files
         .iter()
         .filter_map(|file| Some(places(file.as_str()?)))
@@ -334,11 +334,13 @@ fn can_write(files: Option<&Value>, cwd: Option<&Value>) -> Result<ToolResult, T
             return Err("The \"paths[1]\" argument must be of type string.".into());
         };
         let abs = places(f);
+        let too_long = too_long_for_a_path(Path::new(f)) && guards.iter().any(Guard::locks);
         let refused = gates.iter().find_map(|(guard, gate)| {
             let decision = abs.iter().map(|at| gate.decide(at)).find(|d| !d.allow)?;
             Some(guard.reason(decision.reason.unwrap_or_default()))
         });
-        match (refused, &trouble) {
+        let unchecked = || too_long.then(|| gate_message::too_long_to_check(LONGEST_PATH));
+        match (refused.or_else(unchecked), &trouble) {
             (None, Some(why)) => lines.push(format!("NOT CHECKED {f}: {why}")),
             (None, None) => lines.push(format!("ALLOWED {f}")),
             (Some(reason), _) => {

@@ -3,7 +3,7 @@
 
 use std::io::{self, IsTerminal, Read, Write};
 use std::sync::atomic::{AtomicU8, Ordering};
-use std::sync::Arc;
+use std::sync::{mpsc, Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -14,11 +14,11 @@ use super::word::{command, hook_name};
 use super::{Ctx, Handler};
 use crate::core::error::{exit, DfwError};
 use crate::core::host::{
-    current_host, event, format_hook_output, normalize_hook_input, HookResult,
+    current_host, event, format_hook_output, normalize_hook_input, HookInput, HookResult,
 };
 use crate::core::util::{require_flag_values, to_json_compact};
 use crate::hooks::post_tool_use::post_tool_use;
-use crate::hooks::pre_tool_use::pre_tool_use;
+use crate::hooks::pre_tool_use::{pre_tool_use, too_late};
 use crate::hooks::session_start::session_start;
 use crate::hooks::stop::stop;
 use crate::hooks::user_prompt_submit::user_prompt_submit;
@@ -44,8 +44,37 @@ const ANSWER_WITHIN: Duration = Duration::from_secs(8);
 
 /// Ends the process when a hook takes too long, wherever it waits: a host that keeps stdin open, a
 /// file that is a pipe, a disk that does not answer. The answer is then the one of every failing
-/// hook: nothing on stdout and exit code 0, so the session goes on without this check.
-struct Limit(Arc<AtomicU8>);
+/// hook: nothing on stdout and exit code 0, so the session goes on without this check. Only a write
+/// that could not be checked is refused while a design is locked.
+struct Limit {
+    stage: Arc<AtomicU8>,
+    call: Arc<Mutex<Option<Call>>>,
+}
+
+/// What a hook was asked, for the answer at its limit.
+struct Call {
+    input: Arc<HookInput>,
+    host: &'static str,
+}
+
+/// How long the refusal at the limit may take: the host waits for two seconds more in all.
+const REFUSE_WITHIN: Duration = Duration::from_millis(500);
+
+/// The refusal of a write that was not checked in time, as the host reads it. Worked out beside
+/// the thread that waits, because the disk may still not answer.
+fn refusal_at_the_limit(call: &Mutex<Option<Call>>) -> Option<String> {
+    let call = call.lock().ok()?.take()?;
+    let (send, receive) = mpsc::channel();
+    let ask = move || {
+        let refused = too_late(&call.input).and_then(|result| {
+            format_hook_output(call.host, event::PRE_TOOL_USE, &result.to_value()).ok()?
+        });
+        let _ = send.send(refused);
+    };
+    thread::Builder::new().spawn(ask).ok()?;
+    let refused = receive.recv_timeout(REFUSE_WITHIN).ok()??;
+    Some(to_json_compact(&refused))
+}
 
 impl Limit {
     const RUNNING: u8 = 0;
@@ -55,31 +84,49 @@ impl Limit {
     fn start(name: &'static str) -> Limit {
         let stage = Arc::new(AtomicU8::new(Limit::RUNNING));
         let seen = Arc::clone(&stage);
+        let call = Arc::new(Mutex::new(None));
+        let asked = Arc::clone(&call);
         // Without a thread (the system is out of them) the host's own limit is left.
         let _ = thread::Builder::new().spawn(move || {
             thread::sleep(ANSWER_WITHIN);
             let (running, answered) = (Limit::RUNNING, Limit::ANSWERED);
             match seen.compare_exchange(running, answered, Ordering::SeqCst, Ordering::SeqCst) {
-                Ok(_) => say(format!(
-                    "dfw hook {name} error: no answer within {} seconds; the session goes on without this check. \"dfw verify-snapshot\" compares an approved design with its lock.",
-                    ANSWER_WITHIN.as_secs()
-                )),
+                Ok(_) => match refusal_at_the_limit(&asked) {
+                    Some(refused) => tell(move || {
+                        let mut stdout = io::stdout().lock();
+                        let _ = stdout.write_all(refused.as_bytes()).and_then(|()| stdout.flush());
+                    }),
+                    None => say(format!(
+                        "dfw hook {name} error: no answer within {} seconds; the session goes on without this check. \"dfw verify-snapshot\" compares an approved design with its lock.",
+                        ANSWER_WITHIN.as_secs()
+                    )),
+                },
                 Err(Limit::LIFTED) => return,
                 Err(_) => {}
             }
             std::process::exit(exit::OK);
         });
-        Limit(stage)
+        Limit { stage, call }
+    }
+
+    /// What the hook is asked, once it is known.
+    fn asked(&self, input: &Arc<HookInput>, host: &'static str) {
+        if let Ok(mut call) = self.call.lock() {
+            *call = Some(Call {
+                input: Arc::clone(input),
+                host,
+            });
+        }
     }
 
     /// Before the answer is printed: false when the time was up first.
     fn answers(&self) -> bool {
-        self.0.swap(Limit::ANSWERED, Ordering::SeqCst) != Limit::ANSWERED
+        self.stage.swap(Limit::ANSWERED, Ordering::SeqCst) != Limit::ANSWERED
     }
 
     /// From here on the programs the hook starts have limits of their own.
     fn lift(&self) {
-        let _ = self.0.compare_exchange(
+        let _ = self.stage.compare_exchange(
             Limit::RUNNING,
             Limit::LIFTED,
             Ordering::SeqCst,
@@ -90,7 +137,12 @@ impl Limit {
 
 /// A line on stderr, waited for a moment only: the host may not read it.
 fn say(line: String) {
-    let _ = thread::Builder::new().spawn(move || eprintln!("{line}"));
+    tell(move || eprintln!("{line}"));
+}
+
+/// Writes something for the host, waited for a moment only.
+fn tell(write: impl FnOnce() + Send + 'static) {
+    let _ = thread::Builder::new().spawn(write);
     thread::sleep(Duration::from_millis(200));
 }
 
@@ -182,9 +234,13 @@ fn hook(ctx: &Ctx) -> Result<i32, DfwError> {
     } else {
         serde_json::from_str(&text).unwrap_or_else(|_| json!({}))
     };
-    let (kind, failed) = match run(ctx, name, event, &payload) {
+    let (kind, failed) = match run(ctx, name, event, &payload, &limit) {
         Ok((kind, output)) => {
             let in_time = limit.answers();
+            if !in_time {
+                // The other thread answers, and ends the process.
+                thread::sleep(REFUSE_WITHIN * 3);
+            }
             if let Some(output) = output.filter(|_| in_time) {
                 let mut stdout = io::stdout().lock();
                 let _ = stdout
@@ -211,10 +267,14 @@ fn run(
     name: &str,
     event: &str,
     payload: &Value,
+    limit: &Limit,
 ) -> Result<(HookOutcome, Option<Value>), DfwError> {
     require_flag_values(&ctx.args)?;
     let host = current_host(ctx.args.get(flag_key::HOST))?;
-    let input = normalize_hook_input(payload)?;
+    let input = Arc::new(normalize_hook_input(payload)?);
+    if name == hook_name::PRE_TOOL_USE {
+        limit.asked(&input, host.id);
+    }
     let result: Option<HookResult> = match name {
         hook_name::SESSION_START => session_start(&input, host)?,
         hook_name::PRE_TOOL_USE => pre_tool_use(&input, host)?,
@@ -243,6 +303,36 @@ mod tests {
             buf[..part.len()].copy_from_slice(&part);
             Ok(part.len())
         }
+    }
+
+    /// At the limit a write is refused while a design is locked; a call that writes nothing, or in a
+    /// project with an open design, is let through.
+    #[test]
+    fn at_the_limit_only_a_locked_design_refuses() {
+        use crate::core::fixture::APP_FILE;
+        use crate::core::host::{id, reply, tool};
+        use crate::core::paths::rel;
+        let ask = |root: &std::path::Path, name: &str| {
+            let payload = json!({ "cwd": root, "tool_name": name, "tool_input": { "file_path": APP_FILE, "command": "touch a" } });
+            let input = Arc::new(normalize_hook_input(&payload).unwrap());
+            refusal_at_the_limit(&Mutex::new(Some(Call {
+                input,
+                host: id::CLAUDE,
+            })))
+        };
+        let root = crate::core::util::test_dir("hook-late");
+        std::fs::create_dir_all(root.join(rel::DFW)).unwrap();
+        for locked in [true, false] {
+            let state = json!({ "schema": 2, "mode": "design", "design": { "version": 1, "status": "approved", "locked": locked } });
+            std::fs::write(root.join(rel::STATE), state.to_string()).unwrap();
+            for name in [tool::WRITE, tool::alias::BASH] {
+                let said = ask(&root, name);
+                assert_eq!(said.is_some(), locked, "{name}");
+                assert!(said.is_none_or(|said| said.contains(reply::DENY)));
+            }
+            assert_eq!(ask(&root, "Read"), None);
+        }
+        assert_eq!(refusal_at_the_limit(&Mutex::new(None)), None);
     }
 
     const PAYLOAD: &str =

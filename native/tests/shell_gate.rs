@@ -539,6 +539,49 @@ fn a_file_tool_reaches_no_locked_design_by_a_parent_after_a_link() {
     }
 }
 
+/// What the gate does not look at is refused while a design is locked: a path longer than any the
+/// system takes, and the paths after the first 1000. The answer does not wait for the time limit.
+#[test]
+fn what_is_too_much_to_check_is_refused_while_a_design_is_locked() {
+    let (locked, open) = (locked_project(r#"much"#), project(r#"much-open"#));
+    let up = |n: usize| format!("{}{}", r#"a/"#.repeat(n), r#"../"#.repeat(n));
+    let page = rel::join(rel::DESIGN, fixture::HTML_FILE);
+    let write = |root: &Path, path: &str| {
+        let call = json!({ r#"cwd"#: root, r#"tool_name"#: tool::WRITE, r#"tool_input"#: { r#"file_path"#: path } });
+        from_folder(root, &call).stdout
+    };
+    let started = std::time::Instant::now();
+    let long = up(20_000) + r#"src/app.ts"#;
+    assert!(write(&locked, &long).contains(r#"characters this system takes"#));
+    assert_eq!(write(&open, &long), "");
+    for path in [up(1000) + &page, up(1000) + rel::STATE] {
+        assert!(!write(&locked, &path).is_empty());
+        assert_eq!(write(&open, &path).is_empty(), path.ends_with(&page));
+    }
+    let deep = r#"a/"#.repeat(40_000) + r#"x"#;
+    let many = |n: usize| {
+        let names = (0..n).map(|i| format!(" src/f{i}"));
+        format!("touch{}", names.collect::<String>())
+    };
+    for (command, part) in [
+        (format!("touch {long}"), r#"characters this system takes"#),
+        (format!("touch {deep}"), r#"characters this system takes"#),
+        (many(1001), r#"more than 1000 paths"#),
+        (
+            format!("touch {}; echo x > {page}", up(1000) + r#"src/a"#),
+            r#"approved and locked"#,
+        ),
+    ] {
+        let (out, _) = shell(&locked, &command, None);
+        assert!(out.to_string().contains(part), "{part}: {out}");
+        let (out, _) = shell(&open, &command, None);
+        assert_eq!(out, Value::Null);
+    }
+    assert_eq!(shell(&locked, &many(1000), None).0, Value::Null);
+    // Far from the 8 seconds of the limit for each of the 15 calls, also on a busy computer.
+    assert!(started.elapsed().as_secs() < 60, "{:?}", started.elapsed());
+}
+
 /// A shell call of a session in `cwd` that shows the user a question.
 fn asked(cwd: &Path, text: &str) -> Ran {
     let payload = json!({ r#"cwd"#: cwd, r#"permission_mode"#: r#"default"#, r#"tool_name"#: tool::alias::BASH, r#"tool_input"#: { r#"command"#: text } });

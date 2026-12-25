@@ -13,7 +13,8 @@ use crate::core::error::DfwError;
 use crate::core::host::{input, patch, tool};
 use crate::core::js;
 use crate::core::paths::{
-    self, file, global_dir, has_parent, inside_real, real_path, resolve, to_posix, Place, FOLD_CASE,
+    self, file, global_dir, inside_real, real_path, resolve, to_posix, Place, Walk, FOLD_CASE,
+    LONGEST_PATH,
 };
 use crate::core::util::{glob_to_regex, FoldedGlobs};
 
@@ -108,6 +109,22 @@ pub mod message {
     }
 
     /// The pre-check stopped after its target cap.
+    /// A command with more paths than the gate decides, while a design is locked.
+    pub fn too_many_to_check(max: usize) -> String {
+        format!("dfw gate: the shell command writes more than {max} paths, so dfw cannot check them all, and a design here is approved and locked. Split it into smaller commands.")
+    }
+
+    /// A path no system opens as it is written, while a design is locked.
+    pub fn too_long_to_check(max: usize) -> String {
+        format!("dfw gate: a path in this call is longer than the {max} characters this system takes, so dfw cannot check where it leads, and a design here is approved and locked. Write it without the folders that a \"..\" takes away again.")
+    }
+
+    /// A call the hook had no time to check, while a design is locked.
+    pub fn too_late_to_check() -> String {
+        "dfw gate: dfw could not check this call in time, and a design here is approved and locked. Split it into smaller calls, or try again when the computer is less busy.".to_string()
+    }
+
+    /// The line on stderr when no design is locked.
     pub fn too_many_targets(max: usize) -> String {
         format!("dfw gate: the shell command writes more than {max} paths; the write gate checked the first {max} only.")
     }
@@ -269,38 +286,39 @@ fn glob_head(glob: &str) -> Option<String> {
 pub struct RealPaths {
     /// Each folder's real path (`None`: a cycle of links) and whether it exists.
     folders: HashMap<PathBuf, (Option<PathBuf>, bool)>,
+    /// The way to each folder that paths are relative to.
+    walks: HashMap<PathBuf, Option<Walk>>,
 }
 
 impl RealPaths {
-    /// What a write of `p` (absolute) may reach: `p` with its `..` taken away as text, and, when a
-    /// link before a `..` leads elsewhere, `p` as the system follows it. A shell's own `cd` goes by
-    /// the text, a program by the system, so a write is decided by both.
-    pub fn readings(&mut self, p: &Path) -> Vec<PathBuf> {
-        let text = resolve(p);
-        let followed = has_parent(p).then(|| self.follow(p)).flatten();
-        let other = followed.filter(|real| *real != text);
+    /// What a write of `p`, seen from the folder `base`, may reach: the path with its `..` taken
+    /// away as text, and, when a link before a `..` leads elsewhere, the path as the system follows
+    /// it. A shell's own `cd` goes by the text, a program by the system, so a write is decided by
+    /// both.
+    pub fn readings(&mut self, base: &Path, p: &Path) -> Vec<PathBuf> {
+        let text = resolve(base.join(p));
+        let other = self.followed(base, p).filter(|real| *real != text);
         std::iter::once(text).chain(other).collect()
     }
 
-    /// `p` without its `..`: each is taken away as text, but for one after a link, which is applied
-    /// where the link leads. `None` for a cycle of links.
-    fn follow(&mut self, p: &Path) -> Option<PathBuf> {
-        let mut out = PathBuf::new();
-        for part in p.components() {
-            match part {
-                Component::CurDir => {}
-                Component::ParentDir => {
-                    let mut real = self.of(&out)?;
-                    real.pop();
-                    out.pop();
-                    if self.folder(&out).0? != real {
-                        out = real;
-                    }
-                }
-                other => out.push(other),
-            }
-        }
-        Some(out)
+    /// `p` as the system follows it up to its last `..`; `None` when it is the same as text, or
+    /// cannot be followed (a cycle of links).
+    fn followed(&mut self, base: &Path, p: &Path) -> Option<PathBuf> {
+        let parts: Vec<Component> = p.components().collect();
+        let last = parts
+            .iter()
+            .rposition(|part| *part == Component::ParentDir)?;
+        let (head, tail) = parts.split_at(last + 1);
+        let head: PathBuf = head.iter().collect();
+        let start = if p.has_root() {
+            Walk::default()
+        } else {
+            let known = self.walks.entry(base.to_path_buf());
+            known.or_insert_with(|| Walk::default().go(base)).clone()?
+        };
+        let real = start.go(&head)?.end()?;
+        let as_text = self.folder(&resolve(base.join(&head))).0;
+        (as_text.as_ref() != Some(&real)).then(|| real.join(tail.iter().collect::<PathBuf>()))
     }
 
     /// The real path of a folder, and whether it exists.
@@ -679,25 +697,24 @@ fn shell_paths(
     let several = target.dirs.len() > 1;
     let mut bases: Vec<PathBuf> = Vec::new();
     for dir in &target.dirs {
-        bases.extend(reals.readings(&cwd.join(dir)));
+        bases.extend(reals.readings(cwd, Path::new(dir)));
     }
-    let parts: Vec<&str> = target.word.split('/').collect();
-    // A glob's folder is what is before its first part with a wildcard.
-    let glob = parts.iter().position(|p| p.contains(['*', '?', '[', '{']));
-    let word = match glob.filter(|_| target.glob) {
-        Some(at) => parts[..at].join("/"),
-        None if target.glob => return out,
-        None => target.word.clone(),
+    let words = if target.glob {
+        globs_of(&target.word)
+    } else {
+        vec![(target.word.clone(), None)]
     };
-    let mut places: Vec<(PathBuf, PathBuf)> = Vec::new();
-    for base in bases {
-        for abs in reals.readings(&base.join(&word)) {
-            if !places.iter().any(|(_, known)| *known == abs) {
-                places.push((base.clone(), abs));
+    let mut places: Vec<(&PathBuf, PathBuf, &Option<GlobPart>)> = Vec::new();
+    for (word, glob) in &words {
+        for base in &bases {
+            for abs in reals.readings(base, Path::new(word)) {
+                if !places.iter().any(|p| p.1 == abs && p.2 == glob) {
+                    places.push((base, abs, glob));
+                }
             }
         }
     }
-    for (base, abs) in places {
+    for (base, abs, glob) in places {
         if out.len() >= room {
             *full = true;
             break;
@@ -714,19 +731,14 @@ fn shell_paths(
                 assumed: assumed.clone(),
             })
         };
-        if target.glob {
-            let Some(at) = glob else {
-                continue;
-            };
+        if let Some(part) = glob {
             let folder = abs;
-            let last = parts[at];
             // A glob in the last part matches the folder's entries, each written as the command
             // writes it (a whole folder for `rm -r`); any other glob is its literal folder.
-            let matchable = at + 1 == parts.len() && !last.contains('{');
-            if !matchable {
+            let GlobPart::Last(last) = part else {
                 push(folder, Kind::Folder);
                 continue;
-            }
+            };
             let Some(re) = cache.regex(last) else {
                 continue;
             };
@@ -772,6 +784,51 @@ fn shell_paths(
         push(abs, target.kind);
     }
     out
+}
+
+/// The first part of a path with a wildcard.
+#[derive(PartialEq)]
+enum GlobPart {
+    /// It is the last part and is matched against its folder's entries.
+    Last(String),
+    /// Something follows it, or it holds a brace.
+    Inner,
+}
+
+const WILDCARDS: [char; 4] = ['*', '?', '[', '{'];
+
+/// What a word with a wildcard names: the folder before its first part with one, and that part;
+/// and, when a `..` takes the part away again (`src/*/../a.ts`), the path that is left.
+fn globs_of(word: &str) -> Vec<(String, Option<GlobPart>)> {
+    let cut = |word: &str| {
+        let parts: Vec<&str> = word.split('/').collect();
+        let at = parts.iter().position(|part| part.contains(WILDCARDS))?;
+        let last = at + 1 == parts.len() && !parts[at].contains('{');
+        let part = if last {
+            GlobPart::Last(parts[at].to_string())
+        } else {
+            GlobPart::Inner
+        };
+        Some((parts[..at].join("/"), Some(part)))
+    };
+    let Some(first) = cut(word) else {
+        return Vec::new();
+    };
+    let mut left: Vec<&str> = Vec::new();
+    for (i, part) in word.split('/').enumerate() {
+        match part {
+            "" if i > 0 => {}
+            "." => {}
+            ".." if left.last().is_some_and(|l| !l.is_empty() && *l != "..") => {
+                left.pop();
+            }
+            _ => left.push(part),
+        }
+    }
+    let left = left.join("/");
+    let climbs = word[first.0.len()..].split('/').any(|part| part == "..");
+    let past = climbs.then(|| cut(&left).unwrap_or((left, None)));
+    std::iter::once(first).chain(past).collect()
 }
 
 /// The regex of one path part as the shell matches it against a folder's entries: `*`, `?` and
@@ -856,6 +913,8 @@ pub struct ShellPaths {
     paths: Vec<(usize, ShellPath)>,
     /// There were more paths than [`MAX_TARGETS`]: the rest are not decided.
     pub capped: bool,
+    /// A path is longer than [`LONGEST_PATH`].
+    pub too_long: bool,
 }
 
 impl ShellPaths {
@@ -864,7 +923,9 @@ impl ShellPaths {
         let mut reals = RealPaths::default();
         let mut paths = Vec::new();
         let mut capped = false;
+        let mut too_long = false;
         for (i, target) in reading.targets.iter().enumerate() {
+            too_long |= too_long_for_a_path(Path::new(&target.word));
             let room = MAX_TARGETS - paths.len();
             let found = shell_paths(cwd, target, &mut cache, &mut reals, room, &mut capped);
             paths.extend(found.into_iter().map(|p| (i, p)));
@@ -872,13 +933,23 @@ impl ShellPaths {
                 break;
             }
         }
-        ShellPaths { paths, capped }
+        ShellPaths {
+            paths,
+            capped,
+            too_long,
+        }
     }
 
     /// The paths, absolute.
     pub fn written(&self) -> impl Iterator<Item = &Path> {
         self.paths.iter().map(|(_, path)| path.abs.as_path())
     }
+}
+
+/// Whether `p` is longer than any path the system opens as it is written. A program may take its
+/// `..` away first and open what is left, so it is no proof that a write fails.
+pub fn too_long_for_a_path(p: &Path) -> bool {
+    p.as_os_str().len() > LONGEST_PATH
 }
 
 /// The refusal of the first shell target that writes one of dfw's global settings files.
@@ -1736,21 +1807,58 @@ mod tests {
         assert!(shell(&root, &locked_design(), looped).is_some());
     }
 
-    /// Following the parts costs no more than the length of the command.
+    /// The disk is looked at once for a part of a path, and no more below a part that does not
+    /// exist, so no path makes the hook reach its time limit.
     #[test]
-    fn many_parents_are_followed_in_linear_time() {
-        let root = shell_project("shell-parts-long");
-        let state = locked_design();
-        for part in [r#"src/../"#, r#"q/w/../../"#] {
-            assert_linear(
-                part,
-                80_000,
-                |n| {
-                    let word = format!("{}a.ts ", part.repeat(400 / part.len()));
-                    format!("touch {}", word.repeat(n / word.len()))
-                },
-                |command| assert_eq!(shell(&root, &state, command), None),
+    fn a_path_costs_one_look_for_each_part() {
+        use crate::core::paths::looks;
+        let root = shell_project("shell-parts-looks");
+        let there = root.components().count();
+        let missing = |n: usize| format!("{}{}", r#"a/"#.repeat(n), r#"../"#.repeat(n));
+        for (path, parts) in [
+            (missing(1000) + r#"design/a.html"#, 2000),
+            (r#"src/../"#.repeat(1000) + r#"design/a.html"#, 2000),
+            (r#"q/w/../../"#.repeat(1000) + r#"design/a.html"#, 4000),
+            (r#"a/"#.repeat(40_000) + r#"x"#, 40_000),
+        ] {
+            let spent = looks::of(|| {
+                let refused = shell(&root, &locked_design(), &format!("echo x > {path}"));
+                assert_eq!(refused.is_some(), path.ends_with(r#"a.html"#));
+            });
+            assert!(spent <= parts + 20 * there, "{spent} for {parts} parts");
+        }
+        let many: Vec<String> = (0..100)
+            .map(|i| format!("p{i}/{}x", missing(150)))
+            .collect();
+        let page = rel::design(HTML_FILE);
+        let command = format!("touch {}; echo x > {page}", many.join(" "));
+        let spent = looks::of(|| assert!(shell(&root, &locked_design(), &command).is_some()));
+        assert!(spent <= 100 * (300 + there), "{spent}");
+    }
+
+    /// A wildcard whose folder a `..` leaves again is decided by where the path ends, too.
+    #[test]
+    fn a_parent_after_a_wildcard_is_followed() {
+        let root = shell_project("shell-glob-parent");
+        for command in [
+            r#"rm src/*/../../design/a.html"#,
+            r#"echo x > src/d*/../../design/a.html"#,
+            r#"cp run.sh src/*/../../design/a.html"#,
+            r#"rm src/*/../../design/*.html"#,
+            r#"rm src/*/../../.dfw/state.json"#,
+        ] {
+            let command = command.replace(r#"*.html"#, r#"screen*"#);
+            assert!(
+                shell(&root, &locked_design(), &command).is_some(),
+                "{command}"
             );
+        }
+        for command in [
+            r#"rm src/*/../a.ts"#,
+            r#"rm src/*/../../src/*.ts"#,
+            r#"rm src/*/a.ts"#,
+        ] {
+            assert_eq!(shell(&root, &locked_design(), command), None, "{command}");
         }
     }
 

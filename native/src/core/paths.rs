@@ -2,6 +2,7 @@
 //! and the check every path built from an id or a request must pass.
 
 use std::env;
+use std::ffi::OsString;
 use std::path::{Component, Path, PathBuf, MAIN_SEPARATOR};
 
 use super::error::DfwError;
@@ -363,65 +364,139 @@ pub const FOLD_CASE: bool = cfg!(any(target_os = "macos", target_os = "windows")
 /// after the link before it is followed (on Windows as text, as that system does). `None` when the
 /// path cannot be resolved: a cycle of links, or an entry that exists but cannot be read.
 pub fn real_path(p: &Path) -> Option<PathBuf> {
-    let absolute = if cfg!(windows) || !has_parent(p) {
+    let absolute = if cfg!(windows) {
         resolve(p)
     } else {
         env::current_dir().unwrap_or_default().join(p)
     };
-    let mut hops = MAX_LINKS;
-    real_path_hops(&absolute, &mut hops)
-}
-
-/// Most links with a missing target that are followed for one path, all in all.
-const MAX_LINKS: u32 = 40;
-
-/// Whether `p` has a `..` in it.
-pub fn has_parent(p: &Path) -> bool {
-    p.components().any(|part| part == Component::ParentDir)
-}
-
-/// `p` without its `..`, each applied to the real path of what is before it.
-fn without_parents(p: &Path, hops: &mut u32) -> Option<PathBuf> {
-    let mut out = PathBuf::new();
-    for part in p.components() {
-        if part == Component::ParentDir {
-            out = real_path_hops(&out, hops)?;
-            out.pop();
-        } else {
-            out.push(part);
-        }
-    }
-    Some(out)
-}
-
-fn real_path_hops(p: &Path, hops: &mut u32) -> Option<PathBuf> {
-    if let Ok(real) = canonicalize(p) {
+    if let Ok(real) = canonicalize(&absolute) {
         return Some(real);
     }
-    if has_parent(p) {
-        return real_path_hops(&without_parents(p, hops)?, hops);
-    }
-    let (Some(up), Some(name)) = (p.parent(), p.file_name()) else {
-        return Some(p.to_path_buf());
-    };
-    let up = real_path_hops(up, hops)?;
-    let here = up.join(name);
-    match std::fs::read_link(&here) {
-        // A link whose target does not resolve: follow what it names.
-        Ok(target) if *hops > 0 => {
-            *hops -= 1;
-            let target = up.join(target);
-            if cfg!(windows) {
-                real_path_hops(&resolve(target), hops)
-            } else {
-                real_path_hops(&target, hops)
+    Walk::default().go(&absolute)?.end()
+}
+
+/// Most characters the system takes for a path. A longer one is not opened as it is written, but
+/// a program may take its `..` away first.
+pub const LONGEST_PATH: usize = if cfg!(windows) {
+    32_767
+} else if cfg!(target_os = "macos") {
+    1024
+} else {
+    4096
+};
+
+/// Most links followed for one path, as many as the system follows.
+const MAX_LINKS: u32 = 40;
+
+/// The way along a path as the system goes: part by part, a link followed before the `..` after
+/// it. It looks at the disk once for each part, and no more after one that does not exist.
+#[derive(Clone, Default)]
+pub struct Walk {
+    /// Where it is: no links, no `..`; the letter case as written.
+    at: PathBuf,
+    /// How many parts at the end of `at` do not exist.
+    missing: usize,
+    links: u32,
+}
+
+impl Walk {
+    /// On along `p`, from the root when it is absolute. `None` for a cycle of links, or a link that
+    /// cannot be read.
+    pub fn go(mut self, p: &Path) -> Option<Walk> {
+        // The parts still to go, the next one last.
+        let mut steps: Vec<OsString> = Vec::new();
+        self.enter(p, &mut steps);
+        while let Some(step) = steps.pop() {
+            if step == PARENT {
+                self.at.pop();
+                self.missing = self.missing.saturating_sub(1);
+                continue;
+            }
+            self.at.push(step);
+            if self.missing > 0 {
+                self.missing += 1;
+                continue;
+            }
+            match look(&self.at) {
+                Ok(found) if found.is_symlink() => {
+                    self.links += 1;
+                    if self.links > MAX_LINKS {
+                        return None;
+                    }
+                    let target = std::fs::read_link(&self.at).ok()?;
+                    self.at.pop();
+                    self.enter(&target, &mut steps);
+                }
+                Ok(_) => {}
+                Err(_) => self.missing = 1,
             }
         }
-        // A cycle.
-        Ok(_) => None,
-        Err(_) if std::fs::symlink_metadata(&here).is_ok() => None,
-        Err(_) => Some(here),
+        Some(self)
     }
+
+    /// Puts the parts of `p` before the ones still to go.
+    fn enter(&mut self, p: &Path, steps: &mut Vec<OsString>) {
+        let first = steps.len();
+        for part in p.components() {
+            match part {
+                Component::Prefix(_) | Component::RootDir => {
+                    self.at.push(part);
+                    self.missing = 0;
+                }
+                Component::CurDir => {}
+                Component::ParentDir => steps.push(PARENT.into()),
+                Component::Normal(name) => steps.push(name.into()),
+            }
+        }
+        steps[first..].reverse();
+    }
+
+    /// The real path of where it is, in the letter case of the disk as far as it exists.
+    pub fn end(self) -> Option<PathBuf> {
+        let mut there = self.at.as_path();
+        for _ in 0..self.missing {
+            there = there.parent()?;
+        }
+        match canonicalize(there) {
+            Ok(real) => Some(real.join(self.at.strip_prefix(there).ok()?)),
+            Err(_) if look(there).is_ok() => None,
+            Err(_) => Some(self.at),
+        }
+    }
+}
+
+const PARENT: &str = "..";
+
+/// What is at `p` itself, a link or not.
+fn look(p: &Path) -> std::io::Result<std::fs::Metadata> {
+    #[cfg(test)]
+    looks::count();
+    std::fs::symlink_metadata(p)
+}
+
+/// How often a test's thread looked at the disk for a path.
+#[cfg(test)]
+pub mod looks {
+    use std::cell::Cell;
+
+    thread_local! {
+        static LOOKS: Cell<usize> = const { Cell::new(0) };
+    }
+
+    pub fn count() {
+        LOOKS.set(LOOKS.get() + 1);
+    }
+
+    pub fn of(work: impl FnOnce()) -> usize {
+        let before = LOOKS.get();
+        work();
+        LOOKS.get() - before
+    }
+}
+
+/// Whether something is at `p` itself, for a caller that goes down a path one folder at a time.
+pub fn is_there(p: &Path) -> bool {
+    look(p).is_ok()
 }
 
 /// Where a path is, compared with a root by real path ([`inside`]).

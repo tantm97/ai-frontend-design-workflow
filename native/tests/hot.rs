@@ -184,11 +184,28 @@ fn a_payload_is_answered_while_stdin_stays_open() {
 }
 
 /// The host closed stdin, and the hook waits for a file nobody writes: the limit holds there, too.
+/// While a design is locked, a write that was not checked is refused.
 #[cfg(unix)]
 #[test]
 fn a_hook_that_waits_for_a_file_lets_the_session_go_on() {
-    let root = fixture_project("hook-limit-file");
+    for (label, locked) in [("hook-limit-file", false), ("hook-limit-locked", true)] {
+        waits_for_a_file(label, locked);
+    }
+}
+
+/// An edit of a page that is a pipe, in a project where the gate lets that page be edited.
+#[cfg(unix)]
+fn waits_for_a_file(label: &str, locked: bool) {
+    let root = fixture_project(label);
     cli(&root, &[command::INIT]).ok();
+    if locked {
+        let file = root.join(rel::STATE);
+        let mut state: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+        state["design"]["locked"] = json!(true);
+        fs::write(&file, state.to_string()).unwrap();
+        let config = json!({ "gate": { "allow": [rel::design(OTHER_HTML_FILE)] } });
+        fs::write(root.join(rel::CONFIG), config.to_string()).unwrap();
+    }
     let page = root.join(rel::design(OTHER_HTML_FILE));
     let made = Command::new("mkfifo").arg(&page).status().unwrap();
     assert!(made.success());
@@ -214,9 +231,15 @@ fn a_hook_that_waits_for_a_file_lets_the_session_go_on() {
     }
     let out = child.wait_with_output().unwrap();
     assert_eq!(out.status.code(), Some(0), "it did not end by itself");
-    assert!(out.stdout.is_empty());
+    let answer = String::from_utf8_lossy(&out.stdout);
     let said = String::from_utf8_lossy(&out.stderr);
-    assert!(said.contains("no answer within 8 seconds"), "{said}");
+    assert_eq!(answer.contains(reply::DENY), locked, "{answer}{said}");
+    assert_eq!(answer.is_empty(), !locked);
+    assert_eq!(
+        said.contains("no answer within 8 seconds"),
+        !locked,
+        "{said}"
+    );
 }
 
 /// `dfw hook <name>` with a payload, the project given the way Claude Code gives it.
