@@ -14,6 +14,7 @@ Workflow
                                                 "_" explorations), when the last commit has them and nothing kept links to them
         [--force]                               DS only: approve while preset option themes are still active (recorded)
   dfw reopen --reason <text>                    Re-open an approved design as a new version
+             [--screens <id,...>] [--shared]    Only for these screens; also what all screens share
         [--accept-lost]                         Give up an approved version that is in no commit (only when the user says so; recorded)
   dfw decide --level <1-5> --topic <t> <text> [--overrides <what lost>]
                                                 Record a decision (1=user ... 5=external skill)
@@ -64,6 +65,10 @@ Design workspace
         [--selector <css>] [--viewport]
                                                 Screenshots in one browser run (your Chrome/Edge, headless); --url <u> --out <file> for any URL; --selector: one element; --viewport: the visible part only, not the whole page
   dfw diff <a.png|dirA> <b.png|dirB> [--out] [--threshold 0.1] [--json]   Pixel diff (pixelmatch): % changed + a diff image (red = changed)
+  dfw verify --screens <id>[,...] --url <app> [--route <path>] [--json]
+                                                Compare screens of the running app with the approved design at every breakpoint (Studio running): share that differs, three
+                                                images each, kept in design/tracking.json. Marks nothing: look, then dfw screen mark. --route: the page of one screen
+                                                exit 2: a page was not seen (another address, 404, one plain colour). It waits for the page to load, not for data that comes later
   dfw verify-snapshot [<version>]               Check an approved design (the last one without a version) and print the folder with its files; exit 2: the
                                                 design was changed; exit 3: an earlier version that git cannot give back
   dfw migrate                                   For a project of dfw 0.6: print the git command that removes the old copies in design/approved/ (deletes nothing)
@@ -101,9 +106,9 @@ Stack and settings
   dfw setup --a11y                              Download axe-core (pinned, integrity-checked) for the rendered accessibility check
   dfw setup --binary                            Download the dfw binary of this plugin version (GitHub release, checked against SHA256SUMS)
   dfw setup --marketplace-repo <path>           Where the dfw-marketplace repository is (maintaining the vendored skills)
-  dfw install [--host auto|claude|copilot|all] [--scope user|project|local] [--source <path|owner/repo>] [--no-runtime] [--quiet]
-                                                Register dfw + its skills with Claude Code and/or GitHub Copilot (auto = every one installed)
-  dfw uninstall [--host ...] [--scope ...] [--quiet]   Remove them (project files stay)
+  dfw install [--host auto|claude|copilot|all] [--scope user|project|local] [--source <path|owner/repo>] [--marketplace <name>] [--no-runtime] [--quiet]
+                                                Register dfw + its skills with Claude Code and/or GitHub Copilot (auto = every one installed); from the marketplace dfw came from, or --marketplace
+  dfw uninstall [--host ...] [--scope ...] [--marketplace <name>] [--quiet]   Remove them (project files stay)
   dfw hook <name> [--host claude|copilot]       Hook entry point (stdin JSON from the host)
   dfw mcp                                       MCP server on stdio (for tools without a dfw plugin)
   dfw mcp install|uninstall <opencode|codex|cursor|all> [--print]   Add/remove dfw in that tool's MCP config

@@ -37,3 +37,12 @@ test('tracking schema: a list of tickets that is a text is refused', () => {
   const file = { schema: 1, screens: { cart: { links: { tickets: 'T-1' } } } };
   assert.equal(schemaProblems(schema, file).length, 1);
 });
+
+test('tracking schema: a comparison has all its facts, and a share is no percentage', () => {
+  const check = { version: 'v1', at: '2026-01-01T00:00:00.000Z', designHash: 'x', route: '/cart', differs: 0.5 };
+  const problems = (/** @type {object} */ change) =>
+    schemaProblems(schema, { schema: 1, screens: { cart: { check: { ...check, ...change } } } });
+  assert.deepEqual(problems({}), []);
+  for (const wrong of [{ route: undefined }, { differs: '0.5' }, { differs: 50 }])
+    assert.equal(problems(wrong).length, 1, JSON.stringify(wrong));
+});

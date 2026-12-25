@@ -283,6 +283,9 @@ fn a_value_is_one_short_line() {
         "a\u{202e}b",
         "a\u{61c}b",
         "a\u{200b}b",
+        "a\u{180e}b",
+        "a\u{e0041}b",
+        "\u{1f3f4}\u{e0067}\u{e0062}\u{e007f}",
         long.as_str(),
     ] {
         let err = edit(&root, &ids(&[CART]), &Edit::Link(tickets(&[bad]))).unwrap_err();
@@ -295,7 +298,10 @@ fn a_value_is_one_short_line() {
 fn writers_at_one_moment_all_count() {
     const WRITERS: usize = 6;
     let root = project("track-writers");
+    approve(&root, FIRST);
     std::thread::scope(|scope| {
+        // A comparison (`dfw verify`) among them.
+        scope.spawn(|| assert!(compare(&root, CART, 0.5)));
         for i in 0..WRITERS {
             let root = root.as_path();
             scope.spawn(move || {
@@ -306,6 +312,7 @@ fn writers_at_one_moment_all_count() {
     });
     let rows = overview(&root).unwrap().rows;
     assert_eq!(rows[1].links[1].1.len(), WRITERS);
+    assert!(rows[1].check.is_some());
 }
 
 /// Change the manifest entry of the screen `id`.
@@ -472,4 +479,112 @@ fn approved_screens_are_given_with_their_version_or_refused_in_the_callers_words
     let why = ask(&[SCREEN, CART]).unwrap_err();
     assert!(why.contains("so nothing is shown:\n  cart: "), "{why}");
     assert!(why.ends_with(words.end) && !why.contains("home: "), "{why}");
+}
+
+/// Keep a comparison of `id` with its design as it is.
+fn compare(root: &Path, id: &str, differs: f64) -> bool {
+    let design = Design::read(root).unwrap();
+    let stamp = approved_screens(root, &design, &ids(&[id]), &MARK).unwrap()[id].clone();
+    let route = "/cart".to_string();
+    let checked = Checked {
+        stamp,
+        route,
+        differs,
+    };
+    record_check(root, id, &checked).unwrap()
+}
+
+fn row_of(root: &Path, id: &str) -> Row {
+    let mut rows = overview(root).unwrap().rows.into_iter();
+    rows.find(|row| row.id == id).unwrap()
+}
+
+#[test]
+fn a_comparison_is_kept_beside_the_mark_and_the_links() {
+    let root = project("track-check");
+    approve(&root, FIRST);
+    edit(&root, &ids(&[CART]), &Edit::Link(tickets(&[TICKET]))).unwrap();
+    mark(&root, &[CART], Some(Progress::Implemented)).unwrap();
+    let before = row_of(&root, CART);
+    assert!(compare(&root, CART, 0.5) && compare(&root, CART, 0.25));
+    let row = row_of(&root, CART);
+    let check = row.check.clone().unwrap();
+    assert_eq!((check.differs, check.stale), (0.25, false), "the last one");
+    assert!(!row.is_checked(), "it is no mark");
+    let without = Row { check: None, ..row };
+    assert_eq!(without, before);
+    // A mark leaves it; a removed mark takes it along.
+    mark(&root, &[CART], Some(Progress::Verified)).unwrap();
+    assert_eq!(row_of(&root, CART).check, Some(check));
+    mark(&root, &[CART], None).unwrap();
+    assert_eq!(row_of(&root, CART).check, None);
+}
+
+#[test]
+fn a_comparison_is_stale_when_its_own_design_changed() {
+    let root = project("track-check-stale");
+    approve(&root, FIRST);
+    assert!(compare(&root, CART, 0.0) && compare(&root, SCREEN, 1.0));
+    write_page(&root, CART, "<p>other</p>");
+    approve(&root, "v2");
+    let stale = |id: &str| row_of(&root, id).check.unwrap().stale;
+    assert!(stale(CART) && !stale(SCREEN));
+}
+
+#[test]
+fn a_comparison_with_a_design_that_changed_meanwhile_is_not_kept() {
+    let root = project("track-check-moved");
+    approve(&root, FIRST);
+    let design = Design::read(&root).unwrap();
+    let stamps = approved_screens(&root, &design, &ids(&[CART]), &MARK).unwrap();
+    let checked = Checked {
+        stamp: stamps[CART].clone(),
+        route: "/".into(),
+        differs: 0.0,
+    };
+    let odd = Checked {
+        route: "/\u{202e}".into(),
+        ..checked.clone()
+    };
+    let why = record_check(&root, CART, &odd).unwrap_err();
+    assert!(why.message().contains("cannot be kept"), "unreadable");
+    write_page(&root, CART, "<p>other</p>");
+    assert!(!record_check(&root, CART, &checked).unwrap(), "edited");
+    approve(&root, "v2");
+    assert!(!record_check(&root, CART, &checked).unwrap(), "approved");
+    assert!(!root.join(rel::TRACKING).exists());
+}
+
+#[test]
+fn a_comparison_of_another_shape_is_refused_and_stays() {
+    let root = project("track-check-shape");
+    let good = json!({ (field::VERSION): FIRST, (field::AT): "x", (field::DESIGN_HASH): "h", (field::ROUTE): "/", (field::DIFFERS): 0 });
+    let file = root.join(rel::TRACKING);
+    let store = |check: &Value| {
+        let doc = json!({ (field::SCHEMA): SCHEMA, (field::SCREENS): { (CART): { (field::CHECK): check } } });
+        write_json(&file, &doc).unwrap();
+        fs::read(&file).unwrap()
+    };
+    store(&good);
+    assert!(row_of(&root, CART).check.is_some());
+    for (key, value) in [
+        (field::DIFFERS, json!("2%")),
+        (field::DIFFERS, json!(-0.1)),
+        (field::DIFFERS, json!(1.5)),
+        (field::DIFFERS, Value::Null),
+        (field::VERSION, json!(1)),
+        (field::AT, Value::Null),
+        (field::DESIGN_HASH, json!([])),
+        (field::ROUTE, json!("/\u{202e}")),
+    ] {
+        let mut bad = good.clone();
+        bad[key] = value;
+        let bytes = store(&bad);
+        let err = mark(&root, &[CART], Some(Progress::Started)).unwrap_err();
+        let at = format!("screens.cart.check.{key}");
+        assert!(err.message().contains(&at), "{}", err.message());
+        assert_eq!(fs::read(&file).unwrap(), bytes);
+    }
+    store(&json!([]));
+    assert!(overview(&root).is_err());
 }

@@ -33,6 +33,7 @@ pub(crate) mod flag_key {
     pub const GLOBAL: &str = "global";
     pub const JSON: &str = "json";
     pub const SCREENS: &str = "screens";
+    pub const SHARED: &str = "shared";
     pub const STRICT: &str = "strict";
     pub const ACCENT: &str = "accent";
     pub const SIGNATURE: &str = "signature";
@@ -144,13 +145,14 @@ fn strict_form(args: &Args) -> Option<(&'static [&'static str], usize)> {
                 "host",
                 "scope",
                 "source",
+                "marketplace",
                 "no-runtime",
                 "no-binary",
                 "quiet",
             ],
             0,
         ),
-        (command::UNINSTALL, _) => (&["host", "scope", "quiet"], 0),
+        (command::UNINSTALL, _) => (&["host", "scope", "marketplace", "quiet"], 0),
         (command::SETUP, _) => (
             &[
                 "browser",
@@ -173,6 +175,14 @@ fn strict_form(args: &Args) -> Option<(&'static [&'static str], usize)> {
         (command::SCREEN, Some(sub::MARK)) => (&tracking::FLAGS_OF_MARK, 2),
         (command::STATUS, _) if args.get(flag_key::SCREENS).is_some() => {
             (&["screens", "json", "root"], 0)
+        }
+        (command::VERIFY, _) => (&browser::FLAGS_OF_VERIFY, 0),
+        (command::REOPEN, _)
+            if [flag_key::SCREENS, flag_key::SHARED]
+                .iter()
+                .any(|flag| args.get(flag).is_some()) =>
+        {
+            (&["screens", "shared", "reason", "accept-lost", "root"], 0)
         }
         (command::HANDOFF, _) if args.get(flag_key::SCREENS).is_some() => {
             (&["screens", "json", "root"], 0)
@@ -291,6 +301,7 @@ mod tests {
             DOCTOR,
             SETUP,
             SCREEN,
+            VERIFY,
         ] {
             assert!(
                 unique.contains(cmd),
@@ -300,7 +311,7 @@ mod tests {
         // Besides those: `__debug` (hidden; see cli/debug.rs) and `telemetry`.
         assert!(unique.contains(DEBUG) && !include_str!("help.txt").contains(DEBUG));
         assert!(unique.contains(TELEMETRY));
-        assert_eq!(names.len(), 48, "a command missing from the list above");
+        assert_eq!(names.len(), 49, "a command missing from the list above");
         for name in INTERNAL.iter().chain([MCP, INSTALL, UNINSTALL].iter()) {
             assert!(unique.contains(name));
         }

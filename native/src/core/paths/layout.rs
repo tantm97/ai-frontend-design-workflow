@@ -93,6 +93,8 @@ pub mod file {
     pub const SHOTS_STUDIO: &str = "studio";
     /// Screenshots of a URL in [`SHOTS`].
     pub const SHOTS_URL: &str = "url";
+    /// The images of `dfw verify` in [`SHOTS`], a folder for each screen.
+    pub const SHOTS_VERIFY: &str = "verify";
 
     /// The file of the icon `name` (`search.svg`), in [`ICONS`].
     pub fn icon(name: &str) -> String {

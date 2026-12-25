@@ -15,7 +15,7 @@
     },
     {
       "code": 0,
-      "stdout": "HOST_NAME: GitHub Copilot\nSKILL_DIR: .\nASK_TOOL: the ask_user tool\nBACKGROUND: an async/background shell command\nHOST_SETTINGS: your Copilot configuration (`~/.copilot/`)\nDFW_CLI: `dfw` is a CLI. If `dfw` is not on your PATH, run it as `~/.copilot/installed-plugins/dfw-marketplace/dfw/bin/dfw` (`dfw install --host copilot` also links it into `~/.local/bin`).\nINVOKE_SKILL: Load a skill by its name (for example `impeccable`, `frontend-design`); custom agents by their name (for example `screen-builder`).\ncopilot and mcp\nUse `impeccable`, `screen-builder`, `other:skill` and `user-research`. {{UNKNOWN}} {{lower}}\n\n"
+      "stdout": "HOST_NAME: GitHub Copilot\nSKILL_DIR: .\nASK_TOOL: the ask_user tool\nBACKGROUND: an async/background shell command\nHOST_SETTINGS: your Copilot configuration (`~/.copilot/`)\nDFW_CLI: `dfw` is a CLI. If `dfw` is not on your PATH, run it as `~/.copilot/installed-plugins/dfw-marketplace/dfw/bin/dfw` (installed from another marketplace: its name in place of `dfw-marketplace`; `dfw install --host copilot` also links it into `~/.local/bin`).\nINVOKE_SKILL: Load a skill by its name (for example `impeccable`, `frontend-design`); custom agents by their name (for example `screen-builder`).\ncopilot and mcp\nUse `impeccable`, `screen-builder`, `other:skill` and `user-research`. {{UNKNOWN}} {{lower}}\n\n"
     },
     {
       "code": 0,

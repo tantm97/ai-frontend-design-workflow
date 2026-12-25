@@ -13,6 +13,7 @@ use crate::core::host::{file_tools, mode, tool, HookInput, HookResult, Host};
 use crate::core::js;
 use crate::core::paths::{
     find_project_root, home_dir, is_content, project_dir_from_env, project_paths, resolve,
+    LONGEST_PATH,
 };
 use crate::core::presence::key as presence;
 use crate::core::util::{now_iso, write_json_inside};
@@ -20,11 +21,10 @@ use crate::design::html::{Attr, Quote, Token, Tokenizer};
 use crate::workflow::gate_command::{self, Answer, Session};
 use crate::workflow::gates::{
     files_from_tool_input, message as gate_message, relative, shell_global_refusal, shell_refusal,
-    GlobalFiles, ShellPaths, WriteGate,
+    too_long_for_a_path, GlobalFiles, RealPaths, ShellPaths, WriteGate,
 };
 use crate::workflow::guards::{guards, Guard};
-use crate::workflow::shell::{read as read_shell, Reading, MAX_TARGETS};
-use crate::workflow::state::field;
+use crate::workflow::shell::{read as read_shell, Reading, MAX_DEPTH, MAX_TARGETS};
 
 use crate::core::host::input as payload;
 
@@ -110,12 +110,18 @@ pub fn root_from(input: &HookInput) -> Result<PathBuf, DfwError> {
 /// `toolFiles(input)`: absolute paths of the files the tool call writes. Relative paths
 /// (apply_patch bodies) are relative to the session's cwd, not the project root.
 pub fn tool_files(input: &HookInput) -> Result<Vec<PathBuf>, DfwError> {
+    let (cwd, files) = named_files(input)?;
+    Ok(files.iter().map(|f| resolve(cwd.join(f))).collect())
+}
+
+/// The files the tool call names as it writes them, and the folder they are seen from.
+fn named_files(input: &HookInput) -> Result<(PathBuf, Vec<PathBuf>), DfwError> {
     let files = files_from_tool_input(input.tool_name.as_deref(), &input.tool_input)?;
     if files.is_empty() {
-        return Ok(Vec::new());
+        return Ok((PathBuf::new(), Vec::new()));
     }
-    let cwd = session_cwd(input)?;
-    Ok(files.iter().map(|f| resolve(cwd.join(f))).collect())
+    let files = files.into_iter().map(PathBuf::from).collect();
+    Ok((session_cwd(input)?, files))
 }
 
 /// `preToolUse(input)`: refuse a write the gate protects a file from; otherwise note what is edited.
@@ -123,10 +129,27 @@ pub fn pre_tool_use(input: &HookInput, host: &Host) -> Result<Option<HookResult>
     if input.tool_name.as_deref() == Some(tool::SHELL) {
         return shell_gate(input, host);
     }
-    let files = tool_files(input)?;
-    if files.is_empty() {
+    // By every place each may be: a host may take a `..` away before it writes, or not.
+    let mut reals = RealPaths::default();
+    let (cwd, named) = named_files(input)?;
+    if named.is_empty() {
         return Ok(None);
     }
+    // What the text alone shows to be too much is refused before any path is worked out.
+    let too_many = named.len() > MAX_TARGETS;
+    if too_many || named.iter().any(|f| too_long_for_a_path(f)) {
+        let first = named.iter().take(MAX_TARGETS).map(|f| resolve(cwd.join(f)));
+        let first: Vec<PathBuf> = first.collect();
+        if locks_a_design(input, first.iter().map(PathBuf::as_path))? {
+            return Ok(Some(HookResult::Deny(if too_many {
+                gate_message::too_many_to_check(MAX_TARGETS)
+            } else {
+                gate_message::too_long_to_check(LONGEST_PATH)
+            })));
+        }
+    }
+    let readings = named.iter().flat_map(|f| reals.readings(&cwd, f));
+    let files: Vec<PathBuf> = readings.collect();
     // dfw's global settings are refused in any folder, before the project's state is read.
     let global = GlobalFiles::default();
     if let Some(refused) = files.iter().find_map(|f| global.refusal(f, false)) {
@@ -143,16 +166,42 @@ pub fn pre_tool_use(input: &HookInput, host: &Host) -> Result<Option<HookResult>
     if let Some(reason) = refused {
         return Ok(Some(HookResult::Deny(reason)));
     }
-    if let Some(own) = guards.iter().find(|guard| guard.own && active(guard)) {
+    if named.iter().any(|f| too_long_for_a_path(f)) && guards.iter().any(Guard::locks) {
+        let reason = gate_message::too_long_to_check(LONGEST_PATH);
+        return Ok(Some(HookResult::Deny(reason)));
+    }
+    if let Some(own) = guards.iter().find(|guard| guard.own && guard.active()) {
         // Presence is a nicety: it never blocks an edit.
         let _ = note_presence(&own.root, &input.tool_input, &files[0]);
     }
     Ok(None)
 }
 
-/// Whether the workflow of a project is not paused.
-fn active(guard: &Guard) -> bool {
-    guard.gate.state.get(field::ACTIVE) != Some(&Value::Bool(false))
+/// Whether an approved design is locked in the session's project, or in one that holds one of
+/// `files`. The session's own is asked first: `files` may be what takes too long.
+fn locks_a_design<'a>(
+    input: &HookInput,
+    files: impl Iterator<Item = &'a Path>,
+) -> Result<bool, DfwError> {
+    let own = root_from(input)?;
+    let locks = |(guards, _): (Vec<Guard>, _)| guards.iter().any(Guard::locks);
+    Ok(locks(guards(&own, std::iter::empty())) || locks(guards(&own, files)))
+}
+
+/// The answer to a tool call that could not be checked in time: a refusal while a design is
+/// locked, else none.
+pub fn too_late(input: &HookInput) -> Option<HookResult> {
+    let name = input.tool_name.as_deref()?;
+    if name != tool::SHELL && !tool::WRITES.contains(&name) {
+        return None;
+    }
+    let late = || HookResult::Deny(gate_message::too_late_to_check());
+    if locks_a_design(input, std::iter::empty()).unwrap_or(false) {
+        return Some(late());
+    }
+    let files = tool_files(input).ok()?;
+    let first = files.iter().take(MAX_TARGETS).map(PathBuf::as_path);
+    locks_a_design(input, first).unwrap_or(false).then(late)
 }
 
 /// The refusal of the first project that gives one. What went wrong in a project (`trouble`: one
@@ -217,12 +266,12 @@ fn shell_gate(input: &HookInput, host: &Host) -> Result<Option<HookResult>, DfwE
     if reading.nul {
         return unreadable("holds a NUL character outside quotes");
     }
-    if reading.targets.is_empty() && reading.calls.is_empty() {
+    if reading.targets.is_empty() && reading.calls.is_empty() && !reading.too_deep {
         return Ok(None);
     }
     let cwd = session_cwd(input)?;
     let mut trouble = None;
-    if !reading.targets.is_empty() {
+    if !reading.targets.is_empty() || reading.too_deep {
         match write_refusal(input, host, &cwd, &reading) {
             Ok(Some(refused)) => return Ok(Some(HookResult::Deny(refused))),
             Ok(None) => {}
@@ -245,16 +294,18 @@ fn write_refusal(
     cwd: &Path,
     reading: &Reading,
 ) -> Result<Option<String>, DfwError> {
-    let paths = ShellPaths::new(cwd, reading);
-    if reading.capped || paths.capped {
-        eprintln!("{}", gate_message::too_many_targets(MAX_TARGETS));
+    let mut words = reading.targets.iter().map(|target| Path::new(&target.word));
+    if words.any(too_long_for_a_path) && locks_a_design(input, std::iter::empty())? {
+        return Ok(Some(gate_message::too_long_to_check(LONGEST_PATH)));
     }
+    let paths = ShellPaths::new(cwd, reading);
     if let Some(reason) = shell_global_refusal(reading, &paths) {
         return Ok(Some(reason));
     }
     let (mut guards, trouble) = guards(&root_from(input)?, paths.written());
-    first_refusal(&mut guards, trouble, |guard| {
-        if !active(guard) {
+    let locked = guards.iter().any(Guard::locks);
+    let refused = first_refusal(&mut guards, trouble, |guard| {
+        if !guard.active() {
             return Ok(None);
         }
         let config = load_config(Some(&guard.root))?;
@@ -267,6 +318,27 @@ fn write_refusal(
             &paths,
             file_tools(host),
         ))
+    })?;
+    if refused.is_some() {
+        return Ok(refused);
+    }
+    // What was not looked at is not let through while a design is locked.
+    if reading.capped || paths.capped {
+        if locked {
+            return Ok(Some(gate_message::too_many_to_check(MAX_TARGETS)));
+        }
+        eprintln!("{}", gate_message::too_many_targets(MAX_TARGETS));
+    }
+    if !locked {
+        return Ok(None);
+    }
+    Ok(if reading.too_deep {
+        Some(gate_message::too_deep_to_check(MAX_DEPTH))
+    } else if reading.unknown_folder {
+        Some(gate_message::unknown_folder())
+    } else {
+        let too_long = || gate_message::too_long_to_check(LONGEST_PATH);
+        paths.too_long.then(too_long)
     })
 }
 
@@ -318,6 +390,7 @@ mod tests {
     use crate::core::fixture::{APP_MODULE, DEMO_PAGE};
     use crate::core::paths::{file, rel};
     use crate::core::util::test_dir;
+    use crate::workflow::state::field;
     use crate::workflow::state::load_gate_state;
 
     /// presence: the hook names the element the agent is about to edit

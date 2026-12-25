@@ -56,7 +56,7 @@
     },
     "screen": {
       "type": "object",
-      "required": ["id", "status", "version", "at", "stale", "route", "links"],
+      "required": ["id", "status", "version", "at", "stale", "route", "links", "check"],
       "properties": {
         "id": { "type": "string" },
         "status": { "enum": ["in-progress", "implemented", "verified", null], "description": "Where the implementation stands; null: not started" },
@@ -71,6 +71,18 @@
             "requirements": { "type": "array", "items": { "type": "string" } },
             "tickets": { "type": "array", "items": { "type": "string" } },
             "changes": { "type": "array", "items": { "type": "string" } }
+          }
+        },
+        "check": {
+          "type": ["object", "null"],
+          "description": "The last comparison with the approved design (dfw verify). Evidence, not a mark; a small share is no proof",
+          "required": ["version", "at", "route", "differs", "stale"],
+          "properties": {
+            "version": { "type": "string", "description": "The approved version it was compared with" },
+            "at": { "type": "string" },
+            "route": { "type": "string", "description": "The path that was compared, without host, query and fragment" },
+            "differs": { "type": "number", "minimum": 0, "maximum": 1, "description": "The largest share of pixels that differed over the breakpoints" },
+            "stale": { "type": "boolean", "description": "The design of the screen has changed since it was compared" }
           }
         }
       }

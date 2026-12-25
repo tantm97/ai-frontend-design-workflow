@@ -13,10 +13,10 @@ Inputs: scope (screens/variants or URLs/routes), the approved design version if 
 Process:
 1. Evidence first. Screenshots:
    - design: `dfw studio start` (if not running) then `dfw shoot --page <id> --states` or `dfw shoot --screen <id> [--variant <v>] [--bp ...]`; the design system: `dfw shoot --system`;
-   - implementation: `dfw shoot --url <url> --out .dfw/shots/impl/<screen>__{bp}.png`;
+   - implementation against the approved design: `dfw verify --screens <id>[,<id>...] --url <address the app starts at> [--route <path>]` (Studio running) gives the design, the app and the difference per breakpoint; any other page of the app: `dfw shoot --url <url> --out .dfw/shots/impl/<screen>__{bp}.png`;
    - element detail: add `--selector '<css>'`.
    Read every screenshot you cite. If no browser is available (dfw doctor), say so and continue with code-level review; never claim visual results you did not see.
-2. Automated checks: `dfw check [files...]` or `dfw check --url <url>` (includes axe for rendered accessibility); include tool statuses, and list every NOT VERIFIED check under "Not verified". For implementation vs design, `dfw diff <design.png> <impl.png>` points at the regions to compare first.
+2. Automated checks: `dfw check [files...]` or `dfw check --url <url>` (includes axe for rendered accessibility); include tool statuses, and list every NOT VERIFIED check under "Not verified". For implementation vs design, the `-diff.png` of `dfw verify` points at the regions to compare first; states and themes it names as not compared go under "Not verified" unless you shot them.
 3. Expert critique (budget: at most two skills): `impeccable:impeccable` with `critique` (design) or `audit` (implementation); `emil-design-eng:review-animations` only if motion changed; Hallmark's finish review only for marketing pages Hallmark led. Apply the dfw precedence: an external skill's taste rule never overrides recorded user decisions, the approved design system, or business constraints.
 4. Score the dfw quality rubric (`references/quality-rubric.md`: 12 criteria, 0-2) and list every "AI look" tell you see.
 5. Accessibility floor (WCAG 2.2 AA): contrast, focus visible/not obscured, keyboard path, target size (24x24 is the WCAG floor; under 44px on touch or counter screens is a SHOULD, rubric row 10), labels/errors, reflow at 320px, reduced motion, no color-only meaning.

@@ -6,6 +6,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 use std::thread;
 
+use serde_json::{json, Value};
+
 use super::cdp::{lock, ShotOptions};
 use super::launch::{fonts_ready, open_renderer_with, LaunchOptions, Renderer};
 use crate::core::error::DfwError;
@@ -30,6 +32,9 @@ pub struct Job {
     /// The project `out` belongs to: then the PNG is never written through a link that leaves
     /// it (`write_atomic_inside`). `None` for a file the user named (`dfw shoot --url --out`).
     pub inside: Option<PathBuf>,
+    /// The page has to be the one that was asked for: an answer of 400 and above, and a page that
+    /// ended at another address (a sign-in page), are failures.
+    pub stays: bool,
 }
 
 /// The outcome of one job (`{ out, ok, error }`).
@@ -101,10 +106,56 @@ fn shoot(renderer: &Renderer, job: &Job) -> Result<(), DfwError> {
             inside: job.inside.as_deref(),
             full_page: job.full_page,
             selector: job.selector.as_deref(),
-        })
+        })?;
+        // After the shot: a page can lead on by a script.
+        if job.stays {
+            stayed(&page.evaluate(WHERE, Some(&json!(job.url)))?)?;
+        }
+        Ok(())
     })();
     page.close();
-    shot.map(|_| ())
+    shot
+}
+
+/// Where the page `asked` ended: its status, and `origin`, `path` and `hash`, each with the one
+/// asked for. The browser reads both addresses, so another spelling of one path is no other path.
+/// Of a fragment only a route counts (`#/cart`), and never what follows it: that can be a secret.
+const WHERE: &str = r#"(asked) => {
+  const nav = performance.getEntriesByType('navigation')[0];
+  const want = new URL(asked);
+  const routed = (hash) => (/^#!?\//.test(hash) ? hash.split(/[?&=]/)[0] : '');
+  return {
+    status: (nav && nav.responseStatus) || 0,
+    origin: [location.origin, want.origin],
+    path: [location.pathname, want.pathname],
+    hash: [routed(location.hash), routed(want.hash)],
+  };
+}"#;
+
+/// Whether the page is the one that was asked for, by what [`WHERE`] says.
+fn stayed(found: &Value) -> Result<(), DfwError> {
+    let pair = |key: &str| {
+        let text = |i: usize| found[key][i].as_str().unwrap_or_default();
+        (text(0), text(1))
+    };
+    let (origin, want_origin) = pair("origin");
+    let ((path, want_path), (hash, want_hash)) = (pair("path"), pair("hash"));
+    if origin != want_origin {
+        return Err(DfwError::new(format!("ended at {origin}{path}{hash}")));
+    }
+    // An app that starts at `/` may add `#/` by itself.
+    let same_path = path.trim_end_matches('/') == want_path.trim_end_matches('/');
+    let bare = |hash: &str| hash.trim_end_matches(['/', '!', '#']).to_string();
+    if !same_path || bare(hash) != bare(want_hash) {
+        return Err(DfwError::new(format!("ended at {path}{hash}")));
+    }
+    match found["status"].as_u64().unwrap_or(0) {
+        0 => Err(DfwError::new(
+            "the browser does not say how the server answered; update Chrome",
+        )),
+        status if status >= 400 => Err(DfwError::new(format!("answered {status}"))),
+        _ => Ok(()),
+    }
 }
 
 #[cfg(test)]
@@ -116,6 +167,42 @@ mod tests {
     use std::process::Command;
     use std::time::{Duration, Instant};
 
+    #[test]
+    fn a_page_that_was_not_seen_is_named() {
+        const HOST: &str = "http://localhost:3000";
+        const PAGE: &str = "/cart";
+        const CART: &str = "#/cart";
+        const LOGIN: &str = "#/login";
+        let at = |status: u64, origin: &str, path: &str, hash: [&str; 2]| {
+            let found = json!({ "status": status, "origin": [origin, HOST], "path": [path, PAGE], "hash": hash });
+            stayed(&found).map_err(|err| err.message().to_string())
+        };
+        let told = |status, origin: &str, path: &str| at(status, origin, path, ["", ""]);
+        assert_eq!(told(200, HOST, PAGE), Ok(()));
+        assert_eq!(told(304, HOST, "/cart/"), Ok(()));
+        let login = told(200, HOST, "/login");
+        assert_eq!(login.unwrap_err(), "ended at /login");
+        for origin in [
+            "http://id.example:3000",
+            "http://localhost:4000",
+            "https://localhost:3000",
+        ] {
+            let other = told(200, origin, PAGE);
+            assert_eq!(other.unwrap_err(), format!("ended at {origin}/cart"));
+        }
+        let routed = |hash: [&str; 2]| at(200, HOST, PAGE, hash);
+        for same in [[CART, CART], ["#/cart/", CART], ["#/", ""], ["#!/", ""]] {
+            assert_eq!(routed(same), Ok(()), "{same:?}");
+        }
+        for other in [[LOGIN, CART], [LOGIN, ""], ["", CART]] {
+            let want = format!("ended at /cart{}", other[0]);
+            assert_eq!(routed(other).unwrap_err(), want);
+        }
+        assert_eq!(told(404, HOST, PAGE).unwrap_err(), "answered 404");
+        assert!(told(0, HOST, PAGE).is_err());
+        assert!(stayed(&Value::Null).is_err());
+    }
+
     fn job(url: &str, out: PathBuf) -> Job {
         Job {
             url: url.to_string(),
@@ -126,6 +213,7 @@ mod tests {
             selector: None,
             scale: 1.0,
             inside: None,
+            stays: false,
         }
     }
 

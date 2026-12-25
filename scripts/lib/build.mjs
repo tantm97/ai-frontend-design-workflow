@@ -18,6 +18,15 @@ export function writeJson(f, data) {
   fs.mkdirSync(path.dirname(f), { recursive: true });
   fs.writeFileSync(f, JSON.stringify(data, null, 2) + '\n');
 }
+/** The repository named in the source files of the launchers; the build puts the manifest's in its place. */
+const SOURCE_REPO = 'tantm97/ai-frontend-design-workflow';
+/** `owner/repo` of the releases: `repository` of core/manifest.json. */
+export function releaseRepo(root = REPO_ROOT) {
+  const { repository } = readJson(path.join(root, 'core', 'manifest.json'));
+  const m = /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)$/.exec(repository);
+  if (!m) throw new Error(`core/manifest.json: repository must be https://github.com/<owner>/<repo> (got ${repository})`);
+  return m[1];
+}
 export function loadRegistry(root = REPO_ROOT) {
   return readJson(path.join(root, 'registry', 'skills.json'));
 }
@@ -270,6 +279,11 @@ export function assembleDfw({ root = REPO_ROOT, outRoot = path.join(root, 'plugi
       if (c.render) renderTree(path.join(base, c.to), c.render, c.host ? getHost(c.host) : host);
     };
     for (const c of coreCopy.shared) copy(c, stage, null, 'shared');
+    const repo = releaseRepo(root);
+    for (const name of listFiles(path.join(stage, 'bin'))) {
+      const file = path.join(stage, 'bin', name);
+      fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replaceAll(SOURCE_REPO, repo));
+    }
     const core = readJson(path.join(root, 'core', 'manifest.json'));
     for (const { adapter, spec } of adapters) {
       const host = getHost(spec.host || 'claude');

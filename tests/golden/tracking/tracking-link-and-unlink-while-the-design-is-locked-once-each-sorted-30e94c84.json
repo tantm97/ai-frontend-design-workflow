@@ -18,7 +18,7 @@
     },
     {
       "code": 0,
-      "stdout": "{\n  \"screens\": [\n    {\n      \"id\": \"items\",\n      \"status\": null,\n      \"version\": null,\n      \"at\": null,\n      \"stale\": false,\n      \"route\": null,\n      \"links\": {\n        \"requirements\": [\n          \"REQ-9\"\n        ],\n        \"tickets\": [\n          \"T-1\"\n        ],\n        \"changes\": [\n          \"add-items\"\n        ]\n      }\n    }\n  ]\n}\n",
+      "stdout": "{\n  \"screens\": [\n    {\n      \"id\": \"items\",\n      \"status\": null,\n      \"version\": null,\n      \"at\": null,\n      \"stale\": false,\n      \"route\": null,\n      \"links\": {\n        \"requirements\": [\n          \"REQ-9\"\n        ],\n        \"tickets\": [\n          \"T-1\"\n        ],\n        \"changes\": [\n          \"add-items\"\n        ]\n      },\n      \"check\": null\n    }\n  ]\n}\n",
       "stderr": "",
       "files": {
         "design/tracking.json": "{\n  \"schema\": 1,\n  \"screens\": {\n    \"items\": {\n      \"links\": {\n        \"requirements\": [\n          \"REQ-9\"\n        ],\n        \"tickets\": [\n          \"T-1\"\n        ],\n        \"changes\": [\n          \"add-items\"\n        ]\n      }\n    }\n  }\n}\n"

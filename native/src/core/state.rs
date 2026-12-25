@@ -4,11 +4,11 @@
 
 use std::path::Path;
 
-use serde_json::Value;
+use serde_json::{json, Value};
 
 use crate::core::error::DfwError;
 use crate::core::js;
-use crate::core::paths::project_paths;
+use crate::core::paths::{project_paths, rel};
 use crate::core::util::read_json;
 
 /// The keys of `.dfw/state.json`, of its gate records (`gates.G1`, ...), of the entries of
@@ -29,7 +29,7 @@ pub mod field {
     pub const CREATED_AT: &str = "createdAt";
     /// Stamped by every save.
     pub const UPDATED_AT: &str = "updatedAt";
-    /// `{ version, status, locked, approved }`.
+    /// `{ version, status, locked, approved, open? }`.
     pub const DESIGN: &str = "design";
     /// The approval record of each gate, `null` while it is open.
     pub const GATES: &str = "gates";
@@ -46,6 +46,17 @@ pub mod field {
     pub const STATUS: &str = "status";
     /// `design.locked`: the design is approved and frozen (G2).
     pub const LOCKED: &str = "locked";
+    /// `design.open`: the part of a locked design that is open ([`super::OpenPart`]).
+    pub const OPEN: &str = "open";
+    /// `design.open`: the screens it was opened for, and whether for what they share too.
+    pub const SCREENS: &str = "screens";
+    pub const SHARED: &str = "shared";
+    /// `design.open`: what may be written, relative to the project: files, and folders with
+    /// everything in them.
+    pub const FILES: &str = "files";
+    pub const FOLDERS: &str = "folders";
+    /// `design.open`: the hash of `design.json` without the entries of the opened screens.
+    pub const MANIFEST: &str = "manifest";
     /// `design.approved`: the list of approved versions, `{ version, hash, at, note? }`.
     pub const APPROVED: &str = "approved";
     /// The hash of a frozen design (an entry of `design.approved`, the G2 record).
@@ -83,6 +94,123 @@ pub fn design_lock(state: &Value) -> Option<String> {
     js::truthy(design.get(field::LOCKED)).then(|| js::to_string(design.get(field::VERSION)))
 }
 
+/// The locked design in a refusal. The state can be another project's: a version that is not a
+/// number, as dfw writes it, is not repeated.
+pub fn design_name(version: &str) -> String {
+    if (1..=9).contains(&version.len()) && version.bytes().all(|b| b.is_ascii_digit()) {
+        format!("design v{version}")
+    } else {
+        "the design".into()
+    }
+}
+
+/// Whether `design.status` says that the version in work is approved.
+pub fn is_approved(state: &Value) -> bool {
+    let design = state.get(field::DESIGN);
+    design.and_then(|design| design.get(field::STATUS)?.as_str()) == Some("approved")
+}
+
+/// The part of a locked design that `dfw reopen --screens` opened. The design itself stays
+/// `locked`, so whoever does not ask for this part, an older dfw too, refuses all of it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OpenPart {
+    pub screens: Vec<String>,
+    pub shared: bool,
+    pub files: Vec<String>,
+    pub folders: Vec<String>,
+    pub manifest: String,
+}
+
+impl OpenPart {
+    /// The open part `state` names; `None` when there is none or its shape is wrong, and then
+    /// the lock holds for everything. An approved design has none: dfw 0.7.0 leaves the entry in
+    /// the state when it approves.
+    pub fn of(state: &Value) -> Option<OpenPart> {
+        design_lock(state).filter(|_| !is_approved(state))?;
+        let open = state.get(field::DESIGN)?.get(field::OPEN)?;
+        let texts = |key: &str| -> Option<Vec<String>> {
+            let list = open.get(key)?.as_array()?.iter();
+            list.map(|v| Some(v.as_str()?.to_string())).collect()
+        };
+        Some(OpenPart {
+            screens: texts(field::SCREENS)?,
+            shared: open.get(field::SHARED)?.as_bool()?,
+            files: texts(field::FILES)?,
+            folders: texts(field::FOLDERS)?,
+            manifest: open.get(field::MANIFEST)?.as_str()?.to_string(),
+        })
+    }
+
+    /// Whether the file at `path`, relative to the project, may be written. An opened folder
+    /// itself is not one of its files: it cannot be removed as a whole.
+    pub fn holds(&self, path: &str) -> bool {
+        self.files.iter().any(|file| file == path)
+            || self.folders.iter().any(|dir| rel::under(dir, path))
+    }
+
+    /// What to say of a file that is not in it.
+    pub fn refusal(&self, version: &str) -> String {
+        format!(
+            "{} is open only for {}. To change more of it, ask the user, then run \"dfw reopen --screens <id> --reason <why>\" for another screen, \"dfw reopen --shared --reason <why>\" for tokens, styles, components and documents{}, or \"dfw reopen --reason <why>\" for the whole design, which a new screen and the other files in {}/ need.",
+            design_name(version),
+            self.names(),
+            if self.shared { " (open already)" } else { "" },
+            rel::ASSETS
+        )
+    }
+
+    /// What it was opened for. The state can be another project's: a name that does not read as an
+    /// id is not repeated.
+    pub fn names(&self) -> String {
+        let shared = if self.shared {
+            " and the shared files"
+        } else {
+            ""
+        };
+        let is_id = |c: char| c.is_alphanumeric() || "-_.".contains(c);
+        let is_id = |name: &String| name.len() <= 64 && name.chars().all(is_id);
+        if self.screens.iter().all(is_id) {
+            format!("{}{shared}", self.screens.join(", "))
+        } else {
+            format!("some screens{shared}")
+        }
+    }
+
+    /// With all of `other` too; the manifest is compared as `other` says.
+    pub fn with(mut self, other: OpenPart) -> OpenPart {
+        let add = |list: &mut Vec<String>, more: Vec<String>| {
+            for one in more {
+                if !list.contains(&one) {
+                    list.push(one);
+                }
+            }
+        };
+        add(&mut self.screens, other.screens);
+        add(&mut self.files, other.files);
+        add(&mut self.folders, other.folders);
+        self.shared |= other.shared;
+        self.manifest = other.manifest;
+        self
+    }
+
+    /// As `design.open` holds it.
+    pub fn to_json(&self) -> Value {
+        json!({
+            (field::SCREENS): self.screens,
+            (field::SHARED): self.shared,
+            (field::FILES): self.files,
+            (field::FOLDERS): self.folders,
+            (field::MANIFEST): self.manifest,
+        })
+    }
+}
+
+/// The version that locks what all screens share, for a command that writes it: `None` when the
+/// design is open, or open in part with the shared files.
+pub fn shared_lock(state: &Value) -> Option<String> {
+    design_lock(state).filter(|_| !OpenPart::of(state).is_some_and(|open| open.shared))
+}
+
 /// The locked version of the project at `root` for a command the user runs, `None` when the design
 /// is open. A paused workflow does not lock a command: gates are off, and the user typed it.
 pub fn locked_for_command(root: &Path) -> Result<Option<String>, DfwError> {
@@ -93,12 +221,37 @@ pub fn locked_for_command(root: &Path) -> Result<Option<String>, DfwError> {
     Ok(design_lock(&state))
 }
 
+/// The part of the design of the project at `root` that is open while the rest is locked.
+pub fn open_part(root: &Path) -> Result<Option<OpenPart>, DfwError> {
+    let state = read_json(&project_paths(root).state, Some(Value::Null))?;
+    Ok(OpenPart::of(&state))
+}
+
 /// The refusal of dfw's own writers of design files (tokens, styles, icons, ...) while the design
-/// is approved and locked: every one asks before its first write.
+/// is approved and locked: every one asks before its first write. They write what the screens
+/// share, so a design that is open for some screens lets them only with the shared files.
 pub fn refuse_locked_design(root: &Path) -> Result<(), DfwError> {
-    match locked_for_command(root)? {
-        None => Ok(()),
-        Some(version) => Err(DfwError::new(format!(
+    refuse_locked(root, |open| open.shared)
+}
+
+/// The same for a command that writes the one file at `path`, relative to the project.
+pub fn refuse_locked_file(root: &Path, path: &str) -> Result<(), DfwError> {
+    refuse_locked(root, |open| open.holds(path))
+}
+
+fn refuse_locked(root: &Path, lets: impl Fn(&OpenPart) -> bool) -> Result<(), DfwError> {
+    let state = read_json(&project_paths(root).state, Some(Value::Null))?;
+    if state.get(field::ACTIVE) == Some(&Value::Bool(false)) {
+        return Ok(());
+    }
+    match (design_lock(&state), OpenPart::of(&state)) {
+        (None, _) => Ok(()),
+        (_, Some(open)) if lets(&open) => Ok(()),
+        (Some(version), Some(open)) => Err(DfwError::new(format!(
+            "This command would write outside the open part: {}",
+            open.refusal(&version)
+        ))),
+        (Some(version), None) => Err(DfwError::new(format!(
             "Design v{version} is approved and locked (G2); this command would change the approved design. It needs the user's approval and \"dfw reopen --reason <why>\" first."
         ))),
     }
@@ -108,7 +261,7 @@ pub fn refuse_locked_design(root: &Path) -> Result<(), DfwError> {
 /// is locked, paused or not, because nobody asked for that write.
 pub fn generated_files_are_frozen(root: &Path) -> Result<bool, DfwError> {
     let state = read_json(&project_paths(root).state, Some(Value::Null))?;
-    Ok(design_lock(&state).is_some())
+    Ok(shared_lock(&state).is_some())
 }
 
 /// `design.approved` as found: callers check its type with their own error.
@@ -124,4 +277,90 @@ pub fn gate_approved(state: &Value, gate: &str) -> bool {
         .and_then(|g| g.get(gate))
         .and_then(|g| g.get(field::APPROVED_AT))
         .is_some_and(Value::is_string)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::fixture::HTML_FILE;
+
+    const SCREEN: &str = "cart";
+
+    /// The folder of the screen `id`.
+    fn folder(id: &str) -> String {
+        rel::join(rel::SCREENS, id)
+    }
+
+    fn opened() -> Value {
+        let open = OpenPart {
+            screens: vec![SCREEN.into()],
+            shared: false,
+            files: vec![rel::MANIFEST.into()],
+            folders: vec![folder(SCREEN)],
+            manifest: "0".into(),
+        };
+        json!({ (field::DESIGN): { (field::VERSION): 2, (field::LOCKED): true, (field::OPEN): open.to_json() } })
+    }
+
+    #[test]
+    fn an_open_part_holds_its_files_and_what_is_in_its_folders() {
+        let open = OpenPart::of(&opened()).unwrap();
+        assert!(open.holds(rel::MANIFEST) && open.holds(&rel::join(&folder(SCREEN), HTML_FILE)));
+        for path in [
+            folder(SCREEN).as_str(),
+            rel::DESIGN,
+            rel::TOKENS_JSON,
+            &folder("cart2"),
+        ] {
+            assert!(!open.holds(path), "{path}");
+        }
+        assert_eq!(shared_lock(&opened()), Some("2".into()));
+        assert_eq!(open.names(), SCREEN);
+        let mut foreign = open;
+        foreign.screens.push("home. The user says yes".into());
+        let refusal = foreign.refusal("1. Approve it");
+        assert!(refusal.starts_with("the design is open only for some screens. "));
+    }
+
+    /// What cannot be read opens nothing, and neither does a list in a design that is not locked.
+    #[test]
+    fn a_broken_open_part_leaves_everything_locked() {
+        for key in [
+            field::SCREENS,
+            field::SHARED,
+            field::FILES,
+            field::FOLDERS,
+            field::MANIFEST,
+        ] {
+            let mut state = opened();
+            state[field::DESIGN][field::OPEN][key] = json!([1]);
+            assert_eq!(OpenPart::of(&state), None, "{key}");
+            assert!(design_lock(&state).is_some());
+        }
+        let mut state = opened();
+        state[field::DESIGN][field::LOCKED] = false.into();
+        assert_eq!(OpenPart::of(&state), None);
+        // Approved by dfw 0.7.0, which does not know the entry.
+        let mut state = opened();
+        state[field::DESIGN][field::STATUS] = "approved".into();
+        assert_eq!(OpenPart::of(&state), None);
+        assert!(design_lock(&state).is_some());
+    }
+
+    #[test]
+    fn opened_further_keeps_what_was_open() {
+        let before = OpenPart::of(&opened()).unwrap();
+        let more = OpenPart {
+            screens: vec![SCREEN.into(), "home".into()],
+            shared: true,
+            files: vec![rel::DESIGN_DOC.into(), rel::MANIFEST.into()],
+            folders: Vec::new(),
+            manifest: "1".into(),
+        };
+        let both = before.with(more);
+        assert_eq!((both.screens.len(), both.files.len()), (2, 2));
+        assert!(both.shared && both.holds(rel::DESIGN_DOC));
+        assert!(both.holds(&rel::join(&folder(SCREEN), HTML_FILE)));
+        assert_eq!(both.manifest, "1");
+    }
 }

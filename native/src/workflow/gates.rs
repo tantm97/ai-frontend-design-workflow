@@ -13,16 +13,18 @@ use crate::core::error::DfwError;
 use crate::core::host::{input, patch, tool};
 use crate::core::js;
 use crate::core::paths::{
-    self, file, global_dir, inside_real, real_path, resolve, to_posix, Place, FOLD_CASE,
+    self, file, global_dir, inside_real, real_path, resolve, strip_verbatim, to_posix, Place, Seen,
+    Walk, FOLD_CASE, LONGEST_PATH,
 };
 use crate::core::util::{glob_to_regex, FoldedGlobs};
 
 use super::shell::{Kind, Reading, Target, MAX_TARGETS};
-use super::state::{design_lock, field};
+use super::state::{design_lock, field, OpenPart};
 
 /// The text of the gate's refusals and errors, named once (the golden tests record it).
 pub mod message {
     use crate::core::paths::rel;
+    use crate::core::state::{design_name, OpenPart};
 
     /// A write to the gate's own state in `.dfw/`.
     pub fn gate_state(file: &str) -> String {
@@ -55,16 +57,15 @@ pub mod message {
     }
 
     /// A write to the design while design `v{version}` is locked. The state can be another
-    /// project's: a version that is not a number, as dfw writes it, is not repeated.
+    /// project's: see [`design_name`].
     pub fn locked(version: &str) -> String {
-        let number =
-            (1..=9).contains(&version.len()) && version.bytes().all(|b| b.is_ascii_digit());
-        let design = if number {
-            format!("design v{version}")
-        } else {
-            "the design".into()
-        };
+        let design = design_name(version);
         format!("dfw gate: {design} is approved and locked. Visual changes to an approved design need user approval: ask the user, then run \"dfw reopen --reason <why>\".")
+    }
+
+    /// A design file outside the part that is open.
+    pub fn closed(file: &str, version: &str, open: &OpenPart) -> String {
+        format!("dfw gate: \"{file}\" is locked: {}", open.refusal(version))
     }
 
     /// A shell command that writes the tracking file while the design is locked: a file tool may.
@@ -112,7 +113,32 @@ pub mod message {
         format!("dfw gate: the shell command writes \"{word}\" ({how}).{assumed} {reason} {ending}")
     }
 
-    /// The pre-check stopped after its target cap.
+    /// A command nested deeper than the gate reads, while a design is locked.
+    pub fn too_deep_to_check(max: usize) -> String {
+        format!("dfw gate: the shell command nests more than {max} levels deep, so dfw cannot read all of it, and a design here is approved and locked. Write it with fewer brackets and blocks inside each other.")
+    }
+
+    /// A write after a `cd` to a wildcard, while a design is locked.
+    pub fn unknown_folder() -> String {
+        "dfw gate: the shell command writes a file after a cd to a wildcard, so dfw cannot tell in which folder, and a design here is approved and locked. Write the folder's name in the cd.".to_string()
+    }
+
+    /// A call with more paths than the gate decides, while a design is locked.
+    pub fn too_many_to_check(max: usize) -> String {
+        format!("dfw gate: this call writes more than {max} paths, so dfw cannot check them all, and a design here is approved and locked. Split it into smaller calls.")
+    }
+
+    /// A path no system opens as it is written, while a design is locked.
+    pub fn too_long_to_check(max: usize) -> String {
+        format!("dfw gate: a path in this call is longer than the {max} characters this system takes, so dfw cannot check where it leads, and a design here is approved and locked. Write it without the folders that a \"..\" takes away again.")
+    }
+
+    /// A call the hook had no time to check, while a design is locked.
+    pub fn too_late_to_check() -> String {
+        "dfw gate: dfw could not check this call in time, and a design here is approved and locked. Split it into smaller calls, or try again when the computer is less busy.".to_string()
+    }
+
+    /// The pre-check stopped after its target cap: the line on stderr when no design is locked.
     pub fn too_many_targets(max: usize) -> String {
         format!("dfw gate: the shell command writes more than {max} paths; the write gate checked the first {max} only.")
     }
@@ -231,10 +257,17 @@ impl GateGlobs {
             return Some(immutable_refusal(head));
         }
         let version = design_lock(state)?;
-        self.design_heads
-            .matching(rel)
-            .is_some()
-            .then(|| Decision::deny(Why::Locked, message::locked(&version)))
+        let open = OpenPart::of(state);
+        if open.as_ref().is_some_and(|open| open.holds(rel)) {
+            return None;
+        }
+        self.design_heads.matching(rel).is_some().then(|| {
+            let message = match open {
+                Some(open) => message::closed(rel, &version, &open),
+                None => message::locked(&version),
+            };
+            Decision::deny(Why::Locked, message)
+        })
     }
 }
 
@@ -271,26 +304,66 @@ fn glob_head(glob: &str) -> Option<String> {
 /// Real paths for one call: each folder is resolved once, so many paths in a few folders cost a
 /// few resolutions.
 #[derive(Default)]
-struct RealPaths {
+pub struct RealPaths {
     /// Each folder's real path (`None`: a cycle of links) and whether it exists.
     folders: HashMap<PathBuf, (Option<PathBuf>, bool)>,
+    /// The way to each folder that paths are relative to.
+    walks: HashMap<PathBuf, Option<Walk>>,
+    /// What the walks found.
+    seen: Seen,
 }
 
 impl RealPaths {
+    /// What a write of `p`, seen from the folder `base`, may reach: the path with its `..` taken
+    /// away as text, and, when a link before a `..` leads elsewhere, the path as the system follows
+    /// it. A shell's own `cd` goes by the text, a program by the system, so a write is decided by
+    /// both.
+    pub fn readings(&mut self, base: &Path, p: &Path) -> Vec<PathBuf> {
+        let text = resolve(base.join(p));
+        let other = self.followed(base, p).filter(|real| *real != text);
+        std::iter::once(text).chain(other).collect()
+    }
+
+    /// `p` as the system follows it up to its last `..`; `None` when it is the same as text, or
+    /// cannot be followed (a cycle of links).
+    fn followed(&mut self, base: &Path, p: &Path) -> Option<PathBuf> {
+        // In a verbatim path only `\` parts names, but a host may take the prefix away.
+        let p = &strip_verbatim(p.to_path_buf());
+        let parts: Vec<Component> = p.components().collect();
+        let last = parts
+            .iter()
+            .rposition(|part| *part == Component::ParentDir)?;
+        let (head, tail) = parts.split_at(last + 1);
+        let head: PathBuf = head.iter().collect();
+        let start = if p.has_root() {
+            Walk::default()
+        } else {
+            let known = self.walks.entry(base.to_path_buf());
+            let go = || Walk::default().go(base, &mut self.seen);
+            known.or_insert_with(go).clone()?
+        };
+        let real = start.go(&head, &mut self.seen)?.end()?;
+        let as_text = self.folder(&resolve(base.join(&head))).0;
+        (as_text.as_ref() != Some(&real)).then(|| real.join(tail.iter().collect::<PathBuf>()))
+    }
+
+    /// The real path of a folder, and whether it exists.
+    fn folder(&mut self, folder: &Path) -> (Option<PathBuf>, bool) {
+        if let Some(known) = self.folders.get(folder) {
+            return known.clone();
+        }
+        let known = (real_path(folder), folder.is_dir());
+        self.folders.insert(folder.to_path_buf(), known.clone());
+        known
+    }
+
     /// [`real_path`] of `p`, its folder taken from the cache. `None` for a cycle of links.
     fn of(&mut self, p: &Path) -> Option<PathBuf> {
         let p = resolve(p);
         let (Some(folder), Some(name)) = (p.parent(), p.file_name()) else {
             return real_path(&p);
         };
-        let (up, exists) = match self.folders.get(folder) {
-            Some(known) => known.clone(),
-            None => {
-                let known = (real_path(folder), folder.is_dir());
-                self.folders.insert(folder.to_path_buf(), known.clone());
-                known
-            }
-        };
+        let (up, exists) = self.folder(folder);
         let here = up?.join(name);
         // Nothing is in a folder that does not exist, so no link either. The name keeps the case
         // it was written in (`shell_refusal` looks up the stored case for a refused target).
@@ -413,7 +486,7 @@ impl<'a> WriteGate<'a> {
     pub fn new(root: &'a Path, state: Option<&'a Value>, config: &Value) -> Self {
         let active = state
             .filter(|s| s.get(field::ACTIVE) != Some(&Value::Bool(false)))
-            .map(|s| (s, GateGlobs::new(config), Snapshots::of(root)));
+            .map(|s| (s, GateGlobs::new(config), Snapshots::of(root, config)));
         WriteGate {
             root,
             global: GlobalFiles::default(),
@@ -468,6 +541,57 @@ fn has_other_names(_: &fs::Metadata) -> bool {
     false
 }
 
+/// The design paths (`gate.designPaths`: `design/`, `DESIGN.md`, `PRODUCT.md`) that are links, with
+/// the real path of each: what is there is the design, whatever name a write gives it.
+struct Linked(Vec<(String, PathBuf)>);
+
+impl Linked {
+    /// Resolved once per call. A link to the project itself, or to a folder that holds it, is left
+    /// out: every file of the project would be design.
+    fn of(root: &Path, config: &Value) -> Self {
+        let Some(real_root) = real_path(root) else {
+            return Linked(Vec::new());
+        };
+        let place = |head: String| {
+            let real = real_path(&root.join(&head))?;
+            let own = matches!(
+                inside_real(&real_root.join(&head), &real),
+                Place::Inside { .. }
+            );
+            let holds_project = matches!(inside_real(&real, &real_root), Place::Inside { .. });
+            (!own && !holds_project).then_some((head, real))
+        };
+        Linked(
+            gate_design_paths(config)
+                .iter()
+                .filter_map(|g| glob_head(g))
+                .filter_map(place)
+                .collect(),
+        )
+    }
+
+    /// The name in the design of what is at `real`.
+    fn name(&self, real: &Path) -> Option<String> {
+        self.0
+            .iter()
+            .find_map(|(head, at)| match inside_real(at, real) {
+                Place::Inside { rel, .. } if rel.as_os_str().is_empty() => Some(head.clone()),
+                Place::Inside { rel, .. } => {
+                    Some(paths::rel::join(head, &to_posix(&rel.to_string_lossy())))
+                }
+                _ => None,
+            })
+    }
+
+    /// The design path that is at `real` or somewhere under it.
+    fn held(&self, real: &Path) -> Option<&str> {
+        self.0
+            .iter()
+            .find(|(_, at)| matches!(inside_real(real, at), Place::Inside { .. }))
+            .map(|(head, _)| head.as_str())
+    }
+}
+
 /// The folder the frozen snapshots really are in (what `design/approved` is, or links to inside
 /// the project), relative to the project and matched without case like the protected globs: on
 /// Linux a real path keeps the case it was written in, also on a volume that ignores case.
@@ -476,12 +600,13 @@ struct Snapshots {
     under: FoldedGlobs,
     /// The folder itself, or a folder that holds it.
     holding: FoldedGlobs,
+    linked: Linked,
 }
 
 impl Snapshots {
     /// Resolved once per call. Nothing when the folder is a link out of the project, or its real
     /// name holds a glob wildcard (the `gate.immutable` glob still applies).
-    fn of(root: &Path) -> Self {
+    fn of(root: &Path, config: &Value) -> Self {
         let folder: Vec<String> = match paths::inside(root, &root.join(paths::rel::APPROVED)) {
             Place::Inside { rel, .. } => Some(to_posix(&rel.to_string_lossy())),
             _ => None,
@@ -493,6 +618,7 @@ impl Snapshots {
         Snapshots {
             under: FoldedGlobs::new(&under),
             holding: FoldedGlobs::holding(&folder),
+            linked: Linked::of(root, config),
         }
     }
 }
@@ -508,7 +634,7 @@ fn decide_at(
 ) -> Decision {
     let written = relative(&resolve(root), &resolve(root.join(abs_file)));
     let spot = match place {
-        Place::Inside { rel, .. } => {
+        Place::Inside { rel, real } => {
             let rel = to_posix(&rel.to_string_lossy());
             // The frozen folder by its real name: what `design/approved` links to is frozen too.
             let in_approved = snapshots.under.first_match(&[&rel]).is_some();
@@ -518,14 +644,25 @@ fn decide_at(
                 // file reached through a link inside the project is refused by that name.
                 written: (written != ".." && !written.starts_with("../")).then_some(written),
                 in_approved,
+                design: snapshots.linked.name(&real),
                 resolved: true,
             }
         }
-        Place::Outside(_) => return Decision::allow(),
+        Place::Outside(real) => match snapshots.linked.name(&real) {
+            Some(rel) => Spot {
+                rel,
+                written: None,
+                in_approved: false,
+                design: None,
+                resolved: true,
+            },
+            None => return Decision::allow(),
+        },
         Place::Unresolved => Spot {
             rel: written,
             written: None,
             in_approved: false,
+            design: None,
             resolved: false,
         },
     };
@@ -541,14 +678,16 @@ struct Spot {
     written: Option<String>,
     /// The real path is under the real path of `design/approved/`.
     in_approved: bool,
+    /// Its name in the design, when `design/` (or another design path) is a link to where it is.
+    design: Option<String>,
     /// False for a path that could not be resolved: it is never "outside".
     resolved: bool,
 }
 
 /// The decision for a path relative to the project. `gate.immutable` is decided first, on the real
 /// and the written path, then `gate.allow` and the locked design on the real path only (so
-/// `design/code -> src` is no design file). Every other path is allowed: app code belongs to the
-/// project's own process.
+/// `design/code -> src` is no design file), and on its name in the design when `design/` itself is a
+/// link ([`Linked`]). Every other path is allowed: app code belongs to the project's own process.
 fn decide_rel(state: &Value, globs: &GateGlobs, spot: &Spot) -> Decision {
     let rel = spot.rel.as_str();
     // Outside the project; "..x.ts" is inside.
@@ -563,7 +702,9 @@ fn decide_rel(state: &Value, globs: &GateGlobs, spot: &Spot) -> Decision {
         .as_deref()
         .into_iter()
         .chain(std::iter::once(rel).filter(|r| Some(*r) != spot.written.as_deref()))
+        .chain(spot.design.as_deref())
         .collect();
+    let real: Vec<&str> = std::iter::once(rel).chain(spot.design.as_deref()).collect();
     // The reason comes from the path that matched.
     if let Some(hit) = globs.immutable.first_match(&names) {
         return immutable_refusal(hit);
@@ -571,16 +712,26 @@ fn decide_rel(state: &Value, globs: &GateGlobs, spot: &Spot) -> Decision {
     if spot.in_approved {
         return Decision::deny(Why::Frozen, message::frozen(shown));
     }
-    if globs.allowed(rel) {
+    // What a linked design path leads to is allowed by its name in the design only: `docs/**` does
+    // not open `design -> docs/look`.
+    if globs.allowed(spot.design.as_deref().unwrap_or(rel)) {
         return Decision::allow();
     }
     if state.get(field::MODE).and_then(Value::as_str) == Some("review-only") {
         return Decision::deny(Why::ReviewOnly, message::review_only());
     }
     // A locked design is refused under any case of its name.
-    let locked = design_lock(state).filter(|_| globs.design_any_case.first_match(&[rel]).is_some());
+    let locked = design_lock(state).filter(|_| globs.design_any_case.first_match(&real).is_some());
+    // The open part names the files as the design does. A file that is two of them, one a link to
+    // the other, is open only when both are.
+    let is_design = |name: &&&str| globs.design_any_case.first_match(&[**name]).is_some();
+    let held = |open: &OpenPart| real.iter().filter(is_design).all(|name| open.holds(name));
     if let Some(version) = locked {
-        return Decision::deny(Why::Locked, message::locked(&version));
+        return match OpenPart::of(state) {
+            Some(open) if held(&open) => Decision::allow(),
+            Some(open) => Decision::deny(Why::Locked, message::closed(shown, &version, &open)),
+            None => Decision::deny(Why::Locked, message::locked(&version)),
+        };
     }
     Decision::allow()
 }
@@ -604,17 +755,36 @@ fn shell_paths(
     cwd: &Path,
     target: &Target,
     cache: &mut GlobCache,
+    reals: &mut RealPaths,
     room: usize,
     full: &mut bool,
 ) -> Vec<ShellPath> {
     let mut out = Vec::new();
     let several = target.dirs.len() > 1;
+    let mut bases: Vec<PathBuf> = Vec::new();
     for dir in &target.dirs {
+        bases.extend(reals.readings(cwd, Path::new(dir)));
+    }
+    let words = if target.glob {
+        globs_of(&target.word)
+    } else {
+        vec![(target.word.clone(), None)]
+    };
+    let mut places: Vec<(&PathBuf, PathBuf, &Option<GlobPart>)> = Vec::new();
+    for (word, glob) in &words {
+        for base in &bases {
+            for abs in reals.readings(base, Path::new(word)) {
+                if !places.iter().any(|p| p.1 == abs && p.2 == glob) {
+                    places.push((base, abs, glob));
+                }
+            }
+        }
+    }
+    for (base, abs, glob) in places {
         if out.len() >= room {
             *full = true;
             break;
         }
-        let base = resolve(cwd.join(dir));
         let assumed = several.then(|| base.clone());
         let mut push = |abs: PathBuf, kind: Kind| {
             if out.len() >= room {
@@ -627,20 +797,14 @@ fn shell_paths(
                 assumed: assumed.clone(),
             })
         };
-        if target.glob {
-            let parts: Vec<&str> = target.word.split('/').collect();
-            let Some(at) = parts.iter().position(|p| p.contains(['*', '?', '[', '{'])) else {
-                continue;
-            };
-            let folder = resolve(base.join(parts[..at].join("/")));
-            let last = parts[at];
+        if let Some(part) = glob {
+            let folder = abs;
             // A glob in the last part matches the folder's entries, each written as the command
             // writes it (a whole folder for `rm -r`); any other glob is its literal folder.
-            let matchable = at + 1 == parts.len() && !last.contains('{');
-            if !matchable {
+            let GlobPart::Last(last) = part else {
                 push(folder, Kind::Folder);
                 continue;
-            }
+            };
             let Some(re) = cache.regex(last) else {
                 continue;
             };
@@ -658,7 +822,6 @@ fn shell_paths(
             }
             continue;
         }
-        let abs = resolve(base.join(&target.word));
         if !target.sources.is_empty() || target.contents {
             // A copy or move: into a folder it writes `<folder>/<name>` (a whole folder for a
             // recursive copy); a contents copy or `-T` writes the folder itself.
@@ -687,6 +850,51 @@ fn shell_paths(
         push(abs, target.kind);
     }
     out
+}
+
+/// The first part of a path with a wildcard.
+#[derive(PartialEq)]
+enum GlobPart {
+    /// It is the last part and is matched against its folder's entries.
+    Last(String),
+    /// Something follows it, or it holds a brace.
+    Inner,
+}
+
+const WILDCARDS: [char; 4] = ['*', '?', '[', '{'];
+
+/// What a word with a wildcard names: the folder before its first part with one, and that part;
+/// and, when a `..` takes the part away again (`src/*/../a.ts`), the path that is left.
+fn globs_of(word: &str) -> Vec<(String, Option<GlobPart>)> {
+    let cut = |word: &str| {
+        let parts: Vec<&str> = word.split('/').collect();
+        let at = parts.iter().position(|part| part.contains(WILDCARDS))?;
+        let last = at + 1 == parts.len() && !parts[at].contains('{');
+        let part = if last {
+            GlobPart::Last(parts[at].to_string())
+        } else {
+            GlobPart::Inner
+        };
+        Some((parts[..at].join("/"), Some(part)))
+    };
+    let Some(first) = cut(word) else {
+        return Vec::new();
+    };
+    let mut left: Vec<&str> = Vec::new();
+    for (i, part) in word.split('/').enumerate() {
+        match part {
+            "" if i > 0 => {}
+            "." => {}
+            ".." if left.last().is_some_and(|l| !l.is_empty() && *l != "..") => {
+                left.pop();
+            }
+            _ => left.push(part),
+        }
+    }
+    let left = left.join("/");
+    let climbs = word[first.0.len()..].split('/').any(|part| part == "..");
+    let past = climbs.then(|| cut(&left).unwrap_or((left, None)));
+    std::iter::once(first).chain(past).collect()
 }
 
 /// The regex of one path part as the shell matches it against a folder's entries: `*`, `?` and
@@ -771,28 +979,43 @@ pub struct ShellPaths {
     paths: Vec<(usize, ShellPath)>,
     /// There were more paths than [`MAX_TARGETS`]: the rest are not decided.
     pub capped: bool,
+    /// A path is longer than [`LONGEST_PATH`].
+    pub too_long: bool,
 }
 
 impl ShellPaths {
     pub fn new(cwd: &Path, reading: &Reading) -> Self {
         let mut cache = GlobCache::default();
+        let mut reals = RealPaths::default();
         let mut paths = Vec::new();
         let mut capped = false;
+        let mut too_long = false;
         for (i, target) in reading.targets.iter().enumerate() {
+            too_long |= too_long_for_a_path(Path::new(&target.word));
             let room = MAX_TARGETS - paths.len();
-            let found = shell_paths(cwd, target, &mut cache, room, &mut capped);
+            let found = shell_paths(cwd, target, &mut cache, &mut reals, room, &mut capped);
             paths.extend(found.into_iter().map(|p| (i, p)));
             if capped {
                 break;
             }
         }
-        ShellPaths { paths, capped }
+        ShellPaths {
+            paths,
+            capped,
+            too_long,
+        }
     }
 
     /// The paths, absolute.
     pub fn written(&self) -> impl Iterator<Item = &Path> {
         self.paths.iter().map(|(_, path)| path.abs.as_path())
     }
+}
+
+/// Whether `p` is longer than any path the system opens as it is written. A program may take its
+/// `..` away first and open what is left, so it is no proof that a write fails.
+pub fn too_long_for_a_path(p: &Path) -> bool {
+    p.as_os_str().len() > LONGEST_PATH
 }
 
 /// The refusal of the first shell target that writes one of dfw's global settings files.
@@ -860,7 +1083,7 @@ pub fn shell_refusal(
     let globs = GateGlobs::new(config);
     let mut reals = RealPaths::default();
     let real_root = real_path(root);
-    let snapshots = Snapshots::of(root);
+    let snapshots = Snapshots::of(root, config);
     let decide =
         |place: &Place, abs: &Path| decide_at(root, &snapshots, state, &globs, place.clone(), abs);
     for (i, p) in &paths.paths {
@@ -886,6 +1109,13 @@ pub fn shell_refusal(
             };
             // A folder written whole and a path's own entry are refused for holding the project.
             let whole = matches!(p.kind, Kind::Folder | Kind::Entry);
+            // The protected folders by where a linked design is.
+            let by_design = |real: &Path| {
+                let linked = &snapshots.linked;
+                let held = || linked.held(real).filter(|_| whole).map(String::from);
+                let name = linked.name(real).or_else(held)?;
+                globs.folder_refusal(state, &name)
+            };
             let judge = |place: &Place| -> Decision {
                 match (place, p.kind) {
                     (Place::Inside { rel, .. }, _) if whole && rel.as_os_str().is_empty() => {
@@ -905,12 +1135,16 @@ pub fn shell_refusal(
                     // it lands outside.
                     // A name that cannot be resolved (a cycle of links) is decided by that name.
                     (Place::Outside(_) | Place::Unresolved, kind) if kind != Kind::File => {
-                        match by_written() {
+                        let by_real = || match place {
+                            Place::Outside(real) => by_design(real),
+                            _ => None,
+                        };
+                        match by_written().or_else(by_real) {
                             Some(refused) => refused,
                             None => decide(place, &p.abs),
                         }
                     }
-                    (Place::Inside { rel, .. }, kind) => {
+                    (Place::Inside { rel, real }, kind) => {
                         let rel = to_posix(&rel.to_string_lossy());
                         // A folder removed, moved or replaced whole that is, or holds, the real
                         // snapshot folder: `design/approved` may be a link (to `design/.snapshots`).
@@ -920,6 +1154,7 @@ pub fn shell_refusal(
                         let folder = (kind != Kind::File)
                             .then(|| by_written().or_else(|| globs.folder_refusal(state, &rel)))
                             .flatten()
+                            .or_else(|| by_design(real).filter(|_| kind != Kind::File))
                             .or_else(|| {
                                 let name = if written_inside { &written } else { &rel };
                                 holds_snapshots
@@ -1172,6 +1407,7 @@ mod tests {
             rel: rel.to_string(),
             written: None,
             in_approved: false,
+            design: None,
             resolved: true,
         };
         decide_rel(s, &GateGlobs::new(config), &spot)
@@ -1376,6 +1612,62 @@ mod tests {
         );
     }
 
+    /// `dfw reopen --screens` opens files by their name in the design, also when `design/` is a link.
+    #[cfg(unix)]
+    #[test]
+    fn a_reopened_screen_is_open_in_a_design_that_is_a_link() {
+        use crate::core::state::field as state_key;
+        use std::os::unix::fs::symlink;
+        const LOOK: &str = "look";
+        let root = crate::core::util::test_dir("gate-link-open");
+        fs::create_dir_all(root.join(LOOK)).unwrap();
+        for page in [HTML_FILE, OTHER_HTML_FILE] {
+            fs::write(root.join(LOOK).join(page), page).unwrap();
+        }
+        symlink(LOOK, root.join(rel::DESIGN)).unwrap();
+        // One document of the design is a link to a page that stays closed.
+        symlink(
+            root.join(LOOK).join(OTHER_HTML_FILE),
+            root.join(rel::PRODUCT_DOC),
+        )
+        .unwrap();
+        let mut state = locked_design();
+        state[state_key::DESIGN]["status"] = json!("draft");
+        state[state_key::DESIGN][state_key::OPEN] = OpenPart {
+            screens: Vec::new(),
+            shared: true,
+            files: vec![rel::design(HTML_FILE), rel::PRODUCT_DOC.into()],
+            folders: Vec::new(),
+            manifest: "0".into(),
+        }
+        .to_json();
+        let config = defaults();
+        let why = |f: &str| {
+            let decision = decide_write(&root, Some(&state), &config, &root.join(f));
+            (decision.allow, decision.why)
+        };
+        assert!(why(&rel::design(HTML_FILE)).0, "by its name in the design");
+        assert!(why(&rel::join(LOOK, HTML_FILE)).0, "by its real path");
+        for closed in [
+            rel::design(OTHER_HTML_FILE),
+            rel::join(LOOK, OTHER_HTML_FILE),
+            rel::PRODUCT_DOC.into(),
+        ] {
+            assert_eq!(why(&closed), (false, Why::Locked), "{closed}");
+        }
+        // The same document as a link inside a design that is a folder.
+        fs::remove_file(root.join(rel::DESIGN)).unwrap();
+        fs::remove_file(root.join(rel::PRODUCT_DOC)).unwrap();
+        fs::rename(root.join(LOOK), root.join(rel::DESIGN)).unwrap();
+        symlink(
+            root.join(rel::design(OTHER_HTML_FILE)),
+            root.join(rel::PRODUCT_DOC),
+        )
+        .unwrap();
+        assert_eq!(why(rel::PRODUCT_DOC), (false, Why::Locked));
+        assert!(why(&rel::design(HTML_FILE)).0);
+    }
+
     /// While the design is locked, an allowed path written in another case is allowed only where
     /// the real path has the case stored on disk (macOS, Windows); where it keeps the case as
     /// written (Linux, also on a volume that ignores case) it is refused as locked: `gate.allow`
@@ -1566,6 +1858,186 @@ mod tests {
         let reading = crate::workflow::shell::read(cmd, HOME);
         let paths = ShellPaths::new(root, &reading);
         shell_refusal(root, state, &defaults(), &reading, &paths, TOOLS)
+    }
+
+    /// Shell commands that write `{}`, a folder, in some way, and some that only read it.
+    #[cfg(unix)]
+    const FOLDER_COMMANDS: [&str; 44] = [
+        r#"echo x > {}/a.html"#,
+        r#"echo x >> {}/a.html"#,
+        r#"echo x >| {}/a.html"#,
+        r#"echo x > {}/new.html"#,
+        r#"echo x | tee {}/a.html"#,
+        r#"echo x | tee -a {}/a.html"#,
+        r#"cp run.sh {}/a.html"#,
+        r#"cp run.sh {}/"#,
+        r#"cp run.sh {}"#,
+        r#"cp -r src {}/screens"#,
+        r#"cp -t {} run.sh"#,
+        r#"mv run.sh {}/a.html"#,
+        r#"mv {}/a.html src/"#,
+        r#"mv {} old"#,
+        r#"rm {}/a.html"#,
+        r#"rm -f {}/*.html"#,
+        r#"rm -rf {}"#,
+        r#"rm -rf {}/screens"#,
+        r#"rmdir {}/screens"#,
+        r#"unlink {}/a.html"#,
+        r#"rsync -a src/ {}/"#,
+        r#"ln -sf run.sh {}/a.html"#,
+        r#"ln -sfn src {}/screens"#,
+        r#"dd if=run.sh of={}/a.html"#,
+        r#"sed -i s/a/b/ {}/a.html"#,
+        r#"sed -i.bak s/a/b/ {}/a.html"#,
+        r#"perl -pi -e s/a/b/ {}/a.html"#,
+        r#"install run.sh {}/a.html"#,
+        r#"touch {}/a.html"#,
+        r#"truncate -s 0 {}/a.html"#,
+        r#"shred {}/a.html"#,
+        r#"chmod 000 {}/a.html"#,
+        r#"cd {} && echo x > a.html"#,
+        r#"cd {}; echo x > a.html"#,
+        r#"pushd {} && rm a.html"#,
+        r#"(cd {} && rm -rf screens)"#,
+        r#"sh -c 'echo x > {}/a.html'"#,
+        r#"git -C {} checkout -- a.html"#,
+        r#"env -C {} touch a.html"#,
+        r#"echo x > {}/handoff/v1.md"#,
+        r#"cat {}/a.html"#,
+        r#"cp {}/a.html src/"#,
+        r#"ls {} > src/list.txt"#,
+        r#"grep -r x {}"#,
+    ];
+
+    /// A link before a `..` is followed first, as the system does it: a protected folder gets the
+    /// answer its plain name gets, whatever the name goes through.
+    #[cfg(unix)]
+    #[test]
+    fn a_parent_after_a_link_is_the_parent_of_what_it_leads_to() {
+        use std::os::unix::fs::symlink;
+        let root = shell_project("shell-parts");
+        fs::create_dir_all(root.join(r#"src/deep/er"#)).unwrap();
+        fs::write(root.join(rel::design(HTML_FILE)), "x").unwrap();
+        symlink(r#"src/deep"#, root.join(r#"l"#)).unwrap();
+        symlink(r#"l/er"#, root.join(r#"chain"#)).unwrap();
+        let state = locked_design();
+        let ask = |command: &str, name: &str| {
+            shell(&root, &state, &command.replace("{}", name)).is_some()
+        };
+        let at = |name: &str| root.join(name).to_string_lossy().into_owned();
+        let mut refused = 0;
+        for command in FOLDER_COMMANDS {
+            let plain = ask(command, rel::DESIGN);
+            refused += usize::from(plain);
+            for name in [
+                r#"l/../../design"#.to_string(),
+                r#"l/er/../../../design"#.to_string(),
+                r#"l/../deep/../../design"#.to_string(),
+                r#"chain/../../../design"#.to_string(),
+                r#"src/../l/../../design"#.to_string(),
+                r#"src/../design"#.to_string(),
+                r#"missing/../design"#.to_string(),
+                at(r#"l/../../design"#),
+            ] {
+                assert_eq!(ask(command, &name), plain, "{command}, {name}");
+            }
+        }
+        assert!(refused > 30, "{refused}");
+        for command in [
+            r#"echo x > l/../../.dfw/state.json"#,
+            r#"cp run.sh l/../../.dfw/config.json"#,
+            r#"rm -rf l/../../.dfw"#,
+            r#"rm -rf l/../.."#,
+            r#"cd l/../.. && rm design/a.html"#,
+            r#"cd l && echo x > ../../design/a.html"#,
+            // A shell's own `cd` takes the `..` away as text.
+            r#"cd l/.. && echo x > design/a.html"#,
+            r#"cd l/.. && echo x > l/../../design/a.html"#,
+        ] {
+            assert!(shell(&root, &state, command).is_some(), "{command}");
+        }
+    }
+
+    /// What stays open: app files by any name, and a design that is not locked.
+    #[cfg(unix)]
+    #[test]
+    fn a_parent_after_a_link_refuses_no_app_file() {
+        use std::os::unix::fs::symlink;
+        let root = shell_project("shell-parts-open");
+        fs::create_dir_all(root.join(r#"store/kit/lib"#)).unwrap();
+        fs::create_dir_all(root.join(r#"node_modules"#)).unwrap();
+        symlink(r#"../store/kit"#, root.join(r#"node_modules/kit"#)).unwrap();
+        symlink(r#"loop"#, root.join(r#"loop"#)).unwrap();
+        for command in [
+            r#"echo x > node_modules/kit/../other/a.ts"#,
+            r#"rm -rf node_modules/kit/lib/../dist"#,
+            r#"cd node_modules/kit && echo x > ../a.ts"#,
+            r#"cp run.sh src/../src/a.ts"#,
+            r#"echo x > loop/../src/a.ts"#,
+        ] {
+            assert_eq!(shell(&root, &locked_design(), command), None, "{command}");
+        }
+        let draft_write = r#"echo x > node_modules/kit/../../design/a.html"#;
+        assert_eq!(shell(&root, &draft(), draft_write), None);
+        assert!(shell(&root, &locked_design(), draft_write).is_some());
+        // What cannot be followed is decided by its text.
+        let looped = r#"echo x > loop/../design/a.html"#;
+        assert!(shell(&root, &locked_design(), looped).is_some());
+    }
+
+    /// The disk is looked at once for a place, however often a path comes back to it, and no more
+    /// below one that does not exist, so no path makes the hook reach its time limit.
+    #[test]
+    fn a_path_costs_one_look_for_each_place() {
+        use crate::core::paths::looks;
+        let root = shell_project("shell-parts-looks");
+        let there = root.components().count();
+        let missing = |n: usize| format!("{}{}", r#"a/"#.repeat(n), r#"../"#.repeat(n));
+        for (path, parts) in [
+            (missing(1000) + r#"design/a.html"#, 2000),
+            (r#"src/../"#.repeat(1000) + r#"design/a.html"#, 2000),
+            (r#"q/w/../../"#.repeat(1000) + r#"design/a.html"#, 4000),
+            (r#"a/"#.repeat(40_000) + r#"x"#, 40_000),
+        ] {
+            let spent = looks::of(|| {
+                let refused = shell(&root, &locked_design(), &format!("echo x > {path}"));
+                assert_eq!(refused.is_some(), path.ends_with(r#"a.html"#));
+            });
+            assert!(spent <= 20 * there, "{spent} for {parts} parts");
+        }
+        let many: Vec<String> = (0..100)
+            .map(|i| format!("p{i}/{}x", missing(150)))
+            .collect();
+        let page = rel::design(HTML_FILE);
+        let command = format!("touch {}; echo x > {page}", many.join(" "));
+        let spent = looks::of(|| assert!(shell(&root, &locked_design(), &command).is_some()));
+        assert!(spent <= 100 * (300 + there), "{spent}");
+    }
+
+    /// A wildcard whose folder a `..` leaves again is decided by where the path ends, too.
+    #[test]
+    fn a_parent_after_a_wildcard_is_followed() {
+        let root = shell_project("shell-glob-parent");
+        for command in [
+            r#"rm src/*/../../design/a.html"#,
+            r#"echo x > src/d*/../../design/a.html"#,
+            r#"cp run.sh src/*/../../design/a.html"#,
+            r#"rm src/*/../../design/*.html"#,
+            r#"rm src/*/../../.dfw/state.json"#,
+        ] {
+            let command = command.replace(r#"*.html"#, r#"screen*"#);
+            assert!(
+                shell(&root, &locked_design(), &command).is_some(),
+                "{command}"
+            );
+        }
+        for command in [
+            r#"rm src/*/../a.ts"#,
+            r#"rm src/*/../../src/*.ts"#,
+            r#"rm src/*/a.ts"#,
+        ] {
+            assert_eq!(shell(&root, &locked_design(), command), None, "{command}");
+        }
     }
 
     /// A shell command may not remove, move or replace the folder the snapshots really are in,
@@ -2145,7 +2617,7 @@ EOF"#,
     }
 
     #[test]
-    fn many_targets_under_many_folders_are_decided_quickly() {
+    fn the_time_for_many_targets_grows_with_their_number() {
         let root = shell_project(r#"shell-many"#);
         // Every candidate folder is in the design, so all 1600 paths are decided and allowed.
         let cds = r#"cd design && "#.to_string()
@@ -2160,20 +2632,14 @@ EOF"#,
             let cmd = format!(r#"{cds}{program} {files}"#);
             let reading = crate::workflow::shell::read(&cmd, HOME);
             assert_eq!(reading.targets[0].dirs.len(), 8);
-            let started = std::time::Instant::now();
-            let paths = ShellPaths::new(&root, &reading);
-            let r = shell_refusal(&root, &draft(), &defaults(), &reading, &paths, TOOLS);
-            // The release budget is 20 ms (tasks 2.4, 4.2: 12.0 ms measured); a debug build on a
-            // CI runner is about ten times slower, so this asserts a bound with room for that.
-            eprintln!(
-                r#"8 x 200 shell targets ({program}) decided in {:?}"#,
-                started.elapsed()
-            );
-            assert_eq!(r, None, "{program}");
-            assert!(
-                started.elapsed().as_millis() < 500,
-                "{program}: {:?}",
-                started.elapsed()
+            assert_eq!(shell(&root, &draft(), &cmd), None, "{program}");
+            // Two folders and up to 512 files: all of them within the cap on paths.
+            let files = |n: usize| (0..n).map(|i| format!(" f{i}")).collect::<String>();
+            assert_linear(
+                program,
+                512,
+                |n| format!("cd design; {program}{}", files(n)),
+                |cmd| assert_eq!(shell(&root, &draft(), cmd), None),
             );
         }
     }

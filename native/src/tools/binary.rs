@@ -15,8 +15,9 @@ use crate::core::paths::global_dir;
 use crate::core::platform::{dfw_version, node_arch, node_platform};
 use crate::core::util::sha256;
 
-/// The GitHub repository whose releases carry the binaries (also the default marketplace source).
-pub const RELEASE_REPO: &str = "tantm97/ai-frontend-design-workflow";
+/// The GitHub repository whose releases carry the binaries (also the default marketplace source):
+/// `repository` of `core/manifest.json`, fixed when the binary is built (`build.rs`).
+pub const RELEASE_REPO: &str = env!("DFW_RELEASE_REPO");
 
 /// `assetName(version, platform, arch)`: release asset name, e.g. dfw-0.4.0-darwin-arm64 /
 /// dfw-0.4.0-win32-x64.exe.

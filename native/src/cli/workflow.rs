@@ -30,6 +30,7 @@ use crate::design::compose::{build_system, load_components};
 use crate::design::dsaudit::audit_design_system;
 use crate::design::inventory::DS_GATE_RULES;
 use crate::design::manifest::key as manifest_key;
+use crate::design::screen_files::{Design, Opening};
 use crate::design::tokens::{build_tokens, dir_names, option};
 use crate::review::comments::{add_comment, all_comments};
 use crate::review::inbox::{is_listening, WAIT_COMMAND};
@@ -45,7 +46,8 @@ use crate::workflow::decisions::{
     Change, Override, Place, MAX_FINDINGS,
 };
 use crate::workflow::freeze::{
-    approve_design, drafted, reopen_approved, require_git_takes_design, Frozen,
+    approve_design, drafted, refuse_outside_changes, reopen_approved, require_git_takes_design,
+    Frozen,
 };
 use crate::workflow::gate_command::{accepts_loss, prunes};
 use crate::workflow::lang::{language_status, set_language};
@@ -58,7 +60,7 @@ use crate::workflow::state::{
     approve_gate, approved_versions, arg_raw, arg_truthy, current_approval, design_lock, field,
     g4_can_be_approved, gate, gate_title, gate_words, load_state, mode_name, new_state,
     push_history, refuse_removed, require_checked_state, require_state, save_state, set_field,
-    set_mode, set_phase, summarize, MODES, PHASES,
+    set_mode, set_phase, summarize, OpenPart, MODES, PHASES,
 };
 
 /// The commands of this group.
@@ -195,8 +197,6 @@ const STATUS_SCHEMA: u64 = 1;
 mod status_key {
     /// The text of `next:`.
     pub const NEXT: &str = "next";
-    /// `design.open`: the screens a locked design is open for.
-    pub const OPEN: &str = "open";
     pub const ROOT: &str = "root";
     pub const STATE: &str = "state";
     /// The current approved design, `null` while the latest version is a draft.
@@ -234,19 +234,13 @@ fn contract(state: Option<&Value>, approved: bool, next: Option<String>) -> Map<
         let last = approved_versions(state).and_then(Value::as_array);
         let last = last.and_then(|all| all.last()?.get(field::VERSION)?.as_str());
         let version = design.get(field::VERSION).and_then(Value::as_u64);
-        let open = design.get(status_key::OPEN);
-        let open = open.and_then(|o| o.get(status_key::SCREENS)?.as_array());
-        let open: Vec<&str> = open
-            .into_iter()
-            .flatten()
-            .filter_map(Value::as_str)
-            .collect();
+        let open = OpenPart::of(state).map_or(Vec::new(), |open| open.screens);
         json!({
             (field::VERSION): version.filter(|v| *v > 0),
             (field::STATUS): known(design.get(field::STATUS), &["draft", "approved"]),
             (field::LOCKED): design_lock(state).is_some(),
             (field::APPROVED): last.filter(|v| check_snapshot_name(v).is_ok()),
-            (status_key::OPEN): open,
+            (field::OPEN): open,
         })
     });
     let gates: Map<String, Value> = gate_words(state, approved)
@@ -418,8 +412,15 @@ fn next_step(
     handoff: Option<Handoff>,
     canvas: Canvas,
 ) -> Option<String> {
-    let Gates { g1, ds } = gates;
     let (active, fixed) = comments;
+    if let Some(open) = OpenPart::of(state) {
+        let first = match active + fixed {
+            0 => String::new(),
+            _ => format!("apply {active} open review comment(s), have the user verify {fixed} fixed one(s); "),
+        };
+        return Some(format!("{first}change the design of {} and nothing else, show it to the user; when they approve: \"dfw approve G2 --note ...\"", open.names()));
+    }
+    let Gates { g1, ds } = gates;
     let penpot = canvas == Canvas::Penpot;
     let step = match state.get(field::PHASE).and_then(Value::as_str)? {
         "discovery" => "finish discovery (PRODUCT.md), then \"dfw phase direction\"",
@@ -610,6 +611,11 @@ fn approve_g4(root: &Path, state: &Value) -> Result<Option<String>, DfwError> {
 fn approve_g2(root: &Path, a: &Args, state: &mut Value, note: Value) -> Result<i32, DfwError> {
     require_git_takes_design(root)?;
     let prune = prunes(a);
+    if prune && OpenPart::of(state).is_some() {
+        return Err(DfwError::new("--prune deletes files of every screen, and the design is open only for some. Approve without it, or open the whole design first: \"dfw reopen --reason <why>\"."));
+    }
+    let manifest_now = |open: &OpenPart| Ok(Design::read(root)?.manifest_without(&open.screens));
+    refuse_outside_changes(root, state, manifest_now)?;
     let unchosen = not_chosen(root)?;
     if prune {
         drafted(root, state)?;
@@ -652,11 +658,14 @@ fn approve_g2(root: &Path, a: &Args, state: &mut Value, note: Value) -> Result<i
     if !open.is_empty() && !a.truthy(Override::OpenComments.flag()) {
         return Err(DfwError::new(format!("G2 blocked: {} review comment(s) are not resolved or dismissed ({}). Resolve them with the user, or pass --accept-open-comments if the user says so (it is recorded).", open.len(), open.join(", "))));
     }
+    let before = state.clone();
     let Frozen {
         version,
         hash,
         said,
     } = approve_design(root, state, Some(note.clone()), || {
+        // Again: the checks took their time.
+        refuse_outside_changes(root, &before, manifest_now)?;
         if prune {
             unchosen.delete(root)?;
         }
@@ -745,12 +754,68 @@ fn approve(ctx: &Ctx) -> Result<i32, DfwError> {
     Ok(0)
 }
 
+/// What `--screens` and `--shared` ask to open, with what is open already; `None` for the whole
+/// design.
+fn opening(ctx: &Ctx, root: &Path, state: &Value) -> Result<Option<Opening>, DfwError> {
+    let a = &ctx.args;
+    let shared = a.get(flag_key::SHARED).is_some();
+    if a.get(flag_key::SCREENS).is_none() && !shared {
+        return Ok(None);
+    }
+    tracking::check_flags(ctx, &[flag_key::SHARED, "accept-lost"])?;
+    let before = OpenPart::of(state);
+    let typed = tracking::listed(a.text(flag_key::SCREENS).unwrap_or_default());
+    if typed.is_empty() && (a.get(flag_key::SCREENS).is_some() || before.is_none()) {
+        let what = match a.get(flag_key::SCREENS) {
+            Some(_) => "--screens needs a value. ",
+            None => "",
+        };
+        return Err(DfwError::new(format!("{what}Usage: dfw reopen --screens <id>[,<id>...] [--shared] --reason <text>. --shared alone opens the shared files of a design that is open for some screens already.")));
+    }
+    let design = Design::read(root)?;
+    let mut ids = Vec::new();
+    if let Some(before) = &before {
+        if design.manifest_without(&before.screens) != before.manifest {
+            return Err(DfwError::new(format!(
+                "{} changed outside the entries of {}, and opening more would hide that. Put it back, or open the whole design: \"dfw reopen --reason <why>\".",
+                rel::MANIFEST,
+                before.screens.join(", ")
+            )));
+        }
+        ids.clone_from(&before.screens);
+    }
+    for id in typed {
+        if !ids.contains(&id) {
+            ids.push(id);
+        }
+    }
+    let shared = shared || before.is_some_and(|before| before.shared);
+    design.opening(&ids, shared).map(Some)
+}
+
 fn reopen(ctx: &Ctx) -> Result<i32, DfwError> {
     let root = ctx.root();
     let mut state = require_checked_state(&root)?;
     let reason = arg_raw(&ctx.args, "reason");
-    reopen_approved(&root, &mut state, reason, accepts_loss(&ctx.args))?;
-    out(&summarize(Some(&state))?);
+    let lost = accepts_loss(&ctx.args);
+    let mut opened = None;
+    reopen_approved(&root, &mut state, reason, lost, |state| {
+        opened = opening(ctx, &root, state)?;
+        Ok(opened.as_ref().map(|opening| opening.part.clone()))
+    })?;
+    let mut lines = vec![summarize(Some(&state))?];
+    if let Some(opening) = opened.filter(|opening| opening.part.shared) {
+        lines.push("Tokens, styles and the head touch every screen. The components of the opened screens, and the other screens that use them:".into());
+        lines.extend(opening.masters.iter().map(|(file, users)| {
+            let users = if users.is_empty() {
+                "no other screen".into()
+            } else {
+                users.join(", ")
+            };
+            format!("  {file}: {users}")
+        }));
+    }
+    out(&lines.join("\n"));
     Ok(0)
 }
 

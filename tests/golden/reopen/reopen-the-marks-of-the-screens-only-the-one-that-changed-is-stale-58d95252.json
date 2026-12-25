@@ -1,0 +1,11 @@
+{
+  "test": "reopen > the marks of the screens: only the one that changed is stale",
+  "results": [
+    {
+      "code": 0,
+      "stdout": "dfw: product=\"Fixture\" mode=design phase=done\ndesign: v2 approved (locked), approved v2\ngates: G1=open DS=open G2=approved G4=open\ncomments: 0 active, 0 awaiting user verification, 0 resolved\nstudio: not running\ncanvas: studio\nstack: not set\nscreens: 2 (0 in-progress, 0 implemented, 2 verified; 1 with a changed design)\n  items  verified at v1\n  cart   verified at v1, and its design has changed since\n",
+      "stderr": "",
+      "files": {}
+    }
+  ]
+}

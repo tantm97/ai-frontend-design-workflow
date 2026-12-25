@@ -313,6 +313,25 @@ fn frozen_design_master_comments_say_reopen_is_needed() {
             .contains("frozen: discuss with the user; applying this needs \"dfw reopen\"")));
 }
 
+/// Open for some screens: the note says what is open and how to open more.
+#[test]
+fn comments_say_what_is_open_of_a_design() {
+    const ONLY: &str = "open only for cart";
+    let root = project("penpot-masters-open", frozen());
+    let changes = with_export(&root, &fixture_export(), "changes-components.json");
+    let open =
+        json!({ "screens": ["cart"], "shared": false, "files": [], "folders": [], "manifest": "" });
+    let state = json!({ "design": { "version": 2, "locked": true, "open": open } });
+    assert!(run(&root, &changes, Some(&state), false).frozen);
+    let list = all_comments(&root).unwrap();
+    assert!(list.iter().all(|c| text(c).contains(ONLY)
+        && text(c).contains("dfw reopen --shared")
+        && !text(c).contains("is approved")));
+    let err = import_penpot_tokens(&root, Path::new("none.json"), Some(&state), false, false);
+    let err = err.err().unwrap();
+    assert!(err.message().contains(ONLY) && err.message().contains("--dry-run"));
+}
+
 /// penpot import: a comment thread is imported once, even after the layer under it moved
 #[test]
 fn a_comment_thread_is_imported_once() {

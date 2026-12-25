@@ -16,7 +16,7 @@ use crate::core::error::DfwError;
 use crate::core::js;
 use crate::core::lock;
 use crate::core::paths::{file, project_paths, rel};
-use crate::core::state::{approved_versions, design_lock};
+use crate::core::state::{approved_versions, design_lock, OpenPart};
 use crate::core::util::{now_iso, read_json, write_json_inside, RESERVED_KEYS};
 use crate::design::malformed;
 use crate::design::manifest::Screen;
@@ -42,6 +42,10 @@ pub mod field {
     pub const VERSION: &str = "version";
     pub const AT: &str = "at";
     pub const DESIGN_HASH: &str = "designHash";
+    /// The last comparison of the app with the approved design (`dfw verify`).
+    pub const CHECK: &str = "check";
+    /// The largest share of pixels that differed over the breakpoints, 0 to 1.
+    pub const DIFFERS: &str = "differs";
     /// Printed only: the screen, and whether its design has changed since the mark.
     pub const ID: &str = "id";
     pub const STALE: &str = "stale";
@@ -99,8 +103,30 @@ pub enum Edit {
     },
 }
 
+/// A comparison to keep ([`record_check`]).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Checked {
+    /// The approved design the app was compared with.
+    pub stamp: Stamp,
+    /// The path of the page, without host, query and fragment.
+    pub route: String,
+    pub differs: f64,
+}
+
+/// The last comparison of a screen as the commands print it. It is no mark: nobody has to have
+/// looked at the images.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Check {
+    pub version: String,
+    pub at: String,
+    pub route: String,
+    pub differs: f64,
+    /// The design of the screen is another one than when it was compared.
+    pub stale: bool,
+}
+
 /// One screen as the commands print it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Row {
     pub id: String,
     pub progress: Option<Progress>,
@@ -111,6 +137,7 @@ pub struct Row {
     pub stale: bool,
     /// Values per kind of link ([`LINKS`]), each kind there.
     pub links: Vec<(&'static str, Vec<String>)>,
+    pub check: Option<Check>,
 }
 
 impl Row {
@@ -132,6 +159,13 @@ impl Row {
             (field::STALE): self.stale,
             (field::ROUTE): self.route,
             (field::LINKS): links,
+            (field::CHECK): self.check.as_ref().map(|check| json!({
+                (field::VERSION): check.version,
+                (field::AT): check.at,
+                (field::ROUTE): check.route,
+                (field::DIFFERS): check.differs,
+                (field::STALE): check.stale,
+            })),
         })
     }
 }
@@ -175,14 +209,64 @@ pub fn standing(row: &Row) -> String {
     format!("{status}{at}{stale}")
 }
 
+/// The routes of the marks, by screen.
+pub fn routes(root: &Path) -> Result<BTreeMap<String, String>, DfwError> {
+    let route = |entry: &Value| {
+        let mark = entry.get(field::IMPLEMENTATION)?;
+        Some(mark.get(field::ROUTE)?.as_str()?.to_string())
+    };
+    let tracked = read(root)?.into_iter();
+    Ok(tracked
+        .filter_map(|(id, entry)| Some((id, route(&entry)?)))
+        .collect())
+}
+
+/// Keep the comparison of the screen `id` in place of the one before; its links and its mark
+/// stay. `false` when the design of the screen is no longer the one it was compared with, and
+/// nothing is written then.
+pub fn record_check(root: &Path, id: &str, checked: &Checked) -> Result<bool, DfwError> {
+    ignore_cache(root)?;
+    let _held = hold(root)?;
+    let mut tracked = read(root)?;
+    let design = Design::read(root)?;
+    let ids = [id.to_string()];
+    let now = approved_screens(root, &design, &ids, &MARK);
+    if !can_be_key(id) {
+        return Err(no_key(id));
+    }
+    if now.is_ok_and(|now| now.get(id) == Some(&checked.stamp)) {
+        let check = json!({
+            (field::VERSION): checked.stamp.version,
+            (field::AT): now_iso(),
+            (field::DESIGN_HASH): checked.stamp.design_hash,
+            (field::ROUTE): checked.route,
+            (field::DIFFERS): checked.differs,
+        });
+        // What `read` refuses is never written: the file would be of no use from then on.
+        checked_shape(&check, field::CHECK).map_err(|_| {
+            DfwError::new("the comparison holds a text that cannot be kept (a control or an invisible character)")
+        })?;
+        let entry = tracked.entry(ids[0].clone()).or_insert_with(|| json!({}));
+        entry[field::CHECK] = check;
+        write(root, &tracked)?;
+        return Ok(true);
+    }
+    Ok(false)
+}
+
+/// The lock of the file, for a change that reads it first.
+fn hold(root: &Path) -> Result<lock::Lock, DfwError> {
+    lock::acquire(
+        &root.join(rel::CACHE).join("tracking.lock"),
+        &lock::STANDARD,
+    )
+}
+
 /// Change the screens `ids`, all of them or none, and give them as they are then.
 pub fn edit(root: &Path, ids: &[String], edit: &Edit) -> Result<Vec<Row>, DfwError> {
     check_values(edit)?;
     ignore_cache(root)?;
-    let _held = lock::acquire(
-        &root.join(rel::CACHE).join("tracking.lock"),
-        &lock::STANDARD,
-    )?;
+    let _held = hold(root)?;
     let design = Design::read(root)?;
     let before = read(root)?;
     let screens: BTreeMap<&str, Screen> = design.screens().collect();
@@ -190,10 +274,7 @@ pub fn edit(root: &Path, ids: &[String], edit: &Edit) -> Result<Vec<Row>, DfwErr
     let clears = matches!(edit, Edit::Unlink(_) | Edit::Mark { progress: None, .. });
     let bad = |id: &&String| screens.contains_key(id.as_str()) && !can_be_key(id);
     if let Some(id) = ids.iter().find(bad) {
-        return Err(DfwError::new(format!(
-            "The screen {id:?} cannot be tracked under this id. Give it a plain one in {} (small letters, digits, \"-\").",
-            rel::MANIFEST
-        )));
+        return Err(no_key(id));
     }
     let known = |id: &String| {
         !RESERVED_KEYS.contains(&id.as_str())
@@ -229,6 +310,13 @@ pub fn edit(root: &Path, ids: &[String], edit: &Edit) -> Result<Vec<Row>, DfwErr
         }
     }
     Ok(rows)
+}
+
+fn no_key(id: &str) -> DfwError {
+    DfwError::new(format!(
+        "The screen {id:?} cannot be tracked under this id. Give it a plain one in {} (small letters, digits, \"-\").",
+        rel::MANIFEST
+    ))
 }
 
 fn no_screen(design: &Design, id: &str) -> DfwError {
@@ -339,7 +427,8 @@ fn stamps(
     if refused.is_empty() {
         return Ok(stamps);
     }
-    let way = if design_lock(&state).is_some() {
+    // A design that is open in part is a draft too.
+    let way = if design_lock(&state).is_some() && OpenPart::of(&state).is_none() {
         "Put the approved files back (\"git checkout -- <file>\"), or, when the user wants the change, run \"dfw reopen --reason <why>\" and approve it."
     } else {
         "Approve the change first (\"dfw approve G2\"), or put the approved files back."
@@ -422,7 +511,8 @@ fn change(entry: &mut Value, edit: &Edit, stamp: Option<&Stamp>) {
     }
 }
 
-/// Write a mark in place of the one before; its route stays until another one is given.
+/// Write a mark in place of the one before; its route stays until another one is given. Without a
+/// mark the comparison goes too.
 fn mark(
     entry: &mut Map<String, Value>,
     progress: Option<Progress>,
@@ -431,6 +521,7 @@ fn mark(
 ) {
     let Some(progress) = progress else {
         entry.shift_remove(field::IMPLEMENTATION);
+        entry.shift_remove(field::CHECK);
         return;
     };
     let mut mark = match entry.get(field::IMPLEMENTATION) {
@@ -461,14 +552,28 @@ fn row(
     entry: Option<&Value>,
 ) -> Result<Row, DfwError> {
     let mark = entry.and_then(|entry| entry.get(field::IMPLEMENTATION));
-    let text = |key: &str| Some(mark?.get(key)?.as_str()?.to_string());
-    let stale = match (text(field::DESIGN_HASH), screen) {
-        (Some(then), Some(screen)) => {
+    let check = entry.and_then(|entry| entry.get(field::CHECK));
+    let text_of = |block: Option<&Value>, key: &str| Some(block?.get(key)?.as_str()?.to_string());
+    let text = |key: &str| text_of(mark, key);
+    let then = [mark, check].map(|block| text_of(block, field::DESIGN_HASH));
+    let now = match screen {
+        Some(screen) if then.iter().any(Option::is_some) => {
             let files = hashes.design.files_of(screen)?;
-            hashes.of(screen, &files)? != then
+            Some(hashes.of(screen, &files)?)
         }
-        (then, _) => then.is_some(),
+        _ => None,
     };
+    let [stale, check_stale] = then.map(|then| then.is_some() && then != now);
+    let check = check.map(|block| Check {
+        version: text_of(check, field::VERSION).unwrap_or_default(),
+        at: text_of(check, field::AT).unwrap_or_default(),
+        route: text_of(check, field::ROUTE).unwrap_or_default(),
+        differs: block
+            .get(field::DIFFERS)
+            .and_then(Value::as_f64)
+            .unwrap_or_default(),
+        stale: check_stale,
+    });
     let links = entry.and_then(|entry| entry.get(field::LINKS));
     Ok(Row {
         id: id.to_string(),
@@ -480,6 +585,7 @@ fn row(
         links: LINKS
             .map(|kind| (kind, texts(links.and_then(|links| links.get(kind)))))
             .to_vec(),
+        check,
     })
 }
 
@@ -592,6 +698,9 @@ fn read(root: &Path) -> Result<BTreeMap<String, Value>, DfwError> {
                 ));
             }
         }
+        if let Some(check) = entry.get(field::CHECK) {
+            checked_shape(check, &format!("{at}.{}", field::CHECK))?;
+        }
         let mark = object(entry, &at, field::IMPLEMENTATION)?;
         let at = format!("{at}.{}", field::IMPLEMENTATION);
         if mark.is_empty() {
@@ -619,6 +728,24 @@ fn read(root: &Path) -> Result<BTreeMap<String, Value>, DfwError> {
         .collect())
 }
 
+/// Refuse a comparison (`check`, at `at`) that is not as [`record_check`] writes it.
+fn checked_shape(check: &Value, at: &str) -> Result<(), DfwError> {
+    if !check.is_object() {
+        return Err(must_be(at, "an object"));
+    }
+    for key in [field::VERSION, field::AT, field::DESIGN_HASH, field::ROUTE] {
+        if !check.get(key).is_some_and(is_plain_text) {
+            return Err(must_be(&format!("{at}.{key}"), "a text"));
+        }
+    }
+    let share = check.get(field::DIFFERS).and_then(Value::as_f64);
+    if !share.is_some_and(|share| (0.0..=1.0).contains(&share)) {
+        let at = format!("{at}.{}", field::DIFFERS);
+        return Err(must_be(&at, "a number from 0 to 1"));
+    }
+    Ok(())
+}
+
 /// The object at `key` of `value`; an empty one when it is not there.
 fn object<'v>(value: &'v Value, at: &str, key: &str) -> Result<&'v Map<String, Value>, DfwError> {
     static NONE: LazyLock<Map<String, Value>> = LazyLock::new(Map::new);
@@ -639,16 +766,19 @@ fn must_be(at: &str, what: &str) -> DfwError {
     )
 }
 
-/// Text a terminal shows as it is, with nothing in it that is not seen ([`is_unseen`]).
-fn plain(text: &str) -> bool {
+/// Text a terminal shows as it is, with nothing in it that is not seen ([`is_unseen`]). This one
+/// rule is for what the file holds and for what is asked to go into it.
+pub fn plain(text: &str) -> bool {
     !text.contains(is_unseen)
 }
 
 /// A control character, a line break of Unicode, or one that turns the order of the text round or is
-/// not seen. The joiners U+200C and U+200D belong to words and emoji.
+/// not seen. The joiners U+200C and U+200D belong to words and emoji. The tag characters
+/// (U+E0000 to U+E007F) can carry a sentence only an agent reads, so all of them count, also those
+/// in the flag of a region (England, Scotland, Wales).
 pub fn is_unseen(c: char) -> bool {
     c.is_control()
-        || matches!(c, '\u{ad}' | '\u{61c}' | '\u{200b}' | '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}')
+        || matches!(c, '\u{ad}' | '\u{61c}' | '\u{180e}' | '\u{200b}' | '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}' | '\u{e0000}'..='\u{e007f}')
 }
 
 /// Whether the file can hold a screen under this id.

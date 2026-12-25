@@ -22,14 +22,14 @@ use super::decisions::{
     MAX_FINDINGS,
 };
 use super::lock::{
-    check_snapshot_name, content_hash, differences, field, hash_of, lock_named, locked_doc,
-    own_lock, Difference, Lock, LockedFile, ROOT_DOCS, SCHEMA,
+    check_snapshot_name, content_hash, differences, field, hash_of, lock_named, lock_of,
+    locked_doc, own_lock, Difference, Found, Lock, LockedFile, ROOT_DOCS, SCHEMA,
 };
 use super::state::field as state_key;
 use super::state::phase::{CONCEPTS, DONE, VERIFY};
 use super::state::{
     approve_gate, approved_versions, current_approval, gate, load_state, push_history, save_state,
-    state_field_error,
+    state_field_error, OpenPart,
 };
 
 /// Refuse to approve a design that no commit could hold, before anything is checked or written:
@@ -58,13 +58,13 @@ impl Taken {
     }
 }
 
-/// Refuse a design with a link in it or for a document: the lock would not have what it leads to,
-/// and git keeps only where it leads.
+/// Refuse a design that is a link, or has one in it or for a document: the lock would not have what
+/// it leads to, and git keeps only where it leads.
 fn refuse_links(root: &Path) -> Result<(), DfwError> {
     let is_link =
         |doc: &&&str| fs::symlink_metadata(root.join(**doc)).is_ok_and(|m| m.is_symlink());
-    let docs = ROOT_DOCS.iter().filter(is_link).map(ToString::to_string);
-    let mut links: Vec<String> = docs.collect();
+    let places = [rel::DESIGN].iter().chain(&ROOT_DOCS);
+    let mut links: Vec<String> = places.filter(is_link).map(ToString::to_string).collect();
     let inside = design_links(&project_paths(root).design)?;
     links.extend(inside.iter().map(|link| rel::design(link)));
     if links.is_empty() {
@@ -259,6 +259,8 @@ pub fn approve_design(
 ) -> Result<Frozen, DfwError> {
     ignore_cache(root)?;
     let _held = alone(root, state)?;
+    // An approval that stopped after the state was written is approved, without its entry.
+    catch_up(root, state)?;
     drafted(root, state)?;
     freeze_design(root, state, note, &prune()?)
 }
@@ -389,6 +391,7 @@ fn record_approval(
     design.insert(state_key::VERSION.into(), number.into());
     design.insert(state_key::STATUS.into(), "approved".into());
     design.insert(state_key::LOCKED.into(), true.into());
+    design.shift_remove(state_key::OPEN);
     let Some(Value::Array(approved)) = design.get_mut(state_key::APPROVED) else {
         return Err(state_field_error("design.approved", "a list"));
     };
@@ -405,13 +408,17 @@ fn record_approval(
     approve_gate(root, state, gate::G2, note, extra)
 }
 
+fn given_reason(reason: Option<Value>) -> Result<Value, DfwError> {
+    reason.filter(|v| js::truthy(v)).ok_or_else(|| {
+        DfwError::new(
+            "Re-opening an approved design needs --reason (it is recorded as a change proposal).",
+        )
+    })
+}
+
 /// The reason of a reopen, when the current version is approved and one is given.
 fn reopen_reason(state: &mut Value, reason: Option<Value>) -> Result<Value, DfwError> {
-    let Some(reason) = reason.filter(|v| js::truthy(v)) else {
-        return Err(DfwError::new(
-            "Re-opening an approved design needs --reason (it is recorded as a change proposal).",
-        ));
-    };
+    let reason = given_reason(reason)?;
     let design = design_of(state)?;
     if design.get(state_key::STATUS).and_then(Value::as_str) != Some("approved") {
         return Err(DfwError::new(
@@ -422,16 +429,29 @@ fn reopen_reason(state: &mut Value, reason: Option<Value>) -> Result<Value, DfwE
 }
 
 /// `dfw reopen`: open the approved version again when git (or a copy of 0.6) holds it, or when the
-/// user gives it up (`accept_lost`), which is recorded.
+/// user gives it up (`accept_lost`), which is recorded. `part`: only this part of it, worked out from
+/// the state as it is when nobody else changes it. A design that is open in part already is opened
+/// further, as the same version.
 pub fn reopen_approved(
     root: &Path,
     state: &mut Value,
     reason: Option<Value>,
     accept_lost: bool,
+    part: impl FnOnce(&Value) -> Result<Option<OpenPart>, DfwError>,
 ) -> Result<(), DfwError> {
     let _held = alone(root, state)?;
+    let part = part(state)?;
+    if let Some(before) = OpenPart::of(state) {
+        if accept_lost {
+            return Err(DfwError::new("--accept-lost gives up an approved version, and this design is a draft already. Run the command without it."));
+        }
+        return widen(root, state, &given_reason(reason)?, before, part);
+    }
     let reason = reopen_reason(state, reason)?;
     refuse_foreign(root)?;
+    if let Some(part) = &part {
+        refuse_unapproved_start(root, state, part)?;
+    }
     let loss = match current_approval(state)? {
         None => None,
         Some(approval) => match standing(root, state, &approval)? {
@@ -443,11 +463,157 @@ pub fn reopen_approved(
         },
     };
     catch_up(root, state)?;
-    reopen_design(root, state, Some(reason.clone()), loss.as_ref())?;
+    reopen_design(
+        root,
+        state,
+        Some(reason.clone()),
+        loss.as_ref(),
+        part.as_ref(),
+    )?;
     if let Some(loss) = loss {
         record_loss(root, &loss, &reason)?;
     }
     add_reopening(root, state)
+}
+
+/// Add `more` to the open part of a design, or open all of it. The version stays.
+fn widen(
+    root: &Path,
+    state: &mut Value,
+    reason: &Value,
+    before: OpenPart,
+    more: Option<OpenPart>,
+) -> Result<(), DfwError> {
+    let version = js::to_string(design_of(state)?.get(state_key::VERSION));
+    let part = more.map(|more| before.clone().with(more));
+    if part.as_ref() == Some(&before) {
+        return Ok(());
+    }
+    let opened = part
+        .as_ref()
+        .map_or("the whole design".into(), OpenPart::names);
+    if part.is_none() {
+        back_to_concepts(state);
+    }
+    open(design_of(state)?, part.as_ref());
+    push_history(
+        state,
+        js::object(vec![
+            (state_key::AT, Some(now_iso().into())),
+            (state_key::EVENT, Some("widen".into())),
+            (state_key::TO, Some(opened.clone().into())),
+            (state_key::REASON, Some(reason.clone())),
+        ]),
+    )?;
+    save_state(root, state)?;
+    record_change(
+        root,
+        Change {
+            topic: topic::REOPEN,
+            text: format!("Draft v{version} opened further, for {opened}"),
+            reason: Some(reason),
+            details: vec![(decision::VERSION, Some(format!("v{version}").into()))],
+        },
+    )
+}
+
+/// Open the design: `part` of it, which leaves it locked, or all.
+fn open(design: &mut Map<String, Value>, part: Option<&OpenPart>) {
+    design.insert(state_key::LOCKED.into(), part.is_some().into());
+    match part {
+        Some(part) => design.insert(state_key::OPEN.into(), part.to_json()),
+        None => design.shift_remove(state_key::OPEN),
+    };
+}
+
+/// A phase after the design goes back to the one where all of it can change.
+fn back_to_concepts(state: &mut Value) {
+    let late = matches!(
+        state.get(state_key::PHASE).and_then(Value::as_str),
+        Some(VERIFY | DONE)
+    );
+    if late {
+        state[state_key::PHASE] = CONCEPTS.into();
+    }
+}
+
+/// The files that are not as they were approved last.
+fn changed(root: &Path, state: &Value) -> Result<Vec<String>, DfwError> {
+    let last = approved_versions(state).and_then(Value::as_array);
+    let last = last.and_then(|all| all.last()).unwrap_or(&Value::Null);
+    let Found::Lock(lock) = lock_of(&project_paths(root), last)? else {
+        return Err(DfwError::new(format!(
+            "The lock of the last approval is missing, cannot be read or is of another design, so dfw cannot tell what changed outside the opened screens. \"git checkout -- {}\" brings the committed one back; \"dfw reopen --reason <why>\" opens the whole design.",
+            rel::APPROVAL_LOCK
+        )));
+    };
+    let found = differences(root, &lock)?;
+    Ok(found.iter().map(|d| d.file(root)).collect())
+}
+
+/// Opening a part starts from the approved design: what is not opened, and the manifest, whose
+/// other entries are compared from now on, must be as approved.
+fn refuse_unapproved_start(root: &Path, state: &Value, part: &OpenPart) -> Result<(), DfwError> {
+    let mut odd = changed(root, state)?;
+    odd.retain(|file| !part.holds(file) || file == rel::MANIFEST);
+    if odd.is_empty() {
+        return Ok(());
+    }
+    Err(DfwError::new(format!(
+        "These files are not as they were approved, so the design cannot be opened for {} alone:\n{}\nPut them back (\"git checkout -- <file>\"), or open the whole design: \"dfw reopen --reason <why>\". Nothing was changed.",
+        part.names(),
+        listed(&odd)
+    )))
+}
+
+/// Whether the lock beside the design fits it: an approval of this draft wrote it, after all its
+/// checks, and stopped before it was recorded (or nothing changed since the last one).
+fn is_locked_already(root: &Path) -> Result<bool, DfwError> {
+    Ok(match own_lock(&project_paths(root))? {
+        Some(lock) => differences(root, &lock)?.is_empty(),
+        None => false,
+    })
+}
+
+/// Refuse to approve a design that is open in part when something else changed too. `manifest` is
+/// the hash of the manifest as it is now, without the entries of the opened screens.
+pub fn refuse_outside_changes(
+    root: &Path,
+    state: &Value,
+    manifest: impl FnOnce(&OpenPart) -> Result<String, DfwError>,
+) -> Result<(), DfwError> {
+    let Some(part) = OpenPart::of(state) else {
+        return Ok(());
+    };
+    if is_locked_already(root)? {
+        return Ok(());
+    }
+    let mut odd = changed(root, state)?;
+    odd.retain(|file| !part.holds(file));
+    let mut ways = Vec::new();
+    if !odd.is_empty() {
+        ways.push("Put the files back (\"git checkout -- <file>\"), or, when the user wants the change, open more: \"dfw reopen --screens <id> --reason <why>\" for the files of a screen, \"--shared\" for tokens, styles, components and documents, neither for the whole design.".to_string());
+    }
+    if manifest(&part)? != part.manifest {
+        odd.push(format!(
+            "{} (outside the entries of {})",
+            rel::MANIFEST,
+            part.screens.join(", ")
+        ));
+        ways.push(format!(
+            "Put the other entries of {} back by hand, or, when the user wants that change, open the whole design: \"dfw reopen --reason <why>\".",
+            rel::MANIFEST
+        ));
+    }
+    if odd.is_empty() {
+        return Ok(());
+    }
+    Err(DfwError::new(format!(
+        "G2 blocked: the design is open only for {}, and this changed too:\n{}\n{} The version stays the same.",
+        part.names(),
+        listed(&odd),
+        ways.join("\n")
+    )))
 }
 
 /// The decision to give up a version git does not hold.
@@ -471,13 +637,14 @@ fn record_loss(root: &Path, loss: &Loss, reason: &Value) -> Result<(), DfwError>
 }
 
 /// `reopenDesign(root, state, { reason })`: start the next design version as a draft. G2 and G4
-/// are cleared; a phase after the design goes back to `concepts`. `loss`: git does not hold the
+/// are cleared; a phase after the design goes back to `concepts`, but for a `part`. `loss`: git does not hold the
 /// version, and the user gave it up.
 fn reopen_design(
     root: &Path,
     state: &mut Value,
     reason: Option<Value>,
     loss: Option<&Loss>,
+    part: Option<&OpenPart>,
 ) -> Result<(), DfwError> {
     let reason = reopen_reason(state, reason)?;
     let design = design_of(state)?;
@@ -492,7 +659,7 @@ fn reopen_design(
     };
     design.insert(state_key::VERSION.into(), next.clone());
     design.insert(state_key::STATUS.into(), "draft".into());
-    design.insert(state_key::LOCKED.into(), false.into());
+    open(design, part);
     match state.get_mut(state_key::GATES) {
         Some(Value::Object(gates)) => {
             gates.insert(gate::G2.into(), Value::Null);
@@ -500,12 +667,8 @@ fn reopen_design(
         }
         _ => return Err(state_field_error(state_key::GATES, "an object")),
     }
-    let late = matches!(
-        state.get(state_key::PHASE).and_then(Value::as_str),
-        Some(VERIFY | DONE)
-    );
-    if late {
-        state[state_key::PHASE] = CONCEPTS.into();
+    if part.is_none() {
+        back_to_concepts(state);
     }
     push_history(
         state,
@@ -521,6 +684,8 @@ fn reopen_design(
                 Some(format!("v{}", js::to_string(Some(&next))).into()),
             ),
             (state_key::REASON, Some(reason.clone())),
+            (state_key::SCREENS, part.map(|part| json!(part.screens))),
+            (state_key::SHARED, part.map(|part| part.shared.into())),
             (state_key::LOST, loss.map(|loss| loss.why.as_str().into())),
             (state_key::HASH, loss.map(|loss| loss.hash.as_str().into())),
         ]),
@@ -531,7 +696,10 @@ fn reopen_design(
         root,
         Change {
             topic: topic::REOPEN,
-            text: format!("Design {version} re-opened"),
+            text: match part {
+                Some(part) => format!("Design {version} re-opened for {}", part.names()),
+                None => format!("Design {version} re-opened"),
+            },
             reason: Some(&reason),
             details: vec![(decision::VERSION, Some(version.into()))],
         },
@@ -549,6 +717,18 @@ mod tests {
     use crate::workflow::state::mode_name::DESIGN;
     use crate::workflow::state::new_state;
     use std::sync::atomic::{AtomicUsize, Ordering};
+
+    /// git takes no file behind a link, so `design/` itself may not be one either.
+    #[cfg(unix)]
+    #[test]
+    fn a_design_folder_that_is_a_link_is_not_approved() {
+        const LOOK: &str = "look";
+        let root = test_dir("freeze-linked-design");
+        std::fs::create_dir_all(root.join(LOOK)).unwrap();
+        std::os::unix::fs::symlink(LOOK, root.join(rel::DESIGN)).unwrap();
+        let err = refuse_links(&root).unwrap_err().report();
+        assert!(err.contains(&format!("\n  {}\n", rel::DESIGN)), "{err}");
+    }
 
     /// e: a comment file or snapshot version from input never leaves design/
     /// (tests/unit/node-stable.test.mjs; the snapshot part)
@@ -664,9 +844,36 @@ mod tests {
         let mut state = load_state(&root).unwrap().unwrap();
         let mut old = state.clone();
         let why = || Some("r".into());
-        reopen_approved(&root, &mut state, why(), true).unwrap();
-        let err = reopen_approved(&root, &mut old, why(), true).unwrap_err();
+        reopen_approved(&root, &mut state, why(), true, |_| Ok(None)).unwrap();
+        let err = reopen_approved(&root, &mut old, why(), true, |_| Ok(None)).unwrap_err();
         assert!(err.message().contains("nothing to re-open"));
+    }
+
+    /// Two `dfw reopen --screens` at one moment: the second one works out its part from what the
+    /// first one opened, although it read the state before.
+    #[test]
+    fn a_second_partial_reopening_at_the_same_moment_adds_to_the_first() {
+        let (root, mut state) = draft("freeze-open-twice");
+        approve_design(&root, &mut state, None, || Ok(Vec::new())).unwrap();
+        let mut old = state.clone();
+        let part = |screens: &[&str]| OpenPart {
+            screens: screens.iter().map(|id| id.to_string()).collect(),
+            shared: false,
+            files: Vec::new(),
+            folders: Vec::new(),
+            manifest: String::new(),
+        };
+        let why = || Some("r".into());
+        let first = part(&[SCREEN]);
+        reopen_approved(&root, &mut state, why(), true, |_| Ok(Some(first.clone()))).unwrap();
+        let mut seen = None;
+        reopen_approved(&root, &mut old, why(), false, |now| {
+            seen = OpenPart::of(now);
+            Ok(Some(part(&[SCREEN, "two"])))
+        })
+        .unwrap();
+        assert_eq!(seen, Some(first));
+        assert_eq!(OpenPart::of(&old).unwrap().screens.len(), 2);
     }
 
     #[test]
@@ -674,7 +881,7 @@ mod tests {
         let (root, mut state) = draft("freeze-reopen");
         let log = || crate::workflow::decisions::read_decisions(&root).unwrap();
         let refused = |state: &mut Value, reason: Option<Value>, says: &str| {
-            let err = reopen_design(&root, state, reason, None).unwrap_err();
+            let err = reopen_design(&root, state, reason, None, None).unwrap_err();
             assert!(err.message().contains(says), "{}", err.message());
         };
         const REASON: &str = "why";
@@ -686,7 +893,7 @@ mod tests {
         let before = log().len();
         refused(&mut state, None, NO_REASON);
         assert_eq!(log().len(), before, "a refused reopen records nothing");
-        reopen_design(&root, &mut state, Some(REASON.into()), None).unwrap();
+        reopen_design(&root, &mut state, Some(REASON.into()), None, None).unwrap();
         let last = log().pop().unwrap();
         assert_eq!(last[decision::TOPIC], topic::REOPEN);
         assert_eq!(

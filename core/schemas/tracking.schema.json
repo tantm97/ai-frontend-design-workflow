@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://dfw.local/schemas/tracking.schema.json",
   "title": "Links and implementation status of the screens (design/tracking.json)",
-  "description": "Beside the approved design and no part of it: it changes while the design is locked. Only dfw writes it (dfw screen link, unlink, mark). Whether a mark is stale is computed, never stored (dfw status --screens). Keys dfw does not know are kept.",
+  "description": "Beside the approved design and no part of it: it changes while the design is locked. Only dfw writes it (dfw screen link, unlink, mark; dfw verify). Whether a mark is stale is computed, never stored (dfw status --screens). Keys dfw does not know are kept.",
   "type": "object",
   "required": ["schema", "screens"],
   "properties": {
@@ -33,6 +33,23 @@
               "designHash": {
                 "type": "string",
                 "description": "sha256 over the screen's files then, as the lock hashes them; not with in-progress"
+              }
+            }
+          },
+          "check": {
+            "type": "object",
+            "description": "The last comparison of the app with the approved design (dfw verify). Evidence, not a mark: somebody still looks at the images",
+            "required": ["version", "at", "designHash", "route", "differs"],
+            "properties": {
+              "version": { "type": "string", "description": "The approved version it was compared with" },
+              "at": { "type": "string" },
+              "designHash": { "type": "string", "description": "sha256 over the screen's files then, as the lock hashes them" },
+              "route": { "type": "string", "description": "The path that was compared, without host, query and fragment" },
+              "differs": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1,
+                "description": "The largest share of pixels that differed over the breakpoints"
               }
             }
           }

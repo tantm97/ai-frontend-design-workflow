@@ -5,24 +5,24 @@
     "SessionStart": [
       {
         "type": "command",
-        "bash": "R=\"${PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:-${COPILOT_HOME:-$HOME/.copilot}/installed-plugins/dfw-marketplace/dfw}}\"; for B in \"$R/bin/dfw\" \"$HOME/.local/bin/dfw\"; do [ -x \"$B\" ] && exec \"$B\" hook session-start --host copilot; done; exec dfw hook session-start --host copilot",
-        "powershell": "$h = if ($env:COPILOT_HOME) { $env:COPILOT_HOME } else { \"$HOME\\.copilot\" }; $r = if ($env:PLUGIN_ROOT) { $env:PLUGIN_ROOT } else { \"$h\\installed-plugins\\dfw-marketplace\\dfw\" }; if (Get-Command dfw -ErrorAction SilentlyContinue) { dfw hook session-start --host copilot } else { & \"$r\\bin\\dfw.cmd\" hook session-start --host copilot }",
+        "bash": "R=\"${PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:-${COPILOT_HOME:-$HOME/.copilot}/installed-plugins/dfw-marketplace/dfw}}\"; for B in \"$R/bin/dfw\" \"$HOME/.local/bin/dfw\"; do [ -x \"$B\" ] && exec \"$B\" hook session-start --host copilot; done; command -v dfw >/dev/null 2>&1 || for D in \"${COPILOT_HOME:-$HOME/.copilot}\"/installed-plugins/*/dfw; do [ -f \"$D/dfw.json\" ] && [ -x \"$D/bin/dfw\" ] && exec \"$D/bin/dfw\" hook session-start --host copilot; done; exec dfw hook session-start --host copilot",
+        "powershell": "$h = if ($env:COPILOT_HOME) { $env:COPILOT_HOME } else { \"$HOME\\.copilot\" }; $r = if ($env:PLUGIN_ROOT) { $env:PLUGIN_ROOT } else { \"$h\\installed-plugins\\dfw-marketplace\\dfw\" }; if (Get-Command dfw -ErrorAction SilentlyContinue) { dfw hook session-start --host copilot } else { $c = \"$r\\bin\\dfw.cmd\"; if (-not (Test-Path -LiteralPath $c)) { foreach ($d in @(Get-ChildItem -LiteralPath \"$h\\installed-plugins\" -Directory -ErrorAction SilentlyContinue)) { $o = $d.FullName + \"\\dfw\"; if ((Test-Path -LiteralPath \"$o\\dfw.json\") -and (Test-Path -LiteralPath \"$o\\bin\\dfw.cmd\")) { $c = \"$o\\bin\\dfw.cmd\"; break } } }; & $c hook session-start --host copilot }",
         "timeoutSec": 10
       }
     ],
     "UserPromptSubmit": [
       {
         "type": "command",
-        "bash": "R=\"${PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:-${COPILOT_HOME:-$HOME/.copilot}/installed-plugins/dfw-marketplace/dfw}}\"; for B in \"$R/bin/dfw\" \"$HOME/.local/bin/dfw\"; do [ -x \"$B\" ] && exec \"$B\" hook user-prompt-submit --host copilot; done; exec dfw hook user-prompt-submit --host copilot",
-        "powershell": "$h = if ($env:COPILOT_HOME) { $env:COPILOT_HOME } else { \"$HOME\\.copilot\" }; $r = if ($env:PLUGIN_ROOT) { $env:PLUGIN_ROOT } else { \"$h\\installed-plugins\\dfw-marketplace\\dfw\" }; if (Get-Command dfw -ErrorAction SilentlyContinue) { dfw hook user-prompt-submit --host copilot } else { & \"$r\\bin\\dfw.cmd\" hook user-prompt-submit --host copilot }",
+        "bash": "R=\"${PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:-${COPILOT_HOME:-$HOME/.copilot}/installed-plugins/dfw-marketplace/dfw}}\"; for B in \"$R/bin/dfw\" \"$HOME/.local/bin/dfw\"; do [ -x \"$B\" ] && exec \"$B\" hook user-prompt-submit --host copilot; done; command -v dfw >/dev/null 2>&1 || for D in \"${COPILOT_HOME:-$HOME/.copilot}\"/installed-plugins/*/dfw; do [ -f \"$D/dfw.json\" ] && [ -x \"$D/bin/dfw\" ] && exec \"$D/bin/dfw\" hook user-prompt-submit --host copilot; done; exec dfw hook user-prompt-submit --host copilot",
+        "powershell": "$h = if ($env:COPILOT_HOME) { $env:COPILOT_HOME } else { \"$HOME\\.copilot\" }; $r = if ($env:PLUGIN_ROOT) { $env:PLUGIN_ROOT } else { \"$h\\installed-plugins\\dfw-marketplace\\dfw\" }; if (Get-Command dfw -ErrorAction SilentlyContinue) { dfw hook user-prompt-submit --host copilot } else { $c = \"$r\\bin\\dfw.cmd\"; if (-not (Test-Path -LiteralPath $c)) { foreach ($d in @(Get-ChildItem -LiteralPath \"$h\\installed-plugins\" -Directory -ErrorAction SilentlyContinue)) { $o = $d.FullName + \"\\dfw\"; if ((Test-Path -LiteralPath \"$o\\dfw.json\") -and (Test-Path -LiteralPath \"$o\\bin\\dfw.cmd\")) { $c = \"$o\\bin\\dfw.cmd\"; break } } }; & $c hook user-prompt-submit --host copilot }",
         "timeoutSec": 10
       }
     ],
     "PreToolUse": [
       {
         "type": "command",
-        "bash": "R=\"${PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:-${COPILOT_HOME:-$HOME/.copilot}/installed-plugins/dfw-marketplace/dfw}}\"; for B in \"$R/bin/dfw\" \"$HOME/.local/bin/dfw\"; do [ -x \"$B\" ] && exec \"$B\" hook pre-tool-use --host copilot; done; exec dfw hook pre-tool-use --host copilot",
-        "powershell": "$h = if ($env:COPILOT_HOME) { $env:COPILOT_HOME } else { \"$HOME\\.copilot\" }; $r = if ($env:PLUGIN_ROOT) { $env:PLUGIN_ROOT } else { \"$h\\installed-plugins\\dfw-marketplace\\dfw\" }; if (Get-Command dfw -ErrorAction SilentlyContinue) { dfw hook pre-tool-use --host copilot } else { & \"$r\\bin\\dfw.cmd\" hook pre-tool-use --host copilot }",
+        "bash": "R=\"${PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:-${COPILOT_HOME:-$HOME/.copilot}/installed-plugins/dfw-marketplace/dfw}}\"; for B in \"$R/bin/dfw\" \"$HOME/.local/bin/dfw\"; do [ -x \"$B\" ] && exec \"$B\" hook pre-tool-use --host copilot; done; command -v dfw >/dev/null 2>&1 || for D in \"${COPILOT_HOME:-$HOME/.copilot}\"/installed-plugins/*/dfw; do [ -f \"$D/dfw.json\" ] && [ -x \"$D/bin/dfw\" ] && exec \"$D/bin/dfw\" hook pre-tool-use --host copilot; done; exec dfw hook pre-tool-use --host copilot",
+        "powershell": "$h = if ($env:COPILOT_HOME) { $env:COPILOT_HOME } else { \"$HOME\\.copilot\" }; $r = if ($env:PLUGIN_ROOT) { $env:PLUGIN_ROOT } else { \"$h\\installed-plugins\\dfw-marketplace\\dfw\" }; if (Get-Command dfw -ErrorAction SilentlyContinue) { dfw hook pre-tool-use --host copilot } else { $c = \"$r\\bin\\dfw.cmd\"; if (-not (Test-Path -LiteralPath $c)) { foreach ($d in @(Get-ChildItem -LiteralPath \"$h\\installed-plugins\" -Directory -ErrorAction SilentlyContinue)) { $o = $d.FullName + \"\\dfw\"; if ((Test-Path -LiteralPath \"$o\\dfw.json\") -and (Test-Path -LiteralPath \"$o\\bin\\dfw.cmd\")) { $c = \"$o\\bin\\dfw.cmd\"; break } } }; & $c hook pre-tool-use --host copilot }",
         "timeoutSec": 10,
         "matcher": "Edit|Write|MultiEdit|NotebookEdit|Bash|edit|create|str_replace_editor|apply_patch|bash"
       }
@@ -30,8 +30,8 @@
     "PostToolUse": [
       {
         "type": "command",
-        "bash": "R=\"${PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:-${COPILOT_HOME:-$HOME/.copilot}/installed-plugins/dfw-marketplace/dfw}}\"; for B in \"$R/bin/dfw\" \"$HOME/.local/bin/dfw\"; do [ -x \"$B\" ] && exec \"$B\" hook post-tool-use --host copilot; done; exec dfw hook post-tool-use --host copilot",
-        "powershell": "$h = if ($env:COPILOT_HOME) { $env:COPILOT_HOME } else { \"$HOME\\.copilot\" }; $r = if ($env:PLUGIN_ROOT) { $env:PLUGIN_ROOT } else { \"$h\\installed-plugins\\dfw-marketplace\\dfw\" }; if (Get-Command dfw -ErrorAction SilentlyContinue) { dfw hook post-tool-use --host copilot } else { & \"$r\\bin\\dfw.cmd\" hook post-tool-use --host copilot }",
+        "bash": "R=\"${PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:-${COPILOT_HOME:-$HOME/.copilot}/installed-plugins/dfw-marketplace/dfw}}\"; for B in \"$R/bin/dfw\" \"$HOME/.local/bin/dfw\"; do [ -x \"$B\" ] && exec \"$B\" hook post-tool-use --host copilot; done; command -v dfw >/dev/null 2>&1 || for D in \"${COPILOT_HOME:-$HOME/.copilot}\"/installed-plugins/*/dfw; do [ -f \"$D/dfw.json\" ] && [ -x \"$D/bin/dfw\" ] && exec \"$D/bin/dfw\" hook post-tool-use --host copilot; done; exec dfw hook post-tool-use --host copilot",
+        "powershell": "$h = if ($env:COPILOT_HOME) { $env:COPILOT_HOME } else { \"$HOME\\.copilot\" }; $r = if ($env:PLUGIN_ROOT) { $env:PLUGIN_ROOT } else { \"$h\\installed-plugins\\dfw-marketplace\\dfw\" }; if (Get-Command dfw -ErrorAction SilentlyContinue) { dfw hook post-tool-use --host copilot } else { $c = \"$r\\bin\\dfw.cmd\"; if (-not (Test-Path -LiteralPath $c)) { foreach ($d in @(Get-ChildItem -LiteralPath \"$h\\installed-plugins\" -Directory -ErrorAction SilentlyContinue)) { $o = $d.FullName + \"\\dfw\"; if ((Test-Path -LiteralPath \"$o\\dfw.json\") -and (Test-Path -LiteralPath \"$o\\bin\\dfw.cmd\")) { $c = \"$o\\bin\\dfw.cmd\"; break } } }; & $c hook post-tool-use --host copilot }",
         "timeoutSec": 20,
         "matcher": "Edit|Write|MultiEdit|edit|create|str_replace_editor|apply_patch"
       }
@@ -39,8 +39,8 @@
     "Stop": [
       {
         "type": "command",
-        "bash": "R=\"${PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:-${COPILOT_HOME:-$HOME/.copilot}/installed-plugins/dfw-marketplace/dfw}}\"; for B in \"$R/bin/dfw\" \"$HOME/.local/bin/dfw\"; do [ -x \"$B\" ] && exec \"$B\" hook stop --host copilot; done; exec dfw hook stop --host copilot",
-        "powershell": "$h = if ($env:COPILOT_HOME) { $env:COPILOT_HOME } else { \"$HOME\\.copilot\" }; $r = if ($env:PLUGIN_ROOT) { $env:PLUGIN_ROOT } else { \"$h\\installed-plugins\\dfw-marketplace\\dfw\" }; if (Get-Command dfw -ErrorAction SilentlyContinue) { dfw hook stop --host copilot } else { & \"$r\\bin\\dfw.cmd\" hook stop --host copilot }",
+        "bash": "R=\"${PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:-${COPILOT_HOME:-$HOME/.copilot}/installed-plugins/dfw-marketplace/dfw}}\"; for B in \"$R/bin/dfw\" \"$HOME/.local/bin/dfw\"; do [ -x \"$B\" ] && exec \"$B\" hook stop --host copilot; done; command -v dfw >/dev/null 2>&1 || for D in \"${COPILOT_HOME:-$HOME/.copilot}\"/installed-plugins/*/dfw; do [ -f \"$D/dfw.json\" ] && [ -x \"$D/bin/dfw\" ] && exec \"$D/bin/dfw\" hook stop --host copilot; done; exec dfw hook stop --host copilot",
+        "powershell": "$h = if ($env:COPILOT_HOME) { $env:COPILOT_HOME } else { \"$HOME\\.copilot\" }; $r = if ($env:PLUGIN_ROOT) { $env:PLUGIN_ROOT } else { \"$h\\installed-plugins\\dfw-marketplace\\dfw\" }; if (Get-Command dfw -ErrorAction SilentlyContinue) { dfw hook stop --host copilot } else { $c = \"$r\\bin\\dfw.cmd\"; if (-not (Test-Path -LiteralPath $c)) { foreach ($d in @(Get-ChildItem -LiteralPath \"$h\\installed-plugins\" -Directory -ErrorAction SilentlyContinue)) { $o = $d.FullName + \"\\dfw\"; if ((Test-Path -LiteralPath \"$o\\dfw.json\") -and (Test-Path -LiteralPath \"$o\\bin\\dfw.cmd\")) { $c = \"$o\\bin\\dfw.cmd\"; break } } }; & $c hook stop --host copilot }",
         "timeoutSec": 120
       }
     ]

@@ -5,13 +5,15 @@
 //! They are found by looking up from the written path. No folder is listed, so a command that
 //! removes a whole folder with projects somewhere below it is not seen from here.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
+use serde_json::Value;
+
 use crate::core::error::DfwError;
-use crate::core::paths::{file, real_path, resolve};
+use crate::core::paths::{file, is_there, real_path, resolve};
 use crate::workflow::gate_command::quoted;
-use crate::workflow::state::{load_gate_state, GateState};
+use crate::workflow::state::{design_lock, field, load_gate_state, GateState};
 
 /// A project whose gate decides.
 pub struct Guard {
@@ -22,6 +24,16 @@ pub struct Guard {
 }
 
 impl Guard {
+    /// Whether the workflow is not paused.
+    pub fn active(&self) -> bool {
+        self.gate.state.get(field::ACTIVE) != Some(&Value::Bool(false))
+    }
+
+    /// Whether it protects an approved design now.
+    pub fn locks(&self) -> bool {
+        self.active() && design_lock(&self.gate.state).is_some()
+    }
+
     /// The gate's reason, with the project to name when it is not the session's.
     pub fn reason(&self, reason: String) -> String {
         if self.own {
@@ -74,29 +86,40 @@ pub fn guards<'a>(
 /// Every folder with a workflow that holds one of `paths`, by its written or its real path. All of
 /// them, not the nearest: a workflow made inside a design must not take it from its project.
 fn roots_of<'a>(paths: impl Iterator<Item = &'a Path>) -> Vec<PathBuf> {
-    let mut seen: HashSet<PathBuf> = HashSet::new();
+    // Whether each folder looked at exists.
+    let mut seen: HashMap<PathBuf, bool> = HashMap::new();
     let mut roots = Vec::new();
-    let mut climb = |path: &Path| {
-        for dir in path.ancestors() {
-            if !seen.insert(dir.to_path_buf()) {
+    // Downwards: below a folder that does not exist there is no project, however deep the path.
+    let mut search = |path: &Path| {
+        let above: Vec<&Path> = path.ancestors().collect();
+        for dir in above.into_iter().rev() {
+            let there = match seen.get(dir) {
+                Some(there) => *there,
+                None => {
+                    let there = is_there(dir);
+                    if there && dir.join(file::DFW).join(file::STATE).exists() {
+                        roots.push(dir.to_path_buf());
+                    }
+                    seen.insert(dir.to_path_buf(), there);
+                    there
+                }
+            };
+            if !there {
                 break;
-            }
-            if dir.join(file::DFW).join(file::STATE).exists() {
-                roots.push(dir.to_path_buf());
             }
         }
     };
     let mut folders = HashSet::new();
     for path in paths {
         let path = resolve(path);
-        climb(&path);
+        search(&path);
         // Files of one folder have one real folder, but for a file that is a link itself.
         let new = path
             .parent()
             .is_none_or(|dir| folders.insert(dir.to_path_buf()));
         if new || path.is_symlink() {
             if let Some(real) = real_path(&path) {
-                climb(&real);
+                search(&real);
             }
         }
     }

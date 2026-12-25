@@ -17,6 +17,7 @@ const WORDS = {
   const: (want, value, { at }) => (value === want ? [] : [`${at}: ${JSON.stringify(value)} is not ${JSON.stringify(want)}`]),
   enum: (want, value, { at }) => (want.includes(value) ? [] : [`${at}: ${JSON.stringify(value)} is not one of ${want.join(', ')}`]),
   minimum: (want, value, { at }) => (typeof value !== 'number' || value >= want ? [] : [`${at}: ${value} is below ${want}`]),
+  maximum: (want, value, { at }) => (typeof value !== 'number' || value <= want ? [] : [`${at}: ${value} is above ${want}`]),
   required: (want, value, { at }) =>
     typeOf(value) === 'object' ? want.filter((k) => !Object.hasOwn(value, k)).map((k) => `${at}.${k}: missing`) : [],
   properties: (want, value, ctx) =>

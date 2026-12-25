@@ -3,37 +3,37 @@
   "results": [
     {
       "code": 0,
-      "stdout": "  dfw install [--host auto|claude|copilot|all] [--scope user|project|local] [--source <path|owner/repo>] [--no-runtime] [--quiet]\n                                                Register dfw + its skills with Claude Code and/or GitHub Copilot (auto = every one installed)\n\nRun \"dfw help\" for every command.\n",
+      "stdout": "  dfw install [--host auto|claude|copilot|all] [--scope user|project|local] [--source <path|owner/repo>] [--marketplace <name>] [--no-runtime] [--quiet]\n                                                Register dfw + its skills with Claude Code and/or GitHub Copilot (auto = every one installed); from the marketplace dfw came from, or --marketplace\n\nRun \"dfw help\" for every command.\n",
       "stderr": "",
       "files": {}
     },
     {
       "code": 0,
-      "stdout": "  dfw install [--host auto|claude|copilot|all] [--scope user|project|local] [--source <path|owner/repo>] [--no-runtime] [--quiet]\n                                                Register dfw + its skills with Claude Code and/or GitHub Copilot (auto = every one installed)\n\nRun \"dfw help\" for every command.\n",
+      "stdout": "  dfw install [--host auto|claude|copilot|all] [--scope user|project|local] [--source <path|owner/repo>] [--marketplace <name>] [--no-runtime] [--quiet]\n                                                Register dfw + its skills with Claude Code and/or GitHub Copilot (auto = every one installed); from the marketplace dfw came from, or --marketplace\n\nRun \"dfw help\" for every command.\n",
       "stderr": "",
       "files": {}
     },
     {
       "code": 0,
-      "stdout": "  dfw install [--host auto|claude|copilot|all] [--scope user|project|local] [--source <path|owner/repo>] [--no-runtime] [--quiet]\n                                                Register dfw + its skills with Claude Code and/or GitHub Copilot (auto = every one installed)\n\nRun \"dfw help\" for every command.\n",
+      "stdout": "  dfw install [--host auto|claude|copilot|all] [--scope user|project|local] [--source <path|owner/repo>] [--marketplace <name>] [--no-runtime] [--quiet]\n                                                Register dfw + its skills with Claude Code and/or GitHub Copilot (auto = every one installed); from the marketplace dfw came from, or --marketplace\n\nRun \"dfw help\" for every command.\n",
       "stderr": "",
       "files": {}
     },
     {
       "code": 0,
-      "stdout": "  dfw install [--host auto|claude|copilot|all] [--scope user|project|local] [--source <path|owner/repo>] [--no-runtime] [--quiet]\n                                                Register dfw + its skills with Claude Code and/or GitHub Copilot (auto = every one installed)\n\nRun \"dfw help\" for every command.\n",
+      "stdout": "  dfw install [--host auto|claude|copilot|all] [--scope user|project|local] [--source <path|owner/repo>] [--marketplace <name>] [--no-runtime] [--quiet]\n                                                Register dfw + its skills with Claude Code and/or GitHub Copilot (auto = every one installed); from the marketplace dfw came from, or --marketplace\n\nRun \"dfw help\" for every command.\n",
       "stderr": "",
       "files": {}
     },
     {
       "code": 0,
-      "stdout": "  dfw uninstall [--host ...] [--scope ...] [--quiet]   Remove them (project files stay)\n\nRun \"dfw help\" for every command.\n",
+      "stdout": "  dfw uninstall [--host ...] [--scope ...] [--marketplace <name>] [--quiet]   Remove them (project files stay)\n\nRun \"dfw help\" for every command.\n",
       "stderr": "",
       "files": {}
     },
     {
       "code": 0,
-      "stdout": "  dfw uninstall [--host ...] [--scope ...] [--quiet]   Remove them (project files stay)\n\nRun \"dfw help\" for every command.\n",
+      "stdout": "  dfw uninstall [--host ...] [--scope ...] [--marketplace <name>] [--quiet]   Remove them (project files stay)\n\nRun \"dfw help\" for every command.\n",
       "stderr": "",
       "files": {}
     },
@@ -88,19 +88,19 @@
     {
       "code": 1,
       "stdout": "",
-      "stderr": "Unknown option --hots for \"dfw install\".\n  dfw install [--host auto|claude|copilot|all] [--scope user|project|local] [--source <path|owner/repo>] [--no-runtime] [--quiet]\n                                                Register dfw + its skills with Claude Code and/or GitHub Copilot (auto = every one installed)\n\nRun \"dfw help\" for every command.\n",
+      "stderr": "Unknown option --hots for \"dfw install\".\n  dfw install [--host auto|claude|copilot|all] [--scope user|project|local] [--source <path|owner/repo>] [--marketplace <name>] [--no-runtime] [--quiet]\n                                                Register dfw + its skills with Claude Code and/or GitHub Copilot (auto = every one installed); from the marketplace dfw came from, or --marketplace\n\nRun \"dfw help\" for every command.\n",
       "files": {}
     },
     {
       "code": 1,
       "stdout": "",
-      "stderr": "Unexpected word \"now\" for \"dfw install\".\n  dfw install [--host auto|claude|copilot|all] [--scope user|project|local] [--source <path|owner/repo>] [--no-runtime] [--quiet]\n                                                Register dfw + its skills with Claude Code and/or GitHub Copilot (auto = every one installed)\n\nRun \"dfw help\" for every command.\n",
+      "stderr": "Unexpected word \"now\" for \"dfw install\".\n  dfw install [--host auto|claude|copilot|all] [--scope user|project|local] [--source <path|owner/repo>] [--marketplace <name>] [--no-runtime] [--quiet]\n                                                Register dfw + its skills with Claude Code and/or GitHub Copilot (auto = every one installed); from the marketplace dfw came from, or --marketplace\n\nRun \"dfw help\" for every command.\n",
       "files": {}
     },
     {
       "code": 1,
       "stdout": "",
-      "stderr": "Unknown option --force for \"dfw uninstall\".\n  dfw uninstall [--host ...] [--scope ...] [--quiet]   Remove them (project files stay)\n\nRun \"dfw help\" for every command.\n",
+      "stderr": "Unknown option --force for \"dfw uninstall\".\n  dfw uninstall [--host ...] [--scope ...] [--marketplace <name>] [--quiet]   Remove them (project files stay)\n\nRun \"dfw help\" for every command.\n",
       "files": {}
     },
     {

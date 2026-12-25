@@ -11,16 +11,15 @@
 //!
 //! Over 800 lines only with its tests (the ported cases of the JavaScript tests sit next to the code).
 
-use std::env;
-use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use regex::{Captures, Regex};
 use serde_json::{json, Map, Value};
 
+use super::copilot;
 use super::error::DfwError;
 use super::paths::env_nonempty;
-use super::util::{ArgValue, MARKETPLACE_NAME};
+use super::util::ArgValue;
 
 pub mod wire;
 pub use self::wire::{event, input, mode, patch, reply, result, tool};
@@ -105,7 +104,7 @@ pub static HOSTS: [Host; 6] = [
             ("HOST_SETTINGS", "your Copilot configuration (`~/.copilot/`)"),
             (
                 "DFW_CLI",
-                "`dfw` is a CLI. If `dfw` is not on your PATH, run it as `~/.copilot/installed-plugins/dfw-marketplace/dfw/bin/dfw` (`dfw install --host copilot` also links it into `~/.local/bin`).",
+                "`dfw` is a CLI. If `dfw` is not on your PATH, run it as `~/.copilot/installed-plugins/dfw-marketplace/dfw/bin/dfw` (installed from another marketplace: its name in place of `dfw-marketplace`; `dfw install --host copilot` also links it into `~/.local/bin`).",
             ),
             ("INVOKE_SKILL", "Load a skill by its name (for example `impeccable`, `frontend-design`); custom agents by their name (for example `screen-builder`)."),
         ]),
@@ -170,72 +169,14 @@ impl Host {
     /// Claude Code uses a versioned cache instead (see review/locate).
     pub fn installed_plugin_dirs(&self) -> Vec<PathBuf> {
         match self.id {
-            id::COPILOT => vec![copilot_plugin_dirs().root],
+            id::COPILOT => vec![copilot::installed().root],
             _ => Vec::new(),
         }
     }
 
     /// `dfwPluginDir()`: folder of the installed dfw plugin, for the hosts that have a fixed one.
     pub fn dfw_plugin_dir(&self) -> Option<PathBuf> {
-        (self.id == id::COPILOT).then(|| copilot_plugin_dirs().dfw)
-    }
-}
-
-/// Result of [`copilot_plugin_dirs`].
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CopilotPluginDirs {
-    /// Directory holding the plugin folders.
-    pub root: PathBuf,
-    /// Folder of the dfw plugin.
-    pub dfw: PathBuf,
-}
-
-/// `copilotPluginDirs()`: where Copilot keeps dfw-marketplace plugins. A marketplace added from a
-/// local directory is used in place (`<dir>/plugins/dfw`, the one folder every host installs); a
-/// GitHub one is copied to `installed-plugins/`.
-pub fn copilot_plugin_dirs() -> CopilotPluginDirs {
-    let home = env_nonempty("COPILOT_HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| env::home_dir().unwrap_or_default().join(".copilot"));
-    copilot_plugin_dirs_in(&home)
-}
-
-/// The keys of Copilot's `settings.json` that name a local marketplace:
-/// `{ extraKnownMarketplaces: { <name>: { source: { source: "directory", path } } } }`.
-mod copilot_settings {
-    pub const EXTRA_KNOWN_MARKETPLACES: &str = "extraKnownMarketplaces";
-    /// Where a marketplace comes from; inside it, the kind of source (`directory`).
-    pub const SOURCE: &str = "source";
-    /// The folder of a `directory` source.
-    pub const PATH: &str = "path";
-}
-
-/// [`copilot_plugin_dirs`] for a given Copilot home, so tests need no environment variable.
-fn copilot_plugin_dirs_in(home: &Path) -> CopilotPluginDirs {
-    // An unreadable or broken settings file means "not a local marketplace", as in Node.
-    let settings: Option<Value> = fs::read_to_string(home.join("settings.json"))
-        .ok()
-        .and_then(|text| serde_json::from_str(&text).ok());
-    let source = settings.as_ref().and_then(|s| {
-        s.get(copilot_settings::EXTRA_KNOWN_MARKETPLACES)?
-            .get(MARKETPLACE_NAME)?
-            .get(copilot_settings::SOURCE)
-    });
-    let local = source
-        .filter(|s| s.get(copilot_settings::SOURCE).and_then(Value::as_str) == Some("directory"))
-        .and_then(|s| s.get(copilot_settings::PATH)?.as_str())
-        .filter(|p| !p.is_empty());
-    if let Some(dir) = local {
-        let root = Path::new(dir).join("plugins");
-        return CopilotPluginDirs {
-            dfw: root.join("dfw"),
-            root,
-        };
-    }
-    let root = home.join("installed-plugins").join(MARKETPLACE_NAME);
-    CopilotPluginDirs {
-        dfw: root.join("dfw"),
-        root,
+        (self.id == id::COPILOT).then(|| copilot::installed().dir)
     }
 }
 
@@ -549,7 +490,7 @@ mod tests {
     use super::*;
     use crate::core::fixture::{ADDED_APP_FILE, APP_FILE, HTML_FILE};
     use crate::core::paths::rel;
-    use crate::core::util::{test_dir, to_json_compact};
+    use crate::core::util::to_json_compact;
 
     use super::event::{PRE_TOOL_USE, SESSION_START, STOP, USER_PROMPT_SUBMIT};
     use super::id::{CLAUDE, COPILOT, CURSOR, MCP, OPENCODE};
@@ -944,34 +885,5 @@ mod tests {
             Some(json!({ "additionalContext": "c" })),
             "a host without a context table gets the generic form"
         );
-    }
-
-    #[test]
-    fn copilot_plugin_dirs_follow_the_marketplace_source() {
-        const SETTINGS: &str = "settings.json";
-        const DFW: &str = "dfw";
-        let home = test_dir("copilot-home");
-        let installed = home.join("installed-plugins").join(MARKETPLACE_NAME);
-        assert_eq!(
-            copilot_plugin_dirs_in(&home),
-            CopilotPluginDirs {
-                dfw: installed.join(DFW),
-                root: installed.clone()
-            }
-        );
-        fs::write(home.join(SETTINGS), "{ broken").unwrap();
-        assert_eq!(copilot_plugin_dirs_in(&home).root, installed);
-        fs::write(home.join(SETTINGS), r#"{"extraKnownMarketplaces":{"dfw-marketplace":{"source":{"source":"github","repo":"x/y"}}}}"#).unwrap();
-        assert_eq!(copilot_plugin_dirs_in(&home).root, installed);
-        fs::write(home.join(SETTINGS), r#"{"extraKnownMarketplaces":{"dfw-marketplace":{"source":{"source":"directory","path":"/repo"}}}}"#).unwrap();
-        let local = Path::new("/repo").join("plugins");
-        assert_eq!(
-            copilot_plugin_dirs_in(&home),
-            CopilotPluginDirs {
-                dfw: local.join(DFW),
-                root: local
-            }
-        );
-        fs::remove_dir_all(&home).unwrap();
     }
 }
