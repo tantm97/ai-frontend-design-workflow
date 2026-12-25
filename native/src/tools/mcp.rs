@@ -304,11 +304,8 @@ fn can_write(files: Option<&Value>, cwd: Option<&Value>) -> Result<ToolResult, T
         .iter()
         .filter_map(|file| Some(resolve(base.join(file.as_str()?))))
         .collect();
-    let (guards, trouble) = guards(&root, written.iter().map(PathBuf::as_path));
-    if let Some(err) = trouble {
-        return Err(failed(err));
-    }
-    if guards.is_empty() {
+    let (guards, mut trouble) = guards(&root, written.iter().map(PathBuf::as_path));
+    if guards.is_empty() && trouble.is_none() {
         return Ok(ToolResult {
             text: "No dfw workflow in this project: writes are not gated.".into(),
             is_error: false,
@@ -316,10 +313,17 @@ fn can_write(files: Option<&Value>, cwd: Option<&Value>) -> Result<ToolResult, T
     }
     let mut gates = Vec::new();
     for guard in &guards {
-        let config = load_config(Some(&guard.root)).map_err(failed)?;
-        let gate = WriteGate::new(&guard.root, Some(&guard.gate.state), &config);
-        gates.push((guard, gate));
+        match load_config(Some(&guard.root)) {
+            Ok(config) => {
+                let gate = WriteGate::new(&guard.root, Some(&guard.gate.state), &config);
+                gates.push((guard, gate));
+            }
+            Err(err) => {
+                trouble.get_or_insert(err);
+            }
+        }
     }
+    let trouble = trouble.map(failed);
     let mut lines = Vec::new();
     let mut denied = false;
     for file in files {
@@ -331,13 +335,18 @@ fn can_write(files: Option<&Value>, cwd: Option<&Value>) -> Result<ToolResult, T
             let decision = gate.decide(&abs);
             (!decision.allow).then(|| guard.reason(decision.reason.unwrap_or_default()))
         });
-        match refused {
-            None => lines.push(format!("ALLOWED {f}")),
-            Some(reason) => {
+        match (refused, &trouble) {
+            (None, Some(why)) => lines.push(format!("NOT CHECKED {f}: {why}")),
+            (None, None) => lines.push(format!("ALLOWED {f}")),
+            (Some(reason), _) => {
                 denied = true;
                 lines.push(format!("DENIED  {f}: {reason}"));
             }
         }
+    }
+    // A project that could not be read hides no refusal, and allows nothing.
+    if let Some(why) = trouble.filter(|_| !denied) {
+        return Err(why);
     }
     if let Some(later) = guards.iter().find_map(|guard| guard.gate.later.as_ref()) {
         lines.push(format!(
@@ -648,6 +657,29 @@ mod tests {
         );
         assert!(!ask(project.join(rel::MANIFEST)).is_error);
         assert!(!ask(shared.join(rel::MANIFEST)).is_error);
+    }
+
+    /// The refusal of one project is told although another one cannot be read; its files are not
+    /// called allowed.
+    #[test]
+    fn can_write_refuses_beside_a_project_it_cannot_read() {
+        use crate::core::paths::rel;
+        let shared = crate::core::util::test_dir("mcp-broken");
+        let state = |name: &str, text: &str| {
+            let file = shared.join(name).join(rel::STATE);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(&file, text).unwrap();
+            file.to_string_lossy().into_owned()
+        };
+        let good = crate::workflow::state::new_state("design", "".into()).unwrap();
+        let (shop, bad) = (state("shop", &good.to_string()), state("bad", "{"));
+        let ask = |files: Value| can_write(Some(&files), Some(&json!(shared.to_string_lossy())));
+        let both = ask(json!([bad, shop])).unwrap();
+        let lines: Vec<&str> = both.text.lines().collect();
+        assert!(both.is_error && lines.len() == 2, "{}", both.text);
+        assert!(lines[0].starts_with("NOT CHECKED"), "{}", both.text);
+        assert!(lines[1].starts_with("DENIED"), "{}", both.text);
+        assert!(ask(json!([bad])).is_err());
     }
 
     /// dfw_can_write refuses a frozen snapshot and the gate's own files under another letter

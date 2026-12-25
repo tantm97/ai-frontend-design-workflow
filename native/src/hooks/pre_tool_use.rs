@@ -199,7 +199,7 @@ fn prompts(input: &HookInput, host: &Host) -> bool {
 /// The pre-check of a shell call: refuse a command whose text visibly writes a path the write
 /// gate refuses, then ask the user about a dfw command that records their decision
 /// (`workflow::gate_command`). A guard rail, not a protection (`workflow::shell`). A command it
-/// cannot read at all is an error, so the hook allows the call with one line on standard error.
+/// cannot read at all, or a project it cannot read when there is nothing to ask, is an error, so the hook allows the call with one line on standard error.
 fn shell_gate(input: &HookInput, host: &Host) -> Result<Option<HookResult>, DfwError> {
     if !reads_shell(host, cfg!(windows)) {
         return Ok(None);
@@ -221,17 +221,23 @@ fn shell_gate(input: &HookInput, host: &Host) -> Result<Option<HookResult>, DfwE
         return Ok(None);
     }
     let cwd = session_cwd(input)?;
+    let mut trouble = None;
     if !reading.targets.is_empty() {
-        if let Some(refused) = write_refusal(input, host, &cwd, &reading)? {
-            return Ok(Some(HookResult::Deny(refused)));
+        match write_refusal(input, host, &cwd, &reading) {
+            Ok(Some(refused)) => return Ok(Some(HookResult::Deny(refused))),
+            Ok(None) => {}
+            Err(err) => trouble = Some(err),
         }
     }
+    // A written path that could not be checked must not keep the user from being asked.
     let session = Session::new(&cwd, prompts(input, host));
-    Ok(match gate_command::answer(&reading.calls, &session)? {
-        Answer::Nothing => None,
-        Answer::Ask(reason) => Some(HookResult::Ask(reason)),
-        Answer::Deny(reason) => Some(HookResult::Deny(reason)),
-    })
+    let nothing = |err: Option<DfwError>| err.map_or(Ok(None), Err);
+    match gate_command::answer(&reading.calls, &session) {
+        Ok(Answer::Ask(reason)) => Ok(Some(HookResult::Ask(reason))),
+        Ok(Answer::Deny(reason)) => Ok(Some(HookResult::Deny(reason))),
+        Ok(Answer::Nothing) => nothing(trouble),
+        Err(err) => nothing(trouble.or(Some(err))),
+    }
 }
 
 /// The refusal of the paths a shell command writes, if the gate refuses one.

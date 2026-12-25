@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 
 use crate::core::error::DfwError;
 use crate::core::paths::{file, real_path, resolve};
+use crate::workflow::gate_command::quoted;
 use crate::workflow::state::{load_gate_state, GateState};
 
 /// A project whose gate decides.
@@ -26,11 +27,23 @@ impl Guard {
         if self.own {
             return reason;
         }
+        let root = self.root.display().to_string();
+        let how = match root_for_a_shell(&root, cfg!(windows)) {
+            Some(word) => format!("give dfw commands for it --root {word}"),
+            None => "run dfw commands for it in that folder".into(),
+        };
         format!(
-            "{reason} This belongs to the dfw project {0}, not to the folder this session works in: give dfw commands for it --root \"{0}\".",
-            self.root.display()
+            "{reason} This belongs to the dfw project {root}, not to the folder this session works in: {how}."
         )
     }
+}
+
+/// `root` as an argument to paste. On Windows the shell can be PowerShell, which takes the text
+/// in single quotes as it is, like a POSIX shell, but ends it at another kind of quote and has
+/// another way to write one: a path with such a quote has no form for both.
+fn root_for_a_shell(root: &str, windows: bool) -> Option<String> {
+    let quote = |c: char| matches!(c, '\'' | '\u{2018}'..='\u{201b}');
+    (!(windows && root.contains(quote))).then(|| quoted(root))
 }
 
 /// The projects that decide a write of `paths` in a session whose project is `own`, that one first;
@@ -88,4 +101,25 @@ fn roots_of<'a>(paths: impl Iterator<Item = &'a Path>) -> Vec<PathBuf> {
         }
     }
     roots
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// PowerShell has more quotes than a POSIX shell, and writes one in another way.
+    #[test]
+    fn a_root_is_one_argument_for_each_shell_or_none() {
+        for (root, posix, windows) in [
+            (r#"/w/shop"#, Some(r#"/w/shop"#), true),
+            (r#"/w/a b$(x)`y`"#, Some(r#"'/w/a b$(x)`y`'"#), true),
+            (r#"\\srv\share"#, Some(r#"'\\srv\share'"#), true),
+            (r#"/w/it's"#, Some(r#"'/w/it'\''s'"#), false),
+            ("/w/it\u{2019}s;x", Some("'/w/it\u{2019}s;x'"), false),
+        ] {
+            assert_eq!(root_for_a_shell(root, false).as_deref(), posix);
+            let there = posix.filter(|_| windows);
+            assert_eq!(root_for_a_shell(root, true).as_deref(), there, "{root}");
+        }
+    }
 }

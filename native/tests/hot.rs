@@ -161,12 +161,11 @@ fn a_hook_that_waits_too_long_lets_the_session_go_on() {
 #[test]
 fn a_hook_that_waits_for_a_file_lets_the_session_go_on() {
     let root = fixture_project("hook-limit-file");
-    let state = root.join(rel::STATE);
-    fs::create_dir_all(state.parent().unwrap()).unwrap();
-    let _ = fs::remove_file(&state);
-    let made = Command::new("mkfifo").arg(&state).status().unwrap();
+    cli(&root, &[command::INIT]).ok();
+    let page = root.join(rel::design(OTHER_HTML_FILE));
+    let made = Command::new("mkfifo").arg(&page).status().unwrap();
     assert!(made.success());
-    let input = json!({ "tool_name": "Write", "tool_input": { "file_path": path_str(&root.join("x.txt")) } });
+    let input = json!({ "tool_name": tool::EDIT, "tool_input": { "file_path": path_str(&page), "old_string": "x" } });
     let mut child = dfw_command(&root, &[command::HOOK, hook_name::PRE_TOOL_USE])
         .env("CLAUDE_PROJECT_DIR", &*root)
         .stdin(Stdio::piped())

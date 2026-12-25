@@ -18,7 +18,8 @@ use super::error::DfwError;
 use super::paths::rel::all_under;
 use super::paths::{file, global_dir, project_paths, rel};
 use super::util::{
-    deep_merge, get_path, read_json, set_path, to_json_compact, write_json, write_json_inside,
+    deep_merge, get_path, read_json, require_regular, set_path, to_json_compact, write_json,
+    write_json_inside,
 };
 
 /// The sections of the config the code reads by name, and the dotted keys of single values.
@@ -328,6 +329,7 @@ fn project_layer(file: &Path, warn: &mut dyn FnMut(String)) -> Result<Value, Dfw
 /// `readLayer(file)`: a config file's content (`{}` when missing); anything but a JSON object is
 /// the user's error to fix.
 fn read_layer(file: &Path) -> Result<Value, DfwError> {
+    require_regular(file)?;
     let data = read_json(file, Some(Value::Object(Map::new())))?;
     if !data.is_object() {
         return Err(DfwError::new(format!(
