@@ -36,7 +36,7 @@ use crate::review::inbox::{is_listening, WAIT_COMMAND};
 use crate::review::status::{self, field as comment, Status};
 use crate::tools::check::{format_report, run_checks, CheckOptions};
 use crate::tools::handoff::{handoff_state, Handoff};
-use crate::tools::prune::not_chosen;
+use crate::tools::prune::{deleted_so_far, forget_deleted, not_chosen};
 use crate::workflow::approved_tree::{approved_tree, ApprovedTree};
 use crate::workflow::committed::{commit_reminder, listed, History};
 use crate::workflow::decisions::{
@@ -525,17 +525,17 @@ fn approve_g2(root: &Path, a: &Args, state: &mut Value, note: Value) -> Result<i
     if !open.is_empty() && !a.truthy(Override::OpenComments.flag()) {
         return Err(DfwError::new(format!("G2 blocked: {} review comment(s) are not resolved or dismissed ({}). Resolve them with the user, or pass --accept-open-comments if the user says so (it is recorded).", open.len(), open.join(", "))));
     }
-    let mut pruned = Vec::new();
     let Frozen {
         version,
         hash,
         said,
     } = approve_design(root, state, Some(note.clone()), || {
         if prune {
-            pruned = unchosen.delete(root)?;
+            unchosen.delete(root)?;
         }
-        Ok(pruned.clone())
+        Ok(deleted_so_far(root))
     })?;
+    forget_deleted(root);
     // Recorded only once the design is frozen: a refusal after the checks records nothing.
     let unverified: Vec<Value> = report
         .unverified

@@ -4,18 +4,20 @@
 //!
 //! What is deleted is decided twice: before the checks, and again under the lock of the approval,
 //! because the checks take a while and the user may save a file meanwhile. A file goes only when
-//! nothing that stays names it; the text of every kept file is searched for its name, so a file is
-//! rather kept than missed.
+//! nothing that stays has its name, in whatever folder; a file is rather kept than missed.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
 
-use serde_json::Value;
+use regex::{Captures, Regex};
+use serde_json::{json, Value};
 
 use crate::core::error::DfwError;
 use crate::core::git::Git;
 use crate::core::js;
+use crate::core::js::regex::fixed_regex;
 use crate::core::level::{finding, result as check};
 use crate::core::paths::{canonicalize, project_paths, rel, resolve_inside, to_posix};
 use crate::core::util::{design_files, read_json, write_json_inside};
@@ -145,72 +147,68 @@ fn page(design: &Path, file: &str) -> Option<String> {
     Some(to_posix(&inside.to_string_lossy()))
 }
 
+/// The kinds of files that link to others, so they have to be readable; a picture names nothing.
+const TEXTS: [&str; 10] = [
+    ".html", ".htm", ".css", ".js", ".mjs", ".json", ".svg", ".md", ".txt", ".xml",
+];
+
+/// A letter written as `&#98;`, `\u0062`, `\u{62}`, `\x62` or `\62 `, and `\` before a letter that means itself.
+static ESCAPED: LazyLock<Regex> = LazyLock::new(|| {
+    fixed_regex(
+        r"(?i)&#x([0-9a-f]{1,6});?|&#([0-9]{1,7});?|\\u([0-9a-f]{4})|\\u\{([0-9a-f]{1,6})\}|\\x([0-9a-f]{2})|\\([0-9a-f]{1,6})\s?|\\",
+    )
+});
+
 /// The text of a file of the design, or of a document, in which the names of others are looked for.
 struct Text {
     /// Relative to the project.
     place: String,
-    /// In small letters, with entities and percent signs decoded: a link can be written so.
-    text: String,
-    /// The folder a bare name is relative to, for a page of a screen; elsewhere it is not known.
-    folder: Option<String>,
+    /// The text in small letters, in each way a reader could take it: with percent signs decoded,
+    /// also with the escapes read, and both without line ends, which a link may contain. Empty
+    /// when it cannot be read.
+    forms: Vec<String>,
 }
 
 impl Text {
-    fn new(place: String, bytes: &[u8]) -> Self {
-        let folder = place
-            .strip_prefix(&rel::design(SCREENS))
-            .filter(|_| place.to_lowercase().ends_with(PAGE))
-            .and_then(|below| {
-                Some(
-                    format!("{SCREENS}{below}")
-                        .rsplit_once('/')?
-                        .0
-                        .to_lowercase(),
-                )
+    /// `None` for a picture, a font and the like.
+    fn new(place: String, bytes: &[u8]) -> Option<Self> {
+        let text = std::str::from_utf8(bytes).ok();
+        let Some(text) = text.filter(|_| !bytes.contains(&0)) else {
+            let name = place.to_lowercase();
+            let text = TEXTS.iter().any(|end| name.ends_with(end));
+            return text.then_some(Text {
+                place,
+                forms: Vec::new(),
             });
-        let text = decode_entities(&String::from_utf8_lossy(bytes));
-        Text {
-            place,
-            text: percent_decoded(&text).to_lowercase(),
-            folder,
+        };
+        let text = decode_entities(text);
+        let read = ESCAPED.replace_all(&text, |found: &Captures| {
+            let code = (1..=6).find_map(|i| Some((i, found.get(i)?.as_str())));
+            let code = code.and_then(|(i, digits)| {
+                u32::from_str_radix(digits, if i == 2 { 10 } else { 16 }).ok()
+            });
+            code.and_then(char::from_u32)
+                .map_or(String::new(), String::from)
+        });
+        let mut forms = vec![percent_decoded(&text).to_lowercase()];
+        if read != text {
+            forms.push(percent_decoded(&read).to_lowercase());
         }
+        for i in 0..forms.len() {
+            forms.push(forms[i].replace(['\n', '\r', '\t'], ""));
+        }
+        Some(Text { place, forms })
     }
 
-    /// Whether it may name `file` of the design: with its folder, or alone where that can mean it.
+    /// Whether it has the name of `file`, whatever folder it means: a link can be written in more
+    /// ways than dfw knows, and a file that stays by mistake costs nothing.
     fn names(&self, file: &str) -> bool {
-        const ENDS: &[char] = &[
-            '"', '\'', '`', '(', ')', '<', '>', '=', ',', ';', '|', '{', '}', '[', ']',
-        ];
         let file = file.to_lowercase();
-        let (folder, name) = file.rsplit_once('/').unwrap_or(("", &file));
-        self.text.match_indices(name).any(|(at, _)| {
-            let before = &self.text[..at];
-            let start = before.rfind(|c: char| c.is_whitespace() || ENDS.contains(&c));
-            let path = &before[start.map_or(0, |i| i + 1)..];
-            let path = path.replace('\\', "/");
-            let Some((path, "")) = path
-                .rsplit_once('/')
-                .or(path.is_empty().then_some(("", "")))
-            else {
-                // The end of a longer name.
-                return false;
-            };
-            let named: Vec<&str> = path
-                .split('/')
-                .filter(|part| !["", ".", ".."].contains(part))
-                .collect();
-            if !named.is_empty() {
-                let named = named.join("/");
-                return format!("/{}/{folder}", rel::DESIGN).ends_with(&format!("/{named}"));
-            }
-            match &self.folder {
-                Some(own) if !self.text.contains("<base") => {
-                    let up = path.split('/').filter(|part| *part == "..").count();
-                    let parts: Vec<&str> = own.split('/').collect();
-                    parts[..parts.len().saturating_sub(up)].join("/") == folder
-                }
-                _ => true,
-            }
+        let name = file.rsplit('/').next().unwrap_or(&file);
+        let longer = |c: char| c.is_alphanumeric() || "-_".contains(c);
+        self.forms.iter().any(|text| {
+            text.match_indices(name)
+                .any(|(at, _)| !text[..at].ends_with(longer))
         })
     }
 
@@ -218,15 +216,35 @@ impl Text {
     fn goes_to(&self, e: &Entry) -> bool {
         let part = |c: char| c.is_alphanumeric() || "-_/.".contains(c);
         let whole = |needle: &str| {
-            self.text.match_indices(needle).any(|(at, _)| {
-                let after = &self.text[at + needle.len()..];
-                !self.text[..at].ends_with(part) && !after.starts_with(part)
+            self.forms.iter().any(|text| {
+                text.match_indices(needle).any(|(at, _)| {
+                    let after = &text[at + needle.len()..];
+                    !text[..at].ends_with(part) && !after.starts_with(part)
+                })
             })
         };
         let screen = e.screen_id.to_lowercase();
         let quotes = ["\"", "'", ""];
         whole(&format!("{screen}/{}", e.id.to_lowercase()))
             || (e.is_exploration() && quotes.iter().any(|q| whole(&format!("goto={q}{screen}"))))
+    }
+
+    /// Why this file, which stays, keeps `e`.
+    fn keeps(&self, e: &Entry) -> Option<String> {
+        let place = &self.place;
+        if self.forms.is_empty() {
+            return Some(format!(
+                "{place} cannot be read as text (UTF-8) and may link to it"
+            ));
+        }
+        if self.names(&e.file) {
+            let name = e.file.rsplit('/').next().unwrap_or(&e.file);
+            return Some(format!(
+                "{place} names a \"{name}\", which may be this file"
+            ));
+        }
+        let prose = place.ends_with(".md");
+        (!prose && self.goes_to(e)).then(|| format!("{place} may go to its screen"))
     }
 }
 
@@ -291,15 +309,11 @@ impl Kept {
             if place == rel::MANIFEST || !path.is_file() {
                 continue;
             }
-            let bytes = fs::read(path)?;
-            // A picture or a font names nothing.
-            if !bytes.contains(&0) {
-                kept.texts.push(Text::new(place, &bytes));
-            }
+            kept.texts.extend(Text::new(place, &fs::read(path)?));
         }
         let rest = rest_of(manifest).to_string();
         kept.texts
-            .push(Text::new(rel::MANIFEST.into(), rest.as_bytes()));
+            .extend(Text::new(rel::MANIFEST.into(), rest.as_bytes()));
         let lib = load_components(root)?;
         for e in entries {
             if !kept.links.contains_key(&e.file) {
@@ -327,6 +341,9 @@ impl Kept {
         if !e.file.starts_with(SCREENS) {
             return Some(format!("it is not in {}", rel::design(SCREENS)));
         }
+        if !e.file.rsplit('/').next().is_some_and(str::is_ascii) {
+            return Some("its name has letters that a link can write in several ways".into());
+        }
         let place = rel::design(&e.file);
         let is =
             |c: &Value, key: &str, value: &str| c.get(key).and_then(Value::as_str) == Some(value);
@@ -352,13 +369,33 @@ impl Kept {
             let mut out = entries.iter().filter(|other| !other.chosen);
             out.any(|other| rel::design(&other.file) == text.place)
         };
-        let named = |text: &&Text| {
-            let prose = text.place.ends_with(".md");
-            text.names(&e.file) || (!prose && text.goes_to(e))
-        };
-        let from = self.texts.iter().filter(|t| !leaves(t)).find(named)?;
-        Some(format!("{} may link to it", from.place))
+        let mut stay = self.texts.iter().filter(|t| !leaves(t));
+        stay.find_map(|text| text.keeps(e))
     }
+}
+
+/// The files that are being deleted, until the lock of the approval names them: a run that is
+/// stopped in between must not lose that.
+fn journal(root: &Path) -> PathBuf {
+    root.join(rel::CACHE).join("pruned.json")
+}
+
+/// The files, relative to `design/`, that were deleted for the next approval, also by a run that
+/// was stopped. One that came back is in the design again.
+pub fn deleted_so_far(root: &Path) -> Vec<String> {
+    let design = project_paths(root).design;
+    let listed = read_json(&journal(root), Some(Value::Null)).unwrap_or_default();
+    let files = items(Some(&listed)).iter().filter_map(Value::as_str);
+    files
+        .filter(|f| !design.join(f).exists())
+        .map(str::to_string)
+        .collect()
+}
+
+/// The lock names them now.
+pub fn forget_deleted(root: &Path) {
+    // Cleanup: what is left names files that are gone and in the last lock.
+    let _ = fs::remove_file(journal(root));
 }
 
 impl Entry {
@@ -438,10 +475,9 @@ impl NotChosen {
         format!("A run with --prune that was stopped half way leaves this. If the last commit has the files, \"git checkout -- {}\" brings them back; else take their entries out of {}.", self.gone.join(" "), rel::MANIFEST)
     }
 
-    /// Delete the files and their entries in the manifest, and a screen that has none left. Gives
-    /// the paths, relative to `design/`. Everything is looked at again first, with the lock of the
+    /// Delete the files and their entries in the manifest, and a screen that has none left. Everything is looked at again first, with the lock of the
     /// approval held: the design may have changed since `self` was read.
-    pub fn delete(&self, root: &Path) -> Result<Vec<String>, DfwError> {
+    pub fn delete(&self, root: &Path) -> Result<(), DfwError> {
         let now = not_chosen(root)?;
         if now.manifest != self.manifest || now.files != self.files {
             let changed = match now.manifest == self.manifest {
@@ -457,11 +493,12 @@ impl NotChosen {
         now.delete_all(root)
     }
 
-    fn delete_all(mut self, root: &Path) -> Result<Vec<String>, DfwError> {
+    fn delete_all(mut self, root: &Path) -> Result<(), DfwError> {
         if self.files.is_empty() {
-            return Ok(Vec::new());
+            return Ok(());
         }
         let p = project_paths(root);
+        write_json_inside(root, &journal(root), &json!(self.files))?;
         for (at, file) in self.files.iter().enumerate() {
             let path = resolve_inside(&p.design, file)?;
             fs::remove_file(&path).map_err(|err| {
@@ -483,8 +520,10 @@ impl NotChosen {
         }
         let mut manifest = std::mem::take(&mut self.manifest);
         self.drop_entries(&mut manifest);
-        write_json_inside(root, &p.manifest, &manifest)?;
-        Ok(self.files)
+        write_json_inside(root, &p.manifest, &manifest).map_err(|err| {
+            DfwError::new(format!("{err}\nThe design was not approved, and the files that were not chosen are deleted. \"git checkout -- {}\" brings them back.", self.places().join(" ")))
+        })?;
+        Ok(())
     }
 
     fn drop_entries(&self, manifest: &mut Value) {
@@ -555,7 +594,6 @@ mod tests {
     use super::*;
     use crate::core::test_dir::TestDir;
     use crate::core::util::{test_dir, write_json};
-    use serde_json::json;
 
     const HOME: &str = "screens/home/a.html";
     const CHOSEN: &str = "screens/list/a.html";
@@ -604,8 +642,7 @@ mod tests {
         assert_eq!(found.files, [OTHER, THIRD, TRIAL]);
         assert!(found.stay.is_empty() && found.open.is_empty());
 
-        let files = found.files.clone();
-        assert_eq!(found.delete_all(&root).unwrap(), files);
+        found.delete_all(&root).unwrap();
         let p = project_paths(&root);
         let m = read_json(&p.manifest, Some(Value::Null)).unwrap();
         assert_eq!(m[key::SCREENS].as_array().unwrap().len(), 2);
@@ -673,8 +710,7 @@ mod tests {
         let found = not_chosen(&root).unwrap();
         assert!(found.files.is_empty(), "{:?}", found.files);
         assert_eq!(found.stay.len(), 1);
-        let files = found.files.clone();
-        assert_eq!(found.delete_all(&root).unwrap(), files);
+        found.delete_all(&root).unwrap();
         assert!(tokens.exists() && root.join(OUT).exists());
     }
 

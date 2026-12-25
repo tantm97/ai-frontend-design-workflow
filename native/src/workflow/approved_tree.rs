@@ -73,9 +73,18 @@ pub fn approved_tree(
     Ok(ApprovedTree::At(folder))
 }
 
-/// Keep the folder of the cache, and a lock in it that a dfw left behind, out of git.
+/// Keep the folder of the cache, and a lock in it that a dfw left behind, out of git. What is there
+/// already is the user's, and a link can lead to a folder that is no cache.
 pub fn ignore_cache(root: &Path) -> Result<(), DfwError> {
-    let file = root.join(rel::CACHE).join(file::GITIGNORE);
+    let cache = root.join(rel::CACHE);
+    let file = cache.join(file::GITIGNORE);
+    if file.symlink_metadata().is_ok()
+        || [&cache, &root.join(rel::DFW)]
+            .iter()
+            .any(|dir| dir.is_symlink())
+    {
+        return Ok(());
+    }
     write_atomic_inside(root, &file, IGNORE_ALL)
 }
 

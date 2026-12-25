@@ -236,6 +236,43 @@ describe('history: reopen', { skip: skipReason() }, () => {
     if (process.platform !== 'win32') held(ruled);
   });
 
+  test('refused: moved, and the filter rule names the old folder: how to write the files again', () => {
+    if (process.platform === 'win32') return;
+    const env = {};
+    let at;
+    const setup = (root) => {
+      at = root;
+      write(root, '.gitattributes', 'design/** filter=up\n');
+      git(root, 'init', '-q', '-b', 'main');
+      git(root, 'config', 'filter.up.clean', "tr 'a-z' 'A-Z'");
+      git(root, 'config', 'filter.up.smudge', "tr 'A-Z' 'a-z'");
+      lockDesign(root, 'v1', (files) =>
+        files.map((f) => ({
+          ...f,
+          blob: git(root, 'hash-object', f.path.startsWith('docs/') ? f.path.slice(5) : `design/${f.path}`).trim(),
+        })),
+      );
+      // The lock and the root documents go through no filter.
+      write(root, '.gitattributes', 'design/** filter=up\ndesign/*.lock.json -filter\n');
+      commitAll(root);
+      fs.mkdirSync(path.join(root, 'web'));
+      git(root, 'mv', 'design', '.dfw', 'web/');
+      git(root, 'commit', '-qm', 'moved');
+      env.DFW_PROJECT_DIR = path.join(root, 'web');
+      env.CLAUDE_PROJECT_DIR = env.DFW_PROJECT_DIR;
+    };
+    const r = runWith(nativeBinary(), [], REOPEN, { state, setup, env });
+    assert.equal(r.code, 1, r.stdout);
+    assert.match(r.stderr, /\n {2}git add --renormalize design .*&& git commit\n/);
+    const works = (root) => {
+      setup(root);
+      git(at, '-C', 'web', 'add', '--renormalize', 'design');
+      git(at, 'commit', '-qm', 'again');
+    };
+    const after = runWith(nativeBinary(), [], REOPEN, { state, setup: works, env });
+    assert.equal(after.code, 0, after.stderr);
+  });
+
   test('the history of the whole repository is not searched for a version whose files are here', () => {
     const trace = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'dfw-golden-trace-')), 'git.log');
     const asked = (args, opts) => {
@@ -721,6 +758,12 @@ describe('history: approve', { skip: skipReason() }, () => {
         '<a href="../orders/B.html">x</a>',
         '<a href="../orders/%62.html">x</a>',
         '<script>open("{{base}}screens/orders/b.html")</script>',
+        '<a href="http://localhost:4173/design/screens/orders/b.html">x</a>',
+        '<a href="x/../../orders/x/../b.html#orders/b.html">x</a>',
+        '<a href="../orders/&#98;.html">x</a>',
+        '<a href="../orders/b\n.html">x</a>',
+        '<style>a { background: url("../orders/\\62 .html") }</style>',
+        '<script>open("../orders/\\u0062.html")</script>',
       ])
         says(prune(home(text), ['--accept-findings']), page('home', 'a'));
       for (const [file, text] of [
@@ -739,42 +782,102 @@ describe('history: approve', { skip: skipReason() }, () => {
         );
       const flow = design((m) => (m.flows = [{ id: 'f', from: 'home', to: 'orders/b' }]));
       says(prune(flow, ['--accept-findings']), 'design/design.json');
-      // The same name in another folder is another file.
-      const other = prune(home('<a href="b.html">x</a>'), ['--accept-findings']);
-      assert.ok(!other.kept.has(B), other.stdout);
+      // A name alone does not say which file is meant.
+      says(prune(home('<a href="b.html">x</a>'), ['--accept-findings']), page('home', 'a'));
+      const longer = prune(home('<a href="ab.html">x</a> <a href="../my-b.html">y</a>'), ['--accept-findings']);
+      assert.ok(!longer.kept.has(B), longer.stdout);
     });
 
-    test('only files of screens are deleted: not a component master', () => {
-      const master = 'design/system/components/spare.html';
-      const r = prune(
+    test('a folder with a space, a name with an accent, a page that is no text: the files stay', () => {
+      const spaced = 'design/screens/my orders/b.html';
+      const move = (file, text) =>
         design((m, root) => {
-          write(root, master, '<dfw-component name="spare"><p>x</p></dfw-component>\n');
-          m.screens[1].variants[1].file = 'system/components/spare.html';
-        }),
+          write(root, `design/${file}`, '<p>x</p>');
+          m.screens[1].variants[1].file = file;
+          write(root, page('home', 'a'), text);
+        });
+      for (const text of ['<a href="../my%20orders/b.html">x</a>', '<a href="../my orders/b.html">x</a>']) {
+        const r = prune(move('screens/my orders/b.html', text), ['--accept-findings']);
+        assert.ok(r.kept.has(spaced), r.stdout + r.stderr);
+      }
+      // One disk writes the accent as a letter of its own, another as a part of the letter.
+      const accent = prune(move('screens/orders/caf\u00e9.html', '<a href="../orders/cafe\u0301.html">x</a>'), ['--accept-findings']);
+      assert.match(accent.stdout, /caf.*\.html stays: its name has letters/);
+      const wide = Buffer.from('\ufeff<a href="../orders/b.html">x</a>', 'utf16le');
+      const r = prune(
+        design((_, root) => fs.writeFileSync(path.join(root, 'design/screens/overview.html'), wide)),
         ['--accept-findings'],
       );
       assert.equal(r.code, 0, r.stderr);
-      assert.ok(r.kept.has(master));
-      assert.match(r.stdout, /spare\.html stays: it is not in design\/screens\//);
+      for (const file of [B, C, TRIAL]) assert.ok(r.kept.has(file), file);
+      assert.match(r.stdout, /orders\/b\.html stays: design\/screens\/overview\.html cannot be read as text/);
     });
 
-    test('refused: the manifest is not committed as it is', () => {
-      const noted = (root) => {
+    /** What a first run in the same project says when it fails. */
+    const failed = (root) => {
+      try {
+        dfw(root, ...APPROVE, '--prune', '--accept-findings');
+      } catch (err) {
+        return err.message;
+      }
+      return assert.fail('it was approved');
+    };
+
+    test('stopped before the lock was written: the next approval names the deleted files', () => {
+      const stopped = (root) => {
         design()(root);
-        const m = JSON.parse(read(root, 'design/design.json'));
-        m.screens[1].variants[1].note = 'only here';
-        write(root, 'design/design.json', JSON.stringify(m, null, 2));
+        // The lock cannot be written: a folder is in its place.
+        fs.mkdirSync(path.join(root, LOCK, 'x'), { recursive: true });
+        const first = failed(root);
+        assert.match(first, /design\/approval\.lock\.json/);
+        assert.ok(!fs.existsSync(path.join(root, B)), first);
+        fs.rmSync(path.join(root, LOCK), { recursive: true });
       };
-      untouched(prune(noted), /design\/design\.json/);
+      const r = prune(stopped, ['--accept-findings']);
+      assert.equal(r.code, 0, r.stderr);
+      const names = [B, C, TRIAL].map((f) => f.slice('design/'.length));
+      assert.deepEqual(lockOf(r).changes.pruned.sort(), names.sort());
     });
 
-    test('after a run that was stopped half way: what is gone, and how to get it back', () => {
-      const half = (root) => (design()(root), fs.rmSync(path.join(root, B)));
-      untouched(prune(half, ['--accept-findings']), /orders\/b\.html\n.*git checkout -- design\/screens\/orders\/b\.html/s);
-      const back = (root) => (half(root), git(root, 'checkout', '--', B));
-      const r = prune(back);
+    test('the own .gitignore of the cache stays, and nothing is written through a link', () => {
+      const file = '.dfw/cache/.gitignore';
+      const works = (change) => {
+        const r = prune((root) => (design()(root), change(root)), ['--accept-findings']);
+        assert.equal(r.code, 0, r.stderr);
+        return r.files;
+      };
+      assert.ok(!(file in works((root) => write(root, file, '*\n!keep.txt\n'))));
+      works((root) => fs.mkdirSync(path.join(root, file), { recursive: true }));
+      if (process.platform === 'win32') return;
+      const mine = '.dfw/mine.txt';
+      assert.ok(!(mine in works((root) => (write(root, mine, 'mine'), link('../mine.txt', file)(root)))));
+      const other = '.dfw/other';
+      const folder = works((root) => (write(root, `${other}/x`, 'x'), link('other', '.dfw/cache')(root)));
+      assert.ok(!(`${other}/.gitignore` in folder), Object.keys(folder).join());
+    });
+
+    const root0 = process.platform === 'win32' || process.getuid?.() === 0;
+    test('what cannot be written is named', { skip: root0 }, () => {
+      const refuses = (root, says, folder) => {
+        if (folder) fs.chmodSync(path.join(root, folder), 0o555);
+        const said = failed(root);
+        if (folder) fs.chmodSync(path.join(root, folder), 0o755);
+        assert.match(said, says);
+      };
+      const r = prune(
+        (root) => {
+          design()(root);
+          fs.rmSync(path.join(root, '.dfw/cache'), { recursive: true, force: true });
+          refuses(root, /\.dfw\/cache.*Permission denied/, '.dfw');
+          link('gone', '.dfw/cache')(root);
+          refuses(root, /\.dfw\/cache/);
+          fs.unlinkSync(path.join(root, '.dfw/cache'));
+          refuses(root, /design\/design\.json.*Permission denied.*git checkout -- .*design\/screens\/orders\/b\.html/s, 'design');
+          git(root, 'checkout', '--', 'design');
+        },
+        ['--accept-findings'],
+      );
       assert.equal(r.code, 0, r.stderr);
-      assert.ok(!r.kept.has(B));
     });
   });
 

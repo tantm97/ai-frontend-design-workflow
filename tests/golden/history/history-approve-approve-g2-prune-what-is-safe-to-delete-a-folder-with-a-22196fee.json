@@ -1,0 +1,4 @@
+{
+  "test": "history: approve > approve G2 --prune: what is safe to delete > a folder with a space, a name with an accent, a page that is no text: the files stay",
+  "results": []
+}
