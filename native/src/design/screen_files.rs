@@ -48,7 +48,7 @@ impl ScreenFiles {
 }
 
 /// Tokens, themes, styles and the head: every screen has them.
-fn is_shared(path: &str) -> bool {
+pub fn is_shared(path: &str) -> bool {
     path == in_design::HEAD
         || [file::TOKENS, file::STYLES]
             .iter()

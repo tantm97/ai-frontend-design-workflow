@@ -3,6 +3,7 @@ dfw - design-first workflow CLI
 Workflow
   dfw init [--mode <mode>] [--product <name>] [--canvas studio|penpot]   Start the workflow; review in the Studio (default) or Penpot
   dfw status [--screens] [--json]               Phase, gates, design version, comments; --screens: every screen with its implementation status and links
+                                                (--json: for other tools, schemas/status.schema.json says which keys stay)
   dfw mode <mode> --reason <text>               Change workflow mode (design, existing-project, ui-refinement, quick-change, review-only)
   dfw phase <phase> [--force --reason <r>]      Move to a phase (discovery, direction, system, concepts, verify, audit, done; --force past gate blockers is recorded)
   dfw approve <G1|DS|G2|G4> --note <text>       Record the user's approval (DS = design system, G2 locks the design; needs git)
@@ -71,6 +72,7 @@ Design workspace
                                                 design was changed; exit 3: an earlier version that git cannot give back
   dfw migrate                                   For a project of dfw 0.6: print the git command that removes the old copies in design/approved/ (deletes nothing)
   dfw handoff [<version>]                       Generate design/handoff/v<N>.md skeleton of an approved version (the last one without a version)
+  dfw handoff --screens <id>[,...] [--json]     Write design/handoff/screens/<id>.md again: what a ticket needs of a screen, only as it was approved
 
 Feedback (contract: schemas/feedback.schema.json)
   dfw comments [list] [--status open|fixed|...|active] [--json]

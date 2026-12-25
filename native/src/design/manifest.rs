@@ -291,6 +291,10 @@ impl<'a> Screen<'a> {
     pub fn is_private(self) -> bool {
         self.id_text().starts_with('_')
     }
+    /// An exploration or an archived screen: nobody builds it, so it has no status and no handoff.
+    pub fn is_left_out(self) -> bool {
+        self.is_private() || js::truthy(self.0.get(key::ARCHIVED))
+    }
     pub fn variants(self) -> impl Iterator<Item = Variant<'a>> {
         items(self.0.get(key::VARIANTS)).iter().map(Variant)
     }

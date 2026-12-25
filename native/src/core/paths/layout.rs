@@ -169,6 +169,8 @@ pub mod rel {
     pub const APPROVED: &str = "design/approved";
     pub const ASSETS: &str = "design/assets";
     pub const HANDOFF: &str = "design/handoff";
+    /// The generated handoff of each screen (`dfw handoff --screens`).
+    pub const HANDOFF_SCREENS: &str = "design/handoff/screens";
     pub const DFW: &str = ".dfw";
     /// What dfw can make again: approved versions read back from git, one folder each.
     pub const CACHE: &str = ".dfw/cache";

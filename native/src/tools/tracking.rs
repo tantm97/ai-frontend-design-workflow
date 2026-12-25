@@ -19,7 +19,7 @@ use crate::core::paths::{file, project_paths, rel};
 use crate::core::state::{approved_versions, design_lock};
 use crate::core::util::{now_iso, read_json, write_json_inside, RESERVED_KEYS};
 use crate::design::malformed;
-use crate::design::manifest::{key as manifest_key, Screen};
+use crate::design::manifest::Screen;
 use crate::design::screen_files::{Design, ScreenFiles};
 use crate::workflow::approved_tree::ignore_cache;
 use crate::workflow::lock::{
@@ -184,7 +184,7 @@ pub fn overview(root: &Path) -> Result<Overview, DfwError> {
     let mut hashes = Hashes::new(&design);
     let mut rows = Vec::new();
     for (id, screen) in design.screens() {
-        if !screen.is_private() && !js::truthy(screen.value().get(manifest_key::ARCHIVED)) {
+        if !screen.is_left_out() {
             rows.push(row(&mut hashes, id, Some(screen), tracked.get(id))?);
         }
     }
@@ -765,12 +765,17 @@ fn must_be(at: &str, what: &str) -> DfwError {
     )
 }
 
-/// Text a terminal shows as it is: no control character, no line break of Unicode, none that turns
-/// the order round and none that is not seen. The joiners U+200C and U+200D belong to words and
-/// emoji. This one rule is for what the file holds and for what is asked to go into it.
+/// Text a terminal shows as it is, with nothing in it that is not seen ([`is_unseen`]). This one
+/// rule is for what the file holds and for what is asked to go into it.
 pub fn plain(text: &str) -> bool {
-    let unseen = |c: char| matches!(c, '\u{ad}' | '\u{61c}' | '\u{200b}' | '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}');
-    !text.contains(|c: char| c.is_control() || unseen(c))
+    !text.contains(is_unseen)
+}
+
+/// A control character, a line break of Unicode, or one that turns the order of the text round or is
+/// not seen. The joiners U+200C and U+200D belong to words and emoji.
+pub fn is_unseen(c: char) -> bool {
+    c.is_control()
+        || matches!(c, '\u{ad}' | '\u{61c}' | '\u{200b}' | '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}')
 }
 
 /// Whether the file can hold a screen under this id.
