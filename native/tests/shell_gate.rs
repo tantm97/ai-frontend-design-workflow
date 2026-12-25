@@ -458,8 +458,9 @@ fn a_locked_design_that_is_a_link_is_refused_by_both_names() {
                 let (out, _) = shell(&root, &text, None);
                 assert!(out.to_string().contains(reply::DENY), "{text}: {out}");
             }
+            let note = rel::join(file::HANDOFF, fixture::HANDOFF_NOTE);
             // The handoff notes stay open, as in a design that is no link.
-            for out in write(&rel::join(name, r#"handoff/v1.md"#)) {
+            for out in write(&rel::join(name, &note)) {
                 assert_eq!(out, "", "{name}");
             }
         }
