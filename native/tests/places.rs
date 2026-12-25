@@ -36,6 +36,7 @@ const PATHS: &str = "paths";
 const APP: &str = "ui/app.ts";
 /// Code of the app in a folder that would be the design's by default.
 const TOKENS: &str = "tokens.ts";
+const VERSIONS: [&str; 3] = ["v1", "v2", "v3"];
 const NEEDED: &str = "0.9.0";
 const HOW_TO_OPEN: &str = "dfw reopen --reason";
 
@@ -249,6 +250,13 @@ fn a_locked_design_is_protected_where_it_was_approved() {
     }
     shop.write(rel::CONFIG, "{}");
     shop.assert_closed(&own, "no paths");
+    // The gate reads no other file of dfw.
+    for other in [rel::DECISIONS, rel::STACK, rel::LINK] {
+        let other = shop.root.join(other);
+        let _ = fs::remove_file(&other);
+        fs::create_dir_all(other).unwrap();
+    }
+    shop.assert_closed(&own, "no other file");
     shop.write(rel::CONFIG, "<<<<<<< HEAD\n{}\n");
     shop.assert_closed(&own, "a broken config");
     let lists = json!({ PATHS: { "design": "x" }, "gate": { "designPaths": [], "allow": ["ui/**", "docs/**"] } });
@@ -374,10 +382,17 @@ fn a_place_is_set_for_everyone_and_only_when_it_can_be_one() {
 /// place, v2 from the new one.
 #[test]
 fn a_draft_moves_and_older_versions_are_read_back() {
-    let shop = Shop::locked("move", file::DESIGN, ".");
+    let mut shop = Shop::locked("move", file::DESIGN, ".");
     shop.reopen();
     let set = [command::CONFIG, sub::SET, DESIGN, THERE];
     shop.refuses(&set, &["git mv design ui/design", "folder ui"]);
+    let note = json!({ "comment": "bigger", "file": PAGE, "screen": "home" }).to_string();
+    shop.runs(&[command::COMMENTS, sub::ADD, flag::JSON, &note]);
+    let studio = json!({ "pid": std::process::id(), "url": "http://127.0.0.1:9/" });
+    let record = &format!("{}/{}", rel::DFW, file::STUDIO);
+    shop.write(record, &studio.to_string());
+    shop.refuses(&set, &["dfw studio stop"]);
+    fs::remove_file(shop.root.join(record)).unwrap();
     shop.write(&at(THERE, file::MANIFEST), "{}");
     shop.refuses(
         &set,
@@ -388,6 +403,9 @@ fn a_draft_moves_and_older_versions_are_read_back() {
     let said = shop.runs(&set);
     assert!(said.contains(NEEDED), "{said}");
     assert_eq!(shop.json(rel::STATE)["schema"], 3);
+    let comments = shop.runs(&[command::COMMENTS, sub::LIST]);
+    assert!(comments.contains(&at(THERE, PAGE)), "{comments}");
+    shop.runs(&[command::COMMENTS, "dismiss", "fb_001", "--message", "x"]);
     shop.refuses(
         &[command::CONFIG, sub::SET, DOCS, DOCS_THERE],
         &["git mv PRODUCT.md docs/PRODUCT.md"],
@@ -409,11 +427,10 @@ fn a_draft_moves_and_older_versions_are_read_back() {
     for version in ["v1", "v2"] {
         shop.runs(&[command::VERIFY_SNAPSHOT, version]);
     }
-    // The project as a whole in another folder of the repository, from a clone's point of view.
     shop.reopen();
     shop.write(&at(THERE, PAGE), "<main>three</main>");
     shop.approve();
-    for version in ["v1", "v2", "v3"] {
+    for version in VERSIONS {
         shop.runs(&[command::VERIFY_SNAPSHOT, version]);
     }
     assert_eq!(
@@ -424,6 +441,23 @@ fn a_draft_moves_and_older_versions_are_read_back() {
         fs::read_dir(shop.root.join(file::DESIGN)).unwrap().count(),
         1
     );
+    // The project as a whole goes to another folder of the repository.
+    let repository = shop.root.clone();
+    let apps = "apps";
+    shop.root = repository.join(apps).join("shop");
+    fs::create_dir_all(&shop.root).unwrap();
+    for entry in fs::read_dir(&repository).unwrap() {
+        let path = entry.unwrap().path();
+        let name = path.file_name().unwrap();
+        if name != apps && name != ".git" {
+            fs::rename(&path, shop.root.join(name)).unwrap();
+        }
+    }
+    repo::commit(&repository);
+    fs::remove_dir_all(shop.root.join(rel::CACHE)).unwrap();
+    for version in VERSIONS {
+        shop.runs(&[command::VERIFY_SNAPSHOT, version]);
+    }
 }
 
 /// A merge that kept both folders and the other config.
@@ -449,6 +483,11 @@ fn the_way_out_when_config_and_approval_differ() {
     for part in [back, "WARN product documents - PRODUCT.md"] {
         assert!(doctor.contains(part), "{doctor}");
     }
+    let studio = json!({ "pid": std::process::id(), "url": "http://127.0.0.1:9/" });
+    shop.write(
+        &format!("{}/{}", rel::DFW, file::STUDIO),
+        &studio.to_string(),
+    );
     shop.runs(&[command::CONFIG, sub::SET, DESIGN, THERE]);
     let all: Value = serde_json::from_str(&shop.runs(&[command::STATUS, flag::JSON])).unwrap();
     assert_eq!(all[PATHS], json!({ "design": THERE, "docs": DOCS_THERE }));
@@ -506,7 +545,7 @@ impl Twins {
             );
             let hash = body.len() >= 12 && body.bytes().all(|b| b.is_ascii_hexdigit());
             let digits = body.bytes().filter(u8::is_ascii_digit).count();
-            let time = body.len() >= 2 && digits * 2 > body.len() && body != "00";
+            let time = body.len() >= 2 && digits * 2 > body.len();
             out.push_str(if hash {
                 "HASH"
             } else if time {
@@ -625,7 +664,7 @@ fn every_command_does_the_same_at_other_places() {
         "system inventory",
         "style match",
     ]);
-    let master = "<template data-name=\"Button\"><style>.c-button{color:var(--color-text-primary)}</style><button class=\"c-button\" data-dfw-id=\"{{id}}-label\"><slot></slot></button></template>\n";
+    let master = "<dfw-component name=\"button\" variants=\"primary\">\n<style>.btn{color:var(--color-text-primary)}</style>\n<template><button class=\"btn\"><dfw-slot></dfw-slot></button></template>\n</dfw-component>\n";
     twins.write(&at(file::SYSTEM, "components/button.html"), master);
     for (shop, folder) in twins.0.iter().zip([file::DESIGN, THERE]) {
         let file = at(folder, file::MANIFEST);
