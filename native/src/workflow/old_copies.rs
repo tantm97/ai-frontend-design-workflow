@@ -24,10 +24,11 @@ struct Copies {
     stay: Vec<String>,
 }
 
-/// The version that was approved last, as the state has it.
-fn last_approved(state: &Value) -> Option<String> {
+/// The version that was approved last and its hash, as the state has them.
+fn last_approved(state: &Value) -> Option<(String, String)> {
     let last = approved_versions(state)?.as_array()?.last()?;
-    Some(js::to_string(last.get(state_key::VERSION)))
+    let text = |key: &str| js::to_string(last.get(key));
+    Some((text(state_key::VERSION), text(state_key::HASH)))
 }
 
 fn copies(root: &Path, state: &Value) -> Result<Copies, DfwError> {
@@ -36,11 +37,14 @@ fn copies(root: &Path, state: &Value) -> Result<Copies, DfwError> {
     if !p.approved.is_dir() {
         return Ok(found);
     }
-    // Until dfw wrote a lock of its own, the copy of the last version has the only one.
-    let needed = match own_lock(&p)? {
-        Some(_) => None,
-        None => last_approved(state),
-    };
+    // Unless the lock beside the design is the one of the last version, the copy has the only one:
+    // dfw wrote none yet, or somebody approved with 0.6 after it did.
+    let own = own_lock(&p)?;
+    let needed = last_approved(state)
+        .filter(|(version, hash)| {
+            !own.is_some_and(|lock| lock.version == *version && lock.hash == *hash)
+        })
+        .map(|(version, _)| version);
     let mut names = Vec::new();
     for entry in fs::read_dir(&p.approved)? {
         names.push(entry?.file_name().to_string_lossy().into_owned());
