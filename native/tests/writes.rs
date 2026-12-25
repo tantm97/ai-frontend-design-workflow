@@ -17,11 +17,9 @@ use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
-#[path = "support/product.rs"]
-mod product;
+use dfw::testing::test_dir::TestDir;
+use dfw::testing::{fixture, layout, word};
 use layout::rel;
-use product::test_dir::TestDir;
-use product::{fixture, layout, word};
 
 #[path = "support/home.rs"]
 mod home;
@@ -130,11 +128,14 @@ impl Drop for Studio {
 
 impl Studio {
     fn start(root: &Path) -> Studio {
-        let port = TcpListener::bind((LOOPBACK, 0))
-            .unwrap()
-            .local_addr()
-            .unwrap()
-            .port();
+        // With `home::alone`: another Studio started now would inherit the listener and keep the port.
+        let port = home::alone(|| {
+            TcpListener::bind((LOOPBACK, 0))
+                .unwrap()
+                .local_addr()
+                .unwrap()
+                .port()
+        });
         let home = root.join(".home");
         let mut cmd = home::command(DFW, root, &home, &home.join("dfw"));
         let root_arg = root.to_string_lossy().into_owned();
@@ -150,7 +151,7 @@ impl Studio {
         .stdout(Stdio::null())
         .stderr(Stdio::null());
         let studio = Studio {
-            child: cmd.spawn().unwrap(),
+            child: home::start(&mut cmd),
             port,
         };
         let ping = path("PING");

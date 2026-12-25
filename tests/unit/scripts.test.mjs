@@ -10,13 +10,14 @@ import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 import {
   leftoverCheck,
-  versionMismatch,
   trackedToolingCheck,
   workflowPipeCheck,
   staticLinuxCheck,
+  supplyChainCheck,
   STATIC_LINUX_STEP,
   WORKFLOWS_DIR,
 } from '../../scripts/lib/checks.mjs';
+import { syncVersions, versionMismatch } from '../../scripts/lib/version.mjs';
 import {
   checkSteps,
   notRunReason,
@@ -26,6 +27,7 @@ import {
   NO_OP_CC,
   MUSL_TARGET,
   MUSL_CC,
+  CARGO_DENY,
 } from '../../scripts/lib/check-steps.mjs';
 import { outputOf } from '../../scripts/lib/no-op-cc.mjs';
 import {
@@ -457,20 +459,95 @@ test('upstream bot: a failed proposal or build is an error for that skill and le
   assert.deepEqual(blocked.ran('git push'), []);
 });
 
-test('versions: core/manifest.json, package.json, package-lock.json and native/Cargo.toml must agree; the repo does', () => {
+/** A folder with the files that carry the release version, all at 1.2.3. */
+function versionFiles() {
   const root = tmp('dfw-versions-');
   const files = {
-    'core/manifest.json': '{ "name": "dfw", "version": "1.2.3" }',
-    'package.json': '{ "version": "1.2.3" }',
-    'package-lock.json': '{ "version": "1.2.3", "packages": { "": { "version": "1.2.3" } } }',
-    'native/Cargo.toml': '[package]\nname = "dfw"\nversion = "1.2.3"\n',
-    'native/Cargo.lock': 'version = 4\n\n[[package]]\nname = "dfw"\nversion = "1.2.3"\n',
+    'native/Cargo.toml':
+      '# a note\n[package]\nname = "dfw"\nversion = "1.2.3"\nedition = "2021"\n\n[dependencies]\nserde = { version = "1.2.3" }\n',
+    'native/Cargo.lock':
+      'version = 4\n\n[[package]]\nname = "aa"\nversion = "1.2.3"\n\n[[package]]\nname = "dfw"\nversion = "1.2.3"\ndependencies = [\n "aa",\n]\n',
+    'core/manifest.json': '{\n  "name": "dfw",\n  "version": "1.2.3",\n  "dependencies": [{ "version": "1.2.3" }]\n}\n',
+    'package.json': '{\n  "version": "1.2.3",\n  "private": true\n}\n',
+    'package-lock.json':
+      '{\n  "name": "x",\n  "version": "1.2.3",\n  "packages": {\n    "": {\n      "name": "x",\n      "version": "1.2.3"\n    },\n    "node_modules/a": {\n      "version": "1.2.3"\n    }\n  }\n}\n',
   };
   for (const [rel, text] of Object.entries(files)) write(path.join(root, rel), text);
+  return { root, files };
+}
+
+test('versions: npm run build writes the version of native/Cargo.toml into the other files and nothing else', () => {
+  const { root, files } = versionFiles();
   assert.equal(versionMismatch(root), null);
-  write(path.join(root, 'native/Cargo.toml'), '[package]\nname = "dfw"\nversion = "1.2.4"\n');
-  assert.match(versionMismatch(root), /^versions differ: .*native\/Cargo\.toml 1\.2\.4.*Bump them together\.$/);
-  assert.equal(versionMismatch(), null);
+  assert.deepEqual(syncVersions(root), []);
+  const raised = files['native/Cargo.toml'].replace('version = "1.2.3"', 'version = "1.10.0-rc.1"');
+  write(path.join(root, 'native/Cargo.toml'), raised);
+  assert.match(
+    versionMismatch(root),
+    /^versions differ from native\/Cargo\.toml 1\.10\.0-rc\.1: native\/Cargo\.lock \(dfw\) 1\.2\.3, core\/manifest\.json 1\.2\.3, package\.json 1\.2\.3, package-lock\.json 1\.2\.3, package-lock\.json \(packages\[""\]\) 1\.2\.3\. Run npm run build/,
+  );
+  const others = Object.keys(files).filter((f) => f !== 'native/Cargo.toml');
+  assert.deepEqual(syncVersions(root), others);
+  assert.equal(versionMismatch(root), null);
+  assert.equal(fs.readFileSync(path.join(root, 'native/Cargo.toml'), 'utf8'), raised);
+  for (const file of others) {
+    const before = files[file].split('\n');
+    const after = fs.readFileSync(path.join(root, file), 'utf8').split('\n');
+    const changed = after.flatMap((line, i) => (line === before[i] ? [] : [line]));
+    assert.equal(changed.length, file === 'package-lock.json' ? 2 : 1, file);
+    assert.ok(
+      changed.every((line) => line.includes('1.10.0-rc.1')),
+      file,
+    );
+  }
+  assert.doesNotThrow(() => JSON.parse(fs.readFileSync(path.join(root, 'package-lock.json'), 'utf8')));
+});
+
+test('versions: one file with another version is named; a file without one is an error, and nothing is written', () => {
+  const { root, files } = versionFiles();
+  write(path.join(root, 'package.json'), files['package.json'].replace('1.2.3', '1.2.2'));
+  assert.match(versionMismatch(root), /: package\.json 1\.2\.2\. Run npm run build/);
+  write(path.join(root, 'package-lock.json'), '{\n  "name": "x"\n}\n');
+  assert.match(versionMismatch(root), /package-lock\.json \(none\)/);
+  assert.throws(() => syncVersions(root), /package-lock\.json: no version to write/);
+  assert.match(fs.readFileSync(path.join(root, 'package.json'), 'utf8'), /1\.2\.2/);
+  write(path.join(root, 'native/Cargo.toml'), '[package]\nname = "dfw"\n\n[dependencies.x]\nversion = "9"\n');
+  assert.throws(() => versionMismatch(root), /native\/Cargo\.toml: no version in \[package\]/);
+});
+
+test('versions: every file of the repository has the version of native/Cargo.toml', () => {
+  assert.equal(versionMismatch(REPO), null);
+});
+
+test('checks: rust-version is the pinned toolchain and native/deny.toml has the released targets; the repo does', () => {
+  const root = tmp('dfw-supply-');
+  const target = 'x86_64-unknown-linux-musl';
+  const files = {
+    'native/Cargo.toml': '[package]\nrust-version = "1.2.3"\n',
+    'native/rust-toolchain.toml': '[toolchain]\nchannel = "1.2.3"\n',
+    'native/deny.toml': `[graph]\ntargets = [\n  "${target}",\n]\n`,
+    [`${WORKFLOWS_DIR}/release-binaries.yml`]: `        include:\n          - { os: ubuntu, platform: linux-x64, target: ${target} }\n`,
+  };
+  for (const [rel, text] of Object.entries(files)) write(path.join(root, rel), text);
+  assert.deepEqual(supplyChainCheck(root), []);
+  write(path.join(root, 'native/rust-toolchain.toml'), '[toolchain]\nchannel = "1.2.4"\n');
+  assert.match(supplyChainCheck(root).join('\n'), /rust-version 1\.2\.3, .* channel 1\.2\.4: raise them together/);
+  write(path.join(root, 'native/deny.toml'), '[graph]\ntargets = []\n');
+  assert.match(
+    supplyChainCheck(root).join('\n'),
+    /deny\.toml checks the targets \(none\), release-binaries\.yml builds x86_64-unknown-linux-musl/,
+  );
+  assert.deepEqual(supplyChainCheck(), []);
+});
+
+test('checks: both workflows run the same cargo-deny, by version and hash', () => {
+  const steps = ['validate.yml', 'release-binaries.yml'].map((file) => {
+    const text = fs.readFileSync(path.join(REPO, WORKFLOWS_DIR, file), 'utf8');
+    assert.match(text, /sha256sum -c -/);
+    return [/CARGO_DENY: (\S+)/.exec(text)?.[1], /CARGO_DENY_SHA256: ([0-9a-f]{64})/.exec(text)?.[1]];
+  });
+  assert.ok(steps[0].every(Boolean));
+  assert.deepEqual(steps[0], steps[1]);
 });
 
 test('checks: tracked local tooling (AGENTS.md, docs/) is an error; vendored .claude/ folders are not; the repo has none', () => {
@@ -589,6 +666,16 @@ test('check: the Rust tests on the musl target run on Linux with the target and 
   // A required target that is missing is not "not run": check.mjs fails on it.
   const windows = checkSteps({ platform: 'darwin' }).find((s) => s.target === WINDOWS_TARGET);
   assert.equal(notRunReason(windows, { ...ready, platform: 'darwin', installedTargets: [] }), null);
+});
+
+test('check: cargo deny runs when it is installed; otherwise not run, with the way to install it', () => {
+  const step = checkSteps().find((s) => s.cmd === CARGO_DENY);
+  assert.deepEqual(step.args, ['check']);
+  assert.equal(notRunReason(step, { installedTargets: [], onPath: () => true }), null);
+  assert.match(
+    notRunReason(step, { installedTargets: [], onPath: () => false }),
+    /cargo-deny is not on PATH \(cargo install --locked cargo-deny\)/,
+  );
 });
 
 test('no-op compiler: writes the -o file and the archive empty, and nothing for a probe', () => {

@@ -22,8 +22,9 @@ use crate::workflow::gates::{
     files_from_tool_input, message as gate_message, relative, shell_global_refusal, shell_refusal,
     GlobalFiles, ShellPaths, WriteGate,
 };
+use crate::workflow::guards::{guards, Guard};
 use crate::workflow::shell::{read as read_shell, Reading, MAX_TARGETS};
-use crate::workflow::state::{field, load_gate_state, GateState};
+use crate::workflow::state::field;
 
 use crate::core::host::input as payload;
 
@@ -131,27 +132,48 @@ pub fn pre_tool_use(input: &HookInput, host: &Host) -> Result<Option<HookResult>
     if let Some(refused) = files.iter().find_map(|f| global.refusal(f, false)) {
         return Ok(Some(HookResult::Deny(refused.reason.unwrap_or_default())));
     }
-    let root = root_from(input)?;
-    let Some(GateState { state, later }) = load_gate_state(&root)? else {
-        return Ok(None);
-    };
-    let config = load_config(Some(&root))?;
-    let gate = WriteGate::new(&root, Some(&state), &config);
-    for f in &files {
-        let decision = gate.decide(f);
-        if !decision.allow {
-            return Ok(Some(HookResult::Deny(decision.reason.unwrap_or_default())));
-        }
+    let (mut guards, trouble) = guards(&root_from(input)?, files.iter().map(PathBuf::as_path));
+    let refused = first_refusal(&mut guards, trouble, |guard| {
+        let config = load_config(Some(&guard.root))?;
+        let gate = WriteGate::new(&guard.root, Some(&guard.gate.state), &config);
+        let mut decided = files.iter().map(|f| gate.decide(f));
+        let refused = decided.find(|decision| !decision.allow);
+        Ok(refused.map(|decision| decision.reason.unwrap_or_default()))
+    })?;
+    if let Some(reason) = refused {
+        return Ok(Some(HookResult::Deny(reason)));
     }
-    // Nothing protected is written: a state of a later dfw lets the call pass, with its reason.
-    if let Some(later) = later {
-        return Err(later);
-    }
-    if state.get(field::ACTIVE) != Some(&Value::Bool(false)) {
+    if let Some(own) = guards.iter().find(|guard| guard.own && active(guard)) {
         // Presence is a nicety: it never blocks an edit.
-        let _ = note_presence(&root, &input.tool_input, &files[0]);
+        let _ = note_presence(&own.root, &input.tool_input, &files[0]);
     }
     Ok(None)
+}
+
+/// Whether the workflow of a project is not paused.
+fn active(guard: &Guard) -> bool {
+    guard.gate.state.get(field::ACTIVE) != Some(&Value::Bool(false))
+}
+
+/// The refusal of the first project that gives one. What went wrong in a project (`trouble`: one
+/// that could not be read) lets the call pass, with its reason, only when none refuses; so does a
+/// state of a later dfw.
+fn first_refusal(
+    guards: &mut [Guard],
+    mut trouble: Option<DfwError>,
+    judge: impl Fn(&Guard) -> Result<Option<String>, DfwError>,
+) -> Result<Option<String>, DfwError> {
+    for guard in guards.iter() {
+        match judge(guard) {
+            Ok(Some(reason)) => return Ok(Some(guard.reason(reason))),
+            Ok(None) => {}
+            Err(err) => {
+                trouble.get_or_insert(err);
+            }
+        }
+    }
+    let later = || guards.iter_mut().find_map(|guard| guard.gate.later.take());
+    trouble.or_else(later).map_or(Ok(None), Err)
 }
 
 /// Whether the gate reads a host's shell calls. GitHub Copilot's Claude-compatible payload names
@@ -177,7 +199,7 @@ fn prompts(input: &HookInput, host: &Host) -> bool {
 /// The pre-check of a shell call: refuse a command whose text visibly writes a path the write
 /// gate refuses, then ask the user about a dfw command that records their decision
 /// (`workflow::gate_command`). A guard rail, not a protection (`workflow::shell`). A command it
-/// cannot read at all is an error, so the hook allows the call with one line on standard error.
+/// cannot read at all, or a project it cannot read when there is nothing to ask, is an error, so the hook allows the call with one line on standard error.
 fn shell_gate(input: &HookInput, host: &Host) -> Result<Option<HookResult>, DfwError> {
     if !reads_shell(host, cfg!(windows)) {
         return Ok(None);
@@ -199,17 +221,21 @@ fn shell_gate(input: &HookInput, host: &Host) -> Result<Option<HookResult>, DfwE
         return Ok(None);
     }
     let cwd = session_cwd(input)?;
+    let mut trouble = None;
     if !reading.targets.is_empty() {
-        if let Some(refused) = write_refusal(input, host, &cwd, &reading)? {
-            return Ok(Some(HookResult::Deny(refused)));
+        match write_refusal(input, host, &cwd, &reading) {
+            Ok(Some(refused)) => return Ok(Some(HookResult::Deny(refused))),
+            Ok(None) => {}
+            Err(err) => trouble = Some(err),
         }
     }
+    // A written path that could not be checked must not keep the user from being asked.
     let session = Session::new(&cwd, prompts(input, host));
-    Ok(match gate_command::answer(&reading.calls, &session)? {
-        Answer::Nothing => None,
-        Answer::Ask(reason) => Some(HookResult::Ask(reason)),
-        Answer::Deny(reason) => Some(HookResult::Deny(reason)),
-    })
+    match gate_command::answer(&reading.calls, &session) {
+        Answer::Ask(reason) => Ok(Some(HookResult::Ask(reason))),
+        Answer::Deny(reason) => Ok(Some(HookResult::Deny(reason))),
+        Answer::Nothing => trouble.map_or(Ok(None), Err),
+    }
 }
 
 /// The refusal of the paths a shell command writes, if the gate refuses one.
@@ -226,20 +252,22 @@ fn write_refusal(
     if let Some(reason) = shell_global_refusal(reading, &paths) {
         return Ok(Some(reason));
     }
-    let root = root_from(input)?;
-    let Some(GateState { state, later }) = load_gate_state(&root)? else {
-        return Ok(None);
-    };
-    let refusal = if state.get(field::ACTIVE) == Some(&Value::Bool(false)) {
-        None
-    } else {
-        let config = load_config(Some(&root))?;
-        shell_refusal(&root, &state, &config, reading, &paths, file_tools(host))
-    };
-    match (refusal, later) {
-        (None, Some(later)) => Err(later),
-        (refusal, _) => Ok(refusal),
-    }
+    let (mut guards, trouble) = guards(&root_from(input)?, paths.written());
+    first_refusal(&mut guards, trouble, |guard| {
+        if !active(guard) {
+            return Ok(None);
+        }
+        let config = load_config(Some(&guard.root))?;
+        let state = &guard.gate.state;
+        Ok(shell_refusal(
+            &guard.root,
+            state,
+            &config,
+            reading,
+            &paths,
+            file_tools(host),
+        ))
+    })
 }
 
 /// `notePresence(root, input, absFile)`: tell the Studio what the agent is about to edit
@@ -290,6 +318,7 @@ mod tests {
     use crate::core::fixture::{APP_MODULE, DEMO_PAGE};
     use crate::core::paths::{file, rel};
     use crate::core::util::test_dir;
+    use crate::workflow::state::load_gate_state;
 
     /// presence: the hook names the element the agent is about to edit
     /// (tests/unit/studio-presence.test.mjs)

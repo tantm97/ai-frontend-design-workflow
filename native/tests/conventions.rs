@@ -33,7 +33,7 @@ fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
 }
 
 /// Every `allow` attribute of `src/` as `file:line`, the crate-level test exemption of
-/// `main.rs` left out (it applies to test builds only).
+/// `lib.rs` left out (it applies to test builds only).
 fn allows() -> Vec<String> {
     let src = native().join("src");
     let mut files = Vec::new();
@@ -61,7 +61,7 @@ fn allows() -> Vec<String> {
                 || t.starts_with("#![allow(")
                 || (t.starts_with("#[cfg_attr(") || t.starts_with("#![cfg_attr("))
                     && cfg_attr().contains("allow(");
-            let test_exemption = rel.ends_with("main.rs") && t.starts_with("#![cfg_attr(");
+            let test_exemption = rel.ends_with("lib.rs") && t.starts_with("#![cfg_attr(");
             if attr && !test_exemption {
                 out.push(format!("{rel}:{}", i + 1));
             }
@@ -657,7 +657,7 @@ fn without_raw_strings(code: &str) -> String {
 }
 
 /// Tests build the project paths of their fixtures from `core::paths` too (the binary tests
-/// include its `layout` module), so a layout change is made in one place. Fixture data is not
+/// use its `layout` module), so a layout change is made in one place. Fixture data is not
 /// a path and may stay a literal: file content (a page's `<link href="../tokens/tokens.css">`,
 /// a raw string `r#"..."#` of JSON or HTML), a component name, a Studio URL (`/design/...`).
 #[test]
@@ -977,7 +977,7 @@ fn test_literals_are_named_once() {
 const FIXTURE_HOME: &str = "src/core/fixture.rs";
 
 /// Tests name the app's source files they write (`src/a.ts`, `src/App.tsx`) from
-/// `core::fixture` (the binary tests include it), never by a literal: a literal that is such a
+/// `core::fixture` (the binary tests reach it through `dfw::testing`), never by a literal: a literal that is such a
 /// path, or ends with one (`"{root}/src/a.ts"`), is refused. A source location
 /// (`src/App.tsx:3:5`) and a path inside file content (a config's `'./src/index.ts'`) do not end
 /// with the path and are fixture data.
@@ -1157,6 +1157,29 @@ fn binary_tests_start_dfw_through_the_home_helper() {
     );
 }
 
+/// Binary tests start every process that may live long through `home::start`, one at a time: on
+/// macOS a process started at the same moment can inherit another one's pipe and hold it open
+/// (`testing.md` T9).
+#[test]
+fn binary_tests_start_processes_one_at_a_time() {
+    let mut found = Vec::new();
+    for (rel, lines) in test_sources(&["tests/support/home.rs"]) {
+        if !rel.starts_with("tests/") {
+            continue;
+        }
+        for (i, line) in lines.iter().enumerate() {
+            if line.contains(".spawn()") || line.contains("cmd.output()") {
+                found.push(format!("{rel}:{}: {}", i + 1, line.trim()));
+            }
+        }
+    }
+    assert!(
+        found.is_empty(),
+        "binary tests start a process by themselves; use home::start (tests/support/home.rs) or run::run (tests/support/run.rs):\n{}",
+        found.join("\n")
+    );
+}
+
 /// A test makes its temporary folder only through `core::test_dir` (`testing.md` T9): its guard
 /// removes the folder when dropped. Folders made by hand under the system temporary directory
 /// were never removed and filled the disk (3.6 GB of `dfw-native-*` folders).
@@ -1177,7 +1200,7 @@ fn tests_make_temporary_folders_through_the_test_dir_guard() {
     assert!(
         found.is_empty(),
         "a temporary folder made by hand in a test; use core::util::test_dir (unit tests) or \
-         product::test_dir::TestDir (binary tests), {HOME}:\n{}",
+         dfw::testing::test_dir::TestDir (binary tests), {HOME}:\n{}",
         found.join("\n")
     );
 }

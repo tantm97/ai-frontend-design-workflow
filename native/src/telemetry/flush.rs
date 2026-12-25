@@ -61,7 +61,7 @@ pub fn resource(dir: &Path) -> Option<Resource> {
 
 /// Send one batch.
 pub fn flush(dir: &Path) -> Flushed {
-    let address = match current(dir) {
+    let address = match current() {
         State::On(address) => address,
         other => return Flushed::Off(describe(&other)),
     };

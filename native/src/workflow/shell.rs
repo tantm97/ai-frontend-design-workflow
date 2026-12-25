@@ -1032,6 +1032,7 @@ impl<'a> Reader<'a> {
     }
 
     fn add(&mut self, t: Target) {
+        self.out.calls.others = true;
         if self.out.targets.len() >= MAX_TARGETS {
             self.out.capped = true;
             return;
@@ -1109,10 +1110,15 @@ impl<'a> Reader<'a> {
             // Only assignments: they stay for the commands that follow.
             if words.iter().all(is_assignment) {
                 self.at.project_set |= words.iter().any(sets_project);
+            } else {
+                self.out.calls.others = true;
             }
             return;
         };
-        let Some(program) = words.get(i).and_then(Word::literal).map(|p| basename(&p)) else {
+        let program = words.get(i).and_then(Word::literal).map(|p| basename(&p));
+        let known = |p: &String| is_dfw(p) || matches!(p.as_str(), "cd" | "pushd" | "popd");
+        self.out.calls.others |= !program.as_ref().is_some_and(known);
+        let Some(program) = program else {
             return;
         };
         let args = &words[i + 1..];

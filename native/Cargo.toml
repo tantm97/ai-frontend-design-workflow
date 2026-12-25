@@ -1,10 +1,16 @@
 [package]
 name = "dfw"
-version = "0.6.12"
+version = "0.7.0"
 edition = "2021"
+# The channel of rust-toolchain.toml: no older Rust is tested (scripts/validate.mjs compares them).
+rust-version = "1.100.0"
 description = "dfw: design-first frontend workflow CLI (native core)"
 license = "MIT"
 publish = false
+
+[lib]
+name = "dfw"
+path = "src/lib.rs"
 
 [[bin]]
 name = "dfw"

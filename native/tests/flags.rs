@@ -10,20 +10,19 @@
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Output, Stdio};
+use std::process::Output;
 
-#[path = "support/product.rs"]
-mod product;
+use dfw::testing::test_dir::TestDir;
+use dfw::testing::{layout, word};
 use layout::file;
-use product::test_dir::TestDir;
-use product::{layout, word};
 
 use word::{command, flag, hook_name};
 
 #[path = "support/home.rs"]
 mod home;
+#[path = "support/run.rs"]
+mod run;
 
 const DFW: &str = env!("CARGO_BIN_EXE_dfw");
 
@@ -37,14 +36,8 @@ fn tmp_dir(label: &str) -> TestDir {
 
 fn run(root: &Path, args: &[&str], stdin: &str) -> Output {
     let mut cmd = home::command(DFW, root, &root.join(".user"), &root.join(".home"));
-    cmd.args(args)
-        .env("DFW_TELEMETRY", "off")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    let mut child = cmd.spawn().unwrap();
-    let _ = child.stdin.take().unwrap().write_all(stdin.as_bytes());
-    child.wait_with_output().unwrap()
+    cmd.args(args).env("DFW_TELEMETRY", "off");
+    run::run(cmd, stdin)
 }
 
 /// Every file under `.dfw/` and `design/` with its bytes.

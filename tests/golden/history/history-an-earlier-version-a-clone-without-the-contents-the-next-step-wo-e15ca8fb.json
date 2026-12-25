@@ -4,7 +4,7 @@
     {
       "code": 3,
       "stdout": "",
-      "stderr": "git refused, so it is not known whether a commit holds design v1.\nwarning: lazy fetching disabled; some objects may not be available\nfatal: could not fetch 77d0b39dc50b8efc43fb2ac2fa6ef7ce11bcbf91 from promisor remote\nThis clone was made without the contents of the files, and dfw fetches nothing. Run \"git fetch --refetch --filter=blob:limit=1g\", then run the command again.\n",
+      "stderr": "It is not known whether a commit holds design v1. This clone does not have the contents of every file in the history, and dfw fetches nothing. Run \"git fetch --refetch --filter=blob:limit=1g\", then run the command again. If that does not help, \"git fsck\" names what is missing.\n",
       "files": {}
     },
     {
@@ -18,6 +18,18 @@
         ".dfw/cache/approved/v1-a0e8c8f83185/design/system/components/button.html": "<dfw-component name=\"button\" variants=\"primary ghost\" description=\"Fixture button.\">\n<style>\n.btn { display: inline-flex; align-items: center; height: 40px; padding: 0 var(--space-4); border-radius: var(--radius-md); border: 1px solid transparent; font: inherit; }\n.btn--primary { background: var(--color-accent); color: var(--color-on-accent); }\n.btn--ghost { background: transparent; color: var(--color-ink); border-color: var(--color-border); }\n.btn:focus-visible { outline: 2px solid var(--color-accent); }\n</style>\n<template>\n<button class=\"btn btn--{{variant}}\" type=\"button\"><span><dfw-slot>Button</dfw-slot></span></button>\n</template>\n<dfw-examples>\n<dfw-use c=\"button\" variant=\"primary\">Save</dfw-use>\n<dfw-use c=\"button\" variant=\"ghost\">Cancel</dfw-use>\n</dfw-examples>\n</dfw-component>\n",
         ".dfw/cache/approved/v1-a0e8c8f83185/design/tokens/tokens.json": "{\n  \"color\": {\n    \"$type\": \"color\",\n    \"blue\": { \"600\": { \"$value\": { \"colorSpace\": \"srgb\", \"components\": [0, 0.4, 1], \"hex\": \"#0066ff\" } } },\n    \"canvas\": { \"$value\": { \"colorSpace\": \"srgb\", \"components\": [0.9686, 0.9686, 0.9725], \"hex\": \"#f7f7f8\" } },\n    \"surface\": { \"$value\": { \"colorSpace\": \"srgb\", \"components\": [1, 1, 1], \"hex\": \"#ffffff\" } },\n    \"ink\": { \"$value\": { \"colorSpace\": \"srgb\", \"components\": [0.1098, 0.1059, 0.102], \"hex\": \"#1c1b1a\" } },\n    \"border\": { \"$value\": { \"colorSpace\": \"srgb\", \"components\": [0.8941, 0.8941, 0.9059], \"hex\": \"#e4e4e7\" } },\n    \"accent\": { \"$value\": \"{color.blue.600}\" },\n    \"on-accent\": { \"$value\": { \"colorSpace\": \"srgb\", \"components\": [1, 1, 1], \"hex\": \"#ffffff\" } }\n  },\n  \"space\": { \"$type\": \"dimension\", \"2\": { \"$value\": { \"value\": 8, \"unit\": \"px\" } }, \"4\": { \"$value\": { \"value\": 16, \"unit\": \"px\" } } },\n  \"radius\": { \"$type\": \"dimension\", \"md\": { \"$value\": { \"value\": 6, \"unit\": \"px\" } } },\n  \"font\": {\n    \"family\": { \"$type\": \"fontFamily\", \"body\": { \"$value\": [\"Arial\", \"sans-serif\"] } },\n    \"size\": { \"$type\": \"dimension\", \"md\": { \"$value\": { \"value\": 16, \"unit\": \"px\" } } }\n  }\n}\n"
       }
+    },
+    {
+      "code": 3,
+      "stdout": "",
+      "stderr": "It is not known whether a commit holds design v1. This clone does not have the contents of every file in the history, and dfw fetches nothing. Run \"git fetch --refetch --filter=blob:limit=1g\", then run the command again. If that does not help, \"git fsck\" names what is missing.\n",
+      "files": {}
+    },
+    {
+      "code": 3,
+      "stdout": "",
+      "stderr": "It is not known whether a commit holds design v1. This clone does not have the contents of every file in the history, and dfw fetches nothing. Run \"git fetch --refetch --filter=blob:limit=1g\", then run the command again. If that does not help, \"git fsck\" names what is missing.\n",
+      "files": {}
     }
   ]
 }
