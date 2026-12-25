@@ -4,7 +4,7 @@
 //! the rendered accessibility check).
 
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde_json::{json, Map, Value};
 
@@ -14,7 +14,7 @@ use super::{flag_key, of_screens, tracking, typed_flags, Ctx, Handler};
 use crate::browser::a11y::{a11y_check, A11yOptions};
 use crate::core::config::{
     check_config_value, get_config_value, key as config_key, load_config, project_canvas,
-    set_config_value, Canvas, Scope,
+    project_config_reads, set_config_value, Canvas, Scope,
 };
 use crate::core::error::exit;
 use crate::core::error::DfwError;
@@ -417,9 +417,17 @@ fn places_lines(places: &Places, trouble: Option<&DfwError>) -> Vec<String> {
     named.into_iter().chain(trouble).collect()
 }
 
+/// The project, and what is wrong with its places. A config file that cannot be read says nothing
+/// about them; the commands that need it name it.
+fn whatever_places(root: PathBuf) -> (Project, Option<DfwError>) {
+    let (root, trouble) = project::whatever(root);
+    let trouble = trouble.filter(|_| project_config_reads(&root));
+    (root, trouble)
+}
+
 fn status(ctx: &Ctx) -> Result<i32, DfwError> {
     let a = &ctx.args;
-    let (root, trouble) = project::whatever(ctx.design_root()?);
+    let (root, trouble) = whatever_places(ctx.design_root()?);
     let p = project_paths(&root);
     let state = load_state(&root)?;
     let as_json = a.truthy("json");

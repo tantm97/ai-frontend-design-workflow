@@ -460,6 +460,7 @@ mod tests {
     };
     use crate::core::level::Level;
     use crate::core::paths::in_design;
+    #[cfg(unix)]
     use crate::core::project;
     use crate::core::util::test_dir;
     use crate::design::compose::{compose_file, compose_html, ComposeOptions};

@@ -508,6 +508,19 @@ fn a_design_with_a_foreign_lock_is_not_taken() {
     shop.runs(&set);
 }
 
+/// A config that cannot be read says nothing about places, so `status` adds nothing about them.
+#[test]
+fn status_is_silent_about_places_nobody_named() {
+    let shop = Shop::empty("silent");
+    shop.runs(&[command::INIT]);
+    let before = shop.runs(&[command::STATUS]);
+    shop.write(rel::CONFIG, "[1]");
+    assert_eq!(shop.runs(&[command::STATUS]), before);
+    shop.write(rel::CONFIG, "{\"paths\": {\"design\": \"../x\"}}");
+    let said = shop.runs(&[command::STATUS]);
+    assert!(said.contains("places: ") && said.contains("../x"), "{said}");
+}
+
 /// The same project twice: at the default places, and at others beside a `design/` that is the
 /// app's own. What a command prints and writes has to be the same, but for the places' names.
 struct Twins([Shop; 2]);

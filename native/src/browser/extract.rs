@@ -302,6 +302,7 @@ mod tests {
     use super::*;
     #[cfg(unix)]
     use crate::core::fixture::rel;
+    #[cfg(unix)]
     use crate::core::project;
 
     /// The JavaScript that runs in the page is one self-contained function.

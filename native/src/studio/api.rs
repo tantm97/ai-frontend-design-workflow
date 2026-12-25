@@ -599,6 +599,7 @@ fn local_stamp() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
     use crate::core::project;
 
     /// a design file or a screenshot reached through a symlink (file or folder) that leads

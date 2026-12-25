@@ -466,6 +466,11 @@ pub fn merged_places(config: &Value) -> Places {
         .unwrap_or_default()
 }
 
+/// Whether the project's config file can be read, or is not there.
+pub fn project_config_reads(root: &Path) -> bool {
+    read_layer(&dfw_paths(root).config).is_ok()
+}
+
 /// `readLayer(file)`: a config file's content (`{}` when missing); anything but a JSON object is
 /// the user's error to fix.
 fn read_layer(file: &Path) -> Result<Value, DfwError> {
