@@ -7,6 +7,7 @@ use super::word::{command, sub};
 use super::{flag_key, typed_flags, Ctx};
 use crate::core::error::DfwError;
 use crate::core::paths::rel;
+pub use crate::core::util::listed;
 use crate::core::util::{out, to_json_pretty};
 use crate::tools::tracking::{edit, field, standing, Check, Edit, Overview, Progress, Row};
 
@@ -25,15 +26,6 @@ const NONE: &str = "none";
 /// The flags of the two forms, for the strict check of the command line.
 pub const FLAGS_OF_LINK: [&str; 5] = ["requirement", "ticket", "change", "json", "root"];
 pub const FLAGS_OF_MARK: [&str; 4] = ["status", "route", "json", "root"];
-
-/// The words of a list written with commas.
-pub fn listed(text: &str) -> Vec<String> {
-    let words = text.split(',').map(str::trim);
-    words
-        .filter(|w| !w.is_empty())
-        .map(str::to_string)
-        .collect()
-}
 
 /// A flag without a value that got one, and a flag given twice: the command line reader takes the
 /// word that follows, and the last one, without a sound.

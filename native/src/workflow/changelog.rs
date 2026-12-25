@@ -12,6 +12,7 @@ use super::state::{approved_versions, field as state_key};
 use crate::core::error::DfwError;
 use crate::core::js;
 use crate::core::paths::{project_paths, rel};
+use crate::core::state::screen_names;
 use crate::core::util::write_atomic_inside;
 
 /// The line that says dfw started the file.
@@ -22,8 +23,7 @@ const TITLE: &str = "# Design change log";
 /// The word in the heading of an approval (`## v3 approved, <time>`).
 const APPROVED: &str = "approved";
 
-/// The history event of a reopening.
-pub const REOPEN_EVENT: &str = "reopen";
+pub use crate::core::state::REOPEN_EVENT;
 
 /// The log as it is; `None` when there is none.
 fn read(root: &Path) -> Result<Option<String>, DfwError> {
@@ -77,6 +77,27 @@ fn quoted(words: Option<&Value>) -> Vec<String> {
     lines.chain([String::new()]).collect()
 }
 
+/// The texts of the list `list`.
+fn texts(list: Option<&Value>) -> Option<Vec<String>> {
+    let list = list?.as_array()?.iter();
+    Some(
+        list.filter_map(|f| f.as_str().map(str::to_string))
+            .collect(),
+    )
+}
+
+/// What an entry and `dfw approve G2` say when screens followed the app; `None` when none did.
+pub fn caught_up(screens: &[String]) -> Option<String> {
+    let names = screen_names(screens);
+    (!screens.is_empty()).then(|| format!("Caught up with the implementation: {names}."))
+}
+
+/// The screens the lock says followed the app.
+pub fn caught_up_in(lock: &Lock) -> Vec<String> {
+    let changes = lock.changes.as_ref();
+    texts(changes.and_then(|c| c.get(field::CAUGHT_UP))).unwrap_or_default()
+}
+
 /// The entry of the approval that made `lock`.
 fn approval_entry(lock: &Lock) -> (String, Vec<String>) {
     let at = lock.approved_at.as_deref().unwrap_or_default();
@@ -85,14 +106,10 @@ fn approval_entry(lock: &Lock) -> (String, Vec<String>) {
     let count = lock.files.len();
     let changes = lock.changes.as_ref();
     let since = changes.and_then(|c| c.get(field::SINCE)?.as_str());
-    let files = |key: &str| -> Option<Vec<String>> {
-        let list = changes?.get(key)?.as_array()?;
-        Some(
-            list.iter()
-                .filter_map(|f| f.as_str().map(str::to_string))
-                .collect(),
-        )
-    };
+    let files = |key: &str| texts(changes?.get(key));
+    if let Some(line) = caught_up(&caught_up_in(lock)) {
+        lines.extend([line, String::new()]);
+    }
     let pruned = files(field::PRUNED).unwrap_or_default();
     let kinds = [field::ADDED, field::CHANGED, field::REMOVED];
     let lists: Option<Vec<Vec<String>>> = kinds.iter().map(|key| files(key)).collect();
@@ -131,6 +148,13 @@ fn reopening_entry(event: &Value) -> (String, Vec<String>) {
         ),
         None => format!("The design is a draft of {}.", text(state_key::TO)),
     });
+    let follow = texts(event.get(state_key::CATCH_UP)).unwrap_or_default();
+    if let Some(line) = lines.last_mut().filter(|_| !follow.is_empty()) {
+        let names = screen_names(&follow);
+        line.push_str(&format!(
+            " The app was changed first; the design is to follow it for: {names}."
+        ));
+    }
     (
         heading(
             text(state_key::FROM),
@@ -245,6 +269,36 @@ mod tests {
         assert!(said(json!({ (field::SINCE): "v2" })).contains("the lock of v2 could not be read"));
         assert!(said(since(json!([]))).ends_with("no file changed since v2."));
         assert!(said(since(json!(["a.css"]))).ends_with("changed since v2:\n\n- added: `a.css`"));
+    }
+
+    #[test]
+    fn an_entry_says_that_the_design_followed_the_app() {
+        const CART: &str = "cart";
+        let since = |screens: Value| json!({ (field::SINCE): "v1", (field::ADDED): [], (field::CHANGED): ["a.html"], (field::REMOVED): [], (field::CAUGHT_UP): screens });
+        let mut one = lock("v2", since(json!([CART])));
+        one.note = Some("larger".into());
+        let said = |lock: &Lock| approval_entry(lock).1.join("\n");
+        let start = "> larger\n\nCaught up with the implementation: cart.\n\nsha256 ";
+        assert!(said(&one).starts_with(start), "{}", said(&one));
+        assert!(!said(&lock("v2", since(json!([])))).contains("Caught up"));
+        let again = |event: Value| reopening_entry(&event).1.pop().unwrap();
+        let mut event = reopened("v1", "x");
+        assert_eq!(again(event.clone()), "The design is a draft of v9.");
+        event[state_key::CATCH_UP] = json!([CART]);
+        const FOLLOWS: &str = " The app was changed first; the design is to follow it for: cart.";
+        assert_eq!(
+            again(event.clone()),
+            format!("The design is a draft of v9.{FOLLOWS}")
+        );
+        event[state_key::LOST] = "no commit".into();
+        let given_up = again(event.clone());
+        assert!(given_up.contains("was given up") && given_up.ends_with(FOLLOWS));
+        // A name from another project's files is no entry of the log.
+        let odd = json!(["x\n\n## v9 approved, now"]);
+        event[state_key::CATCH_UP] = odd.clone();
+        assert!(again(event).ends_with("follow it for: some screens."));
+        let odd = said(&lock("v2", since(odd)));
+        assert!(odd.contains("implementation: some screens.") && !odd.contains("v9"));
     }
 
     /// Conflict markers, a last line without its end, bytes that are no text: all of it stays.

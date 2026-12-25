@@ -226,6 +226,109 @@ describe('reopen', { skip: skipReason() }, () => {
     assert.match(r.stdout, /v2 draft\n/);
   });
 
+  const FOLLOW = ['reopen', '--screens', 'cart', '--catch-up', '--reason', 'larger button'];
+
+  test('after the app: opened as without the flag, recorded, and nothing is approved', () => {
+    const [plain, r] = [OPEN, FOLLOW].map((args) => same(args, { setup: approved() }));
+    assert.deepEqual([r.code, r.stdout], [0, plain.stdout]);
+    assert.deepEqual(stateOf(r).design, stateOf(plain).design);
+    assert.deepEqual([stateOf(r).history.at(-1).catchUp, 'catchUp' in stateOf(plain).history.at(-1)], [['cart'], false]);
+    assert.ok(Object.keys(r.files).every((f) => !f.startsWith('design/screens/')));
+    assert.match(r.files[LOG], /The app was changed first; the design is to follow it for: cart\./);
+    const setup = approved(FOLLOW, append(CART));
+    for (const args of [
+      ['phase', 'done'],
+      ['phase', 'verify'],
+      ['handoff', '--screens', 'cart'],
+      ['screen', 'mark', 'cart', '--status', 'implemented'],
+      ['screen', 'mark', 'cart', '--status', 'verified'],
+      ['verify', '--screens', 'cart', '--url', 'http://127.0.0.1:9'],
+    ])
+      assert.equal(same(args, { setup }).code, 1, args.join(' '));
+    assert.match(same(APPROVE, { setup: approved(FOLLOW, append(CART), append(ITEMS)) }).stderr, /items\/a\.html/);
+    const strict = APPROVE.filter((a) => a !== '--accept-findings');
+    const faulty = (root) => fs.appendFileSync(file(root, CART), '<p style="color:#ff0000">x</p>\n');
+    assert.match(same(strict, { setup: approved(FOLLOW, faulty) }).stderr, /^G2 blocked: \d+ MUST finding/);
+  });
+
+  test('after the app: refused, and nothing written', () => {
+    for (const [args, setup, message] of [
+      [['reopen', '--catch-up', '--reason', 'x'], approved(), /--catch-up needs the screens/],
+      [['reopen', '--shared', '--catch-up', '--reason', 'x'], approved(OPEN), /--catch-up needs the screens/],
+      [['reopen', '--screens', 'cart', '--catch-up', 'yes', '--reason', 'x'], approved(), /--catch-up takes no value/],
+      [['reopen', '--screens', 'crat', '--catch-up', '--reason', 'x'], approved(), /No screen "crat"/],
+    ]) {
+      const r = same(args, { setup });
+      assert.equal(r.code, 1, args.join(' '));
+      assert.match(r.stderr, message);
+      assert.deepEqual(r.files, {});
+    }
+  });
+
+  test('after the app: the question at G2, with a prompt and without', () => {
+    const ask = (mode, ...steps) => {
+      const input = { tool_name: 'Bash', permission_mode: mode, tool_input: { command: 'dfw approve G2 --note ok' } };
+      return JSON.parse(same(['hook', 'pre-tool-use'], { setup: approved(...steps), stdin: JSON.stringify(input) }).stdout)
+        .hookSpecificOutput;
+    };
+    const all = ['reopen', '--reason', 'a new screen too'];
+    for (const steps of [[FOLLOW], [OPEN, FOLLOW], [FOLLOW, all]])
+      for (const [mode, decision] of [
+        ['default', 'ask'],
+        ['bypassPermissions', 'deny'],
+      ]) {
+        const said = ask(mode, ...steps);
+        assert.equal(said.permissionDecision, decision);
+        assert.match(
+          said.permissionDecisionReason,
+          /Opened to follow the app: cart\. The pages as they are drawn now become the approved design, not the app itself/,
+        );
+      }
+    assert.doesNotMatch(ask('default', OPEN).permissionDecisionReason, /follow the app/);
+  });
+
+  test('after the app: the status, also when all of it was opened later', () => {
+    const items = ['reopen', '--screens', 'items', '--reason', 'too'];
+    const status = (...steps) => JSON.parse(same(['status', '--json'], { setup: approved(...steps) }).stdout);
+    const both = status(FOLLOW, items);
+    assert.deepEqual([both.design.open, both.design.catchUp], [['cart', 'items'], ['cart']]);
+    assert.match(both.next, /change the design of items, draw cart again after the app/);
+    const all = status(FOLLOW, ['reopen', '--reason', 'all']);
+    assert.deepEqual([all.design.open, all.design.catchUp], [[], ['cart']]);
+    assert.ok(!('catchUp' in status(OPEN).design) && !('catchUp' in status(FOLLOW, append(CART), APPROVE).design));
+  });
+
+  test('after the app: the log names the screen when something of it changed', () => {
+    const LINE = /^Caught up with the implementation: cart\.$/m;
+    const items = ['reopen', '--screens', 'items', '--reason', 'too'];
+    const master = append('design/system/components/button.html');
+    for (const [steps, named] of [
+      [[FOLLOW, append(CART)], true],
+      [[FOLLOW, items, append(ITEMS)], false],
+      [[FOLLOW, items, append(CART), append(ITEMS)], true],
+      [[[...FOLLOW, '--shared'], master], true],
+      [[[...FOLLOW, '--shared'], append('DESIGN.md')], false],
+      [[OPEN, append(CART)], false],
+    ]) {
+      const r = same(APPROVE, { setup: approved(...steps) });
+      assert.equal(r.code, 0, r.stderr);
+      const { changes } = JSON.parse(r.files['design/approval.lock.json']);
+      assert.deepEqual([changes.caughtUp, LINE.test(r.stdout), LINE.test(r.files[LOG])], [named ? ['cart'] : undefined, named, named]);
+    }
+  });
+
+  test('in the modes for small work a round on open screens is the same', () => {
+    for (const mode of ['quick-change', 'ui-refinement']) {
+      const small = { ...state, mode, waived: { G1: mode, DS: mode } };
+      const r = same(APPROVE, { state: small, setup: approved(OPEN, append(CART)) });
+      assert.equal(r.code, 0, r.stderr);
+      const { design, waived, phase } = stateOf(r);
+      assert.deepEqual([design.status, design.locked, waived, phase], ['approved', true, small.waived, 'done']);
+      const lock = JSON.parse(r.files['design/approval.lock.json']);
+      assert.deepEqual(lock.changes.changed, ['screens/cart/a.html']);
+    }
+  });
+
   test('for other tools: the open screens in the status, and a handoff only of what is as approved', () => {
     const setup = approved(OPEN, append(CART));
     const { design, next } = JSON.parse(same(['status', '--json'], { setup }).stdout);

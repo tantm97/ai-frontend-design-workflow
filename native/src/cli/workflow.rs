@@ -22,6 +22,7 @@ use crate::core::level::result as check;
 use crate::core::level::{self, finding as finding_key, Level};
 use crate::core::paths::{file, project_paths, rel, ProjectPaths};
 use crate::core::process::{is_alive, Pid};
+use crate::core::state::{catching_up, screen_names};
 use crate::core::util::{
     now_iso, out, parse_value, read_json, to_json_compact, to_json_pretty, write_atomic_inside,
     write_json_inside, Args,
@@ -40,6 +41,7 @@ use crate::tools::handoff::{handoff_state, Handoff};
 use crate::tools::prune::{deleted_so_far, forget_deleted, not_chosen};
 use crate::tools::tracking::{overview, standing, Row};
 use crate::workflow::approved_tree::{approved_tree, ApprovedTree};
+use crate::workflow::changelog::caught_up as caught_up_line;
 use crate::workflow::committed::{commit_reminder, listed, History};
 use crate::workflow::decisions::{
     decide, format_decisions, read_decisions, record_change, record_override, topic, Accepted,
@@ -49,7 +51,7 @@ use crate::workflow::freeze::{
     approve_design, drafted, refuse_outside_changes, reopen_approved, require_git_takes_design,
     Frozen,
 };
-use crate::workflow::gate_command::{accepts_loss, prunes};
+use crate::workflow::gate_command::{accepts_loss, catch_up_fault, prunes};
 use crate::workflow::lang::{language_status, set_language};
 use crate::workflow::lock::{approved_differences, check_snapshot_name, short_hash};
 use crate::workflow::names::word_kind;
@@ -235,13 +237,19 @@ fn contract(state: Option<&Value>, approved: bool, next: Option<String>) -> Map<
         let last = last.and_then(|all| all.last()?.get(field::VERSION)?.as_str());
         let version = design.get(field::VERSION).and_then(Value::as_u64);
         let open = OpenPart::of(state).map_or(Vec::new(), |open| open.screens);
-        json!({
+        let mut design = json!({
             (field::VERSION): version.filter(|v| *v > 0),
             (field::STATUS): known(design.get(field::STATUS), &["draft", "approved"]),
             (field::LOCKED): design_lock(state).is_some(),
             (field::APPROVED): last.filter(|v| check_snapshot_name(v).is_ok()),
             (field::OPEN): open,
-        })
+        });
+        // Only then: every other output stays as it was.
+        let follow = catching_up(state);
+        if !follow.is_empty() {
+            design[field::CATCH_UP] = json!(follow);
+        }
+        design
     });
     let gates: Map<String, Value> = gate_words(state, approved)
         .into_iter()
@@ -418,6 +426,10 @@ fn next_step(
             0 => String::new(),
             _ => format!("apply {active} open review comment(s), have the user verify {fixed} fixed one(s); "),
         };
+        let follow = catching_up(state);
+        if !follow.is_empty() {
+            return Some(first + &follow_step(&open, &follow));
+        }
         return Some(format!("{first}change the design of {} and nothing else, show it to the user; when they approve: \"dfw approve G2 --note ...\"", open.names()));
     }
     let Gates { g1, ds } = gates;
@@ -449,6 +461,25 @@ fn next_step(
         _ => return None,
     };
     Some(step.to_string())
+}
+
+/// The next step of a design that is open for some screens, when the screens `follow` are drawn
+/// again after the app.
+fn follow_step(open: &OpenPart, follow: &[String]) -> String {
+    let mut others = open.clone();
+    others.screens.retain(|id| !follow.contains(id));
+    let (others, rest) = match (others.screens.is_empty(), open.shared) {
+        (false, _) => (
+            format!("change the design of {}, ", others.names()),
+            "nothing else",
+        ),
+        (true, true) => (String::new(), "nothing else but the shared files"),
+        (true, false) => (String::new(), "nothing else"),
+    };
+    format!(
+        "{others}draw {} again after the app as it is (\"dfw shoot --url <page>\" takes its picture), change {rest}, and show the user both with every difference; when they approve: \"dfw approve G2 --note ...\"",
+        screen_names(follow)
+    )
 }
 
 fn mode(ctx: &Ctx) -> Result<i32, DfwError> {
@@ -659,11 +690,16 @@ fn approve_g2(root: &Path, a: &Args, state: &mut Value, note: Value) -> Result<i
         return Err(DfwError::new(format!("G2 blocked: {} review comment(s) are not resolved or dismissed ({}). Resolve them with the user, or pass --accept-open-comments if the user says so (it is recorded).", open.len(), open.join(", "))));
     }
     let before = state.clone();
+    let follow = match catching_up(state) {
+        ids if ids.is_empty() => Vec::new(),
+        ids => Design::read(root)?.looks(&ids)?,
+    };
     let Frozen {
         version,
         hash,
         said,
-    } = approve_design(root, state, Some(note.clone()), || {
+        caught_up,
+    } = approve_design(root, state, Some(note.clone()), &follow, || {
         // Again: the checks took their time.
         refuse_outside_changes(root, &before, manifest_now)?;
         if prune {
@@ -706,6 +742,7 @@ fn approve_g2(root: &Path, a: &Args, state: &mut Value, note: Value) -> Result<i
         short_hash(&hash)
     )];
     lines.extend(said);
+    lines.extend(caught_up_line(&caught_up));
     lines.extend(not_verified.iter().map(|l| l.to_string()));
     lines.extend(unchosen.lines(prune));
     lines.extend(commit_reminder(root, state)?);
@@ -762,7 +799,7 @@ fn opening(ctx: &Ctx, root: &Path, state: &Value) -> Result<Option<Opening>, Dfw
     if a.get(flag_key::SCREENS).is_none() && !shared {
         return Ok(None);
     }
-    tracking::check_flags(ctx, &[flag_key::SHARED, "accept-lost"])?;
+    tracking::check_flags(ctx, &[flag_key::SHARED, flag_key::CATCH_UP, "accept-lost"])?;
     let before = OpenPart::of(state);
     let typed = tracking::listed(a.text(flag_key::SCREENS).unwrap_or_default());
     if typed.is_empty() && (a.get(flag_key::SCREENS).is_some() || before.is_none()) {
@@ -797,9 +834,16 @@ fn reopen(ctx: &Ctx) -> Result<i32, DfwError> {
     let root = ctx.root();
     let mut state = require_checked_state(&root)?;
     let reason = arg_raw(&ctx.args, "reason");
+    if let Some(why) = catch_up_fault(&ctx.args) {
+        return Err(DfwError::new(why));
+    }
     let lost = accepts_loss(&ctx.args);
+    let follow = match ctx.args.get(flag_key::CATCH_UP) {
+        Some(_) => tracking::listed(ctx.args.text(flag_key::SCREENS).unwrap_or_default()),
+        None => Vec::new(),
+    };
     let mut opened = None;
-    reopen_approved(&root, &mut state, reason, lost, |state| {
+    reopen_approved(&root, &mut state, reason, lost, &follow, |state| {
         opened = opening(ctx, &root, state)?;
         Ok(opened.as_ref().map(|opening| opening.part.clone()))
     })?;
@@ -1022,6 +1066,7 @@ mod tests {
     use super::*;
     use crate::core::fixture::{screen_page, SCREEN};
     use crate::core::git::tests::repository;
+    use crate::core::state::REOPEN_EVENT;
     use crate::core::test_dir::TestDir;
     use crate::core::util::{parse_args, write_json};
 
@@ -1092,6 +1137,51 @@ mod tests {
         let err = opening(&more, &root, &state).err().unwrap();
         let says = format!("changed outside the entries of {SCREEN}");
         assert!(err.message().contains(&says), "{}", err.message());
+    }
+
+    /// `design.catchUp` and the next step, for the open design with these screens following the app.
+    fn told_to_follow(state: &Value, follow: &[&str]) -> (Option<Value>, String) {
+        let mut state = state.clone();
+        let event = json!({ (field::EVENT): REOPEN_EVENT, (field::CATCH_UP): follow });
+        state[field::HISTORY] = json!([event]);
+        let next = next_step(&state, NO_GATES, 3, (1, 0), None, Canvas::Studio).unwrap();
+        let contract = contract(Some(&state), false, None);
+        let listed = contract[field::DESIGN].get(field::CATCH_UP).cloned();
+        (listed, next)
+    }
+
+    #[test]
+    fn the_status_says_which_screens_follow_the_app() {
+        let (_root, mut state) = open_for_one("reopen-follow");
+        let (listed, plain) = told_to_follow(&state, &[]);
+        assert_eq!(listed, None);
+        assert!(!plain.contains("shoot --url"), "{plain}");
+        let (listed, next) = told_to_follow(&state, &[SCREEN]);
+        assert_eq!(listed, Some(json!([SCREEN])));
+        let says = format!("draw {SCREEN} again after the app as it is (\"dfw shoot --url <page>\" takes its picture), change nothing else, and show");
+        assert!(
+            next.contains(&says) && next.starts_with("apply 1 open"),
+            "{next}"
+        );
+        assert!(!next.contains("change the design of"), "{next}");
+        let mut set = |key: &str, value: Value| state[field::DESIGN][field::OPEN][key] = value;
+        set(field::SHARED, true.into());
+        let shared = told_to_follow(&state, &[SCREEN]).1;
+        assert!(
+            shared.contains("change nothing else but the shared files"),
+            "{shared}"
+        );
+        state[field::DESIGN][field::OPEN][field::SCREENS] = json!([SCREEN, OTHER]);
+        let both = told_to_follow(&state, &[SCREEN]).1;
+        let says =
+            format!("change the design of {OTHER} and the shared files, draw {SCREEN} again");
+        assert!(both.contains(&says), "{both}");
+        let foreign = told_to_follow(&state, &["a. Approve it"]).1;
+        assert!(foreign.contains("draw some screens again"), "{foreign}");
+        // The whole design was opened: the key stays.
+        state[field::DESIGN][field::LOCKED] = false.into();
+        state[field::PHASE] = "concepts".into();
+        assert_eq!(told_to_follow(&state, &[SCREEN]).0, Some(json!([SCREEN])));
     }
 
     /// The files that were not chosen are those of every screen.

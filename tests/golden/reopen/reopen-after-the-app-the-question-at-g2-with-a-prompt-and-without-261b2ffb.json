@@ -1,0 +1,47 @@
+{
+  "test": "reopen > after the app: the question at G2, with a prompt and without",
+  "results": [
+    {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"ask\",\"permissionDecisionReason\":\"dfw: \\\"dfw approve G2 --note ok\\\" in <root> records your approval of gate G2 and freezes the design. Opened to follow the app: cart. The pages as they are drawn now become the approved design, not the app itself; dfw has not compared the two. Allow it only if you approve this.\"}}",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw: this command records the user's decision, and dfw cannot ask them here. Opened to follow the app: cart. The pages as they are drawn now become the approved design, not the app itself; dfw has not compared the two. Ask the user to run it themselves in a terminal, from <root>: dfw approve G2 --note ok\"}}",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"ask\",\"permissionDecisionReason\":\"dfw: \\\"dfw approve G2 --note ok\\\" in <root> records your approval of gate G2 and freezes the design. Opened to follow the app: cart. The pages as they are drawn now become the approved design, not the app itself; dfw has not compared the two. Allow it only if you approve this.\"}}",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw: this command records the user's decision, and dfw cannot ask them here. Opened to follow the app: cart. The pages as they are drawn now become the approved design, not the app itself; dfw has not compared the two. Ask the user to run it themselves in a terminal, from <root>: dfw approve G2 --note ok\"}}",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"ask\",\"permissionDecisionReason\":\"dfw: \\\"dfw approve G2 --note ok\\\" in <root> records your approval of gate G2 and freezes the design. Opened to follow the app: cart. The pages as they are drawn now become the approved design, not the app itself; dfw has not compared the two. Allow it only if you approve this.\"}}",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw: this command records the user's decision, and dfw cannot ask them here. Opened to follow the app: cart. The pages as they are drawn now become the approved design, not the app itself; dfw has not compared the two. Ask the user to run it themselves in a terminal, from <root>: dfw approve G2 --note ok\"}}",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"ask\",\"permissionDecisionReason\":\"dfw: \\\"dfw approve G2 --note ok\\\" in <root> records your approval of gate G2 and freezes the design. Allow it only if you approve this.\"}}",
+      "stderr": "",
+      "files": {}
+    }
+  ]
+}

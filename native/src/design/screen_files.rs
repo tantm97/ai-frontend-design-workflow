@@ -749,6 +749,32 @@ mod tests {
         assert!(!shared.holds(&rel::design(&page(CART))));
     }
 
+    /// Its page, its folder, a master, the master inside it and the tokens; nothing of another
+    /// screen, not the manifest and not what dfw generates from all masters.
+    #[test]
+    fn a_screen_shows_its_own_files_and_what_they_load() {
+        let root = project(r#"<dfw-use c="card"></dfw-use>"#);
+        let ids = [SCREEN.to_string(), "gone".to_string()];
+        let looks = Design::read(&root).unwrap().looks(&ids).unwrap();
+        assert_eq!(looks.len(), 1, "a screen that is gone shows nothing");
+        let shows = |path: &str| looks[0].holds(&rel::design(path));
+        for path in [
+            &page(SCREEN),
+            CARD_FILE,
+            BUTTON_FILE,
+            in_design::TOKENS_JSON,
+        ] {
+            assert!(shows(path), "{path}");
+        }
+        for path in [&page(CART), OTHER_PICTURE, in_design::COMPONENTS_CSS] {
+            assert!(!shows(path), "{path}");
+        }
+        assert!(!looks[0].holds(rel::MANIFEST));
+        let place = page(SCREEN);
+        let (folder, _) = place.rsplit_once('/').unwrap();
+        assert!(shows(&rel::join(folder, OTHER_HTML_FILE)), "a new variant");
+    }
+
     #[test]
     fn the_rest_of_the_manifest_has_its_own_hash() {
         let root = project("<p>x</p>");
