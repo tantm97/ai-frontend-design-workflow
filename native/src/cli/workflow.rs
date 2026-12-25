@@ -1175,7 +1175,16 @@ mod tests {
         let mut state = state.clone();
         let event = json!({ (field::EVENT): REOPEN_EVENT, (field::CATCH_UP): follow });
         state[field::HISTORY] = json!([event]);
-        let next = next_step(&state, NO_GATES, 3, (1, 0), None, Canvas::Studio).unwrap();
+        let next = next_step(
+            &Places::default(),
+            &state,
+            NO_GATES,
+            3,
+            (1, 0),
+            None,
+            Canvas::Studio,
+        )
+        .unwrap();
         let contract = contract(Some(&state), false, None);
         let listed = contract[field::DESIGN].get(field::CATCH_UP).cloned();
         (listed, next)
