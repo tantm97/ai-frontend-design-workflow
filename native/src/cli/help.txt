@@ -77,6 +77,7 @@ Design workspace
   dfw migrate                                   For a project of dfw 0.6: print the git command that removes the old copies in design/approved/ (deletes nothing)
   dfw handoff [<version>]                       Generate design/handoff/v<N>.md skeleton of an approved version (the last one without a version)
   dfw handoff --screens <id>[,...]|--app <name> [--json]   Write design/handoff/screens/<id>.md again: what a ticket needs of a screen, only as it was approved
+                                                status, handoff and verify in a code repository: .dfw/link.json {"schema": 1, "design": "../<design project>"} leads to the design
 
 Feedback (contract: schemas/feedback.schema.json)
   dfw comments [list] [--status open|fixed|...|active] [--json]

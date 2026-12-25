@@ -11,6 +11,7 @@ use super::state::{approved_versions, field as state_key};
 use crate::core::error::DfwError;
 use crate::core::js;
 use crate::core::paths::{in_design, project_paths, Project};
+pub use crate::core::state::{REOPEN_EVENT, WIDEN_EVENT};
 use crate::core::util::write_atomic_inside;
 
 /// The line that says dfw started the file.
@@ -20,9 +21,6 @@ const TITLE: &str = "# Design change log";
 
 /// The word in the heading of an approval (`## v3 approved, <time>`).
 const APPROVED: &str = "approved";
-
-/// The history event of a reopening.
-pub const REOPEN_EVENT: &str = "reopen";
 
 /// The log as it is; `None` when there is none.
 fn read(root: &Project) -> Result<Option<String>, DfwError> {

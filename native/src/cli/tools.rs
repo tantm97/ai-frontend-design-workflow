@@ -321,13 +321,14 @@ fn stack(ctx: &Ctx) -> Result<i32, DfwError> {
 
 fn handoff_of_screens(ctx: &Ctx) -> Result<i32, DfwError> {
     tracking::check_flags(ctx, &[flag_key::JSON])?;
-    let ids = tracking::named_screens(ctx)?;
+    let root = ctx.design_project()?;
+    let ids = tracking::named_screens(ctx, &root)?;
     if ids.is_empty() {
         return Err(DfwError::new(
             "Usage: dfw handoff --screens <id>[,<id>...]|--app <name> [--json]",
         ));
     }
-    let slices = write_slices(&ctx.project()?, &ids)?;
+    let slices = write_slices(&root, &ids)?;
     if ctx.args.truthy(flag_key::JSON) {
         let slices: Vec<Value> = slices.iter().map(Slice::to_json).collect();
         out(&to_json_pretty(&json!({ (flag_key::SCREENS): slices })));
@@ -347,7 +348,7 @@ fn handoff(ctx: &Ctx) -> Result<i32, DfwError> {
         return handoff_of_screens(ctx);
     }
     let named = ctx.args.pos(1).filter(|v| !v.is_empty());
-    out(&write_handoff(&ctx.project()?, named)?);
+    out(&write_handoff(&ctx.design_project()?, named)?);
     Ok(0)
 }
 
@@ -367,7 +368,7 @@ mod tests {
             .map(ToString::to_string)
             .collect();
         let args = parse_args(&argv);
-        stack(&Ctx { argv, args })
+        stack(&Ctx::new(argv, args))
     }
 
     /// The short form writes the name alone; what it would lose is refused and changes nothing.
