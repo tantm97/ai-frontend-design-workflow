@@ -77,15 +77,18 @@ function scratch() {
   return {
     dir,
     done() {
-      const profiles = fs.readdirSync(dir).filter((f) => f.startsWith('dfw-browser-'));
+      const profiles = () => fs.readdirSync(dir).filter((f) => f.startsWith('dfw-browser-'));
+      const before = profiles();
       const left = () => spawnSync('pgrep', ['-f', `user-data-dir=${dir}/dfw-browser-`], { encoding: 'utf8' }).stdout.trim();
       let browsers = left();
       // A killed process is still listed for a moment: wait for the end, red when one stays.
       for (const end = Date.now() + 15_000; browsers && Date.now() < end; browsers = left()) {
         Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
       }
+      // A process that was still there can have written one again.
+      const after = profiles();
       fs.rmSync(dir, { recursive: true, force: true });
-      assert.deepEqual([profiles, browsers], [[], ''], 'a browser or its profile was left behind');
+      assert.deepEqual([before, after, browsers], [[], [], ''], 'a browser or its profile was left behind');
     },
   };
 }

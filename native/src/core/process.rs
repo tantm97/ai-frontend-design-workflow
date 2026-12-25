@@ -304,21 +304,38 @@ fn kill_tree(child: &mut Child) {
 
 /// End everything `leader` started, also when it ended itself: a child started with
 /// [`lead_group`], whose group is signalled. The one place dfw sends a signal to a negative pid, a
-/// group it made itself (P10 is about pids read from files); the system gives the number to no
-/// other process while the group has members. On Windows `taskkill /T` ends the tree of a leader
-/// that still runs.
+/// group it made itself (P10 is about pids read from files). The system gives the number to no
+/// other process while the leader was not waited for or the group has members; after that some
+/// milliseconds are left in which all pids would have to be used once. On Windows `taskkill /T`
+/// ends the tree of a leader that still runs.
 pub fn end_group(leader: &Child) {
-    let pid = leader.id();
-    let mut c = if cfg!(windows) {
-        let mut c = Command::new("taskkill");
-        c.args(["/T", "/F", "/PID", &pid.to_string()]);
-        c
+    let pid = leader.id().to_string();
+    if cfg!(windows) {
+        quiet(Command::new("taskkill").args(["/T", "/F", "/PID", &pid]));
     } else {
-        let mut c = Command::new("kill");
-        c.args(["-KILL", "--", &format!("-{pid}")]);
-        c
-    };
-    let _ = c
+        // The `kill` of the shell: a small Linux image has no program of that name.
+        const KILL: &str = r#"kill -s KILL -- "-$1""#;
+        quiet(Command::new(SHELL).args(["-c", KILL, "sh", &pid]));
+    }
+}
+
+/// [`end_group`] of a leader that was waited for, until its group has no member. Once is not enough:
+/// a process that is just being started can miss the signal. At most about a second: in a
+/// container without an init the ended ones stay listed. Nothing on Windows: `taskkill` finds no
+/// tree once the leader is gone.
+pub fn end_rest_of_group(leader: &Child) {
+    const KILL_ALL: &str = r#"n=0
+while kill -s KILL -- "-$1" && [ "$n" -lt 40 ]; do sleep 0.025; n=$((n+1)); done"#;
+    if cfg!(unix) {
+        let pid = leader.id().to_string();
+        quiet(Command::new(SHELL).args(["-c", KILL_ALL, "sh", &pid]));
+    }
+}
+
+const SHELL: &str = "/bin/sh";
+
+fn quiet(command: &mut Command) {
+    let _ = command
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())

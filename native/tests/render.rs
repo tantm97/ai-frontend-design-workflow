@@ -75,11 +75,14 @@ fn dfw(sandbox: &Path, args: &[&str], stdin: &str) -> (i32, String, String) {
 /// No browser profile and no browser process of this sandbox is left.
 fn assert_no_browser_left(sandbox: &Path) {
     let tmp = sandbox.join("tmp");
-    let profiles: Vec<_> = fs::read_dir(&tmp)
-        .unwrap()
-        .map(|e| e.unwrap().file_name())
-        .collect();
-    assert!(profiles.is_empty(), "profiles left: {profiles:?}");
+    let no_profile = || {
+        let profiles: Vec<_> = fs::read_dir(&tmp)
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert!(profiles.is_empty(), "profiles left: {profiles:?}");
+    };
+    no_profile();
     // pgrep is a POSIX tool: on Windows the profile check above is the evidence.
     if cfg!(windows) {
         return;
@@ -99,6 +102,8 @@ fn assert_no_browser_left(sandbox: &Path) {
         pids = left();
     }
     assert!(pids.is_empty(), "browser processes left behind: {pids}");
+    // A process that was still there can have written one again.
+    no_profile();
 }
 
 fn page(body: &str) -> String {
