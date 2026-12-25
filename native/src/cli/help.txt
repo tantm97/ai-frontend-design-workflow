@@ -68,6 +68,7 @@ Design workspace
                                                 design was changed; exit 3: an earlier version that git cannot give back
   dfw migrate                                   For a project of dfw 0.6: print the git command that removes the old copies in design/approved/ (deletes nothing)
   dfw handoff [<version>]                       Generate design/handoff/v<N>.md skeleton of an approved version (the last one without a version)
+  dfw handoff --screens <id>[,...] [--json]     Write design/handoff/screens/<id>.md again: what a ticket needs of a screen, only as it was approved
 
 Feedback (contract: schemas/feedback.schema.json)
   dfw comments [list] [--status open|fixed|...|active] [--json]

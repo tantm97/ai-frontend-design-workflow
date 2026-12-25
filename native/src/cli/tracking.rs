@@ -27,7 +27,7 @@ pub const FLAGS_OF_LINK: [&str; 5] = ["requirement", "ticket", "change", "json",
 pub const FLAGS_OF_MARK: [&str; 4] = ["status", "route", "json", "root"];
 
 /// The words of a list written with commas.
-fn listed(text: &str) -> Vec<String> {
+pub fn listed(text: &str) -> Vec<String> {
     let words = text.split(',').map(str::trim);
     words
         .filter(|w| !w.is_empty())

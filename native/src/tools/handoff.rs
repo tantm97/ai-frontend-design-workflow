@@ -1,6 +1,8 @@
 //! Ports `cmdHandoff` of `core/lib/cli.mjs`: the handoff document of an approved design. It is
 //! a module of its own so `cli/tools.rs` stays a list of command handlers.
 
+pub mod slice;
+
 use std::fs;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
@@ -135,6 +137,26 @@ fn screen_rows(m: &Value) -> Result<Vec<String>, DfwError> {
         ));
     }
     Ok(screens)
+}
+
+/// The breakpoints of the design, else those of the settings: `mobile 390px`.
+fn breakpoints(root: &Path, m: &Value) -> Result<Vec<String>, DfwError> {
+    let config;
+    let list = match js::truthy_value(m.get(key::BREAKPOINTS)) {
+        Some(own) => Some(own),
+        None => {
+            config = load_config(Some(root))?;
+            get_path(&config, "studio.breakpoints")
+        }
+    };
+    let shown = items(list, "m.breakpoints")?.iter().map(|b| {
+        format!(
+            "{} {}px",
+            js::to_string(b.get(breakpoint::ID)),
+            js::to_string(b.get(breakpoint::WIDTH))
+        )
+    });
+    Ok(shown.collect())
 }
 
 /// The recorded stack in one line, with the skill's guide for it when there is one.
@@ -338,24 +360,7 @@ pub fn write_handoff(root: &Path, named: Option<&str>) -> Result<String, DfwErro
 
     let screens = screen_rows(&m)?;
     let stack_text = stack_line(&stack);
-    let config;
-    let breakpoints = match js::truthy_value(m.get(key::BREAKPOINTS)) {
-        Some(own) => Some(own),
-        None => {
-            config = load_config(Some(root))?;
-            get_path(&config, "studio.breakpoints")
-        }
-    };
-    let breakpoints: Vec<String> = items(breakpoints, "m.breakpoints")?
-        .iter()
-        .map(|b| {
-            format!(
-                "{} {}px",
-                js::to_string(b.get(breakpoint::ID)),
-                js::to_string(b.get(breakpoint::WIDTH))
-            )
-        })
-        .collect();
+    let breakpoints = breakpoints(root, &m)?;
     let components = comps
         .iter()
         .map(|c| format!("- `{}/{c}`", rel::COMPONENTS))

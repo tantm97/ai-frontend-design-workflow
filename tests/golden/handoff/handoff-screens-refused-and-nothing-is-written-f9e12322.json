@@ -1,0 +1,83 @@
+{
+  "test": "handoff --screens > refused, and nothing is written",
+  "results": [
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "No design is approved yet (G2), so there is nothing to hand over.\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "No screen \"chekout\" in design/design.json. Screens: checkout, cart.\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "These screens are not as design v1 was approved, so a handoff would not say what was approved:\n  checkout: design/system/components/button.html\nPut the approved files back (\"git checkout -- <file>\"), or, when the user wants the change, run \"dfw reopen --reason <why>\" and approve it. Nothing was written.\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "These screens are not as design v1 was approved, so a handoff would not say what was approved:\n  checkout: design/tokens/tokens.json\nPut the approved files back (\"git checkout -- <file>\"), or, when the user wants the change, run \"dfw reopen --reason <why>\" and approve it. Nothing was written.\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "These screens are not as design v1 was approved, so a handoff would not say what was approved:\n  checkout: design/design.json\nPut the approved files back (\"git checkout -- <file>\"), or, when the user wants the change, run \"dfw reopen --reason <why>\" and approve it. Nothing was written.\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "The lock of design v1 is missing, cannot be read or is of another design, so dfw cannot tell what was approved. \"dfw verify-snapshot\" says what is wrong; \"git checkout -- design/approval.lock.json\" brings the committed one back.\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "The screens \"cart\" and \"Cart\" differ only in letter case, and many disks have one file for both. Give one of them another id in design/design.json.\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "Usage: dfw handoff --screens <id>[,<id>...] [--json]\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "Usage: dfw handoff --screens <id>[,<id>...] [--json]\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "Unexpected word \"v1\" for \"dfw handoff\".\n  dfw handoff [<version>]                       Generate design/handoff/v<N>.md skeleton of an approved version (the last one without a version)\n  dfw handoff --screens <id>[,...] [--json]     Write design/handoff/screens/<id>.md again: what a ticket needs of a screen, only as it was approved\n\nRun \"dfw help\" for every command.\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "Unknown option --label for \"dfw handoff\".\n  dfw handoff [<version>]                       Generate design/handoff/v<N>.md skeleton of an approved version (the last one without a version)\n  dfw handoff --screens <id>[,...] [--json]     Write design/handoff/screens/<id>.md again: what a ticket needs of a screen, only as it was approved\n\nRun \"dfw help\" for every command.\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "--screens is given twice. Give it once, several values separated by commas.\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "--json takes no value.\n",
+      "files": {}
+    }
+  ]
+}

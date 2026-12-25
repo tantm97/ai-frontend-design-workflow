@@ -641,8 +641,13 @@ fn must_be(at: &str, what: &str) -> DfwError {
 
 /// Text a terminal shows as it is: no control character, and none that turns the order round.
 fn plain(text: &str) -> bool {
-    let turns = |c: char| matches!(c, '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}');
-    !text.contains(|c: char| c.is_control() || turns(c))
+    !text.contains(is_unseen)
+}
+
+/// A control character, or one that turns the order of the text round.
+pub fn is_unseen(c: char) -> bool {
+    c.is_control()
+        || matches!(c, '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
 }
 
 /// Whether the file can hold a screen under this id.
