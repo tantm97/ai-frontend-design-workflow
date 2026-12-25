@@ -10,6 +10,7 @@
 use std::ops::Deref;
 use std::path::{Path, PathBuf};
 
+use super::allowed;
 use super::layout::{doc, file, in_design, is_content, rel};
 use crate::core::error::DfwError;
 
@@ -18,23 +19,41 @@ use crate::core::error::DfwError;
 pub struct Places {
     /// The design folder (`design`).
     design: String,
+    /// The folder of the root documents; empty for the project itself.
+    docs: String,
 }
 
 impl Default for Places {
     fn default() -> Self {
         Places {
             design: file::DESIGN.to_string(),
+            docs: String::new(),
         }
     }
 }
 
 impl Places {
+    /// The places two values of `paths` name, or which key cannot be used and why.
+    pub fn named(design: &str, docs: &str) -> Result<Self, (allowed::Key, String)> {
+        allowed::check(design, docs).map(|()| Places::new(design, docs))
+    }
+
+    /// The places of two values that keep the rules.
+    fn new(design: &str, docs: &str) -> Self {
+        Places {
+            design: design.to_string(),
+            docs: if docs == allowed::ROOT {
+                String::new()
+            } else {
+                docs.to_string()
+            },
+        }
+    }
+
     /// The places with the design in another folder.
     #[cfg(test)]
     pub fn in_folder(design: &str) -> Self {
-        Places {
-            design: design.to_string(),
-        }
+        Places::new(design, allowed::ROOT)
     }
 
     /// The design folder.
@@ -48,9 +67,22 @@ impl Places {
         rel::join(&self.design, below)
     }
 
+    /// The folder of the root documents, as `paths.docs` names it.
+    pub fn docs_folder(&self) -> &str {
+        if self.docs.is_empty() {
+            allowed::ROOT
+        } else {
+            &self.docs
+        }
+    }
+
     /// The path of the root document `name` ([`doc`]).
     pub fn doc(&self, name: &str) -> String {
-        name.to_string()
+        if self.docs.is_empty() {
+            name.to_string()
+        } else {
+            rel::join(&self.docs, name)
+        }
     }
 
     /// The paths of the root documents.
@@ -276,7 +308,7 @@ mod tests {
     #[test]
     fn a_record_names_a_file_the_same_wherever_the_design_is() {
         let page = in_design::screen(fixture::SCREEN_PAGE);
-        for places in [Places::default(), moved()] {
+        for places in [Places::default(), moved(), Places::new(ELSEWHERE, "docs")] {
             let name = places.recorded(&places.design(&page)).unwrap();
             assert_eq!(name.as_str(), rel::join(default::DESIGN, &page));
             assert_eq!(places.path_of(&name), places.design(&page));

@@ -905,7 +905,7 @@ pub mod tests {
         let git = Git {
             exe: find_executable(PROGRAM).unwrap(),
             root: dir.to_path_buf(),
-            places: Places::default(),
+            places: Places::in_folder(rel::DESIGN),
             prefix: String::new(),
             top: None,
             deadline: None,

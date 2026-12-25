@@ -8,6 +8,7 @@ use std::path::{Component, Path, PathBuf, MAIN_SEPARATOR, MAIN_SEPARATOR_STR};
 
 use super::error::DfwError;
 
+pub mod allowed;
 pub mod layout;
 mod places;
 
