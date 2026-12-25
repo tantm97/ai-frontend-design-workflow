@@ -10,9 +10,11 @@ use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
+use crate::core::config::{load_config, load_readable_config};
 use crate::core::error::DfwError;
-use crate::core::paths::{file, is_there, real_path, resolve, Protected};
+use crate::core::paths::{file, is_there, real_path, resolve, to_posix, Protected};
 use crate::workflow::gate_command::quoted;
+use crate::workflow::gates::message;
 use crate::workflow::state::{design_lock, field, load_gate_state, GateState};
 
 /// A project whose gate decides.
@@ -27,6 +29,29 @@ impl Guard {
     /// The places the gate protects.
     pub fn protected(&self) -> Protected {
         Protected::default()
+    }
+
+    /// The settings the gate decides with. A file of them that cannot be read is an error, which
+    /// lets a call pass; only while a design is locked the gate goes on with the other files.
+    pub fn settings(&self) -> Result<Settings, DfwError> {
+        if !self.locks() {
+            let config = load_config(Some(&self.root))?;
+            return Ok(Settings {
+                config,
+                unreadable: Vec::new(),
+                trouble: Vec::new(),
+            });
+        }
+        let (config, broken) = load_readable_config(&self.root)?;
+        let name = |file: &Path| {
+            let file = file.strip_prefix(&self.root).unwrap_or(file);
+            to_posix(&file.to_string_lossy())
+        };
+        Ok(Settings {
+            config,
+            unreadable: broken.iter().map(|b| name(&b.file)).collect(),
+            trouble: broken.into_iter().map(|b| b.why).collect(),
+        })
     }
 
     /// Whether the workflow is not paused.
@@ -52,6 +77,25 @@ impl Guard {
         format!(
             "{reason} This belongs to the dfw project {root}, not to the folder this session works in: {how}."
         )
+    }
+}
+
+/// The settings of a project's gate.
+pub struct Settings {
+    pub config: Value,
+    /// The files that could not be read, as a refusal names them.
+    unreadable: Vec<String>,
+    /// Why.
+    pub trouble: Vec<DfwError>,
+}
+
+impl Settings {
+    /// The gate's reason, with the files that could not be read.
+    pub fn reason(&self, reason: String) -> String {
+        if self.unreadable.is_empty() {
+            return reason;
+        }
+        message::unreadable_config(&reason, &self.unreadable.join(", "))
     }
 }
 
