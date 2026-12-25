@@ -38,7 +38,7 @@ pub fn host_for<'a>(host: &'a str, scope: &str) -> Result<&'a str, DfwError> {
 }
 
 /// Text of a file of a host, with what a terminal would act on or not show replaced.
-fn shown(text: &str) -> String {
+pub fn shown(text: &str) -> String {
     text.replace(is_unseen, "\u{fffd}")
 }
 
@@ -164,11 +164,78 @@ pub fn is_registered(h: &Host) -> bool {
     }
 }
 
+/// The call that removes the registration: from one scope for `project` and `local`.
+pub fn removal(scope: &str) -> Vec<&str> {
+    let mut args = vec!["plugin", "marketplace", "remove", MARKET];
+    if scope != scope::USER {
+        args.extend(["--scope", scope]);
+    }
+    args
+}
+
+/// What became of the registration of dfw-marketplace.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub enum Registration {
+    /// Nobody asked, or the host has none.
+    #[default]
+    Untouched,
+    Removed,
+    /// Removed from one scope; another one has it too.
+    RemovedHere,
+    /// It stays, and why.
+    Kept(String),
+}
+
+impl Registration {
+    /// After the call of [`removal`]: whether the host had it before and has it now, and its words
+    /// when it refused.
+    pub fn after(scope: &str, was_there: bool, is_there: bool, refusal: Option<String>) -> Self {
+        let of_a_scope = scope != scope::USER;
+        match refusal {
+            None if !was_there => Self::Untouched,
+            None if is_there && of_a_scope => Self::RemovedHere,
+            None => Self::Removed,
+            Some(words) if is_there && of_a_scope => Self::Kept(format!(
+                "{MARKET} stays registered: {} {TO_REMOVE}",
+                without_advice(&words)
+            )),
+            Some(_) => Self::Untouched,
+        }
+    }
+
+    pub fn is_removed(&self) -> bool {
+        matches!(self, Self::Removed | Self::RemovedHere)
+    }
+
+    /// ` from scope <scope>`, when it is not gone altogether.
+    pub fn from_where(&self, scope: &str) -> String {
+        if *self == Self::RemovedHere {
+            format!(" from scope {scope}")
+        } else {
+            String::new()
+        }
+    }
+
+    /// That it stays, and why.
+    pub fn stays(&self) -> Option<String> {
+        match self {
+            Self::Untouched | Self::Removed => None,
+            Self::RemovedHere => Some(format!(
+                "{MARKET} stays registered in another scope. {TO_REMOVE}"
+            )),
+            Self::Kept(why) => Some(why.clone()),
+        }
+    }
+}
+
+/// Safe advice, other than the host's: this command looks first whether something comes from it.
+const TO_REMOVE: &str = "To remove it: dfw uninstall --host claude.";
+
 /// The words of a host that refused to remove a registration from one scope, without its advice to
 /// remove it from every scope: that would take the dfw of others along.
-pub fn without_advice(words: &str) -> String {
+fn without_advice(words: &str) -> &str {
     let kept = words.split("Omit --scope").next().unwrap_or_default();
-    shown(kept.trim_end())
+    kept.trim_end()
 }
 
 /// What Copilot, which an uninstall for a project leaves alone, still has of dfw.
@@ -324,5 +391,37 @@ mod tests {
         assert_eq!(without_advice(&advised), said);
         let unknown = "unknown option '--scope'";
         assert_eq!(without_advice(unknown), unknown);
+    }
+
+    #[test]
+    fn only_a_project_is_removed_with_its_scope() {
+        let call = ["plugin", "marketplace", "remove", MARKET];
+        assert_eq!(removal(scope::USER), call);
+        for scope in [scope::PROJECT, scope::LOCAL] {
+            assert_eq!(removal(scope), [&call[..], &["--scope", scope]].concat());
+        }
+    }
+
+    #[test]
+    fn a_registration_is_gone_only_when_the_host_has_it_no_more() {
+        use Registration::{Removed, RemovedHere, Untouched};
+        let after = Registration::after;
+        let refused = || Some("Marketplace not declared.".to_string());
+        for scope in scope::OF_A_USER {
+            assert_eq!(after(scope, true, false, None), Removed);
+            assert_eq!(after(scope, false, false, None), Untouched);
+            assert_eq!(after(scope, false, false, refused()), Untouched);
+        }
+        assert_eq!(after(scope::USER, true, true, refused()), Untouched);
+        let here = after(scope::PROJECT, true, true, None);
+        assert_eq!(here, RemovedHere);
+        assert!(here.is_removed());
+        assert_eq!(here.from_where(scope::PROJECT), " from scope project");
+        assert!(here.stays().unwrap().contains("in another scope"));
+        let kept = after(scope::LOCAL, true, true, refused());
+        assert!(!kept.is_removed());
+        let said = format!("{MARKET} stays registered: Marketplace not declared. {TO_REMOVE}");
+        assert_eq!(kept.stays(), Some(said));
+        assert_eq!(Removed.stays(), None);
     }
 }

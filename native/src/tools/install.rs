@@ -11,6 +11,7 @@ use std::time::Duration;
 use serde_json::Value;
 
 mod stays;
+use stays::Registration;
 
 use super::binary::{self, remove_node_binaries, RELEASE_REPO};
 use crate::browser::a11y::{axe_status, install_axe, AxeStatus};
@@ -948,14 +949,15 @@ pub fn uninstall(
         } else {
             Vec::new()
         };
-        if let Registration::Kept(why) = &done.registration {
+        if let Some(why) = done.registration.stays() {
             rest.push(format!("{}: {why}", h.name));
         }
         match done.refusal {
-            Some(_) if done.removed == 0 && done.registration == Registration::Removed => {
+            Some(_) if done.removed == 0 && done.registration.is_removed() => {
                 out(&ok(&format!(
-                    "{}: removed the registration of {MARKET}, no plugin was left.",
-                    h.name
+                    "{}: removed the registration of {MARKET}{}, no plugin was left.",
+                    h.name,
+                    done.registration.from_where(scope)
                 )));
             }
             Some(why) if done.removed == 0 => {
@@ -1019,17 +1021,6 @@ struct Uninstalled {
     registration: Registration,
 }
 
-/// What became of the registration of dfw-marketplace.
-#[derive(Default, PartialEq, Eq)]
-enum Registration {
-    /// Nobody asked, or the host has none.
-    #[default]
-    Untouched,
-    Removed,
-    /// It stays, and why.
-    Kept(String),
-}
-
 /// Removes the registration of dfw-marketplace, in Claude Code only when no plugin comes from it any
 /// more: every one of them would go along. For `project` and `local` that scope's only.
 fn unregister(
@@ -1044,21 +1035,10 @@ fn unregister(
         }
     }
     let was_there = stays::is_registered(h);
-    let mut args = vec!["plugin", "marketplace", "remove", MARKET];
-    let of_a_scope = scope != scopes::USER;
-    if of_a_scope {
-        args.extend(["--scope", scope]);
-    }
-    let ran = run.run(h.cli.unwrap_or_default(), &args, true)?;
-    Ok(match ran.status {
-        Some(0) if was_there => Registration::Removed,
-        Some(0) => Registration::Untouched,
-        _ if of_a_scope && stays::is_registered(h) => Registration::Kept(format!(
-            "{MARKET} stays registered: {}",
-            stays::without_advice(&host_words(&ran))
-        )),
-        _ => Registration::Untouched,
-    })
+    let ran = run.run(h.cli.unwrap_or_default(), &stays::removal(scope), true)?;
+    let refusal = (ran.status != Some(0)).then(|| host_words(&ran));
+    let is_there = stays::is_registered(h);
+    Ok(Registration::after(scope, was_there, is_there, refusal))
 }
 
 /// Whether `h` still records `plugin` from `market`. A plugin of Copilot that its settings do not
@@ -1079,7 +1059,7 @@ fn is_recorded(h: &Host, plugin: &str, market: &str, scope: &str) -> bool {
 fn host_words(ran: &Ran) -> String {
     let lines = ran.stderr.lines().chain(ran.stdout.lines());
     let first = lines.map(str::trim).find(|l| !l.is_empty());
-    first.unwrap_or("the call failed").to_string()
+    stays::shown(first.unwrap_or("the call failed"))
 }
 
 fn uninstall_from(

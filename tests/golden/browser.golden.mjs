@@ -1288,9 +1288,23 @@ describe('tools: install, uninstall, doctor (fake host CLIs)', { skip: skipReaso
     const user = uninstall(PROJECT, last);
     assert.equal(user.code, 0, user.stderr);
     assert.deepEqual([user.extra.dfw, user.extra.known], [[], true]);
-    assert.match(user.stdout, /dfw-marketplace stays registered: .*is not declared in project settings\./);
+    assert.match(
+      user.stdout,
+      /dfw-marketplace stays registered: .*is not declared in project settings\. To remove it: dfw uninstall --host claude\./,
+    );
     assert.doesNotMatch(user.stdout, /Omit/);
     assert.equal(removals(user).length, 1);
+  });
+
+  plain('uninstall --scope project: registered for the user too, it is not said to be gone', () => {
+    for (const from of [[['project', here]], []]) {
+      const r = uninstall(PROJECT, places(from), { FAKE_DECLARED: 'user,project' });
+      assert.equal(r.code, 0, r.stderr);
+      assert.equal(r.extra.known, true);
+      assert.match(r.stdout, /dfw-marketplace stays registered in another scope\. To remove it: dfw uninstall --host claude\./);
+      assert.doesNotMatch(r.stdout, /registration of dfw-marketplace, no plugin/);
+      if (!from.length) assert.match(r.stdout, /removed the registration of dfw-marketplace from scope project, no plugin was left\./);
+    }
   });
 
   plain('uninstall: one that stopped before the last step is finished, and says so', () => {

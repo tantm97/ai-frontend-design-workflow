@@ -30,8 +30,8 @@ export const CLAUDE_MARKETS = '.claude/plugins/known_marketplaces.json';
 /**
  * What Claude Code 2.1.358 does with those two files on `plugin uninstall <id> --scope <s>` and
  * `plugin marketplace remove <name> [--scope <s>]`, as tried with toy plugins. A test asks for it with
- * FAKE_NODE (a Node.js) and FAKE_CHANGES (this file); FAKE_DECLARED is the scope the marketplace is
- * declared in (default `user`).
+ * FAKE_NODE (a Node.js) and FAKE_CHANGES (this file); FAKE_DECLARED are the scopes the marketplace is
+ * declared in, with commas (default `user`).
  * @param {string[]} args the arguments of `claude`
  * @returns {string | null} why it is refused
  */
@@ -52,8 +52,11 @@ function claudeChanges(args) {
     const name = args[3];
     const markets = fs.existsSync(known) ? JSON.parse(fs.readFileSync(known, 'utf8')) : {};
     if (!markets[name]) return `Marketplace '${name}' not found`;
-    if (scope && scope !== (process.env.FAKE_DECLARED || 'user'))
+    const declared = (process.env.FAKE_DECLARED || 'user').split(',');
+    if (scope && !declared.includes(scope))
       return `Marketplace '${name}' is not declared in ${scope} settings. Omit --scope to remove it from all scopes.`;
+    // Declared in another scope as well, it stays, and so do its plugins.
+    if (scope && declared.length > 1) return null;
     // It takes every plugin of the marketplace along, in every scope and folder.
     for (const id of Object.keys(data.plugins)) if (id.endsWith(`@${name}`)) delete data.plugins[id];
     delete markets[name];
