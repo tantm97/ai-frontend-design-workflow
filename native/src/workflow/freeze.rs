@@ -780,7 +780,7 @@ fn reopen_design(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::fixture::{SCREEN, SCREEN_PAGE};
+    use crate::core::fixture::{SCREEN, SCREEN_PAGE, SCREEN_PAGE_B};
     use crate::core::git::tests::repository;
     use crate::core::test_dir::TestDir;
     use crate::core::util::{read_json, sha256, test_dir, to_json_compact, write_json};
@@ -1052,13 +1052,16 @@ mod tests {
 
     #[test]
     fn a_pruned_variant_is_no_catching_up() {
-        const GONE: &str = "screens/home/b.html";
-        let looks = [part(&[SCREEN])];
-        let mut changes = json!({ (field::REMOVED): [GONE] });
+        let page = |name: &str| rel::screen(name).replacen(&rel::design(""), "", 1);
+        let (gone, kept) = (page(SCREEN_PAGE_B), page(SCREEN_PAGE));
+        let mut look = part(&[SCREEN]);
+        look.files = [&gone, &kept].map(|file| rel::design(file)).to_vec();
+        let looks = [look];
+        let mut changes = json!({ (field::REMOVED): [gone] });
         assert_eq!(caught_up(&changes, &looks), [SCREEN]);
-        changes[field::PRUNED] = json!([GONE]);
+        changes[field::PRUNED] = json!([gone]);
         assert!(caught_up(&changes, &looks).is_empty());
-        changes[field::CHANGED] = json!(["screens/home/a.html"]);
+        changes[field::CHANGED] = json!([kept]);
         assert_eq!(caught_up(&changes, &looks), [SCREEN]);
     }
 
