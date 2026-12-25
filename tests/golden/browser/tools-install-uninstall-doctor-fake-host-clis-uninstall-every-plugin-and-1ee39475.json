@@ -10,8 +10,8 @@
       }
     },
     {
-      "code": 0,
-      "stdout": "\u001b[32mClaude Code: removed dfw and its skills.\u001b[0m\nProject files (.dfw/, design/) are untouched.\n",
+      "code": 1,
+      "stdout": "",
       "files": {},
       "extra": {
         "calls": "claude --version\nclaude plugin uninstall dfw@dfw-marketplace --scope local\nclaude plugin uninstall frontend-design@dfw-marketplace --scope local\nclaude plugin uninstall ux-research@dfw-marketplace --scope local\nclaude plugin uninstall ui-ux-pro-max@dfw-marketplace --scope local\nclaude plugin uninstall impeccable@dfw-marketplace --scope local\nclaude plugin uninstall emil-design-eng@dfw-marketplace --scope local\nclaude plugin uninstall hallmark@dfw-marketplace --scope local\nclaude plugin uninstall taste-reference@dfw-marketplace --scope local\nclaude plugin marketplace remove dfw-marketplace\n"

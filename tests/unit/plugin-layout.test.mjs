@@ -7,9 +7,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { assembleDfw, listFiles, strayPlugins, ROOT_DEFAULTS } from '../../scripts/lib/build.mjs';
-import { layoutCheck } from '../../scripts/lib/checks.mjs';
+import { assembleDfw, listFiles, releaseRepo, strayPlugins, ROOT_DEFAULTS } from '../../scripts/lib/build.mjs';
+import { layoutCheck, repositoryCheck } from '../../scripts/lib/checks.mjs';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const DFW = path.join(REPO, 'plugins', 'dfw');
@@ -169,4 +170,74 @@ test('build: one folder for both hosts; a leftover plugins/dfw-copilot is delete
   assert.ok(errs.includes('plugins/dfw/plugin.json: names hosts/claude/agents/, outside hosts/copilot/'));
   assert.ok(errs.some((e) => e.startsWith('plugins/dfw/hosts/claude/bin/dfw: the same file is shared at plugins/dfw/bin/dfw')));
   fs.rmSync(root, { recursive: true, force: true });
+});
+
+test(
+  "hooks: Copilot's bash command finds the launcher of any marketplace, dfw-marketplace first",
+  {
+    skip: process.platform === 'win32' ? 'the bash command runs on macOS and Linux' : false,
+  },
+  () => {
+    const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dfw-hook-')));
+    try {
+      const { hooks } = readJson(path.join(DFW, 'hosts', 'copilot', 'hooks.json'));
+      const launcher = (dir) => {
+        fs.mkdirSync(path.join(dir, 'bin'), { recursive: true });
+        fs.writeFileSync(path.join(dir, 'bin', 'dfw'), `#!/bin/sh\necho "${path.basename(path.dirname(dir))} $*"\n`, { mode: 0o755 });
+        fs.writeFileSync(path.join(dir, 'dfw.json'), '{}');
+      };
+      const run = (cmd, env = {}) =>
+        spawnSync('/bin/sh', ['-c', cmd], { encoding: 'utf8', env: { PATH: '/usr/bin:/bin', HOME: home, ...env } });
+      const installed = path.join(home, '.copilot', 'installed-plugins');
+      launcher(path.join(installed, 'acme', 'dfw'));
+      for (const [event, groups] of Object.entries(hooks))
+        for (const h of groups) {
+          assert.match(run(h.bash).stdout, /^acme hook [a-z-]+ --host copilot\n$/, event);
+          assert.match(h.powershell, /Test-Path -LiteralPath "\$o\\dfw\.json"/, event);
+          assert.doesNotMatch(h.powershell, /Test-Path (?!-LiteralPath)/, event);
+        }
+      const cmd = hooks.PreToolUse[0].bash;
+      // Another author's plugin called dfw is not run, and the dfw on PATH comes before other marketplaces.
+      const strange = path.join(home, 'strange');
+      launcher(path.join(strange, 'installed-plugins', 'aaa', 'dfw'));
+      fs.rmSync(path.join(strange, 'installed-plugins', 'aaa', 'dfw', 'dfw.json'));
+      assert.equal(run(cmd, { COPILOT_HOME: strange }).stdout, '');
+      const onPath = path.join(home, 'tools');
+      launcher(onPath);
+      assert.match(run(cmd, { PATH: `${onPath}/bin:/usr/bin:/bin` }).stdout, new RegExp(`^${path.basename(home)} hook `));
+      const moved = path.join(home, 'moved here');
+      launcher(path.join(moved, 'installed-plugins', 'other', 'dfw'));
+      assert.match(run(cmd, { COPILOT_HOME: moved }).stdout, /^other hook /);
+      launcher(path.join(installed, 'dfw-marketplace', 'dfw'));
+      assert.match(run(cmd).stdout, /^dfw-marketplace hook /);
+      launcher(path.join(home, 'given', 'dfw'));
+      assert.match(run(cmd, { PLUGIN_ROOT: path.join(home, 'given', 'dfw') }).stdout, /^given hook /);
+    } finally {
+      fs.rmSync(home, { recursive: true, force: true });
+    }
+  },
+);
+
+test('build: the launchers point to the repository of core/manifest.json; the check names a forgotten install.sh', () => {
+  const root = buildRoot();
+  try {
+    const file = path.join(root, 'core', 'manifest.json');
+    fs.writeFileSync(file, JSON.stringify({ ...readJson(file), repository: 'https://github.com/example/fork' }));
+    fs.copyFileSync(path.join(REPO, 'install.sh'), path.join(root, 'install.sh'));
+    assembleDfw({ root });
+    for (const name of ['dfw', 'dfw.cmd']) {
+      const text = fs.readFileSync(path.join(root, 'plugins', 'dfw', 'bin', name), 'utf8');
+      assert.match(text, /example\/fork/, name);
+      assert.doesNotMatch(text, /tantm97\/ai-frontend/, name);
+    }
+    if (process.platform !== 'win32') assert.ok(fs.statSync(path.join(root, 'plugins/dfw/bin/dfw')).mode & 0o111, 'still executable');
+    assert.deepEqual(repositoryCheck(root), [
+      'install.sh: REPO is tantm97/ai-frontend-design-workflow, core/manifest.json says example/fork',
+    ]);
+    assert.deepEqual(repositoryCheck(), []);
+    fs.writeFileSync(file, JSON.stringify({ ...readJson(file), repository: 'https://example.com/x' }));
+    assert.throws(() => releaseRepo(root), /repository must be https:\/\/github\.com\/<owner>\/<repo>/);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 });

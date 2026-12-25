@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { REPO_ROOT, RETIRED_PLUGINS, MODIFICATIONS, readJson, listFiles, rootDefaults } from './build.mjs';
+import { REPO_ROOT, RETIRED_PLUGINS, MODIFICATIONS, readJson, listFiles, releaseRepo, rootDefaults } from './build.mjs';
 import { split, topLevelKeys } from './frontmatter.mjs';
 import { releaseTargets } from '../crate-licenses.mjs';
 
@@ -582,6 +582,16 @@ export function layoutCheck({ pluginsRoot = path.join(REPO_ROOT, 'plugins'), roo
     }
   }
   return errors;
+}
+
+/**
+ * install.sh is fetched alone (curl | sh), so it keeps its own copy of the release repository: the
+ * same one as core/manifest.json, which the binary, the launchers and the npx installer use.
+ */
+export function repositoryCheck(root = REPO_ROOT) {
+  const want = releaseRepo(root);
+  const got = /^REPO="([^"]*)"$/m.exec(fs.readFileSync(path.join(root, 'install.sh'), 'utf8'))?.[1];
+  return got === want ? [] : [`install.sh: REPO is ${got ?? '(not found)'}, core/manifest.json says ${want}`];
 }
 
 /** Local tooling (AGENTS.md, G6): never tracked in this repository. Vendored plugin folders may hold `.claude/`. */

@@ -31,7 +31,7 @@ export const HOSTS = {
       BACKGROUND: 'an async/background shell command',
       HOST_SETTINGS: 'your Copilot configuration (`~/.copilot/`)',
       DFW_CLI:
-        '`dfw` is a CLI. If `dfw` is not on your PATH, run it as `~/.copilot/installed-plugins/dfw-marketplace/dfw/bin/dfw` (`dfw install --host copilot` also links it into `~/.local/bin`).',
+        '`dfw` is a CLI. If `dfw` is not on your PATH, run it as `~/.copilot/installed-plugins/dfw-marketplace/dfw/bin/dfw` (installed from another marketplace: its name in place of `dfw-marketplace`; `dfw install --host copilot` also links it into `~/.local/bin`).',
       INVOKE_SKILL:
         'Load a skill by its name (for example `impeccable`, `frontend-design`); custom agents by their name (for example `screen-builder`).',
     },
