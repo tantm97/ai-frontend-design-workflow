@@ -20,7 +20,7 @@ use super::written::Written;
 use crate::assets::{self, Folder};
 use crate::core::error::DfwError;
 use crate::core::js;
-use crate::core::paths::{project_paths, rel};
+use crate::core::paths::{in_design, project_paths, Places, Project};
 use crate::core::state::refuse_locked_design;
 use crate::core::util::{write_atomic_inside, write_json_inside};
 
@@ -29,7 +29,7 @@ const PRESETS_DIR: &str = "base/presets";
 
 /// The messages of the design system commands, named once (as `studio::http::message`).
 pub mod message {
-    use super::{option, rel};
+    use super::{in_design, option, Places};
 
     /// `dfw system options` takes 2 or 3 names.
     pub const OPTIONS_COUNT: &str = "Give 2-3 style guides or presets to compare, e.g. dfw system options industrial-utility swiss-grid ops-dense";
@@ -40,18 +40,18 @@ pub mod message {
     }
 
     /// `system init --style` would replace a design system without `--force`.
-    pub fn tokens_exist() -> String {
+    pub fn tokens_exist(places: &Places) -> String {
         format!(
             "{} already holds a design system; a style guide replaces its tokens, fonts and motif master. Pass --force to replace them.",
-            rel::TOKENS_JSON
+            places.design(in_design::TOKENS_JSON)
         )
     }
 
     /// `system init --preset <name>` would replace a design system without `--force`.
-    pub fn preset_tokens_exist(name: &str) -> String {
+    pub fn preset_tokens_exist(places: &Places, name: &str) -> String {
         format!(
             "{} already holds a design system; preset \"{name}\" replaces its tokens. Pass --force to replace them, or leave out --preset to keep them.",
-            rel::TOKENS_JSON
+            places.design(in_design::TOKENS_JSON)
         )
     }
 
@@ -61,11 +61,11 @@ pub mod message {
     }
 
     /// `dfw system choose <name>` for an option made from a guide file.
-    pub fn choose_by_file(name: &str) -> String {
+    pub fn choose_by_file(places: &Places, name: &str) -> String {
         format!(
             "Option {} came from a guide file: choose it by that file, e.g. dfw system choose {}",
             option::theme(name),
-            rel::STYLE_SOURCE
+            places.design(in_design::STYLE_SOURCE)
         )
     }
 }
@@ -148,14 +148,16 @@ pub struct SystemInit {
 /// `systemInit`: start the design system: tokens + fonts (+ the style's motif master) and an
 /// empty component inventory. Components are not copied from the kit. Existing tokens are kept
 /// unless `force` is set; a named style or preset refuses to replace them without `force`.
-pub fn system_init(root: &Path, opts: &InitOptions) -> Result<SystemInit, DfwError> {
+pub fn system_init(root: &Project, opts: &InitOptions) -> Result<SystemInit, DfwError> {
     refuse_locked_design(root)?;
     let p = project_paths(root);
     let tok_file = &p.tokens_json;
     let keep_tokens = !opts.force && !is_placeholder_tokens(tok_file)?;
     // Every refusal comes before the first write: a refused init leaves the project as it was.
     let preset = match (&opts.style, &opts.preset) {
-        (Some(_), _) if keep_tokens => return Err(DfwError::new(message::tokens_exist())),
+        (Some(_), _) if keep_tokens => {
+            return Err(DfwError::new(message::tokens_exist(&root.places)))
+        }
         (Some(style), _) => {
             get_style(style)?;
             None
@@ -163,7 +165,10 @@ pub fn system_init(root: &Path, opts: &InitOptions) -> Result<SystemInit, DfwErr
         (None, Some(name)) if keep_tokens => {
             // A misspelt name is told as such first.
             preset_files(name)?;
-            return Err(DfwError::new(message::preset_tokens_exist(name)));
+            return Err(DfwError::new(message::preset_tokens_exist(
+                &root.places,
+                name,
+            )));
         }
         (None, name) => {
             let name = name.as_deref().unwrap_or(DEFAULT_PRESET);
@@ -172,7 +177,7 @@ pub fn system_init(root: &Path, opts: &InitOptions) -> Result<SystemInit, DfwErr
     };
     let mut written = Written::open(root)?;
     if opts.style.is_some() {
-        written.check(rel::HEAD, opts.force)?;
+        written.check(in_design::HEAD, opts.force)?;
     }
     fs::create_dir_all(&p.components)?;
     let inventory_created = ensure_inventory(root)?;
@@ -191,13 +196,13 @@ pub fn system_init(root: &Path, opts: &InitOptions) -> Result<SystemInit, DfwErr
     let mut tokens_written = false;
     if !keep_tokens {
         write_atomic_inside(root, tok_file, &tokens)?;
-        written.record(rel::TOKENS_JSON)?;
+        written.record(in_design::TOKENS_JSON)?;
         tokens_written = true;
     }
     let head_file = &p.head;
     if opts.force || !head_file.exists() {
         write_atomic_inside(root, head_file, &head)?;
-        written.record(rel::HEAD)?;
+        written.record(in_design::HEAD)?;
     }
     written.save()?;
     build_tokens(root)?;
@@ -250,7 +255,11 @@ fn set_manifest_themes(root: &Path, manifest: &Path, add: &[String]) -> Result<(
 
 /// `systemOptions`: write 2-3 style guides or presets as token themes `opt-<name>` so the same
 /// screens can be compared in the Studio. Returns the option themes.
-pub fn system_options(root: &Path, names: &[String], fonts: &str) -> Result<Vec<String>, DfwError> {
+pub fn system_options(
+    root: &Project,
+    names: &[String],
+    fonts: &str,
+) -> Result<Vec<String>, DfwError> {
     refuse_locked_design(root)?;
     if names.len() < 2 || names.len() > 3 {
         return Err(DfwError::new(message::OPTIONS_COUNT));
@@ -300,7 +309,7 @@ pub fn system_options(root: &Path, names: &[String], fonts: &str) -> Result<Vec<
     let mut written = Written::open(root)?;
     // The options block keeps the rest of the head: a head that was dfw's stays dfw's, one the
     // user edited stays edited.
-    let ours = written.is_ours(rel::HEAD)?;
+    let ours = written.is_ours(in_design::HEAD)?;
     let current = if head_file.exists() {
         js::read_text(head_file)?
     } else {
@@ -332,7 +341,7 @@ pub fn system_options(root: &Path, names: &[String], fonts: &str) -> Result<Vec<
     };
     write_atomic_inside(root, head_file, text)?;
     if ours {
-        written.record(rel::HEAD)?;
+        written.record(in_design::HEAD)?;
     }
     written.save()?;
     set_manifest_themes(root, &p.manifest, &options)?;
@@ -348,7 +357,7 @@ pub fn system_options(root: &Path, names: &[String], fonts: &str) -> Result<Vec<
 /// themes. The option's tokens win, edits included. A token file or head edited since dfw wrote
 /// it is refused unless `force` (`design-files.md` D7). Returns the chosen name.
 pub fn system_choose(
-    root: &Path,
+    root: &Project,
     name: &str,
     fonts: &str,
     force: bool,
@@ -373,14 +382,14 @@ pub fn system_choose(
         write_style(root, name, fonts, &mut written)?;
         if let Some(edited) = edited {
             write_atomic_inside(root, tok_file, edited)?;
-            written.record(rel::TOKENS_JSON)?;
+            written.record(in_design::TOKENS_JSON)?;
         }
         written.save()?;
     } else {
         let (tokens, head) = preset_files(name).map_err(|e| {
             if opt.exists() {
                 // An option made from a guide file: its fonts and motif are in the file.
-                DfwError::new(message::choose_by_file(name))
+                DfwError::new(message::choose_by_file(&root.places, name))
             } else {
                 e
             }
@@ -395,9 +404,9 @@ pub fn system_choose(
             tokens.into_bytes()
         };
         write_atomic_inside(root, tok_file, tokens)?;
-        written.record(rel::TOKENS_JSON)?;
+        written.record(in_design::TOKENS_JSON)?;
         write_atomic_inside(root, &p.head, head)?;
-        written.record(rel::HEAD)?;
+        written.record(in_design::HEAD)?;
         written.save()?;
     }
     remove_options(&p.themes, &[])?;
@@ -421,7 +430,7 @@ pub mod key {
 }
 
 /// `systemSummary`: `{ components: [{ name, group, variants, sizes, props, file }] }`.
-pub fn system_summary(root: &Path) -> Result<Value, DfwError> {
+pub fn system_summary(root: &Project) -> Result<Value, DfwError> {
     let lib = load_components(root)?;
     let components: Vec<Value> = lib
         .iter()
@@ -444,6 +453,7 @@ pub fn system_summary(root: &Path) -> Result<Value, DfwError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::fixture::rel;
     use crate::core::fixture::{
         screen_page, COMPOSED_PAGE, INDUSTRIAL_PRESET, INDUSTRIAL_STYLE, PLAYFUL_STYLE,
         SOFT_PRESET, SWISS_GRID_STYLE,
@@ -487,7 +497,7 @@ mod tests {
     ];
 
     /// Test fixture only: put starter-kit masters into a project (the CLI never copies them).
-    fn use_kit(root: &Path, names: Option<&[&str]>) {
+    fn use_kit(root: &Project, names: Option<&[&str]>) {
         let dir = project_paths(root).components;
         fs::create_dir_all(&dir).unwrap();
         let kit = kit_components().unwrap();
@@ -542,7 +552,7 @@ mod tests {
         names.iter().map(|n| option::file(n)).collect()
     }
 
-    fn init(root: &Path, preset: &str) -> SystemInit {
+    fn init(root: &Project, preset: &str) -> SystemInit {
         system_init(
             root,
             &InitOptions {
@@ -553,7 +563,7 @@ mod tests {
         .unwrap()
     }
 
-    fn init_style(root: &Path, style: &str, force: bool) -> Result<SystemInit, DfwError> {
+    fn init_style(root: &Project, style: &str, force: bool) -> Result<SystemInit, DfwError> {
         system_init(
             root,
             &InitOptions {
@@ -564,7 +574,7 @@ mod tests {
         )
     }
 
-    fn compose(root: &Path, html: &str, base: Option<&str>) -> crate::design::compose::Composed {
+    fn compose(root: &Project, html: &str, base: Option<&str>) -> crate::design::compose::Composed {
         compose_html(
             root,
             html,
@@ -665,7 +675,7 @@ mod tests {
         .unwrap_err();
         assert_eq!(
             refused.message(),
-            message::preset_tokens_exist(INDUSTRIAL_PRESET)
+            message::preset_tokens_exist(&Places::default(), INDUSTRIAL_PRESET)
         );
         assert!(!p.inventory.exists(), "a refusal writes nothing");
         assert!(read(&root, &p.tokens_css).contains(SOFT_ACCENT));
@@ -927,7 +937,7 @@ mod tests {
         const MY_HEAD: &str = "<!-- my fonts -->";
         write(&root, &p.head, MY_HEAD);
         let err = init_style(&root, &style, false).unwrap_err();
-        assert_eq!(err.message(), message::tokens_exist());
+        assert_eq!(err.message(), message::tokens_exist(&Places::default()));
         assert_eq!(read(&root, &p.tokens_json), mine);
         assert_eq!(read(&root, &p.head), MY_HEAD);
         assert!(init_style(&root, &style, true).unwrap().tokens_written);
@@ -966,7 +976,7 @@ mod tests {
     fn init_never_writes_through_a_link_out_of_the_project() {
         use crate::core::paths::file;
         let dir = test_dir("system-link");
-        let root = dir.join("project");
+        let root = Project::at(dir.join("project")).unwrap();
         let p = project_paths(&root);
         fs::create_dir_all(&p.system).unwrap();
         /// The text of the file outside the project.
@@ -1026,7 +1036,10 @@ mod tests {
         assert_eq!(themes(), files_of(&[DEFAULT_PRESET, ID]));
         // The short name points at the file; the file is chosen.
         let err = system_choose(&root, ID, "vi", false).unwrap_err();
-        assert_eq!(err.message(), message::choose_by_file(ID));
+        assert_eq!(
+            err.message(),
+            message::choose_by_file(&Places::default(), ID)
+        );
         system_choose(&root, &source, "vi", false).unwrap();
         assert!(themes().is_empty());
         assert_eq!(json_of(&root, &p.style)["id"], ID);

@@ -15,7 +15,7 @@ use serde_json::Value;
 
 use crate::core::error::DfwError;
 use crate::core::js;
-use crate::core::paths::rel;
+use crate::core::paths::{in_design, Places};
 
 /// The property Node's `x?.length` reads: an object with a truthy `length` passed that test.
 const JS_LENGTH: &str = "length";
@@ -103,8 +103,8 @@ pub mod blueprint {
 }
 
 /// A `design.json` value of the wrong type, as `dfw lint` reports it.
-pub fn malformed(what: &str) -> DfwError {
-    super::malformed(rel::MANIFEST, what)
+pub fn malformed(places: &Places, what: &str) -> DfwError {
+    super::malformed(&places.design(in_design::MANIFEST), what)
 }
 
 /// `value || []` before an array method, the skipping way: the items of a list, nothing for
@@ -118,18 +118,24 @@ pub fn items(value: Option<&Value>) -> &[Value] {
 
 /// `value || []` before an array method, the reporting way: a list, nothing for a missing or
 /// falsy value, and an error (Node's TypeError) for any other value.
-pub fn items_checked<'a>(value: Option<&'a Value>, what: &str) -> Result<&'a [Value], DfwError> {
+pub fn items_checked<'a>(
+    places: &Places,
+    value: Option<&'a Value>,
+    what: &str,
+) -> Result<&'a [Value], DfwError> {
     match value {
         Some(Value::Array(items)) => Ok(items),
-        Some(other) if js::truthy(Some(other)) => Err(malformed(&format!("{what} must be a list"))),
+        Some(other) if js::truthy(Some(other)) => {
+            Err(malformed(places, &format!("{what} must be a list")))
+        }
         _ => Ok(&[]),
     }
 }
 
 /// An item whose property the Node code read: `null` was a TypeError there.
-pub fn not_null<'a>(value: &'a Value, what: &str) -> Result<&'a Value, DfwError> {
+pub fn not_null<'a>(places: &Places, value: &'a Value, what: &str) -> Result<&'a Value, DfwError> {
     if value.is_null() {
-        return Err(malformed(&format!("{what} must not be null")));
+        return Err(malformed(places, &format!("{what} must not be null")));
     }
     Ok(value)
 }
@@ -171,12 +177,12 @@ fn path_of(at: &str, key: &str) -> String {
     }
 }
 
-/// `value` is of `kind`, or an error naming `path`.
-fn expect(value: &Value, kind: Kind, path: &str) -> Result<(), DfwError> {
+/// `value` is of `kind`, or a text naming `path`.
+fn expect(value: &Value, kind: Kind, path: &str) -> Result<(), String> {
     if kind.holds(value) {
         return Ok(());
     }
-    Err(malformed(&format!("\"{path}\" must be {}", kind.name())))
+    Err(format!("\"{path}\" must be {}", kind.name()))
 }
 
 /// The value of `key` in `object` is of `kind` when it is there (`null` is a value of the wrong
@@ -186,7 +192,7 @@ fn field<'v>(
     key: &str,
     kind: Kind,
     at: &str,
-) -> Result<Option<&'v Value>, DfwError> {
+) -> Result<Option<&'v Value>, String> {
     match object.get(key) {
         None => Ok(None),
         Some(value) => {
@@ -197,12 +203,7 @@ fn field<'v>(
 }
 
 /// The list at `key` of `object` when it is there, each item of `item` kind.
-fn list_of<'v>(
-    object: &'v Value,
-    key: &str,
-    item: Kind,
-    at: &str,
-) -> Result<&'v [Value], DfwError> {
+fn list_of<'v>(object: &'v Value, key: &str, item: Kind, at: &str) -> Result<&'v [Value], String> {
     let Some(list) = field(object, key, Kind::List, at)?.and_then(Value::as_array) else {
         return Ok(&[]);
     };
@@ -222,7 +223,12 @@ impl<'a> Manifest<'a> {
     /// states and variants (with their ids and files), the states and the breakpoints (with
     /// their ids and sizes). A missing value is left to the lint's findings; a value of the
     /// wrong type (`null` included) is an error that names its path (`errors.md` E7).
-    pub fn shape_checked(self) -> Result<(), DfwError> {
+    pub fn shape_checked(self, places: &Places) -> Result<(), DfwError> {
+        self.shape().map_err(|what| malformed(places, &what))
+    }
+
+    /// What [`Self::shape_checked`] finds.
+    fn shape(self) -> Result<(), String> {
         let m = self.0;
         list_of(m, key::STATES, Kind::Text, "")?;
         for (i, bp) in list_of(m, key::BREAKPOINTS, Kind::Object, "")?
@@ -259,11 +265,19 @@ impl<'a> Manifest<'a> {
     /// `(m?.screens || []).find((s) => (s.variants || []).some((v) => v.file === file))`: the
     /// screen that owns a file. Like `find` and `some`, it stops at the first match, so only what
     /// comes before it has to be well-formed (the reporting way).
-    pub fn screen_of_file_checked(self, file: &str) -> Result<Option<Screen<'a>>, DfwError> {
-        for screen in items_checked(self.0.get(key::SCREENS), "\"screens\"")? {
-            let screen = Screen(not_null(screen, "a screen")?);
-            for variant in items_checked(screen.0.get(key::VARIANTS), "\"variants\" of a screen")? {
-                if not_null(variant, "a variant")?
+    pub fn screen_of_file_checked(
+        self,
+        places: &Places,
+        file: &str,
+    ) -> Result<Option<Screen<'a>>, DfwError> {
+        for screen in items_checked(places, self.0.get(key::SCREENS), "\"screens\"")? {
+            let screen = Screen(not_null(places, screen, "a screen")?);
+            for variant in items_checked(
+                places,
+                screen.0.get(key::VARIANTS),
+                "\"variants\" of a screen",
+            )? {
+                if not_null(places, variant, "a variant")?
                     .get(key::FILE)
                     .and_then(Value::as_str)
                     == Some(file)
@@ -302,18 +316,22 @@ impl<'a> Screen<'a> {
     }
     /// `sc.states?.length ? sc.states : m.states || []` (the reporting way): its own non-empty
     /// list, else the manifest's.
-    pub fn declared_states_checked(self, m: Manifest<'a>) -> Result<&'a [Value], DfwError> {
+    pub fn declared_states_checked(
+        self,
+        places: &Places,
+        m: Manifest<'a>,
+    ) -> Result<&'a [Value], DfwError> {
         match self.0.get(key::STATES) {
             Some(Value::Array(own)) if !own.is_empty() => return Ok(own),
             Some(Value::String(text)) if !text.is_empty() => {
-                return Err(malformed("\"states\" of a screen must be a list"));
+                return Err(malformed(places, "\"states\" of a screen must be a list"));
             }
             Some(Value::Object(map)) if js::truthy(map.get(JS_LENGTH)) => {
-                return Err(malformed("\"states\" of a screen must be a list"));
+                return Err(malformed(places, "\"states\" of a screen must be a list"));
             }
             _ => {}
         }
-        items_checked(m.0.get(key::STATES), "\"states\"")
+        items_checked(places, m.0.get(key::STATES), "\"states\"")
     }
 }
 
@@ -340,7 +358,7 @@ const MAX_FILE_NAME: usize = 100;
 /// a plain name on every system: letters and digits of ASCII, `-`, `_` and `.`, no `.` at either
 /// end, and no device of Windows. Ids that differ only in letter case still share one file on macOS
 /// and Windows: a caller with several ids looks for that.
-pub fn file_name_of(id: &str) -> Result<PathBuf, DfwError> {
+pub fn file_name_of(places: &Places, id: &str) -> Result<PathBuf, DfwError> {
     let good = id.len() <= MAX_FILE_NAME && id.split('/').all(is_plain_name);
     if good {
         return Ok(id.split('/').collect());
@@ -348,7 +366,7 @@ pub fn file_name_of(id: &str) -> Result<PathBuf, DfwError> {
     Err(DfwError::new(format!(
         "The id {:?} cannot be the name of a file. Give it a plain one in {} (letters, digits, \"-\", \"_\", \".\"; at most {MAX_FILE_NAME} characters).",
         id.chars().take(MAX_FILE_NAME).collect::<String>(),
-        rel::MANIFEST
+        places.design(in_design::MANIFEST)
     )))
 }
 
@@ -376,6 +394,7 @@ fn is_plain_name(name: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::fixture::rel;
     use crate::core::fixture::{screen_page, HTML_FILE, SCREEN};
     use crate::core::paths::file;
     use serde_json::json;
@@ -412,17 +431,23 @@ mod tests {
         let files: Vec<_> = home.variants().filter_map(Variant::file).collect();
         assert_eq!(files, [home_file.as_str(), ""]);
         assert_eq!(
-            home.declared_states_checked(m).unwrap(),
+            home.declared_states_checked(&Places::default(), m).unwrap(),
             &[json!(EMPTY), json!(ERROR)],
             "inherited"
         );
-        let cart = m.screen_of_file_checked(&cart_file).unwrap().unwrap();
+        let cart = m
+            .screen_of_file_checked(&Places::default(), &cart_file)
+            .unwrap()
+            .unwrap();
         assert_eq!(
-            cart.declared_states_checked(m).unwrap(),
+            cart.declared_states_checked(&Places::default(), m).unwrap(),
             &[json!(EMPTY)],
             "its own"
         );
-        assert!(m.screen_of_file_checked("nope.html").unwrap().is_none());
+        assert!(m
+            .screen_of_file_checked(&Places::default(), "nope.html")
+            .unwrap()
+            .is_none());
         assert!(m.screens().nth(2).unwrap().is_private());
     }
 
@@ -431,20 +456,26 @@ mod tests {
         let v = json!({ "screens": "home" });
         let m = Manifest(&v);
         assert_eq!(m.screens().count(), 0, "skipped");
-        let err = m.screen_of_file_checked(HTML_FILE).unwrap_err();
+        let err = m
+            .screen_of_file_checked(&Places::default(), HTML_FILE)
+            .unwrap_err();
         assert!(err.message().contains("\"screens\" must be a list"));
         let v = json!({ "screens": [null] });
-        let err = Manifest(&v).screen_of_file_checked(HTML_FILE).unwrap_err();
+        let err = Manifest(&v)
+            .screen_of_file_checked(&Places::default(), HTML_FILE)
+            .unwrap_err();
         assert!(err.message().contains("a screen must not be null"));
         let v = json!({ "screens": [{ "id": "x", "states": "empty", "variants": [null] }] });
         let m = Manifest(&v);
         let s = m.screens().next().unwrap();
-        assert!(s.declared_states_checked(m).is_err());
-        assert!(m.screen_of_file_checked(HTML_FILE).is_err());
+        assert!(s.declared_states_checked(&Places::default(), m).is_err());
+        assert!(m
+            .screen_of_file_checked(&Places::default(), HTML_FILE)
+            .is_err());
         // A falsy value is an empty list both ways (Node's `value || []`).
         let v = json!({ "screens": false });
         assert!(Manifest(&v)
-            .screen_of_file_checked(HTML_FILE)
+            .screen_of_file_checked(&Places::default(), HTML_FILE)
             .unwrap()
             .is_none());
     }
@@ -457,11 +488,13 @@ mod tests {
             "screens": [{ "id": SCREEN, "states": [ERROR],
                 "variants": [{ "id": "a", "file": page_file(SCREEN) }] }]
         });
-        Manifest(&good).shape_checked().unwrap();
+        Manifest(&good).shape_checked(&Places::default()).unwrap();
         // Missing values are the lint's findings, not a shape error.
-        Manifest(&json!({})).shape_checked().unwrap();
+        Manifest(&json!({}))
+            .shape_checked(&Places::default())
+            .unwrap();
         Manifest(&json!({ "screens": [{ "variants": [{}] }], "breakpoints": [{}] }))
-            .shape_checked()
+            .shape_checked(&Places::default())
             .unwrap();
         let paths = [
             "screens",
@@ -495,7 +528,7 @@ mod tests {
             for wrong in all.iter().filter(|w| std::mem::discriminant(*w) != kind) {
                 let mut v = good.clone();
                 *v.pointer_mut(&pointer).unwrap() = wrong.clone();
-                let err = Manifest(&v).shape_checked().unwrap_err();
+                let err = Manifest(&v).shape_checked(&Places::default()).unwrap_err();
                 let message = err.message();
                 assert!(
                     message.contains(&format!("\"{path}\" must be ")),
@@ -506,7 +539,7 @@ mod tests {
         }
         // A later item is named by its index.
         let v = json!({ "screens": [{ "id": SCREEN }, { "id": 2 }] });
-        let err = Manifest(&v).shape_checked().unwrap_err();
+        let err = Manifest(&v).shape_checked(&Places::default()).unwrap_err();
         assert!(err.message().contains("\"screens.1.id\" must be text"));
     }
 
@@ -522,17 +555,17 @@ mod tests {
             "com10",
             "v3",
         ] {
-            let file = file_name_of(id).unwrap();
+            let file = file_name_of(&Places::default(), id).unwrap();
             assert_eq!(file, id.split('/').collect::<PathBuf>(), "{id}");
         }
         let long = "a".repeat(MAX_FILE_NAME);
-        assert!(file_name_of(&long).is_ok());
+        assert!(file_name_of(&Places::default(), &long).is_ok());
         let longer = format!("{long}a");
         for id in [
             "", "/", "/a", "a/", "a//b", "..", "../x", "a/../b", ".x", "x.", "a b", "a\\b", "c:x",
             "é", "a\nb", "con", "CON", "nul.png", "a/aux", "Com1", "lpt9.x", &longer,
         ] {
-            let err = file_name_of(id).unwrap_err();
+            let err = file_name_of(&Places::default(), id).unwrap_err();
             assert!(err.message().contains(rel::MANIFEST), "{id}");
         }
     }

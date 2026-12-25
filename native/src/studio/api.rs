@@ -16,7 +16,9 @@ use crate::design::pages::{screen_flows, studio_pages};
 
 use crate::core::error::DfwError;
 use crate::core::js::regex::with_js_classes;
-use crate::core::paths::{file, in_design, project_paths, rel, resolve_inside, to_posix};
+use crate::core::paths::{
+    dfw_paths, file, in_design, project_paths, resolve_inside, to_posix, Project,
+};
 use crate::core::util::{get_path, list_files, read_json};
 use crate::design::compose::{attr, compose_html, load_components, ComposeOptions};
 use crate::design::edit::load_token_names;
@@ -137,7 +139,7 @@ pub fn safe_join(base: &Path, rel: &str) -> Option<PathBuf> {
 
 /// `manifest()`: `design/design.json` with the config's breakpoints, screen flows and canvas
 /// pages; without that file, screens inferred from `design/screens/**`.
-pub fn manifest(root: &Path, config: &Value) -> Result<Value, DfwError> {
+pub fn manifest(root: &Project, config: &Value) -> Result<Value, DfwError> {
     let p = project_paths(root);
     let m = read_json(&p.manifest, Some(Value::Null))?;
     let mut base = Map::new();
@@ -219,7 +221,7 @@ pub fn manifest(root: &Path, config: &Value) -> Result<Value, DfwError> {
 /// (its own, else the manifest's) the variant designs. The Studio draws only those state frames;
 /// an undesigned state would repeat the default screen.
 fn mark_designed_states(
-    root: &Path,
+    root: &Project,
     out: &mut Map<String, Value>,
     files: &HashMap<String, String>,
 ) -> Result<(), DfwError> {
@@ -254,7 +256,7 @@ fn mark_designed_states(
 
 /// `tokenList()`: `[{name, var, type}]` for the inspector, from tokens.json (typography split
 /// into its parts) plus any other variable declared in tokens.css.
-pub fn token_list(root: &Path) -> Result<Value, DfwError> {
+pub fn token_list(root: &Project) -> Result<Value, DfwError> {
     const SUB: [(&str, &str); 5] = [
         ("fontFamily", "font-family"),
         ("fontSize", "font-size"),
@@ -305,7 +307,7 @@ pub fn token_list(root: &Path) -> Result<Value, DfwError> {
 }
 
 /// `/__dfw/api/components`: the masters without their styles, template and examples.
-pub fn components(root: &Path) -> Result<Value, DfwError> {
+pub fn components(root: &Project) -> Result<Value, DfwError> {
     let lib = load_components(root)?;
     let list = lib
         .iter()
@@ -324,7 +326,7 @@ pub fn components(root: &Path) -> Result<Value, DfwError> {
 
 /// `prepareHtml(html)`: compose `<dfw-use>`/`<dfw-icon>`/`<dfw-head>`, link the component CSS
 /// when instances need it, and inject the overlay before the last `</body>`.
-pub fn prepare_html(root: &Path, html: &str) -> Result<String, DfwError> {
+pub fn prepare_html(root: &Project, html: &str) -> Result<String, DfwError> {
     let r = compose_html(
         root,
         html,
@@ -367,7 +369,7 @@ pub fn find_ci(hay: &str, needle: &str, last: bool) -> Option<usize> {
 }
 
 /// `fallbackSystemPage()`: the plain list of masters, used when the Design System page fails.
-pub fn fallback_system_page(root: &Path) -> Result<String, DfwError> {
+pub fn fallback_system_page(root: &Project) -> Result<String, DfwError> {
     let lib = load_components(root)?;
     let sections: Vec<String> = lib
         .iter()
@@ -383,7 +385,7 @@ pub fn fallback_system_page(root: &Path) -> Result<String, DfwError> {
     let sections = if sections.is_empty() {
         format!(
             "<p>No components yet. Add masters to <code>{}/</code>.</p>",
-            rel::COMPONENTS
+            root.design(in_design::COMPONENTS)
         )
     } else {
         sections.join("\n")
@@ -397,7 +399,7 @@ pub fn fallback_system_page(root: &Path) -> Result<String, DfwError> {
 
 /// `systemPage()`: the Design System page prepared like a design file; when it cannot be built
 /// the error goes to the log and the fallback page is served.
-pub fn system_page(root: &Path) -> Result<String, DfwError> {
+pub fn system_page(root: &Project) -> Result<String, DfwError> {
     let html = match render_system_page(root, DESIGN_BASE) {
         Ok(html) => html,
         Err(err) => {
@@ -418,7 +420,7 @@ pub enum DesignFile {
 }
 
 /// `serveDesignFile(rel)`: HTML prepared for a frame, anything else as it is.
-pub fn design_file(root: &Path, rel: &str) -> Result<DesignFile, DfwError> {
+pub fn design_file(root: &Project, rel: &str) -> Result<DesignFile, DfwError> {
     let design = project_paths(root).design;
     // A path through a symlink out of design/ is not served (it could be any file of the user).
     let Some(abs) = safe_join(&design, rel) else {
@@ -452,7 +454,7 @@ pub fn design_file(root: &Path, rel: &str) -> Result<DesignFile, DfwError> {
 /// `shootFrames({ frames, fullPage })`: screenshot Studio frames to
 /// `.dfw/shots/studio/<local time>/<name>.png`. The caller holds the "one at a time" flag.
 pub fn shoot_frames(root: &Path, port: u16, body: &Value) -> Result<Value, DfwError> {
-    let p = project_paths(root);
+    let p = dfw_paths(root);
     let frames = body
         .get(shoot::FRAMES)
         .and_then(Value::as_array)
@@ -628,7 +630,7 @@ mod tests {
         assert!(
             safe_join(&design, "../../outside/secret.txt").is_none_or(|p| p.starts_with(&design))
         );
-        let root = dir.join("project");
+        let root = Project::at(dir.join("project")).unwrap();
         assert_eq!(design_file(&root, LEAK).unwrap(), DesignFile::Missing);
         assert_eq!(
             design_file(&root, LINKED_SECRET).unwrap(),

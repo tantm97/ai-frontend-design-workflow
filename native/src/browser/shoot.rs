@@ -11,7 +11,9 @@ use super::screenshot::Job;
 use crate::core::config::{load_config, studio_breakpoints, Breakpoint};
 use crate::core::error::DfwError;
 use crate::core::js;
-use crate::core::paths::{file, project_paths, rel, resolve, ProjectPaths};
+use crate::core::paths::{
+    dfw_paths, file, in_design, project_paths, resolve, route, Project, ProjectPaths,
+};
 use crate::core::process::{is_alive, Pid};
 use crate::core::util::read_json;
 use crate::design::manifest::{self, key};
@@ -122,7 +124,7 @@ fn query(theme: Option<&str>, state: Option<&str>) -> String {
 
 /// The breakpoints to shoot: those of design/design.json, else of the config, kept when `bp`
 /// (`--bp a,b`) names them.
-pub fn shoot_breakpoints(root: &Path, bp: Option<&str>) -> Result<Vec<Breakpoint>, DfwError> {
+pub fn shoot_breakpoints(root: &Project, bp: Option<&str>) -> Result<Vec<Breakpoint>, DfwError> {
     let config = load_config(Some(root))?;
     let manifest = read_json(&project_paths(root).manifest, Some(json!({})))?;
     let all = match manifest.get(key::BREAKPOINTS).filter(|b| js::truthy(b)) {
@@ -175,7 +177,7 @@ pub fn url_jobs(
             None => {
                 let page = squash(&url_pathname(url)?, word);
                 let page = if page.is_empty() { "root" } else { &page };
-                project_paths(root)
+                dfw_paths(root)
                     .shots
                     .join(file::SHOTS_URL)
                     .join(format!("{page}__{}.png", bp.id))
@@ -281,7 +283,10 @@ fn running_studio(p: &ProjectPaths) -> Result<(Value, Value), DfwError> {
     }
     let m = read_json(&p.manifest, Some(Value::Null))?;
     if !js::truthy(&m) {
-        return Err(DfwError::new(format!("{} not found.", rel::MANIFEST)));
+        return Err(DfwError::new(format!(
+            "{} not found.",
+            p.places.design(in_design::MANIFEST)
+        )));
     }
     Ok((info, m))
 }
@@ -289,7 +294,7 @@ fn running_studio(p: &ProjectPaths) -> Result<(Value, Value), DfwError> {
 /// Screenshots of the design, served by the running Studio: screens x variants x breakpoints
 /// x states x themes, and the design system page with `--system`.
 pub fn studio_jobs(
-    root: &Path,
+    root: &Project,
     bps: &[Breakpoint],
     opts: &ShootOptions,
 ) -> Result<Vec<Job>, DfwError> {
@@ -360,7 +365,12 @@ pub fn studio_jobs(
                         let q = query(th.as_deref(), st.as_deref());
                         let q = if q.is_empty() { q } else { format!("?{q}") };
                         jobs.push(Job {
-                            url: format!("{studio_url}{}{q}", rel::design(text(v, key::FILE))),
+                            url: format!(
+                                "{}{}{}{q}",
+                                studio_url.trim_end_matches('/'),
+                                route::DESIGN,
+                                text(v, key::FILE)
+                            ),
                             width: bp.width,
                             height: bp.height,
                             out: shots_dir.join(name(&[
@@ -389,6 +399,7 @@ pub fn studio_jobs(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::fixture::rel;
     use crate::core::fixture::screen_page;
     use crate::core::util::{test_dir, write_json};
     use crate::design::tokens::relative_path;

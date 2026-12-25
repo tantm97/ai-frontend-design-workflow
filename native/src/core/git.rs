@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use crate::core::error::DfwError;
-use crate::core::paths::{canonicalize, file, rel};
+use crate::core::paths::{canonicalize, file, in_design, rel, Places, Project};
 use crate::core::process::{find_executable, run_bytes, Input, Spawn};
 use crate::core::util::make_temp_dir;
 
@@ -110,6 +110,8 @@ impl From<GitError> for DfwError {
 pub struct Git {
     exe: PathBuf,
     root: PathBuf,
+    /// Where the project has its design in the commits that are asked for.
+    places: Places,
     /// The project's folder in the repository, as git has it: empty, or with a `/` at its end.
     prefix: String,
     /// The top of the repository, when git has the folder's name in another letter case than the
@@ -149,15 +151,16 @@ impl Git {
     pub const HEAD: &'static str = "HEAD";
 
     /// The repository of the project `root`.
-    pub fn open(root: &Path) -> Result<Git, GitError> {
+    pub fn open(root: &Project) -> Result<Git, GitError> {
         let exe = find_executable(PROGRAM).ok_or(GitError::NotInstalled)?;
         Git::with(exe, root, CALL_TIMEOUT)
     }
 
-    fn with(exe: PathBuf, root: &Path, timeout: Duration) -> Result<Git, GitError> {
+    fn with(exe: PathBuf, root: &Project, timeout: Duration) -> Result<Git, GitError> {
         let mut git = Git {
             exe,
             root: root.to_path_buf(),
+            places: root.places.clone(),
             prefix: String::new(),
             top: None,
             timeout,
@@ -203,8 +206,22 @@ impl Git {
 
     /// Pathspecs from the top of the repository for the design and its documents, in any letter
     /// case.
-    fn design_from_top(&self) -> [String; 3] {
-        DESIGN_AND_DOCS.map(|path| format!(":(top,icase,literal){}{path}", self.prefix))
+    fn design_from_top(&self) -> Vec<String> {
+        let paths = self.design_and_docs().into_iter();
+        paths
+            .map(|path| format!(":(top,icase,literal){}{path}", self.prefix))
+            .collect()
+    }
+
+    /// What an approval is made of.
+    fn design_and_docs(&self) -> Vec<String> {
+        let folder = self.places.folder().to_string();
+        std::iter::once(folder).chain(self.places.docs()).collect()
+    }
+
+    /// Where the project has its design in the commits that are asked for.
+    pub fn places(&self) -> &Places {
+        &self.places
     }
 
     /// The same repository, with the project in `folder` of it.
@@ -334,7 +351,8 @@ impl Git {
             None => (&self.root, ""),
         };
         let mut paths: Vec<String> = Vec::new();
-        for path in DESIGN_AND_DOCS {
+        let own = self.design_and_docs();
+        for path in &own {
             // Two folders or more below the top, git 2.39 finds no untracked file for a pathspec
             // in any letter case, only for a plain one: as we name it, and as the disk does.
             paths.push(format!(":(icase,literal){folder}{path}"));
@@ -342,7 +360,7 @@ impl Git {
         }
         for entry in fs::read_dir(&self.root).into_iter().flatten().flatten() {
             let name = entry.file_name().to_string_lossy().into_owned();
-            if DESIGN_AND_DOCS
+            if own
                 .iter()
                 .any(|path| *path != name && path.eq_ignore_ascii_case(&name))
             {
@@ -488,8 +506,9 @@ impl Git {
     /// Every lock a commit ever had in another folder of the repository: the project's folder may
     /// have been moved. This looks at every commit of the repository, so it is asked last.
     pub fn locks_elsewhere(&self) -> Result<Vec<LockElsewhere>, GitError> {
-        let copy = rel::join(&rel::approved("*"), file::APPROVAL_LOCK);
-        let places = [rel::APPROVAL_LOCK, &copy].map(|f| format!(":(top,icase,glob)**/{f}"));
+        let copy = self.places.approved(&rel::join("*", file::APPROVAL_LOCK));
+        let places = [self.places.design(in_design::APPROVAL_LOCK), copy]
+            .map(|f| format!(":(top,icase,glob)**/{f}"));
         let mut args = vec!["log", "-m", "--full-history", "--no-renames", "--format="];
         args.extend([
             "--raw",
@@ -513,10 +532,10 @@ impl Git {
             .iter()
             .filter_map(|change| {
                 let id = change[0].split(' ').nth(3)?;
-                let (folder, place) = split_lock(&change[1])?;
+                let (folder, place) = split_lock(&self.places, &change[1])?;
                 let gone = id.bytes().all(|b| b == b'0');
                 (!gone && folder != self.prefix)
-                    .then(|| (folder.to_string(), place.to_string(), id.to_string()))
+                    .then(|| (folder.to_string(), place, id.to_string()))
             })
             .collect();
         if found.is_empty() {
@@ -786,17 +805,17 @@ fn text_lines(out: &[u8]) -> Vec<String> {
         .collect()
 }
 
-/// What an approval is made of.
-const DESIGN_AND_DOCS: [&str; 3] = [rel::DESIGN, rel::PRODUCT_DOC, rel::DESIGN_DOC];
-
 /// The project's folder and the place of a lock beside its design, from the path of a lock.
-fn split_lock(path: &str) -> Option<(&str, &str)> {
+fn split_lock<'a>(places: &Places, path: &'a str) -> Option<(&'a str, String)> {
     let lower = path.to_ascii_lowercase();
-    if lower.ends_with(rel::APPROVAL_LOCK) {
-        return path.split_at_checked(path.len() - rel::APPROVAL_LOCK.len());
+    let lock = places.design(in_design::APPROVAL_LOCK);
+    if lower.ends_with(&lock.to_ascii_lowercase()) {
+        let (folder, place) = path.split_at_checked(path.len() - lock.len())?;
+        return Some((folder, place.to_string()));
     }
-    let copies = lower.rfind(&format!("{}/", rel::APPROVED))?;
-    Some((path.get(..copies)?, rel::APPROVAL_LOCK))
+    let approved = places.design(in_design::APPROVED).to_ascii_lowercase();
+    let copies = lower.rfind(&format!("{approved}/"))?;
+    Some((path.get(..copies)?, lock))
 }
 
 /// `name` as the folder it starts with, which is `folder` in any letter case, and the rest.
@@ -864,6 +883,7 @@ impl Names {
 #[cfg(test)]
 pub mod tests {
     use super::*;
+    use crate::core::fixture::rel;
     use crate::core::fixture::{HTML_FILE, HTML_FILE_B};
     use crate::core::test_dir::TestDir;
     use crate::core::util::test_dir;
@@ -885,6 +905,7 @@ pub mod tests {
         let git = Git {
             exe: find_executable(PROGRAM).unwrap(),
             root: dir.to_path_buf(),
+            places: Places::default(),
             prefix: String::new(),
             top: None,
             deadline: None,
@@ -902,7 +923,7 @@ pub mod tests {
 
     impl Git {
         /// A search in the repository of `root` that has no time left.
-        pub fn out_of_time(root: &Path) -> Git {
+        pub fn out_of_time(root: &Project) -> Git {
             let deadline = Some(Instant::now());
             Git {
                 deadline,
@@ -912,7 +933,7 @@ pub mod tests {
     }
 
     /// The names git gives `files`, which exist.
-    fn names(root: &Path, files: &[&str]) -> Vec<Option<String>> {
+    fn names(root: &Project, files: &[&str]) -> Vec<Option<String>> {
         let files: Vec<String> = files.iter().map(|f| f.to_string()).collect();
         Git::open(root).unwrap().names(&files).unwrap()
     }
@@ -967,7 +988,7 @@ pub mod tests {
         );
         let linked = repository("git-linked-design");
         write(&linked, &rel::join(ELSEWHERE, HTML_FILE));
-        symlink(ELSEWHERE, linked.join(rel::DESIGN)).unwrap();
+        symlink(ELSEWHERE, linked.join(linked.places.folder())).unwrap();
         assert_eq!(names(&linked, &[&page]), [None], "a linked folder");
     }
 

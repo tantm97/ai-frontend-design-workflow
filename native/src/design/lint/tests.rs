@@ -2,6 +2,7 @@
 // Over 800 lines: every rule has its inputs and the expected findings written out, next to
 // the ported JavaScript cases.
 
+use crate::core::fixture::rel;
 use std::fs;
 use std::path::Path;
 
@@ -14,7 +15,8 @@ use crate::core::fixture::{
     CSS_FILE, DARK_THEME, DESIGN_PAGE_B, DIVIDER_MASTER, HTML_FILE, HTML_FILE_B, INDEX_PAGE,
     MISSING_HTML_FILE, OTHER_CSS_FILE, OTHER_HTML_FILE, SCREEN_PAGE,
 };
-use crate::core::paths::{file, rel};
+use crate::core::paths::file;
+use crate::core::paths::{Places, Project};
 use crate::core::util::test_dir;
 use crate::design::compose::build_system;
 use crate::design::icons::add_icons;
@@ -103,7 +105,7 @@ fn project() -> crate::core::test_dir::TestDir {
 
 /// `useKit()` of tests/unit/system.test.mjs: put starter-kit masters into a project (the CLI
 /// never copies them).
-fn use_kit(root: &Path, names: Option<&[&str]>) {
+fn use_kit(root: &Project, names: Option<&[&str]>) {
     let dir = root.join(rel::COMPONENTS);
     fs::create_dir_all(&dir).unwrap();
     let kit = kit_components().unwrap();
@@ -157,7 +159,7 @@ fn patterns_compile() {
 #[test]
 fn ids_alt_colors_focus() {
     let html = r##"<html><head><link href="../../tokens/tokens.css"></head><body><button data-dfw-id="a.b">x</button><button data-dfw-id="a.b">y</button><img src="x.png"><a href="#">z</a></body></html>"##;
-    let found = rules(&lint_html("x.html", html));
+    let found = rules(&lint_html(&Places::default(), "x.html", html));
     for rule in [
         "dfw-id-duplicate",
         rule::IMG_ALT,
@@ -182,7 +184,11 @@ fn generic_ai_tells() {
   .hero{background:linear-gradient(135deg,#7c3aed,#2563eb)} .tile{border-radius:12px;border-left:4px solid var(--color-accent)}
   </style></head><body><h2 data-dfw-id="a">🚀 Fast</h2><button data-dfw-id="b">Go</button><p>Lorem ipsum dolor</p>
   <p>Teams ship 10x faster</p><img data-dfw-id="c" alt="" src="https://images.unsplash.com/x.jpg"><span style="color:#6366f1">x</span></body></html>"##;
-    let found = leveled(&lint_html(&rel::screen(HTML_FILE), html));
+    let found = leveled(&lint_html(
+        &Places::default(),
+        &rel::screen(HTML_FILE),
+        html,
+    ));
     for rule in [
         "error:emoji-icon",
         "error:filler-copy",
@@ -196,6 +202,7 @@ fn generic_ai_tells() {
     }
     // Clean markup raises none of them.
     let clean = lint_html(
+        &Places::default(),
         &rel::screen(HTML_FILE_B),
         r#"<html lang="en"><body><h2 data-dfw-id="a">Assets due for audit</h2><p>12 of 340 assets are overdue.</p></body></html>"#,
     );
@@ -293,7 +300,11 @@ fn guideline_and_copy_rules_near_duplicates_component_states() {
     let html = r##"<html lang="en"><head><style>input{font-size:13px} .menu{z-index:999}</style></head><body>
   <p data-dfw-id="a">Seamlessly manage everything.</p><p data-dfw-id="b">Oops! Something went wrong.</p><p data-dfw-id="c">Loading...</p>
   <a data-dfw-id="d" href="#x">click here</a></body></html>"##;
-    let found = rules(&lint_html(&rel::screen(OTHER_HTML_FILE), html));
+    let found = rules(&lint_html(
+        &Places::default(),
+        &rel::screen(OTHER_HTML_FILE),
+        html,
+    ));
     for rule in [
         rule::COPY_TELL,
         rule::VAGUE_ERROR,
@@ -305,6 +316,7 @@ fn guideline_and_copy_rules_near_duplicates_component_states() {
         assert!(found.iter().any(|r| r == rule), "{rule} in {found:?}");
     }
     let clean = lint_html(
+        &Places::default(),
         &rel::screen(HTML_FILE_B),
         r##"<html lang="en"><head><style>input{font-size:16px} .menu{z-index:var(--z-menu)}</style></head><body><p data-dfw-id="a">Loading…</p><a data-dfw-id="d" href="#x">View invoice 1042</a></body></html>"##,
     );
@@ -324,6 +336,7 @@ fn guideline_and_copy_rules_near_duplicates_component_states() {
     assert_eq!(lines_of(&near, "near-duplicate-color").len(), 1);
     let button = |css: &str| {
         lint_component_file(
+            &Places::default(),
             &rel::component(HTML_FILE_B),
             &format!(
                 r#"<dfw-component name="b"><style>{css}</style><template><button class="b">x</button></template></dfw-component>"#
@@ -337,6 +350,7 @@ fn guideline_and_copy_rules_near_duplicates_component_states() {
     ));
     // A card that merely contains a link is not a control.
     let card = lint_component_file(
+        &Places::default(),
         "c.html",
         r##"<dfw-component name="c"><style>.c{}</style><template><div class="c"><a href="#">x</a></div></template></dfw-component>"##,
     );
@@ -461,7 +475,7 @@ fn a_malformed_manifest_is_a_finding() {
 fn findings_have_the_keys_of_the_node_objects_in_order() {
     /// The page of the manifest below, straight in `design/`.
     const FLAT_PAGE: &str = "s.html";
-    let found = lint_html(HTML_FILE, "<html><body></body></html>");
+    let found = lint_html(&Places::default(), HTML_FILE, "<html><body></body></html>");
     assert_eq!(
         found[0].to_string(),
         r#"{"level":"warn","rule":"html-lang","file":"a.html","line":1,"message":"<html> has no lang attribute.","source":"dfw"}"#
@@ -481,7 +495,7 @@ fn findings_have_the_keys_of_the_node_objects_in_order() {
 #[test]
 fn html_ids_lines_and_structure() {
     let html = "<html lang=\"en\">\n<head><dfw-head></dfw-head>\n<nav>before body is not counted</nav></head>\n<body>\n<p data-dfw-id=\"\">a</p>\n<p data-dfw-id=\"Bad Id\">b</p>\n<p data-dfw-id=\"ok.one\">c</p>\n<p data-dfw-id = \"ok.one\">d</p>\n<IMG src=x>\n<button style=\"x\" data-dfw-id=\"b\">e</button>\n<aside>f</aside>\n<!-- <img src=y> -->\n</body></html>";
-    let found = lint_html(HTML_FILE, html);
+    let found = lint_html(&Places::default(), HTML_FILE, html);
     assert_eq!(lines_of(&found, "dfw-id-empty"), [5]);
     assert_eq!(lines_of(&found, "dfw-id-format"), [6]);
     assert_eq!(lines_of(&found, "dfw-id-duplicate"), [8]);
@@ -496,7 +510,7 @@ fn html_ids_lines_and_structure() {
     assert!(!has(&found, "html-lang"));
     assert!(!has(&found, rule::TOKENS_LINK));
     // Without <body> nothing is "before the body".
-    let no_body = lint_html(HTML_FILE, "<nav></nav>");
+    let no_body = lint_html(&Places::default(), HTML_FILE, "<nav></nav>");
     assert_eq!(lines_of(&no_body, rule::DFW_ID_MISSING), [1]);
     assert!(has(&no_body, rule::TOKENS_LINK));
 }
@@ -504,7 +518,7 @@ fn html_ids_lines_and_structure() {
 #[test]
 fn style_colors_and_the_eighty_character_window() {
     let html = "<style>\n:root{--a:#fff; --b: rgb(0 0 0)}\n.x{color:#abc;\n background:oklch(50% 0 0)}\n.y{--local:1px solid #123456}\n</style>";
-    let found = lint_html(HTML_FILE, html);
+    let found = lint_html(&Places::default(), HTML_FILE, html);
     // "#abc" is excused: the definition before it ("--b: ...}") has no semicolon in between,
     // so the Node expression takes the colour for part of it (a Node bug, kept).
     assert_eq!(lines_of(&found, rule::HARDCODED_COLOR), [4]);
@@ -516,24 +530,36 @@ fn style_colors_and_the_eighty_character_window() {
     let tight = |gap: String| format!("<style>.x{{--v:{gap}#fff}}</style>");
     let far = spaced("a".repeat(80));
     assert_eq!(
-        lines_of(&lint_html(HTML_FILE, &far), rule::HARDCODED_COLOR),
+        lines_of(
+            &lint_html(&Places::default(), HTML_FILE, &far),
+            rule::HARDCODED_COLOR
+        ),
         [1]
     );
     let near = spaced("a".repeat(70));
-    assert!(!has(&lint_html(HTML_FILE, &near), rule::HARDCODED_COLOR));
+    assert!(!has(
+        &lint_html(&Places::default(), HTML_FILE, &near),
+        rule::HARDCODED_COLOR
+    ));
     // 40 emoji are 80 units: the window starts after "--v:".
     let emoji = tight("🚀".repeat(40));
     assert_eq!(
-        lines_of(&lint_html(HTML_FILE, &emoji), rule::HARDCODED_COLOR),
+        lines_of(
+            &lint_html(&Places::default(), HTML_FILE, &emoji),
+            rule::HARDCODED_COLOR
+        ),
         [1]
     );
     let fewer = tight("🚀".repeat(38));
-    assert!(!has(&lint_html(HTML_FILE, &fewer), rule::HARDCODED_COLOR));
+    assert!(!has(
+        &lint_html(&Places::default(), HTML_FILE, &fewer),
+        rule::HARDCODED_COLOR
+    ));
 }
 
 #[test]
 fn slop_rules_one_by_one() {
-    let found = |html: &str| lint_html(HTML_FILE, html);
+    let found = |html: &str| lint_html(&Places::default(), HTML_FILE, html);
     // Emoji: text blocks close on their own name, any case; an unclosed one is skipped.
     let html = "<body>\n<h1>Plain</h1>\n<LI>🚀 x</li>\n<button>never closed 🚀\n<label><b>🎉</b></label>\n<span class=\"x icon\">\n ⭐</span>\n<i class=\"icon\">ab</i></body>";
     let f = found(html);
@@ -604,7 +630,9 @@ fn css_rules_one_by_one() {
 
 #[test]
 fn component_rules_one_by_one() {
-    let lint = |text: &str| lint_component_file(&rel::component(OTHER_HTML_FILE), text);
+    let lint = |text: &str| {
+        lint_component_file(&Places::default(), &rel::component(OTHER_HTML_FILE), text)
+    };
     assert_eq!(
         rules(&lint("<p>nothing</p>")),
         ["component-missing", "component-template"]
@@ -1036,6 +1064,9 @@ fn a_master_that_uses_an_unknown_master_is_a_must_finding() {
     assert_eq!(found[0]["file"], card.as_str());
     assert_eq!(found[0]["line"], 3);
     let message = found[0]["message"].as_str().unwrap();
-    assert_eq!(message, unknown_component_message(Some(UNKNOWN)));
+    assert_eq!(
+        message,
+        unknown_component_message(&Places::default(), Some(UNKNOWN))
+    );
     assert!(message.contains(rel::COMPONENTS) && message.contains("Fix the name"));
 }

@@ -16,7 +16,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use serde_json::{json, Value};
 
 use super::sse::{data, presence_event, Clients};
-use crate::core::paths::{env_nonempty, is_content, to_posix};
+use crate::core::paths::{env_nonempty, is_content, to_posix, Project};
 use crate::design::compose::build_system;
 
 /// Files the Studio does not react to: what is no content of the design (a note in
@@ -112,7 +112,7 @@ impl Watched {
 
 /// What a flush of pending changes does: rebuild the component CSS when a master changed, then
 /// the `design` event (files with `/`) and the `comments` event.
-pub fn flush(root: &Path, clients: &Clients, files: &[String]) {
+pub fn flush(root: &Project, clients: &Clients, files: &[String]) {
     let master = |f: &&String| {
         f.strip_prefix("design:system")
             .and_then(|r| r.strip_prefix(['/', '\\']))
@@ -143,7 +143,7 @@ pub fn flush(root: &Path, clients: &Clients, files: &[String]) {
 
 /// Watch `design/`, `.dfw/reviews/` and `.dfw/presence.json` until the process ends, and send
 /// a `ping` every 25 s so proxies and browsers keep the stream open.
-pub fn run(root: PathBuf, clients: &Clients) {
+pub fn run(root: Project, clients: &Clients) {
     let paths = crate::core::paths::project_paths(&root);
     let mut folders = [
         Watched::new("design", paths.design.clone()),

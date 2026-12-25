@@ -2,6 +2,7 @@
 //! Penpot set tree (`nest`) and the whole token file (`dfwToPenpot`).
 
 use super::*;
+use crate::core::paths::{in_design, Places};
 
 /// Collects the notes of a lossy conversion.
 pub(super) type Note<'a> = &'a mut dyn FnMut(String);
@@ -511,7 +512,11 @@ impl ExportReport {
 }
 
 /// `dfwToPenpot`: dfw tokens (base tree and themes by name) as a Penpot token file.
-pub fn dfw_to_penpot(base: Option<&Value>, themes: &Map<String, Value>) -> (Value, ExportReport) {
+pub fn dfw_to_penpot(
+    places: &Places,
+    base: Option<&Value>,
+    themes: &Map<String, Value>,
+) -> (Value, ExportReport) {
     let mut report = ExportReport::default();
     let mut doc = Map::new();
     let empty = json!({});
@@ -563,7 +568,7 @@ pub fn dfw_to_penpot(base: Option<&Value>, themes: &Map<String, Value>) -> (Valu
     let mut penpot_themes = vec![json!({
         (key::NAME): "default",
         (key::GROUP): THEME_GROUP,
-        (key::THEME_DESCRIPTION): format!("dfw base tokens ({})", rel::TOKENS_JSON),
+        (key::THEME_DESCRIPTION): format!("dfw base tokens ({})", places.design(in_design::TOKENS_JSON)),
         (key::IS_SOURCE): false,
         (key::SELECTED_TOKEN_SETS): { BASE_SET: ENABLED },
     })];
@@ -571,7 +576,7 @@ pub fn dfw_to_penpot(base: Option<&Value>, themes: &Map<String, Value>) -> (Valu
         penpot_themes.push(json!({
             (key::NAME): name,
             (key::GROUP): THEME_GROUP,
-            (key::THEME_DESCRIPTION): format!("dfw theme {}/{name}.json over the base", rel::THEMES),
+            (key::THEME_DESCRIPTION): format!("dfw theme {}/{name}.json over the base", places.design(in_design::THEMES)),
             (key::IS_SOURCE): false,
             (key::SELECTED_TOKEN_SETS): { BASE_SET: ENABLED, format!("{THEME_PREFIX}{name}"): ENABLED },
         }));

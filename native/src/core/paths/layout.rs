@@ -122,13 +122,77 @@ pub mod project_env {
     pub const PROJECT_DIR: [&str; 2] = [DFW_PROJECT_DIR, CLAUDE_PROJECT_DIR];
 }
 
-/// Design system files relative to `design/`, as pages link them (`{base}tokens/tokens.css`).
+/// The files and folders of the design, named below the design folder, as pages link them
+/// (`{base}tokens/tokens.css`) and the manifest writes them. `Places::design` makes the path.
 pub mod in_design {
+    pub const MANIFEST: &str = "design.json";
+    pub const SCREENS: &str = "screens";
+    pub const STYLES: &str = "styles";
+    pub const BASE_CSS: &str = "styles/base.css";
+    pub const APPROVED: &str = "approved";
+    pub const ASSETS: &str = "assets";
+    pub const HANDOFF: &str = "handoff";
+    /// The generated handoff of each screen (`dfw handoff --screens`).
+    pub const HANDOFF_SCREENS: &str = "handoff/screens";
+    pub const SYSTEM: &str = "system";
+    pub const TOKENS: &str = "tokens";
+    pub const COMPONENTS: &str = "system/components";
+    pub const ICONS: &str = "system/icons";
+    pub const THEMES: &str = "tokens/themes";
     pub const HEAD: &str = "system/head.html";
+    pub const STYLE: &str = "system/style.json";
+    pub const INVENTORY: &str = "system/inventory.json";
     pub const COMPONENTS_CSS: &str = "system/components.css";
     pub const TOKENS_CSS: &str = "tokens/tokens.css";
     pub const TOKENS_JSON: &str = "tokens/tokens.json";
-    pub const BASE_CSS: &str = "styles/base.css";
+    /// The brief `dfw init` creates and `dfw style match` reads.
+    pub const BRIEF: &str = "system/brief.json";
+    /// A project's own style guide file (core/workflow/references/phase-direction.md).
+    pub const STYLE_SOURCE: &str = "system/style-source.json";
+    /// Where `dfw tokens extract` writes its seed by default.
+    pub const EXTRACTED_TOKENS: &str = "system/extracted.tokens.json";
+    /// The built Design System page.
+    pub const SYSTEM_PAGE: &str = "system/index.html";
+    /// The lock of the approved version: which files it has, with their hashes.
+    pub const APPROVAL_LOCK: &str = "approval.lock.json";
+    /// The history of the approvals.
+    pub const CHANGELOG: &str = "CHANGELOG.md";
+    /// The links of the screens and where their implementation stands.
+    pub const TRACKING: &str = "tracking.json";
+    /// The records of the approvals: dfw writes them, nobody else.
+    pub const RECORDS: [&str; 2] = [APPROVAL_LOCK, CHANGELOG];
+
+    /// The master file `name` (`button.html`).
+    pub fn component(name: &str) -> String {
+        super::rel::join(COMPONENTS, name)
+    }
+
+    /// A file or folder of the screens (`home/a.html`).
+    pub fn screen(rest: &str) -> String {
+        super::rel::join(SCREENS, rest)
+    }
+
+    /// A file or folder of the frozen snapshots (`v1`, `v1/design.json`).
+    pub fn approved(rest: &str) -> String {
+        super::rel::join(APPROVED, rest)
+    }
+}
+
+/// The routes of the Studio that more than the Studio names.
+pub mod route {
+    /// Files of the design folder (`/design/<file>`), wherever that folder is in the project.
+    pub const DESIGN: &str = "/design/";
+}
+
+/// The canonical product and design documents, by name: they are in the project's root, because
+/// Impeccable and Hallmark read them there, and are frozen with the design. `Places::doc` makes the
+/// path.
+pub mod doc {
+    /// The product brief.
+    pub const PRODUCT: &str = "PRODUCT.md";
+    /// The design notes.
+    pub const DESIGN: &str = "DESIGN.md";
+    pub const ALL: [&str; 2] = [PRODUCT, DESIGN];
 }
 
 /// What lies in `design/` and is not design content, by the first part of its path: what dfw
@@ -152,25 +216,9 @@ pub fn is_content(rel: &str) -> bool {
     !NOT_CONTENT.contains(&first) && !OS_FILES.contains(&name)
 }
 
-/// [`is_content`] for a project-relative path: `false` only for a file of `design/` that is no
-/// content of it.
-pub fn is_content_or_elsewhere(rel: &str) -> bool {
-    rel::inside(rel::DESIGN, rel).is_none_or(is_content)
-}
-
 /// Project paths relative to the project root, with `/` as messages, output and
 /// project-relative targets write them. `ProjectPaths` has the same places as paths.
 pub mod rel {
-    pub const DESIGN: &str = "design";
-    pub const MANIFEST: &str = "design/design.json";
-    pub const SCREENS: &str = "design/screens";
-    pub const STYLES: &str = "design/styles";
-    pub const BASE_CSS: &str = "design/styles/base.css";
-    pub const APPROVED: &str = "design/approved";
-    pub const ASSETS: &str = "design/assets";
-    pub const HANDOFF: &str = "design/handoff";
-    /// The generated handoff of each screen (`dfw handoff --screens`).
-    pub const HANDOFF_SCREENS: &str = "design/handoff/screens";
     pub const DFW: &str = ".dfw";
     /// What dfw can make again: approved versions read back from git, one folder each.
     pub const CACHE: &str = ".dfw/cache";
@@ -190,24 +238,6 @@ pub mod rel {
     pub const PENPOT: &str = ".dfw/penpot";
     pub const PENPOT_EXPORT: &str = ".dfw/penpot/export.json";
     pub const PENPOT_TOKENS: &str = ".dfw/penpot/tokens.penpot.json";
-    pub const SYSTEM: &str = "design/system";
-    pub const TOKENS: &str = "design/tokens";
-    pub const COMPONENTS: &str = "design/system/components";
-    pub const ICONS: &str = "design/system/icons";
-    pub const THEMES: &str = "design/tokens/themes";
-    pub const HEAD: &str = "design/system/head.html";
-    pub const STYLE: &str = "design/system/style.json";
-    pub const INVENTORY: &str = "design/system/inventory.json";
-    pub const COMPONENTS_CSS: &str = "design/system/components.css";
-    pub const TOKENS_JSON: &str = "design/tokens/tokens.json";
-    /// The brief `dfw init` creates and `dfw style match` reads.
-    pub const BRIEF: &str = "design/system/brief.json";
-    /// A project's own style guide file (core/workflow/references/phase-direction.md).
-    pub const STYLE_SOURCE: &str = "design/system/style-source.json";
-    /// Where `dfw tokens extract` writes its seed by default.
-    pub const EXTRACTED_TOKENS: &str = "design/system/extracted.tokens.json";
-    /// The built Design System page.
-    pub const SYSTEM_PAGE: &str = "design/system/index.html";
     /// The files that hold the gates, approvals, decisions, settings and review comments: dfw
     /// commands write them, the agent's own file tools never do (`design-files.md` D11). A
     /// folder of [`GATE_STATE_DIRS`] stands for everything under it.
@@ -222,18 +252,6 @@ pub mod rel {
     /// Where git keeps the history, which holds the approved versions: its objects and names. The
     /// rest of [`GIT`] (hooks, `info/exclude`, a stale `index.lock`) is not dfw's business.
     pub const GIT_STORE: [&str; 3] = [".git/objects/**", ".git/refs/**", ".git/packed-refs"];
-    /// The lock of the approved version: which files it has, with their hashes.
-    pub const APPROVAL_LOCK: &str = "design/approval.lock.json";
-    /// The history of the approvals.
-    pub const CHANGELOG: &str = "design/CHANGELOG.md";
-    /// The links of the screens and where their implementation stands.
-    pub const TRACKING: &str = "design/tracking.json";
-    /// The records of the approvals: dfw writes them, nobody else.
-    pub const DESIGN_RECORDS: [&str; 2] = [APPROVAL_LOCK, CHANGELOG];
-    /// The product brief at the project root.
-    pub const PRODUCT_DOC: &str = "PRODUCT.md";
-    /// The design notes at the project root.
-    pub const DESIGN_DOC: &str = "DESIGN.md";
 
     /// The glob of everything under the folder `dir` (`design/**`).
     pub fn all_under(dir: &str) -> String {
@@ -243,32 +261,6 @@ pub mod rel {
     /// `rest` (one or more `/`-separated parts) inside the folder `dir`.
     pub fn join(dir: &str, rest: &str) -> String {
         format!("{dir}/{rest}")
-    }
-
-    /// A master file (`button.html`) of `design/system/components/`.
-    pub fn component(file: &str) -> String {
-        join(COMPONENTS, file)
-    }
-
-    /// A path relative to `design/` (`screens/a.html`, as the manifest writes it) made
-    /// project-relative.
-    pub fn design(rest: &str) -> String {
-        join(DESIGN, rest)
-    }
-
-    /// The master of the component `name` (`design/system/components/button.html`).
-    pub fn master(name: &str) -> String {
-        component(&super::file::master(name))
-    }
-
-    /// A file or folder of `design/screens/` (`home/a.html`).
-    pub fn screen(rest: &str) -> String {
-        join(SCREENS, rest)
-    }
-
-    /// A file or folder of `design/approved/` (`v1`, `v1/design.json`).
-    pub fn approved(rest: &str) -> String {
-        join(APPROVED, rest)
     }
 
     /// `rel` is inside the folder `dir` (a `/`-separated project-relative path).

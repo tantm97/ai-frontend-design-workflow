@@ -7,7 +7,7 @@ use std::thread;
 
 use super::proxy::{LiveServer, GZIP, SOURCE, TARGET};
 use super::*;
-use crate::core::paths::rel;
+use crate::core::fixture::rel;
 use crate::core::util::test_dir;
 use crate::review::comments::all_comments;
 use crate::studio::http::{status, status_line};
@@ -262,7 +262,7 @@ fn app_answer(mut s: TcpStream, port: u16, html: &str) {
 
 fn proxy_for(root: &std::path::Path, target: &str) -> (u16, Arc<LiveServer>) {
     let opts = LiveOptions {
-        root: root.to_path_buf(),
+        root: Project::at(root).unwrap(),
         target: target.into(),
         shots: false,
         shortcut: None,
@@ -545,7 +545,7 @@ fn strict_csp_is_extended_and_cookies_pass() {
     let root = test_dir("live-csp");
     let app = fake_app("");
     let opts = LiveOptions {
-        root: root.to_path_buf(),
+        root: Project::at(root.root()).unwrap(),
         target: format!("http://localhost:{app}"),
         shots: false,
         shortcut: Some("Option+C".into()),

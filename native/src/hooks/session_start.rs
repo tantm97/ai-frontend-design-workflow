@@ -104,7 +104,7 @@ fn studio_lines(root: &Path, host: &Host) -> Result<Vec<String>, DfwError> {
 mod tests {
     use super::*;
     use crate::core::host::{event, get_host, normalize_hook_input};
-    use crate::core::paths::project_paths;
+    use crate::core::paths::dfw_paths;
     use crate::core::util::test_dir;
     use crate::workflow::server::field as record;
     use crate::workflow::state::{new_state, save_state};
@@ -130,7 +130,7 @@ mod tests {
         assert!(!context(&root).contains("studio:"), "no Studio, no line");
         let url = "http://127.0.0.1:4601/";
         let studio = json!({ (record::PID): std::process::id(), (record::URL): url });
-        std::fs::write(project_paths(&root).studio, studio.to_string()).unwrap();
+        std::fs::write(dfw_paths(&root).studio, studio.to_string()).unwrap();
         let text = context(&root);
         assert!(
             text.contains("studio: http://127.0.0.1:4601/ (design system: http://127.0.0.1:4601/?page=system), listening: no"),

@@ -318,7 +318,12 @@ fn can_write(files: Option<&Value>, cwd: Option<&Value>) -> Result<ToolResult, T
     for guard in &guards {
         match load_config(Some(&guard.root)) {
             Ok(config) => {
-                let gate = WriteGate::new(&guard.root, Some(&guard.gate.state), &config);
+                let gate = WriteGate::new(
+                    &guard.root,
+                    Some(&guard.gate.state),
+                    &config,
+                    &guard.protected(),
+                );
                 gates.push((guard, gate));
             }
             Err(err) => {
@@ -617,13 +622,14 @@ fn serve_lines(input: &mut impl BufRead, output: &mut impl Write) -> Result<(), 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::fixture::rel;
 
     /// dfw_can_write answers dfw's global settings files like the hook does (it calls
     /// `decide_write`), in a project with a workflow.
     #[test]
     fn can_write_refuses_the_global_settings() {
         let root = crate::core::util::test_dir("mcp-global");
-        let dfw = root.join(crate::core::paths::rel::DFW);
+        let dfw = root.join(rel::DFW);
         std::fs::create_dir_all(&dfw).unwrap();
         let state = crate::workflow::state::new_state("design", "".into()).unwrap();
         std::fs::write(dfw.join(crate::core::paths::file::STATE), state.to_string()).unwrap();
@@ -644,7 +650,6 @@ mod tests {
     /// The project of the file decides, also when the call names a folder above it.
     #[test]
     fn can_write_finds_the_project_from_the_file() {
-        use crate::core::paths::rel;
         let shared = crate::core::util::test_dir("mcp-shared");
         let project = shared.join("shop");
         std::fs::create_dir_all(project.join(rel::DFW)).unwrap();
@@ -668,7 +673,6 @@ mod tests {
     /// called allowed.
     #[test]
     fn can_write_refuses_beside_a_project_it_cannot_read() {
-        use crate::core::paths::rel;
         let shared = crate::core::util::test_dir("mcp-broken");
         let state = |name: &str, text: &str| {
             let file = shared.join(name).join(rel::STATE);
@@ -692,7 +696,7 @@ mod tests {
     #[test]
     fn can_write_refuses_protected_paths_in_another_case() {
         use crate::core::fixture::HTML_FILE;
-        use crate::core::paths::{file, rel};
+        use crate::core::paths::file;
         let frozen = rel::approved(HTML_FILE).replacen(file::APPROVED, "Approved", 1);
         let gate_file = rel::STATE.to_uppercase();
         let root = crate::core::util::test_dir("mcp-case");

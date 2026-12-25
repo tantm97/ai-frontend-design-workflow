@@ -4,14 +4,13 @@
 //! copy only the icons they use, so designs stay self-contained.
 
 use std::fs;
-use std::path::Path;
 
 use serde_json::Value;
 
 use crate::assets::{self, Folder};
 use crate::core::error::DfwError;
 use crate::core::js;
-use crate::core::paths::{file, project_paths};
+use crate::core::paths::{file, project_paths, Project};
 use crate::core::state::refuse_locked_design;
 use crate::core::util::write_atomic_inside;
 
@@ -113,7 +112,7 @@ pub struct AddedIcons {
 }
 
 /// `addIcons`: copy icons from the library into `design/system/icons/`.
-pub fn add_icons(root: &Path, names: &[String]) -> Result<AddedIcons, DfwError> {
+pub fn add_icons(root: &Project, names: &[String]) -> Result<AddedIcons, DfwError> {
     refuse_locked_design(root)?;
     let dir = project_paths(root).icons;
     fs::create_dir_all(&dir)?;
@@ -155,7 +154,7 @@ pub fn add_icons(root: &Path, names: &[String]) -> Result<AddedIcons, DfwError> 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::paths::rel;
+    use crate::core::fixture::rel;
     use crate::core::util::test_dir;
 
     /// icons: search ranks exact names, add copies svg and suggests on miss

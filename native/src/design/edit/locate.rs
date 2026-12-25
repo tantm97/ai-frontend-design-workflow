@@ -1,12 +1,11 @@
 //! Finding an element of a design file by its id: `locate`, `masterOf` and `locateOwn` of
 //! `edit.mjs`, on the tokenizer instead of the tag scanner.
 
-use std::path::Path;
-
 use serde_json::Value;
 
 use crate::core::error::DfwError;
 use crate::core::js;
+use crate::core::paths::Project;
 use crate::design::compose::{attr, attrs_of, load_components, Attrs, ComponentDef};
 use crate::design::html::{self, element_at, Tag, Token, Tokenizer};
 
@@ -128,7 +127,7 @@ pub fn locate_value(text: &str, id: Option<&Value>) -> Result<Located, DfwError>
 
 /// `masterOf`: the component master whose template declares `data-dfw-id="id"` (an element the
 /// screen source does not own).
-pub fn master_of(root: &Path, id: &str) -> Result<Option<ComponentDef>, DfwError> {
+pub fn master_of(root: &Project, id: &str) -> Result<Option<ComponentDef>, DfwError> {
     let lib = load_components(root)?;
     let found = lib.iter().find(|def| {
         scanned_tags(&def.template)
@@ -166,7 +165,7 @@ pub fn id_offset(text: &str, id: &str) -> Option<usize> {
 
 /// The master file (relative to the project) and 1-based line where a component template
 /// declares `data-dfw-id="id"` (an element the screen does not own, such as an app-shell slot).
-pub fn master_line(root: &Path, id: &str) -> Result<Option<(String, usize)>, DfwError> {
+pub fn master_line(root: &Project, id: &str) -> Result<Option<(String, usize)>, DfwError> {
     let Some(def) = master_of(root, id)? else {
         return Ok(None);
     };
@@ -182,7 +181,7 @@ pub fn master_line(root: &Path, id: &str) -> Result<Option<(String, usize)>, Dfw
 
 /// `locateOwn`: [`locate_value`] that explains ids built by a component template (app-shell
 /// slots, layout masters).
-pub fn locate_own(root: &Path, text: &str, id: Option<&Value>) -> Result<Located, DfwError> {
+pub fn locate_own(root: &Project, text: &str, id: Option<&Value>) -> Result<Located, DfwError> {
     let err = match locate_value(text, id) {
         Ok(el) => return Ok(el),
         Err(err) => err,

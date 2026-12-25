@@ -1,14 +1,12 @@
 //! Inline styles and token names of `edit.mjs`: `parseStyle`, `setStyleProp`, `loadTokenNames`,
 //! `tokenVar` and `layoutValue`.
 
-use std::path::Path;
-
 use serde_json::Value;
 
 use super::layout_prop;
 use crate::core::error::DfwError;
 use crate::core::js;
-use crate::core::paths::project_paths;
+use crate::core::paths::{project_paths, Project};
 use crate::design::tokens::{collect_tokens, TokenEntry};
 
 /// `WIDTH_PERCENTS`: the widths a resize may snap to.
@@ -82,7 +80,7 @@ pub fn set_style_prop(style: &str, prop: &str, value: Option<&str>) -> String {
 
 /// `loadTokenNames`: the tokens of `design/tokens/tokens.json` by name, in file order (a `Map`
 /// in the Node code: a repeated name keeps its first place and takes the later token).
-pub fn load_token_names(root: &Path) -> Result<Vec<TokenEntry>, DfwError> {
+pub fn load_token_names(root: &Project) -> Result<Vec<TokenEntry>, DfwError> {
     let file = project_paths(root).tokens_json;
     let tree = js::read_json(&file, Some(Value::Null))?;
     let mut names: Vec<TokenEntry> = Vec::new();
@@ -97,7 +95,7 @@ pub fn load_token_names(root: &Path) -> Result<Vec<TokenEntry>, DfwError> {
 
 /// `tokenVar`: a token name (`space.4`) or css variable (`--space-4`) that starts with one of
 /// `prefixes`, as `var(--space-4)`.
-pub fn token_var(root: &Path, value: &str, prefixes: &[&str]) -> Result<String, DfwError> {
+pub fn token_var(root: &Project, value: &str, prefixes: &[&str]) -> Result<String, DfwError> {
     let tokens = load_token_names(root)?;
     let name = if value.starts_with("--") {
         tokens
@@ -125,7 +123,7 @@ pub fn token_var(root: &Path, value: &str, prefixes: &[&str]) -> Result<String, 
 /// `layoutValue`: check a resize value and return the CSS to write; `None` removes the
 /// declaration (an empty value or `auto`: back to the screen's own layout).
 pub fn layout_value(
-    root: &Path,
+    root: &Project,
     prop: &str,
     value: Option<&Value>,
 ) -> Result<Option<String>, DfwError> {
