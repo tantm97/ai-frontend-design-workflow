@@ -5,6 +5,7 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { HOSTS, renderText } from '../../scripts/lib/host.mjs';
@@ -19,6 +20,28 @@ function markdownFiles(dir) {
     .sort();
 }
 
+/**
+ * What the binary prints for the text in `file`. The file itself is its stdin: with `input:`, node
+ * now and then (about 1 of 50,000 starts on macOS) never closes the pipe, and `spawnSync` waits
+ * for ever. The limit is for a wait of another cause: then the test says so.
+ */
+function rendered(file, host) {
+  const stdin = fs.openSync(file);
+  try {
+    const r = spawnSync(nativeBinary(), ['__debug', 'host-render', host], {
+      stdio: [stdin, 'pipe', 'pipe'],
+      encoding: 'utf8',
+      maxBuffer: 16 << 20,
+      timeout: 60_000,
+    });
+    if (r.error) throw r.error;
+    assert.equal(r.status, 0, r.stderr);
+    return r.stdout;
+  } finally {
+    fs.closeSync(stdin);
+  }
+}
+
 describe('host text: the build and the binary render the same', { skip: skipReason() }, () => {
   const files = markdownFiles(WORKFLOW);
 
@@ -27,10 +50,8 @@ describe('host text: the build and the binary render the same', { skip: skipReas
     for (const host of Object.keys(HOSTS)) {
       for (const file of files) {
         const text = fs.readFileSync(file, 'utf8');
-        const r = spawnSync(nativeBinary(), ['__debug', 'host-render', host], { input: text, encoding: 'utf8', maxBuffer: 16 << 20 });
-        assert.equal(r.status, 0, r.stderr);
         // __debug host-render prints the text and a newline.
-        assert.equal(r.stdout, `${renderText(text, host)}\n`, `${host}: ${path.relative(REPO, file)}`);
+        assert.equal(rendered(file, host), `${renderText(text, host)}\n`, `${host}: ${path.relative(REPO, file)}`);
       }
     }
   });
@@ -39,9 +60,13 @@ describe('host text: the build and the binary render the same', { skip: skipReas
     const text = `${Object.keys(HOSTS.claude.text)
       .map((k) => `${k}: {{${k}}}`)
       .join('\n')}\n<!-- host:claude -->a<!-- /host -->\n<!--host:copilot,mcp-->\nb\n<!--/host-->\n\`impeccable:impeccable\` {{UNKNOWN}}\n`;
-    for (const host of Object.keys(HOSTS)) {
-      const r = spawnSync(nativeBinary(), ['__debug', 'host-render', host], { input: text, encoding: 'utf8' });
-      assert.equal(r.stdout, `${renderText(text, host)}\n`, host);
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dfw-host-text-'));
+    try {
+      const file = path.join(dir, 'text.md');
+      fs.writeFileSync(file, text);
+      for (const host of Object.keys(HOSTS)) assert.equal(rendered(file, host), `${renderText(text, host)}\n`, host);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
     }
   });
 });
