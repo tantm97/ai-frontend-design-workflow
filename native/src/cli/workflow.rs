@@ -521,7 +521,7 @@ fn approve_g4(root: &Path, state: &Value) -> Result<Option<String>, DfwError> {
         Err(err) => {
             let why = err.message();
             return Ok(Some(format!(
-                "Warning: which screens are verified is not known. {why}"
+                "Warning: which screens are verified is not known; G4 is approved all the same. {why}"
             )));
         }
     };

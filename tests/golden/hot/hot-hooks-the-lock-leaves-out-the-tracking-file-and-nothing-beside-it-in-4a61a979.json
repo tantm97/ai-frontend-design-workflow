@@ -33,13 +33,25 @@
     },
     {
       "code": 0,
-      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\"design/tracking.json\\\" (redirection). Design v1 is approved and locked. Visual changes to an approved design need user approval: ask the user, then run \\\"dfw reopen --reason <why>\\\". Do not write files through the shell.\"}}",
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\"design/tracking.json\\\" (redirection). \\\"design/tracking.json\\\" holds the tickets and the implementation status of the screens, and the approved design stays as it is. Run \\\"dfw screen link <id> --ticket <t>\\\" or \\\"dfw screen mark <id> --status <status>\\\", or change the file with the Edit or Write tool. Do not write files through the shell.\"}}",
       "stderr": "",
       "files": {}
     },
     {
       "code": 0,
-      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\"design/tracking.json\\\" (ln). Design v1 is approved and locked. Visual changes to an approved design need user approval: ask the user, then run \\\"dfw reopen --reason <why>\\\". Do not write files through the shell.\"}}",
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\"design/tracking.json\\\" (ln). \\\"design/tracking.json\\\" holds the tickets and the implementation status of the screens, and the approved design stays as it is. Run \\\"dfw screen link <id> --ticket <t>\\\" or \\\"dfw screen mark <id> --status <status>\\\", or change the file with the Edit or Write tool. Do not write files through the shell.\"}}",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\"design/tracking.json\\\" (redirection). \\\"design/tracking.json\\\" holds the tickets and the implementation status of the screens, and the approved design stays as it is. Run \\\"dfw screen link <id> --ticket <t>\\\" or \\\"dfw screen mark <id> --status <status>\\\", or change the file with the Edit or Write tool. Do not write files through the shell.\"}}",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: the shell command writes \\\"design/design.json\\\" (redirection). Design v1 is approved and locked. Visual changes to an approved design need user approval: ask the user, then run \\\"dfw reopen --reason <why>\\\". Do not write files through the shell.\"}}",
       "stderr": "",
       "files": {}
     }

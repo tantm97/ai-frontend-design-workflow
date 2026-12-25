@@ -308,7 +308,8 @@ fn stamps(
     )))
 }
 
-/// Whether a difference from the lock can change any screen: the manifest says what each one is,
+/// Whether a difference from the lock can change any screen: a lock that was edited says nothing of
+/// what was approved, the manifest says what each one is,
 /// and a generated file is in every page. One whose sources changed too was written again from
 /// them, and the sources say which screens that touches.
 fn concerns_all(difference: &Difference, changed: &[Difference], design: &Design) -> bool {
@@ -321,7 +322,7 @@ fn concerns_all(difference: &Difference, changed: &[Difference], design: &Design
     let Some(path) = path_of(difference) else {
         return false;
     };
-    if path == file::MANIFEST {
+    if [file::MANIFEST, file::APPROVAL_LOCK].contains(&path.as_str()) {
         return true;
     }
     design.source_of(&path).is_some_and(|folder| {
@@ -502,7 +503,12 @@ fn read(root: &Path) -> Result<BTreeMap<String, Value>, DfwError> {
             rel::TRACKING
         ))
     };
-    let text = match fs::read_to_string(root.join(rel::TRACKING)) {
+    let place = root.join(rel::TRACKING);
+    // Reading a pipe or a device, also through a link, can last for ever.
+    if fs::metadata(&place).is_ok_and(|found| !found.is_file()) {
+        return Err(unread("it is not a file".into(), false));
+    }
+    let text = match fs::read_to_string(place) {
         Ok(text) => text,
         Err(err) if err.kind() == ErrorKind::NotFound => return Ok(BTreeMap::new()),
         Err(err) => return Err(unread(err.to_string(), false)),

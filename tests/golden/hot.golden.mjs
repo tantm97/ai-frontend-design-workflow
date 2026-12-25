@@ -1281,7 +1281,13 @@ describe('hot: hooks', { skip: skipReason() }, () => {
       assert.match(patch(...files).stdout, LOCKED);
     assert.match(patch(T, 'design/approval.lock.json').stdout, /only dfw writes it/);
     // One command can put a link there and write through it.
-    for (const command of [`echo x > ${T}`, `ln -sf design.json ${T} && echo x > ${T}`]) assert.match(shell(command).stdout, LOCKED);
+    for (const command of [`echo x > ${T}`, `ln -sf design.json ${T} && echo x > ${T}`]) {
+      const said = shell(command).stdout;
+      assert.match(said, /dfw screen mark <id>.*change the file with the Edit or Write tool/);
+      assert.doesNotMatch(said, /dfw reopen/);
+    }
+    assert.match(shell(`echo x > ${T}; echo x > design/design.json`).stdout, /dfw screen mark/);
+    assert.match(shell(`echo x > design/design.json; echo x > ${T}`).stdout, /dfw reopen/);
   });
 
   test('pre-tool-use: allowed and denied paths, in every workflow state, for both hosts', () => {

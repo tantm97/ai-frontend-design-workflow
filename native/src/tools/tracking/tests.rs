@@ -385,6 +385,44 @@ fn a_mark_needs_the_approved_manifest_and_generated_files() {
     assert!(verify().unwrap_err().message().contains(rel::MANIFEST));
 }
 
+/// Someone wrote the hash of a changed page into the lock.
+#[test]
+fn a_mark_needs_a_lock_nobody_edited() {
+    const OTHER: &str = "<p>another</p>";
+    let root = project("track-lock-edited");
+    approve(&root, FIRST);
+    let page = root.join(rel::screen(&screen_page(SCREEN)));
+    let hash = |text: &str| content_hash(text.as_bytes());
+    let before = hash(&fs::read_to_string(&page).unwrap());
+    fs::write(&page, OTHER).unwrap();
+    let lock = root.join(rel::APPROVAL_LOCK);
+    let text = fs::read_to_string(&lock).unwrap();
+    assert!(text.contains(&before));
+    fs::write(&lock, text.replace(&before, &hash(OTHER))).unwrap();
+    let err = mark(&root, &[SCREEN], Some(Progress::Verified)).unwrap_err();
+    assert!(
+        err.message().contains(rel::APPROVAL_LOCK),
+        "{}",
+        err.message()
+    );
+}
+
+/// Reading a device or a pipe can last for ever.
+#[test]
+fn what_is_no_file_is_not_read() {
+    let root = project("track-device");
+    let place = root.join(rel::TRACKING);
+    fs::create_dir(&place).unwrap();
+    assert!(overview(&root).is_err());
+    fs::remove_dir(&place).unwrap();
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink("/dev/zero", &place).unwrap();
+        let err = overview(&root).err().unwrap();
+        assert!(err.message().contains("it is not a file"));
+    }
+}
+
 /// An id the file could not be read with is refused before it is written.
 #[test]
 fn an_id_that_is_no_plain_name_is_refused() {
