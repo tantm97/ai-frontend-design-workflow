@@ -126,6 +126,8 @@ describe('the dfw on PATH against the hooks', { skip: skipReason() || posix }, (
       ['echo hello', 'hello'],
       // Nothing of it reaches the terminal as a control character.
       ["printf 'he\\033[31mllo\\n'", 'he[31mllo'],
+      // Nor one that is not seen: U+202E turns the order of the text round, U+200B has no width.
+      ["printf 'he\\342\\200\\256l\\342\\200\\213lo\\n'", 'hello'],
       ['echo "dfw 0.8.0-rc.1"', 'dfw 0.8.0-rc.1'],
     ])
       assert.ok(row({ script })?.startsWith(`${FILE} gave no version (it printed "${says}") to "dfw version"`), script);
