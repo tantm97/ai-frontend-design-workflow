@@ -132,8 +132,12 @@ pub fn document(root: &Path, warn: &mut dyn FnMut(String)) -> Option<Document> {
     None
 }
 
-/// Refuse what `dfw config set` would write under the key and dfw would then ignore.
+/// Refuse what `dfw config set` would write under the key and dfw would then ignore. `null` takes
+/// the document away again, in every layer.
 pub fn check_setting(scope: Scope, value: &Value) -> Result<(), DfwError> {
+    if value.is_null() {
+        return Ok(());
+    }
     if scope != Scope::Project {
         return Err(DfwError::new(format!(
             "{} is a setting of the project, the same for everybody: leave out --global and --local.",
@@ -288,6 +292,7 @@ mod tests {
         }
         assert!(check_setting(Scope::Project, &PRD.into()).is_ok());
         assert!(check_setting(Scope::Local, &PRD.into()).is_err());
+        assert!(check_setting(Scope::Local, &Value::Null).is_ok());
         set(&root, Scope::Project, "docs/moved.md".into());
         let moved = document(&root, &mut |why| panic!("{why}")).unwrap();
         assert!(!moved.found && !moved.outside);
