@@ -2,7 +2,9 @@
 //! the fixtures the other Penpot tests share.
 
 use super::*;
+use crate::core::fixture::rel;
 use crate::core::js;
+use crate::core::paths::Project;
 use crate::core::util::{copy_dir, list_files, test_dir};
 use crate::design::tokens::build_tokens;
 use crate::penpot::tokens::{key as token_key, BASE_SET};
@@ -79,8 +81,8 @@ pub(crate) fn with_export(root: &Path, doc: &Value, changes: &str) -> Value {
 }
 
 /// Every file of `design/` with its hash: nothing there may change in an import.
-pub(in crate::penpot) fn design_hash(root: &Path) -> String {
-    let design = root.join(rel::DESIGN);
+pub(in crate::penpot) fn design_hash(root: &Project) -> String {
+    let design = root.join(root.places.folder());
     list_files(&design, &[])
         .unwrap()
         .iter()

@@ -8,7 +8,7 @@ use crate::core::copilot;
 use crate::core::error::DfwError;
 use crate::core::host::{get_host, id, Host};
 use crate::core::marketplace::{
-    claude_installs, is_known, plugins_from, scope, Install, Owner, Reach, PLUGIN,
+    claude_installs, is_known, plugins_from, scope, Install, Owner, Reach, Used, PLUGIN,
 };
 use crate::core::paths::claude_dir;
 use crate::tools::tracking::is_unseen;
@@ -42,7 +42,7 @@ pub fn shown(text: &str) -> String {
     text.replace(is_unseen, "\u{fffd}")
 }
 
-fn folder(path: &Path) -> String {
+pub fn folder(path: &Path) -> String {
     shown(&path.display().to_string())
 }
 
@@ -120,8 +120,19 @@ pub fn needed(claude: &Path, ours: &[String]) -> Option<String> {
             ))
         }
     };
+    if used.is_empty() {
+        return None;
+    }
+    Some(format!(
+        "{MARKET} stays registered. Still installed from it: {}.",
+        listed(&used, ours)
+    ))
+}
+
+/// What is installed, by the place it is installed for; `ours` are not listed one by one beside dfw.
+pub fn listed(used: &[Used], ours: &[String]) -> String {
     let mut places: Vec<(String, Vec<&str>)> = Vec::new();
-    for plugin in &used {
+    for plugin in used {
         let place = match (plugin.scope.as_str(), &plugin.project) {
             (scope::USER, _) => "your user".to_string(),
             (scope::MANAGED, _) => "your organization".to_string(),
@@ -132,9 +143,6 @@ pub fn needed(claude: &Path, ours: &[String]) -> Option<String> {
             Some((_, names)) => names.push(&plugin.name),
             None => places.push((place, vec![&plugin.name])),
         }
-    }
-    if places.is_empty() {
-        return None;
     }
     let of_place = |(place, names): (String, Vec<&str>)| {
         let whole = names.contains(&PLUGIN);
@@ -149,10 +157,7 @@ pub fn needed(claude: &Path, ours: &[String]) -> Option<String> {
         format!("{} ({place})", all.join(", "))
     };
     let list: Vec<String> = places.into_iter().map(of_place).collect();
-    Some(format!(
-        "{MARKET} stays registered. Still installed from it: {}.",
-        list.join("; ")
-    ))
+    list.join("; ")
 }
 
 /// Whether `h` has dfw-marketplace registered; a file that cannot be read does not deny it.

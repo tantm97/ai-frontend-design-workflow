@@ -13,7 +13,7 @@ use serde_json::{json, Value};
 use crate::core::error::DfwError;
 use crate::core::host::id;
 use crate::core::js;
-use crate::core::paths::{env_nonempty, project_paths, rel};
+use crate::core::paths::{dfw_paths, env_nonempty, rel};
 use crate::core::state::field as state_field;
 use crate::core::util::{append_jsonl_inside, now_iso, read_jsonl};
 
@@ -264,7 +264,7 @@ pub fn record_override(root: &Path, accepted: &Accepted) -> Result<(), DfwError>
     }
     append_jsonl_inside(
         root,
-        &project_paths(root).decisions,
+        &dfw_paths(root).decisions,
         &acceptance_entry(&now_iso(), accepted),
     )
 }
@@ -305,7 +305,7 @@ pub fn record_change(root: &Path, change: Change) -> Result<(), DfwError> {
     ];
     entry.extend(change.details);
     entry.push((field::BY, Some(actor().into())));
-    append_jsonl_inside(root, &project_paths(root).decisions, &js::object(entry))
+    append_jsonl_inside(root, &dfw_paths(root).decisions, &js::object(entry))
 }
 
 /// The entry `approveGate` appends: a level 1 (user) decision named after the gate.
@@ -360,13 +360,13 @@ pub fn decide(
         ),
         (field::OVERRIDES, overrides),
     ]);
-    append_jsonl_inside(root, &project_paths(root).decisions, &entry)?;
+    append_jsonl_inside(root, &dfw_paths(root).decisions, &entry)?;
     Ok(entry)
 }
 
 /// Every recorded decision, oldest first.
 pub fn read_decisions(root: &Path) -> Result<Vec<Value>, DfwError> {
-    read_jsonl(&project_paths(root).decisions)
+    read_jsonl(&dfw_paths(root).decisions)
 }
 
 /// The text of `dfw decisions`: one line per decision, with who it names as stored.

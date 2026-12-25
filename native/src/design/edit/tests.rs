@@ -3,6 +3,7 @@
 
 // Over 800 lines: one file, as the JS test file it ports, so coverage can be compared.
 
+use crate::core::fixture::rel;
 use std::fs;
 use std::path::Path;
 
@@ -16,7 +17,8 @@ use crate::core::fixture::{
     index_page, variant_page, APP_PAGE, APP_SHELL_MASTER, BUTTON_MASTER, COMPOSED_PAGE, INDEX_PAGE,
     INDEX_PAGE_C, MANY_EDITS_PAGE, OUTSIDE_DIR_PAGE, SCREEN, SCREEN_PAGE,
 };
-use crate::core::paths::{file, rel};
+use crate::core::paths::file;
+use crate::core::paths::{Project, Recorded};
 use crate::core::util::test_dir;
 use crate::design::compose::{compose_html, ComposeOptions};
 use crate::design::html::open_tag_at;
@@ -136,12 +138,12 @@ fn read_g(root: &Path) -> String {
 }
 
 /// `applyEdit(root, op)` that must succeed.
-fn apply(root: &Path, op: Value) -> EditResult {
+fn apply(root: &Project, op: Value) -> EditResult {
     apply_edit(root, &op).unwrap_or_else(|err| panic!("{op}: {err}"))
 }
 
 /// `assert.throws(() => applyEdit(root, op), pattern)`.
-fn refused(root: &Path, op: Value, pattern: &str) {
+fn refused(root: &Project, op: Value, pattern: &str) {
     let err = apply_edit(root, &op).expect_err(&op.to_string());
     assert!(
         Regex::new(pattern).unwrap().is_match(err.message()),
@@ -595,7 +597,7 @@ fn only_the_open_part_of_a_locked_design_is_edited() {
         let open = OpenPart {
             screens: vec!["dash".into()],
             shared: false,
-            files: vec![rel::design(file)],
+            files: vec![Recorded::design(file)],
             folders: Vec::new(),
             manifest: "0".into(),
         };

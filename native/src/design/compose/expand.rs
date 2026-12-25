@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::core::level::{finding, Level as FindingLevel};
-use crate::core::paths::file;
+use crate::core::paths::{file, in_design, project_paths, Places, Project};
 
 struct RawInstance {
     component: Option<String>,
@@ -33,7 +33,7 @@ struct Level {
 }
 
 fn expand_icon(
-    root: &Path,
+    root: &Project,
     attrs: &Attrs,
     issues: &mut Vec<RawIssue>,
     at: usize,
@@ -103,7 +103,7 @@ fn set_extra(extra: &mut Vec<(String, Option<String>)>, key: &str, value: Option
 /// `expandHead`: replace `<dfw-head></dfw-head>` by `design/system/head.html` and the links to
 /// tokens.css, base.css (if present) and components.css. `design_base` is the path from the
 /// page to `design/`.
-pub fn expand_head(root: &Path, html: &str, design_base: &str) -> Result<String, DfwError> {
+pub fn expand_head(root: &Project, html: &str, design_base: &str) -> Result<String, DfwError> {
     let head = Tokenizer::new(html).find_map(|token| match token {
         Token::Open(tag) if tag.name(html) == "dfw-head" => Some(tag),
         _ => None,
@@ -148,9 +148,9 @@ pub fn expand_head(root: &Path, html: &str, design_base: &str) -> Result<String,
 
 /// `designBaseFor`: relative path from a design file (relative to the project root) to
 /// `design/`, with a trailing slash.
-pub fn design_base_for(rel: &str) -> String {
+pub fn design_base_for(places: &Places, rel: &str) -> String {
     let posix = to_posix(rel);
-    let inside = rel::inside(rel::DESIGN, &posix).unwrap_or(&posix);
+    let inside = places.below(&posix).unwrap_or(&posix);
     let depth = inside.split('/').count() - 1;
     if depth > 0 {
         "../".repeat(depth)
@@ -231,7 +231,11 @@ pub struct ComposeOptions<'a> {
 
 /// `composeHtml`: expand `<dfw-use>`, `<dfw-icon>` (and `<dfw-head>` with a design base) in an
 /// HTML text.
-pub fn compose_html(root: &Path, html: &str, opts: ComposeOptions) -> Result<Composed, DfwError> {
+pub fn compose_html(
+    root: &Project,
+    html: &str,
+    opts: ComposeOptions,
+) -> Result<Composed, DfwError> {
     let loaded;
     let lib = match opts.lib {
         Some(lib) => lib,
@@ -329,7 +333,7 @@ fn take_fills(inner: &str) -> (Attrs, String) {
 }
 
 fn expand_use(
-    root: &Path,
+    root: &Project,
     html: &str,
     tag: &Tag,
     inner: &str,
@@ -345,7 +349,7 @@ fn expand_use(
         level.issues.push(RawIssue {
             rule: COMPONENT_UNKNOWN,
             index: start,
-            message: unknown_component_message(name),
+            message: unknown_component_message(&root.places, name),
         });
         level.html.push_str(&format!(
             "<div {}=\"{}\">{inner}</div>",
@@ -451,7 +455,7 @@ fn expand_use(
     Ok(())
 }
 
-fn compose_level(root: &Path, html: &str, ctx: Ctx, depth: usize) -> Result<Level, DfwError> {
+fn compose_level(root: &Project, html: &str, ctx: Ctx, depth: usize) -> Result<Level, DfwError> {
     let mut level = Level {
         html: String::new(),
         instances: Vec::new(),

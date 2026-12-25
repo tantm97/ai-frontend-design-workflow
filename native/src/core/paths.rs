@@ -9,12 +9,12 @@ use std::path::{Component, Path, PathBuf, MAIN_SEPARATOR, MAIN_SEPARATOR_STR};
 use super::error::DfwError;
 
 pub mod layout;
+mod places;
 
 #[cfg(test)]
 pub use self::layout::OS_FILES;
-pub use self::layout::{
-    file, in_design, is_content, is_content_or_elsewhere, project_env, rel, NOT_CONTENT,
-};
+pub use self::layout::{doc, file, in_design, is_content, project_env, rel, route, NOT_CONTENT};
+pub use self::places::{Places, Project, Protected, Recorded};
 
 /// Manifest files a dfw plugin may carry: Claude Code format, a root `plugin.json` (Copilot and
 /// others), or `manifest.json` (`core/` in the development repository).
@@ -185,10 +185,9 @@ pub fn find_project_root(start: Option<&Path>) -> PathBuf {
     git_root.unwrap_or(start)
 }
 
-/// Well-known files and folders of a project (`projectPaths`).
+/// The files and folders of dfw's own in a project, all in `.dfw/`.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ProjectPaths {
-    pub root: PathBuf,
+pub struct DfwPaths {
     pub dfw: PathBuf,
     pub state: PathBuf,
     pub config: PathBuf,
@@ -198,6 +197,48 @@ pub struct ProjectPaths {
     pub stack: PathBuf,
     pub studio: PathBuf,
     pub checks: PathBuf,
+    /// `.dfw/build`: composed pages.
+    pub build: PathBuf,
+    /// `.dfw/shots`: screenshots.
+    pub shots: PathBuf,
+    /// `.dfw/edits`: the undo journal of direct edits.
+    pub edits: PathBuf,
+    /// `.dfw/penpot`: exports, imports and threads of the Penpot bridge.
+    pub penpot: PathBuf,
+    /// `.dfw/presence.json`: what the agent is editing now.
+    pub presence: PathBuf,
+    /// `.dfw/layout-cache.json`.
+    pub layout_cache: PathBuf,
+}
+
+/// [`DfwPaths`] of the project at `root`: they are the same wherever the design is.
+pub fn dfw_paths(root: &Path) -> DfwPaths {
+    let dfw = root.join(file::DFW);
+    DfwPaths {
+        state: dfw.join(file::STATE),
+        config: dfw.join(file::CONFIG),
+        config_local: dfw.join(file::CONFIG_LOCAL),
+        decisions: dfw.join(file::DECISIONS),
+        reviews: dfw.join(file::REVIEWS),
+        stack: dfw.join(file::STACK),
+        studio: dfw.join(file::STUDIO),
+        checks: dfw.join(file::CHECKS),
+        build: dfw.join(file::BUILD),
+        shots: dfw.join(file::SHOTS),
+        edits: dfw.join(file::EDITS),
+        penpot: dfw.join(file::PENPOT),
+        presence: dfw.join(file::PRESENCE),
+        layout_cache: dfw.join(file::LAYOUT_CACHE),
+        dfw,
+    }
+}
+
+/// Well-known files and folders of a project (`projectPaths`): the design's, and [`DfwPaths`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProjectPaths {
+    pub root: PathBuf,
+    pub places: Places,
+    own: DfwPaths,
     pub design: PathBuf,
     pub manifest: PathBuf,
     pub tokens: PathBuf,
@@ -229,43 +270,25 @@ pub struct ProjectPaths {
     pub styles: PathBuf,
     /// `design/styles/base.css`: the shared page styles.
     pub base_css: PathBuf,
-    /// `.dfw/build`: composed pages.
-    pub build: PathBuf,
-    /// `.dfw/shots`: screenshots.
-    pub shots: PathBuf,
-    /// `.dfw/edits`: the undo journal of direct edits.
-    pub edits: PathBuf,
-    /// `.dfw/penpot`: exports, imports and threads of the Penpot bridge.
-    pub penpot: PathBuf,
-    /// `.dfw/presence.json`: what the agent is editing now.
-    pub presence: PathBuf,
-    /// `.dfw/layout-cache.json`.
-    pub layout_cache: PathBuf,
+}
+
+impl std::ops::Deref for ProjectPaths {
+    type Target = DfwPaths;
+    fn deref(&self) -> &DfwPaths {
+        &self.own
+    }
 }
 
 /// `projectPaths(root)`.
-pub fn project_paths(root: &Path) -> ProjectPaths {
-    let dfw = root.join(file::DFW);
-    let design = root.join(file::DESIGN);
+pub fn project_paths(project: &Project) -> ProjectPaths {
+    let design = project.join(project.places.folder());
     let system = design.join(file::SYSTEM);
     let tokens = design.join(file::TOKENS);
     let styles = design.join(file::STYLES);
     ProjectPaths {
-        root: root.to_path_buf(),
-        state: dfw.join(file::STATE),
-        config: dfw.join(file::CONFIG),
-        config_local: dfw.join(file::CONFIG_LOCAL),
-        decisions: dfw.join(file::DECISIONS),
-        reviews: dfw.join(file::REVIEWS),
-        stack: dfw.join(file::STACK),
-        studio: dfw.join(file::STUDIO),
-        checks: dfw.join(file::CHECKS),
-        build: dfw.join(file::BUILD),
-        shots: dfw.join(file::SHOTS),
-        edits: dfw.join(file::EDITS),
-        penpot: dfw.join(file::PENPOT),
-        presence: dfw.join(file::PRESENCE),
-        layout_cache: dfw.join(file::LAYOUT_CACHE),
+        root: project.to_path_buf(),
+        places: project.places.clone(),
+        own: dfw_paths(project),
         manifest: design.join(file::MANIFEST),
         approved: design.join(file::APPROVED),
         handoff: design.join(file::HANDOFF),
@@ -283,7 +306,6 @@ pub fn project_paths(root: &Path) -> ProjectPaths {
         themes: tokens.join(file::THEMES),
         system,
         tokens,
-        dfw,
         design,
     }
 }
@@ -691,6 +713,7 @@ pub fn resolve_inside(root: &Path, rel: &str) -> Result<PathBuf, DfwError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::fixture::rel;
     use crate::core::fixture::{HTML_FILE, NESTED_PAGE, OTHER_CSS_FILE};
     use crate::core::util::test_dir;
     use std::fs;
@@ -804,7 +827,7 @@ mod tests {
 
     #[test]
     fn project_paths_has_the_node_fields() {
-        let p = project_paths(Path::new("r"));
+        let p = project_paths(&Project::at("r").unwrap());
         let dfw = Path::new("r").join(file::DFW);
         let design = Path::new("r").join(file::DESIGN);
         assert_eq!(p.state, dfw.join("state.json"));
@@ -818,8 +841,8 @@ mod tests {
     /// The paths of the design system and their project-relative spellings name one place.
     #[test]
     fn design_system_paths_match_their_relative_names() {
-        let root = Path::new("r");
-        let p = project_paths(root);
+        let root = Project::at("r").unwrap();
+        let p = project_paths(&root);
         let pairs = [
             (&p.system, rel::SYSTEM),
             (&p.tokens, rel::TOKENS),
@@ -859,8 +882,8 @@ mod tests {
 
     #[test]
     fn project_paths_match_their_relative_names() {
-        let root = Path::new("r");
-        let p = project_paths(root);
+        let root = Project::at("r").unwrap();
+        let p = project_paths(&root);
         let pairs = [
             (&p.manifest, rel::MANIFEST),
             (&p.screens, rel::SCREENS),

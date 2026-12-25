@@ -3,13 +3,11 @@
 //! whose background is the canvas colour of the direction the user approved at G1 is kept as
 //! a note that names the decision, not a SHOULD to fix again on every screen.
 
-use std::path::Path;
-
 use serde_json::{json, Value};
 
 use crate::core::error::DfwError;
 use crate::core::level::{finding, result as field, Level};
-use crate::core::paths::project_paths;
+use crate::core::paths::{project_paths, Project};
 use crate::core::state::gate_approved;
 use crate::core::util::read_json;
 use crate::design::color::rgb_to_hex;
@@ -43,7 +41,7 @@ fn rgb_in(text: &str) -> Option<String> {
 
 /// The approved canvas colour: `color.canvas` of `design/tokens/tokens.json` once G1 is
 /// approved; `None` before, or when the token holds no colour.
-fn approved_canvas(root: &Path) -> Result<Option<String>, DfwError> {
+fn approved_canvas(root: &Project) -> Result<Option<String>, DfwError> {
     let approved = load_state(root)?.is_some_and(|s| gate_approved(&s, gate::G1));
     if !approved {
         return Ok(None);
@@ -53,7 +51,7 @@ fn approved_canvas(root: &Path) -> Result<Option<String>, DfwError> {
 }
 
 /// Turn each cream-palette finding on the approved canvas colour into a note that says so.
-pub(super) fn honour_approved_canvas(root: &Path, mut res: Value) -> Result<Value, DfwError> {
+pub(super) fn honour_approved_canvas(root: &Project, mut res: Value) -> Result<Value, DfwError> {
     let Some(canvas) = approved_canvas(root)? else {
         return Ok(res);
     };
@@ -76,7 +74,7 @@ pub(super) fn honour_approved_canvas(root: &Path, mut res: Value) -> Result<Valu
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::paths::rel;
+    use crate::core::fixture::rel;
     use crate::core::util::test_dir;
     use std::fs;
 

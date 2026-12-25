@@ -12,7 +12,7 @@ use crate::core::config::{set_config_value, Scope};
 use crate::core::error::DfwError;
 use crate::core::js;
 use crate::core::marketplace::scope;
-use crate::core::paths::{project_paths, rel, resolve};
+use crate::core::paths::{dfw_paths, rel, resolve, Project};
 use crate::core::util::{out, read_json, to_json_compact, to_json_pretty, ArgValue, Args};
 use crate::tools::binary::install_binary;
 use crate::tools::doctor::doctor_checks;
@@ -57,7 +57,7 @@ fn inspector(ctx: &Ctx) -> Result<i32, DfwError> {
         ));
     }
     let write = a.truthy("write");
-    let (mut plan, written) = inspector_setup(&ctx.root(), write)?;
+    let (mut plan, written) = inspector_setup(&ctx.project()?, write)?;
     if a.truthy("json") {
         if let Some(map) = plan.as_object_mut() {
             map.insert(plan_key::WRITTEN.into(), json!(written));
@@ -123,7 +123,12 @@ fn setup(ctx: &Ctx) -> Result<i32, DfwError> {
         out(&to_json_pretty(&install_binary(&log)?));
     } else if let Some(repo) = a.text("marketplace-repo").filter(|r| !r.is_empty()) {
         let repo = resolve(repo).display().to_string();
-        let file = set_config_value(Scope::Global, &ctx.root(), "marketplaceRepo", json!(repo))?;
+        let file = set_config_value(
+            Scope::Global,
+            &ctx.project()?,
+            "marketplaceRepo",
+            json!(repo),
+        )?;
         out(&format!("Recorded marketplace repo in {}", file.display()));
     } else {
         return Err(DfwError::new(
@@ -146,7 +151,7 @@ pub(super) fn debug_insp_path(ctx: &Ctx) -> Result<i32, DfwError> {
 
 /// `dfw doctor`: environment and installation checks (`cmdDoctor`), one line each.
 fn doctor(ctx: &Ctx) -> Result<i32, DfwError> {
-    let mut lines: Vec<String> = doctor_checks(&ctx.root())?
+    let mut lines: Vec<String> = doctor_checks(&ctx.project()?)?
         .iter()
         .map(|c| doctor_line(&c.name, c.ok, &c.detail))
         .collect();
@@ -267,7 +272,7 @@ fn replaced(before: Result<Value, DfwError>, now: &Value) -> Option<String> {
 }
 
 /// `dfw stack set`: write the stack, and say what a reader of the handoff has to know.
-fn stack_set(ctx: &Ctx, root: &Path, file: &Path) -> Result<(), DfwError> {
+fn stack_set(ctx: &Ctx, root: &Project, file: &Path) -> Result<(), DfwError> {
     let name = ctx.args.pos(2);
     let data = match name {
         Some(name) => named_stack(ctx, name)?,
@@ -296,8 +301,8 @@ fn stack_set(ctx: &Ctx, root: &Path, file: &Path) -> Result<(), DfwError> {
 /// `dfw stack detect [--write] | dfw stack set <name>|--json <json>|--file <f>`.
 fn stack(ctx: &Ctx) -> Result<i32, DfwError> {
     let a = &ctx.args;
-    let root = ctx.root();
-    let file = project_paths(&root).stack;
+    let root = ctx.project()?;
+    let file = dfw_paths(&root).stack;
     match a.pos(1) {
         Some("detect") => {
             let detected = detect_stack(&root)?;
@@ -322,7 +327,7 @@ fn handoff_of_screens(ctx: &Ctx) -> Result<i32, DfwError> {
             "Usage: dfw handoff --screens <id>[,<id>...]|--app <name> [--json]",
         ));
     }
-    let slices = write_slices(&ctx.root(), &ids)?;
+    let slices = write_slices(&ctx.project()?, &ids)?;
     if ctx.args.truthy(flag_key::JSON) {
         let slices: Vec<Value> = slices.iter().map(Slice::to_json).collect();
         out(&to_json_pretty(&json!({ (flag_key::SCREENS): slices })));
@@ -342,7 +347,7 @@ fn handoff(ctx: &Ctx) -> Result<i32, DfwError> {
         return handoff_of_screens(ctx);
     }
     let named = ctx.args.pos(1).filter(|v| !v.is_empty());
-    out(&write_handoff(&ctx.root(), named)?);
+    out(&write_handoff(&ctx.project()?, named)?);
     Ok(0)
 }
 
@@ -370,7 +375,7 @@ mod tests {
     fn a_stack_is_set_by_its_name() {
         const VUE: &str = "Vue";
         let root = test_dir("stack-set-name");
-        let file = project_paths(&root).stack;
+        let file = dfw_paths(&root).stack;
         let read = || read_json(&file, None).unwrap();
         write_json(
             &file,

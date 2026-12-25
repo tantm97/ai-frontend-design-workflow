@@ -4,7 +4,7 @@
 //! the rendered accessibility check).
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use serde_json::{json, Map, Value};
 
@@ -20,7 +20,7 @@ use crate::core::error::DfwError;
 use crate::core::js;
 use crate::core::level::result as check;
 use crate::core::level::{self, finding as finding_key, Level};
-use crate::core::paths::{file, project_paths, rel, ProjectPaths};
+use crate::core::paths::{doc, file, in_design, project_paths, Places, Project, ProjectPaths};
 use crate::core::process::{is_alive, Pid};
 use crate::core::util::{
     now_iso, out, parse_value, read_json, to_json_compact, to_json_pretty, write_atomic_inside,
@@ -108,17 +108,17 @@ fn requirements_named(ctx: &Ctx, root: &Path) -> Result<Option<String>, DfwError
 
 /// What a new `PRODUCT.md` or `DESIGN.md` says, with the document of requirements the project
 /// starts from.
-fn first_text(doc: &str, requirements: Option<&str>) -> Result<String, DfwError> {
+fn first_text(name: &str, requirements: Option<&str>) -> Result<String, DfwError> {
     match requirements {
-        Some(file) if doc == rel::PRODUCT_DOC => requirements::product_page(file),
-        Some(file) => requirements::design_page(&crate::assets::template_text(doc)?, file),
-        None => crate::assets::template_text(doc),
+        Some(file) if name == doc::PRODUCT => requirements::product_page(file),
+        Some(file) => requirements::design_page(&crate::assets::template_text(name)?, file),
+        None => crate::assets::template_text(name),
     }
 }
 
 fn init(ctx: &Ctx) -> Result<i32, DfwError> {
     let a = &ctx.args;
-    let root = ctx.root();
+    let root = ctx.project()?;
     let p = project_paths(&root);
     if p.state.exists() {
         return Err(DfwError::new(format!(
@@ -183,14 +183,12 @@ fn init(ctx: &Ctx) -> Result<i32, DfwError> {
         ),
     )?;
     let mut created = Vec::new();
-    for doc in [rel::PRODUCT_DOC, rel::DESIGN_DOC] {
-        if !root.join(doc).exists() {
-            write_atomic_inside(
-                &root,
-                &root.join(doc),
-                first_text(doc, requirements.as_deref())?,
-            )?;
-            created.push(doc.to_string());
+    for name in doc::ALL {
+        let to = root.doc_path(name);
+        if !to.exists() {
+            let text = first_text(name, requirements.as_deref())?;
+            write_atomic_inside(&root, &to, text)?;
+            created.push(root.places.doc(name));
         }
     }
     if !p.design.exists() {
@@ -209,7 +207,7 @@ fn init(ctx: &Ctx) -> Result<i32, DfwError> {
             map.insert(manifest_key::PRODUCT.into(), product);
         }
         write_json_inside(&root, &p.manifest, &m)?;
-        created.push(format!("{}/", rel::DESIGN));
+        created.push(format!("{}/", root.places.folder()));
         // `try { buildTokens(root) } catch {}`: a starter that does not build is not an error here.
         let _ = build_tokens(&root);
     }
@@ -223,10 +221,11 @@ fn init(ctx: &Ctx) -> Result<i32, DfwError> {
         Some(document) if requirements.is_some() => format!("\n{}", requirements_line(&document)),
         _ => String::new(),
     };
-    let stays = if requirements.is_empty() || created.contains(rel::PRODUCT_DOC) {
-        ""
+    let product = root.places.doc(doc::PRODUCT);
+    let stays = if requirements.is_empty() || created.contains(&product) {
+        String::new()
     } else {
-        "\nPRODUCT.md was there and stays as it is: name the document in it."
+        format!("\n{product} was there and stays as it is: name the document in it.")
     };
     out(&format!(
         "Initialized dfw ({mode}) in {}\n{created}{}{canvas}{requirements}{stays}",
@@ -276,7 +275,7 @@ mod status_key {
 }
 
 /// What `next:` says in the discovery of a project that starts from a document of requirements.
-fn discovery_from(state: &Value, document: &Document) -> Option<String> {
+fn discovery_from(places: &Places, state: &Value, document: &Document) -> Option<String> {
     let phase = state.get(field::PHASE).and_then(Value::as_str);
     // Quoted: a name is data, also one that reads like a sentence.
     let file = format!("{:?}", document.file);
@@ -289,7 +288,8 @@ fn discovery_from(state: &Value, document: &Document) -> Option<String> {
         } else {
             format!("read {file},")
         };
-        format!("{read} ask the user for what it does not say and finish discovery (PRODUCT.md says where to find what, DESIGN.md has the rest), then \"dfw phase direction\"")
+        let (product, design) = (places.doc(doc::PRODUCT), places.doc(doc::DESIGN));
+        format!("{read} ask the user for what it does not say and finish discovery ({product} says where to find what, {design} has the rest), then \"dfw phase direction\"")
     } else {
         format!(
             "ask the user where {file} is now, then \"dfw config set {} <file>\"",
@@ -387,7 +387,7 @@ fn add_screens(all: &mut Map<String, Value>, screens: &Overview) {
 
 fn status(ctx: &Ctx) -> Result<i32, DfwError> {
     let a = &ctx.args;
-    let root = ctx.root();
+    let root = ctx.project()?;
     let p = project_paths(&root);
     let state = load_state(&root)?;
     let as_json = a.truthy("json");
@@ -421,7 +421,8 @@ fn status(ctx: &Ctx) -> Result<i32, DfwError> {
     let canvas = project_canvas(&root, &mut |m| eprintln!("{m}"));
     let document = requirements::document(&root, &mut |m| eprintln!("{m}"));
     let next = |state: &Value| -> Result<Option<String>, DfwError> {
-        if let Some(step) = document.as_ref().and_then(|d| discovery_from(state, d)) {
+        let start = |d: &Document| discovery_from(&root.places, state, d);
+        if let Some(step) = document.as_ref().and_then(start) {
             return Ok(Some(step));
         }
         let gate = |g: &str| {
@@ -433,6 +434,7 @@ fn status(ctx: &Ctx) -> Result<i32, DfwError> {
             None => None,
         };
         Ok(next_step(
+            &root.places,
             state,
             Gates {
                 g1: gate(gate::G1),
@@ -500,7 +502,7 @@ fn status(ctx: &Ctx) -> Result<i32, DfwError> {
         let gate = state
             .as_ref()
             .and_then(|s| s.get(field::GATES)?.get(gate::G4));
-        lines.extend(tracking::report(screens, js::truthy(gate)));
+        lines.extend(tracking::report(&root.places, screens, js::truthy(gate)));
     }
     out(&lines.join("\n"));
     Ok(0)
@@ -517,6 +519,7 @@ struct Gates {
 /// reviews the screens; `handoff` where the handoff of the approved design stands, `None` for a
 /// draft (the design system is reviewed in the Studio either way).
 fn next_step(
+    places: &Places,
     state: &Value,
     gates: Gates,
     components: usize,
@@ -535,12 +538,12 @@ fn next_step(
     let Gates { g1, ds } = gates;
     let penpot = canvas == Canvas::Penpot;
     let step = match state.get(field::PHASE).and_then(Value::as_str)? {
-        "discovery" => "finish discovery (PRODUCT.md), then \"dfw phase direction\"",
+        "discovery" => return Some(format!("finish discovery ({}), then \"dfw phase direction\"", places.doc(doc::PRODUCT))),
         "direction" if g1 => "\"dfw phase system\"",
         "direction" => "present directions; record the choice with \"dfw approve G1 --note ...\"",
         "system" if ds => "\"dfw phase concepts\"",
         "system" if components > 0 => return Some(format!("review the Design System page in the studio: write its link in your reply (\"dfw studio start\" prints it) and start \"{WAIT_COMMAND}\" in the background; when the user approves: \"dfw approve DS --note ...\"")),
-        "system" => return Some(format!("build the design system: \"dfw system init --style <id>\", list the components the product needs in {}, then design each master", rel::INVENTORY)),
+        "system" => return Some(format!("build the design system: \"dfw system init --style <id>\", list the components the product needs in {}, then design each master", places.design(in_design::INVENTORY))),
         "concepts" if active > 0 => return Some(format!("apply {active} open review comment(s)")),
         "concepts" if fixed > 0 && penpot => "ask the user to verify fixed comments in Penpot (resolving the thread accepts the fix)",
         "concepts" if fixed > 0 => "ask the user to verify fixed comments in the studio",
@@ -564,7 +567,7 @@ fn next_step(
 }
 
 fn mode(ctx: &Ctx) -> Result<i32, DfwError> {
-    let root = ctx.root();
+    let root = ctx.project()?;
     let mut state = require_checked_state(&root)?;
     let reason = arg_raw(&ctx.args, "reason");
     set_mode(&root, &mut state, ctx.args.pos(1), reason)?;
@@ -574,7 +577,7 @@ fn mode(ctx: &Ctx) -> Result<i32, DfwError> {
 
 fn phase(ctx: &Ctx) -> Result<i32, DfwError> {
     let a = &ctx.args;
-    let root = ctx.root();
+    let root = ctx.project()?;
     let mut state = require_checked_state(&root)?;
     set_phase(
         &root,
@@ -631,16 +634,16 @@ fn must_findings(findings: &[Value]) -> Vec<Value> {
 /// The checks of gate DS: the design system exists, lints clean and passes the audit, with the
 /// rationale and the inventory rules as MUST; no preset option is left undecided. Returns what
 /// the user's flags let through.
-fn approve_ds(root: &Path, a: &Args) -> Result<Vec<Overridden>, DfwError> {
+fn approve_ds(root: &Project, a: &Args) -> Result<Vec<Overridden>, DfwError> {
     if load_components(root)?.is_empty() {
-        return Err(DfwError::new(format!("DS needs a design system: component masters in {}/, designed from {} (start with \"dfw system init\").", rel::COMPONENTS, rel::INVENTORY)));
+        return Err(DfwError::new(format!("DS needs a design system: component masters in {}/, designed from {} (start with \"dfw system init\").", root.design(in_design::COMPONENTS), root.design(in_design::INVENTORY))));
     }
     build_system(root)?;
     let config = load_config(Some(root))?;
     let p = project_paths(root);
-    let mut targets = vec![rel::TOKENS_JSON.to_string()];
+    let mut targets = vec![root.design(in_design::TOKENS_JSON).to_string()];
     let masters = dir_names(&p.components)?;
-    targets.extend(masters.iter().map(|f| rel::component(f)));
+    targets.extend(masters.iter().map(|f| root.places.component(f)));
     let opts = CheckOptions {
         timeout_ms: Some(30000),
         tools: Some(&["dfw"]),
@@ -688,7 +691,7 @@ fn approve_ds(root: &Path, a: &Args) -> Result<Vec<Overridden>, DfwError> {
 
 /// Gate G4: the design on disk must be the approved one. Returns the warning about the
 /// screens nobody compared with it as it is now: a mark is no condition of the approval.
-fn approve_g4(root: &Path, state: &Value) -> Result<Option<String>, DfwError> {
+fn approve_g4(root: &Project, state: &Value) -> Result<Option<String>, DfwError> {
     g4_can_be_approved(state)?;
     let found = approved_differences(root, state)?.unwrap_or_default();
     if !found.is_empty() {
@@ -720,7 +723,7 @@ fn approve_g4(root: &Path, state: &Value) -> Result<Option<String>, DfwError> {
 /// Gate G2: git can hold the design; every check, the rendered accessibility check with states included, must pass (or
 /// the user accepts the findings, which is recorded); no review comment may be left open; then
 /// the design is frozen.
-fn approve_g2(root: &Path, a: &Args, state: &mut Value, note: Value) -> Result<i32, DfwError> {
+fn approve_g2(root: &Project, a: &Args, state: &mut Value, note: Value) -> Result<i32, DfwError> {
     require_git_takes_design(root)?;
     let prune = prunes(a);
     if prune && OpenPart::of(state).is_some() {
@@ -828,7 +831,7 @@ fn approve_g2(root: &Path, a: &Args, state: &mut Value, note: Value) -> Result<i
 
 fn approve(ctx: &Ctx) -> Result<i32, DfwError> {
     let a = &ctx.args;
-    let root = ctx.root();
+    let root = ctx.project()?;
     let gate = a.pos(1).unwrap_or_default().to_uppercase();
     refuse_removed(word_kind::GATE, &gate)?;
     let mut state = require_checked_state(&root)?;
@@ -868,7 +871,7 @@ fn approve(ctx: &Ctx) -> Result<i32, DfwError> {
 
 /// What `--screens` and `--shared` ask to open, with what is open already; `None` for the whole
 /// design.
-fn opening(ctx: &Ctx, root: &Path, state: &Value) -> Result<Option<Opening>, DfwError> {
+fn opening(ctx: &Ctx, root: &Project, state: &Value) -> Result<Option<Opening>, DfwError> {
     let a = &ctx.args;
     let shared = a.get(flag_key::SHARED).is_some();
     if a.get(flag_key::SCREENS).is_none() && !shared {
@@ -890,7 +893,7 @@ fn opening(ctx: &Ctx, root: &Path, state: &Value) -> Result<Option<Opening>, Dfw
         if design.manifest_without(&before.screens) != before.manifest {
             return Err(DfwError::new(format!(
                 "{} changed outside the entries of {}, and opening more would hide that. Put it back, or open the whole design: \"dfw reopen --reason <why>\".",
-                rel::MANIFEST,
+                root.design(in_design::MANIFEST),
                 before.screens.join(", ")
             )));
         }
@@ -906,7 +909,7 @@ fn opening(ctx: &Ctx, root: &Path, state: &Value) -> Result<Option<Opening>, Dfw
 }
 
 fn reopen(ctx: &Ctx) -> Result<i32, DfwError> {
-    let root = ctx.root();
+    let root = ctx.project()?;
     let mut state = require_checked_state(&root)?;
     let reason = arg_raw(&ctx.args, "reason");
     let lost = accepts_loss(&ctx.args);
@@ -932,7 +935,7 @@ fn reopen(ctx: &Ctx) -> Result<i32, DfwError> {
 }
 
 fn pause_resume(ctx: &Ctx) -> Result<i32, DfwError> {
-    let root = ctx.root();
+    let root = ctx.project()?;
     let cmd = ctx.args.pos(0).unwrap_or_default();
     let resume = cmd == "resume";
     let reason = arg_raw(&ctx.args, "reason");
@@ -984,7 +987,7 @@ fn decide_cmd(ctx: &Ctx) -> Result<i32, DfwError> {
         Some(words.into())
     };
     let entry = decide(
-        &ctx.root(),
+        &ctx.project()?,
         level,
         arg_truthy(a, "topic"),
         text,
@@ -994,7 +997,7 @@ fn decide_cmd(ctx: &Ctx) -> Result<i32, DfwError> {
 }
 
 fn decisions(ctx: &Ctx) -> Result<i32, DfwError> {
-    let list = read_decisions(&ctx.root())?;
+    let list = read_decisions(&ctx.project()?)?;
     if ctx.args.truthy("json") {
         return print_json(&Value::Array(list));
     }
@@ -1004,7 +1007,7 @@ fn decisions(ctx: &Ctx) -> Result<i32, DfwError> {
 
 fn config(ctx: &Ctx) -> Result<i32, DfwError> {
     let a = &ctx.args;
-    let root = ctx.root();
+    let root = ctx.project()?;
     match a.pos(1) {
         Some(sub::GET) => {
             let value = match a.pos(2).filter(|k| !k.is_empty()) {
@@ -1057,7 +1060,7 @@ fn lang(ctx: &Ctx) -> Result<i32, DfwError> {
 }
 
 fn verify_snapshot_cmd(ctx: &Ctx) -> Result<i32, DfwError> {
-    let root = ctx.root();
+    let root = ctx.project()?;
     let state = require_state(&root)?;
     let history = History::open(&root, &state);
     let appr = history.approval(ctx.args.pos(1).filter(|v| !v.is_empty()))?;
@@ -1069,6 +1072,7 @@ fn verify_snapshot_cmd(ctx: &Ctx) -> Result<i32, DfwError> {
             ApprovedTree::Filtered(message) => message,
         };
         let links = history.links(&source)?;
+        let source = source.told(&root.places);
         if links.is_empty() {
             out(&format!("Design {version} is intact: {source}.\n{files}"));
             return Ok(0);
@@ -1096,7 +1100,7 @@ fn verify_snapshot_cmd(ctx: &Ctx) -> Result<i32, DfwError> {
 }
 
 fn migrate(ctx: &Ctx) -> Result<i32, DfwError> {
-    let root = ctx.root();
+    let root = ctx.project()?;
     out(&advice(&root, &require_state(&root)?)?);
     Ok(0)
 }
@@ -1112,7 +1116,7 @@ fn files_in(folder: &Path) -> String {
 /// - `stack-detect <root>`: `JSON.stringify(detectStack(root))`.
 pub(super) fn debug_hot(ctx: &Ctx) -> Result<i32, DfwError> {
     let a = &ctx.args;
-    let root = PathBuf::from(a.pos(3).unwrap_or_default());
+    let root = Project::at(a.pos(3).unwrap_or_default())?;
     match a.pos(2) {
         Some("add-comments") => {
             let tag = a.pos(4).unwrap_or_default();
@@ -1136,6 +1140,7 @@ pub(super) fn debug_hot(ctx: &Ctx) -> Result<i32, DfwError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::fixture::rel;
     use crate::core::fixture::{screen_page, SCREEN};
     use crate::core::git::tests::repository;
     use crate::core::test_dir::TestDir;
@@ -1224,13 +1229,23 @@ mod tests {
     #[test]
     fn review_steps_name_the_link_and_the_wait() {
         let system = in_phase("system");
-        let ds = next_step(&system, NO_GATES, 3, (0, 0), None, Canvas::Studio).unwrap();
+        let ds = next_step(
+            &Places::default(),
+            &system,
+            NO_GATES,
+            3,
+            (0, 0),
+            None,
+            Canvas::Studio,
+        )
+        .unwrap();
         assert!(
             ds.contains(WAIT_COMMAND) && ds.contains("dfw studio start"),
             "{ds}"
         );
         assert!(ds.ends_with("\"dfw approve DS --note ...\""), "{ds}");
         let g2 = next_step(
+            &Places::default(),
             &in_phase("concepts"),
             NO_GATES,
             3,
@@ -1243,7 +1258,16 @@ mod tests {
             g2.contains(WAIT_COMMAND) && g2.contains("your reply"),
             "{g2}"
         );
-        let build = next_step(&system, NO_GATES, 0, (0, 0), None, Canvas::Studio).unwrap();
+        let build = next_step(
+            &Places::default(),
+            &system,
+            NO_GATES,
+            0,
+            (0, 0),
+            None,
+            Canvas::Studio,
+        )
+        .unwrap();
         assert!(
             !build.contains(WAIT_COMMAND),
             "nothing to review yet: {build}"
@@ -1257,7 +1281,16 @@ mod tests {
         /// The word the Penpot hints name.
         const PENPOT: &str = "Penpot";
         let concepts = in_phase("concepts");
-        let g2 = next_step(&concepts, NO_GATES, 3, (0, 0), None, Canvas::Penpot).unwrap();
+        let g2 = next_step(
+            &Places::default(),
+            &concepts,
+            NO_GATES,
+            3,
+            (0, 0),
+            None,
+            Canvas::Penpot,
+        )
+        .unwrap();
         for part in [
             PENPOT,
             "dfw penpot plugin",
@@ -1267,12 +1300,40 @@ mod tests {
             assert!(g2.contains(part), "{part}: {g2}");
         }
         assert!(g2.ends_with("\"dfw approve G2 --note ...\""), "{g2}");
-        let fixed = next_step(&concepts, NO_GATES, 3, (0, 1), None, Canvas::Penpot).unwrap();
+        let fixed = next_step(
+            &Places::default(),
+            &concepts,
+            NO_GATES,
+            3,
+            (0, 1),
+            None,
+            Canvas::Penpot,
+        )
+        .unwrap();
         assert!(fixed.contains(PENPOT), "{fixed}");
-        let studio = next_step(&concepts, NO_GATES, 3, (0, 0), None, Canvas::Studio).unwrap();
+        let studio = next_step(
+            &Places::default(),
+            &concepts,
+            NO_GATES,
+            3,
+            (0, 0),
+            None,
+            Canvas::Studio,
+        )
+        .unwrap();
         assert!(!studio.contains(PENPOT), "{studio}");
         let system = in_phase("system");
-        let ds = |canvas| next_step(&system, NO_GATES, 3, (0, 0), None, canvas);
+        let ds = |canvas| {
+            next_step(
+                &Places::default(),
+                &system,
+                NO_GATES,
+                3,
+                (0, 0),
+                None,
+                canvas,
+            )
+        };
         assert_eq!(ds(Canvas::Penpot), ds(Canvas::Studio));
     }
 
@@ -1305,7 +1366,7 @@ mod tests {
         assert!(design.contains("## Inputs the requirements do not give"));
         let found = requirements::document(&root, &mut |why| panic!("{why}")).unwrap();
         assert_eq!(requirements_line(&found), "requirements: prd.md");
-        let step = |phase: &str| discovery_from(&in_phase(phase), &found);
+        let step = |phase: &str| discovery_from(&Places::default(), &in_phase(phase), &found);
         assert!(step("discovery").unwrap().starts_with("read \"prd.md\""));
         assert_eq!(step("concepts"), None);
     }

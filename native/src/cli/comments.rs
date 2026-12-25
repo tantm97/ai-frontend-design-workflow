@@ -54,7 +54,7 @@ fn print_change(ctx: &Ctx, comment: &Value, next: &str) -> Result<i32, DfwError>
 
 fn comments(ctx: &Ctx) -> Result<i32, DfwError> {
     let a = &ctx.args;
-    let root = ctx.root();
+    let root = ctx.project()?;
     let sub = a.pos(1).filter(|s| !s.is_empty()).unwrap_or(sub::LIST);
     let id = a.pos(2);
     let msg = arg_truthy(a, "message").or_else(|| arg_truthy(a, "m"));
@@ -163,7 +163,7 @@ fn comments(ctx: &Ctx) -> Result<i32, DfwError> {
 /// `dfw comments list [--status active|<s1,s2>] [--json]`.
 fn list(ctx: &Ctx) -> Result<i32, DfwError> {
     let a = &ctx.args;
-    let mut list = all_comments(&ctx.root())?;
+    let mut list = all_comments(&ctx.project()?)?;
     let status_of = |c: &Value| {
         c.get(field::STATUS)
             .and_then(Value::as_str)
@@ -237,7 +237,7 @@ fn wait(ctx: &Ctx) -> Result<i32, DfwError> {
     };
     // Before the wait, so a wrong DFW_HOST fails at once, not after an hour.
     let background = background(ctx)?;
-    let list = wait_for_comments(&ctx.root(), options)?;
+    let list = wait_for_comments(&ctx.project()?, options)?;
     if list.is_empty() {
         out(&format!(
             "No new comments before the timeout. Start \"{WAIT_COMMAND}\" again {} to keep listening.",

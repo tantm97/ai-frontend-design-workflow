@@ -11,13 +11,16 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use crate::core::paths::{Places, Project};
+
 /// The start of every test folder's name.
 pub const PREFIX: &str = "dfw-native-";
 
-/// A temporary folder of one test; dropping it removes the folder and everything in it.
+/// A temporary folder of one test; dropping it removes the folder and everything in it. It is also
+/// the project in it, with the default places.
 #[derive(Debug)]
 pub struct TestDir {
-    path: PathBuf,
+    project: Project,
 }
 
 impl TestDir {
@@ -37,44 +40,46 @@ impl TestDir {
         // A folder that cannot be made fails the test at its first write, which names this path.
         let _ = std::fs::create_dir_all(&dir);
         let path = dir.canonicalize().unwrap_or(dir);
-        Self { path }
+        Self {
+            project: Project::with(path, Places::default()),
+        }
     }
 
     /// The same folder under another spelling of its path (the caller's own canonical form).
     pub fn respelled(mut self, spell: impl FnOnce(PathBuf) -> PathBuf) -> Self {
-        let path = std::mem::take(&mut self.path);
-        self.path = spell(path);
+        let path = spell(self.project.to_path_buf());
+        self.project = Project::with(path, Places::default());
         self
     }
 
     /// The folder's path.
     pub fn as_path(&self) -> &Path {
-        &self.path
+        &self.project
     }
 }
 
 impl Drop for TestDir {
     fn drop(&mut self) {
         // A file a process still holds open (Windows) may keep it; nothing to report from a drop.
-        let _ = std::fs::remove_dir_all(&self.path);
+        let _ = std::fs::remove_dir_all(&self.project);
     }
 }
 
 impl Deref for TestDir {
-    type Target = Path;
-    fn deref(&self) -> &Path {
-        &self.path
+    type Target = Project;
+    fn deref(&self) -> &Project {
+        &self.project
     }
 }
 
 impl AsRef<Path> for TestDir {
     fn as_ref(&self) -> &Path {
-        &self.path
+        &self.project
     }
 }
 
 impl AsRef<OsStr> for TestDir {
     fn as_ref(&self) -> &OsStr {
-        self.path.as_os_str()
+        self.project.as_os_str()
     }
 }

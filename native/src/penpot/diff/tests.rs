@@ -1,6 +1,7 @@
 //! The diff cases of tests/unit/penpot-screens.test.mjs and penpot-components.test.mjs.
 
 use super::*;
+use crate::core::fixture::rel;
 use crate::core::fixture::BUTTON_MASTER;
 use crate::core::js;
 use crate::penpot::export::tests::{draft, fixture_export, project, read};

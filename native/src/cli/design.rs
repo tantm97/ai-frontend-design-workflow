@@ -17,7 +17,7 @@ use crate::core::error::DfwError;
 use crate::core::js;
 use crate::core::level::{self, Level};
 use crate::core::level::{finding, result as result_key};
-use crate::core::paths::{file, project_paths, rel, resolve};
+use crate::core::paths::{file, in_design, project_paths, resolve, Places, Project};
 use crate::core::state::refuse_locked_design;
 use crate::core::util::{
     out, to_json_compact, to_json_pretty, write_atomic_inside, write_json_inside, ArgValue, Args,
@@ -194,13 +194,13 @@ fn tokens_extract(ctx: &Ctx) -> Result<i32, DfwError> {
         _ => {
             return usage(&format!(
                 "Usage: dfw tokens extract --url <reference site or running app> [--out {}]",
-                rel::EXTRACTED_TOKENS
+                ctx.project()?.design(in_design::EXTRACTED_TOKENS)
             ))
         }
     };
     let file = a.text("out").filter(|f| !f.is_empty());
     // Before the browser: a page is not rendered for a file that is refused.
-    crate::browser::extract::refuse_locked_target(&ctx.root(), file)?;
+    crate::browser::extract::refuse_locked_target(&ctx.project()?, file)?;
     if !crate::browser::launch::browser_status().installed() {
         return Err(DfwError::new(crate::browser::launch::needs_a_browser(
             "dfw tokens extract",
@@ -208,7 +208,7 @@ fn tokens_extract(ctx: &Ctx) -> Result<i32, DfwError> {
         )));
     }
     out(&crate::browser::extract::extract_tokens_to_file(
-        &ctx.root(),
+        &ctx.project()?,
         url,
         file,
     )?);
@@ -227,7 +227,7 @@ fn build(ctx: &Ctx) -> Result<i32, DfwError> {
             _ => return usage("Usage: dfw tokens build | extract --url <u> | export --format penpot [--out <file>] | import <file> [--from penpot] [--dry-run]"),
         }
     }
-    let root = ctx.root();
+    let root = ctx.project()?;
     let built = build_tokens(&root)?;
     let sys = build_system(&root)?;
     let themes = if built.themes.is_empty() {
@@ -239,7 +239,7 @@ fn build(ctx: &Ctx) -> Result<i32, DfwError> {
         format!(
             "; {} component(s) -> {}",
             sys.components,
-            rel::COMPONENTS_CSS
+            root.design(in_design::COMPONENTS_CSS)
         )
     } else {
         String::new()
@@ -252,7 +252,7 @@ fn build(ctx: &Ctx) -> Result<i32, DfwError> {
 }
 
 /// `dfw system audit [--json]`: the senior review of tokens, DESIGN.md and the inventory.
-fn system_audit(root: &Path, a: &Args) -> Result<i32, DfwError> {
+fn system_audit(root: &Project, a: &Args) -> Result<i32, DfwError> {
     let findings = audit_design_system(root)?;
     if a.truthy("json") {
         out(&to_json_pretty(&Value::Array(findings)));
@@ -290,7 +290,7 @@ const SETUP_PAGE: &str = "<!doctype html><html lang=\"en\"><title>x</title><p>x<
 fn check(ctx: &Ctx) -> Result<i32, DfwError> {
     let a = &ctx.args;
     let is_check = a.pos(0) == Some(command::CHECK);
-    let root = ctx.root();
+    let root = ctx.project()?;
     // `--url` alone never gets here (`require_flag_values`).
     let url = a.text("url").filter(|u| !u.is_empty()).map(str::to_string);
     let mut files: Vec<String> = a.positionals.iter().skip(1).cloned().collect();
@@ -385,14 +385,14 @@ pub(super) fn debug_lint(ctx: &Ctx) -> Result<i32, DfwError> {
     let text = js::read_text(Path::new(file))?;
     let rel = a.text("rel").unwrap_or(file);
     let findings = match a.text("as").unwrap_or("html") {
-        "html" => lint_html(rel, &text),
-        "component" => lint_component_file(rel, &text),
+        "html" => lint_html(&Places::default(), rel, &text),
+        "component" => lint_component_file(&Places::default(), rel, &text),
         "css" => lint_css(rel, &text),
         "screen" => {
-            let root = ctx.root();
+            let root = ctx.project()?;
             lint_screen(&root, rel, &text, &load_components(&root)?)?
         }
-        "states" => state_coverage(&ctx.root(), rel, &text)?,
+        "states" => state_coverage(&ctx.project()?, rel, &text)?,
         "tokens" => {
             let Ok(tree) = serde_json::from_str::<Value>(&text) else {
                 out("{\"error\":true}");
@@ -414,7 +414,7 @@ pub(super) fn debug_lint(ctx: &Ctx) -> Result<i32, DfwError> {
 
 /// `dfw system <subcommand>`: one function per subcommand, as the `system` case of cli.mjs.
 fn system(ctx: &Ctx) -> Result<i32, DfwError> {
-    let root = ctx.root();
+    let root = ctx.project()?;
     let a = &ctx.args;
     match sub(ctx, "list").as_str() {
         "presets" => system_presets(),
@@ -433,7 +433,7 @@ fn system(ctx: &Ctx) -> Result<i32, DfwError> {
                 fonts_arg(a),
                 a.truthy("force"),
             )?;
-            out(&format!("Tokens now come from \"{chosen}\". Adapt {} to the direction, then review the Design System page.", rel::TOKENS_JSON));
+            out(&format!("Tokens now come from \"{chosen}\". Adapt {} to the direction, then review the Design System page.", root.design(in_design::TOKENS_JSON)));
             Ok(0)
         }
         "audit" => system_audit(&root, a),
@@ -459,9 +459,9 @@ fn system_presets() -> Result<i32, DfwError> {
 }
 
 /// `dfw system init [--preset <p>] [--style <s>] [--fonts ...] [--force]`.
-fn system_init_cmd(root: &Path, a: &Args) -> Result<i32, DfwError> {
+fn system_init_cmd(root: &Project, a: &Args) -> Result<i32, DfwError> {
     if a.truthy("only") {
-        return usage(&format!("--only was removed: components are no longer copied from the kit. List what the product needs in {} and design each master; read a kit master for its states with \"dfw system ref <name>\".", rel::INVENTORY));
+        return usage(&format!("--only was removed: components are no longer copied from the kit. List what the product needs in {} and design each master; read a kit master for its states with \"dfw system ref <name>\".", root.design(in_design::INVENTORY)));
     }
     let r = system_init(
         root,
@@ -475,8 +475,8 @@ fn system_init_cmd(root: &Path, a: &Args) -> Result<i32, DfwError> {
     out(&format!("Design system from \"{}\": tokens {}; {}. No components were copied. Next: list every component the product needs (name, purpose, usedBy, states) in {}, then design each master for this product (\"dfw system ref <name>\" shows a kit master as a states checklist).",
         r.preset,
         if r.tokens_written { "written" } else { "kept (pass --force to replace)" },
-        if r.inventory_created { format!("{} created", rel::INVENTORY) } else { "inventory kept".to_string() },
-        rel::INVENTORY));
+        if r.inventory_created { format!("{} created", root.design(in_design::INVENTORY)) } else { "inventory kept".to_string() },
+        root.design(in_design::INVENTORY)));
     Ok(0)
 }
 
@@ -514,7 +514,7 @@ fn system_ref(a: &Args) -> Result<i32, DfwError> {
 }
 
 /// `dfw system list [--json]`: the components and their variants, sizes and props.
-fn system_list(root: &Path, a: &Args) -> Result<i32, DfwError> {
+fn system_list(root: &Project, a: &Args) -> Result<i32, DfwError> {
     let summary = system_summary(root)?;
     if a.truthy("json") {
         out(&to_json_pretty(&summary));
@@ -574,7 +574,7 @@ fn short_description(description: &str) -> &str {
     }
 }
 
-fn system_inventory(root: &Path, a: &Args) -> Result<i32, DfwError> {
+fn system_inventory(root: &Project, a: &Args) -> Result<i32, DfwError> {
     let inv = load_inventory(root)?;
     let findings = inventory_findings(root)?;
     if a.truthy("json") {
@@ -608,7 +608,7 @@ fn system_inventory(root: &Path, a: &Args) -> Result<i32, DfwError> {
         })
         .collect();
     let table = if rows.is_empty() {
-        format!("Inventory is empty: {}", rel::INVENTORY)
+        format!("Inventory is empty: {}", root.design(in_design::INVENTORY))
     } else {
         rows.join("\n")
     };
@@ -640,7 +640,7 @@ fn system_inventory(root: &Path, a: &Args) -> Result<i32, DfwError> {
 // ---------------------------------------------------------------- style
 
 fn style(ctx: &Ctx) -> Result<i32, DfwError> {
-    let root = ctx.root();
+    let root = ctx.project()?;
     let a = &ctx.args;
     let text = |v: &Value, key: &str| js::to_string(v.get(key));
     let limit = |list: Vec<Value>| -> Vec<Value> {
@@ -679,11 +679,11 @@ fn style(ctx: &Ctx) -> Result<i32, DfwError> {
             });
         }
         "match" => {
-            let brief_arg = flag(a, "brief").unwrap_or_else(|| rel::BRIEF.into());
+            let brief_arg = flag(a, "brief").unwrap_or_else(|| root.design(in_design::BRIEF));
             let file = resolve(root.join(brief_arg));
             let brief = js::read_json(&file, Some(Value::Null))?;
             if !js::truthy(Some(&brief)) {
-                return usage(&format!("Brief not found: {} (template: dfw init creates {}).", relative_path(&root, &file), rel::BRIEF));
+                return usage(&format!("Brief not found: {} (template: dfw init creates {}).", relative_path(&root, &file), root.design(in_design::BRIEF)));
             }
             let res = limit(match_styles(&brief)?);
             if a.truthy("json") {
@@ -739,8 +739,8 @@ fn style(ctx: &Ctx) -> Result<i32, DfwError> {
                 .is_some_and(|m| !m.is_empty());
             out(&format!("Applied style \"{}\" (fonts: {} / {} / {}). Wrote {}, {}, {}{}.",
                 r.id, text(&r.fonts, "display"), text(&r.fonts, "body"), text(&r.fonts, "mono"),
-                rel::TOKENS_JSON, rel::HEAD, rel::STYLE,
-                if has_motifs { format!(", {}", rel::component(MOTIF_FILE)) } else { String::new() }));
+                root.design(in_design::TOKENS_JSON), root.design(in_design::HEAD), root.design(in_design::STYLE),
+                if has_motifs { format!(", {}", root.places.component(MOTIF_FILE)) } else { String::new() }));
         }
         _ => return usage("Usage: dfw style list | search <words> | match [--brief f] | show <id> [--json] | apply <id|file.json> [--fonts latin] [--force]"),
     }
@@ -754,7 +754,7 @@ fn type_scale(ctx: &Ctx) -> Result<i32, DfwError> {
     if a.pos(1) != Some("scale") {
         return usage("Usage: dfw type scale --base 16 --ratio 1.2 --display-ratio 1.333 [--from 28] [--write]");
     }
-    let root = ctx.root();
+    let root = ctx.project()?;
     let from = if a.truthy("from") {
         num(a, "from")
     } else {
@@ -803,7 +803,7 @@ fn type_scale(ctx: &Ctx) -> Result<i32, DfwError> {
             None => {
                 return Err(DfwError::internal(format!(
                     "{} is not a JSON object.",
-                    rel::TOKENS_JSON
+                    root.design(in_design::TOKENS_JSON)
                 )))
             }
         };
@@ -822,7 +822,7 @@ fn type_scale(ctx: &Ctx) -> Result<i32, DfwError> {
         row(&ts.ui),
         row(&ts.display),
         if write {
-            format!("\nWritten to {}.", rel::TOKENS_JSON)
+            format!("\nWritten to {}.", root.design(in_design::TOKENS_JSON))
         } else {
             String::new()
         }
@@ -916,7 +916,7 @@ fn palette(ctx: &Ctx) -> Result<i32, DfwError> {
 // ---------------------------------------------------------------- blueprint, icons, fonts
 
 fn blueprint(ctx: &Ctx) -> Result<i32, DfwError> {
-    let root = ctx.root();
+    let root = ctx.project()?;
     let a = &ctx.args;
     let m = js::read_json(&project_paths(&root).manifest, Some(json!({})))?;
     let wanted = a.pos(1).filter(|w| !w.is_empty() && *w != "list");
@@ -1038,7 +1038,7 @@ fn blueprint_text(x: &Value) -> String {
 }
 
 fn icons(ctx: &Ctx) -> Result<i32, DfwError> {
-    let root = ctx.root();
+    let root = ctx.project()?;
     let a = &ctx.args;
     match sub(ctx, "list").as_str() {
         "search" => {
@@ -1059,7 +1059,7 @@ fn icons(ctx: &Ctx) -> Result<i32, DfwError> {
             let mut lines = vec![format!(
                 "Added {} icon(s) to {}/.",
                 r.added.len(),
-                rel::ICONS
+                root.design(in_design::ICONS)
             )];
             for m in &r.missing {
                 let similar = r
@@ -1155,7 +1155,7 @@ pub(super) fn debug_compose(ctx: &Ctx) -> Result<i32, DfwError> {
         return Ok(0);
     }
     let composed = compose_html(
-        &ctx.root(),
+        &ctx.project()?,
         &text,
         ComposeOptions {
             lib: None,

@@ -2,6 +2,7 @@
 //! `.dfw/build/` (`buildComposed`).
 
 use super::*;
+use crate::core::paths::{dfw_paths, project_paths, Project};
 use crate::core::state::generated_files_are_frozen;
 use crate::core::util::write_atomic_inside;
 
@@ -16,9 +17,9 @@ pub struct ComposedFile {
 
 #[cfg(test)]
 /// `composeFile`: compose a design HTML file (path relative to the project root).
-pub fn compose_file(root: &Path, rel: &str) -> Result<ComposedFile, DfwError> {
+pub fn compose_file(root: &Project, rel: &str) -> Result<ComposedFile, DfwError> {
     let text = js::read_text(&root.join(rel))?;
-    let base = design_base_for(rel);
+    let base = design_base_for(&Places::default(), rel);
     let composed = compose_html(
         root,
         &text,
@@ -47,14 +48,14 @@ pub struct BuiltSystem {
 
 /// `buildSystem`: write `design/system/components.css` from the masters when it changed. While the
 /// design is locked the file stays as it was approved, also when this dfw would generate other CSS.
-pub fn build_system(root: &Path) -> Result<BuiltSystem, DfwError> {
+pub fn build_system(root: &Project) -> Result<BuiltSystem, DfwError> {
     let lib = load_components(root)?;
     let sys = system_dir(root);
     let mut written = Vec::new();
     if !lib.is_empty() && !generated_files_are_frozen(root)? {
         fs::create_dir_all(&sys)?;
         let file = project_paths(root).components_css;
-        let css = components_css(&lib);
+        let css = components_css(&root.places, &lib);
         if !file.exists() || js::read_text(&file)? != css {
             write_atomic_inside(root, &file, css)?;
             written.push(to_posix(&relative_path(root, &file)));
@@ -101,8 +102,8 @@ fn stylesheet_href<'a>(html: &'a str, tag: &Tag) -> Option<&'a str> {
 /// `buildComposed`: compose each design file into `.dfw/build/<same path>` for tools that need
 /// plain HTML. Local stylesheets are inlined so static checkers see the real styles, and a
 /// `<base>` keeps other relative links (images, fonts) working from the copy.
-pub fn build_composed(root: &Path, rels: &[String]) -> Result<Vec<BuiltFile>, DfwError> {
-    let out_dir = project_paths(root).build;
+pub fn build_composed(root: &Project, rels: &[String]) -> Result<Vec<BuiltFile>, DfwError> {
+    let out_dir = dfw_paths(root).build;
     let lib = load_components(root)?;
     let mut res = Vec::new();
     for rel in rels {
@@ -123,7 +124,7 @@ pub fn build_composed(root: &Path, rels: &[String]) -> Result<Vec<BuiltFile>, Df
             });
             continue;
         }
-        let base = design_base_for(rel);
+        let base = design_base_for(&root.places, rel);
         let composed = compose_html(
             root,
             &text,

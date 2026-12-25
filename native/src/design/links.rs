@@ -21,7 +21,7 @@ use serde_json::Value;
 
 use crate::core::error::DfwError;
 use crate::core::js;
-use crate::core::paths::{rel, resolve_inside};
+use crate::core::paths::{resolve_inside, Project};
 use crate::design::compose::{
     attr, attrs_of, compose_html, design_base_for, use_name, ComposeOptions, Library, USE_TAG,
 };
@@ -193,10 +193,15 @@ fn instance_links(composed: &str, dir: &[&str], instance: &Instance, out: &mut V
 
 /// Every link of the design file `file` (relative to `design/`) with the HTML `src`, in the
 /// order of the page: plain tags as written, each `<dfw-use>` composed with `lib` first.
-pub fn links_of(root: &Path, lib: &Library, file: &str, src: &str) -> Result<Vec<Link>, DfwError> {
+pub fn links_of(
+    root: &Project,
+    lib: &Library,
+    file: &str,
+    src: &str,
+) -> Result<Vec<Link>, DfwError> {
     let mut dir: Vec<&str> = file.split('/').collect();
     dir.pop();
-    let base = design_base_for(&rel::design(file));
+    let base = design_base_for(&root.places, &root.design(file));
     let mut out = Vec::new();
     let mut tokens = Tokenizer::new(src);
     while let Some(token) = tokens.next() {
@@ -269,7 +274,7 @@ pub fn variant_files(design: &Path, manifest: &Value) -> Result<HashMap<String, 
 /// each reaches (any screen of the manifest, archived ones included). `files` maps a file
 /// relative to `design/` to its HTML ([`variant_files`]).
 pub fn screen_links(
-    root: &Path,
+    root: &Project,
     lib: &Library,
     manifest: &Value,
     files: &HashMap<String, String>,
@@ -337,6 +342,7 @@ pub fn screen_links(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::fixture::rel;
     use crate::core::fixture::HTML_FILE;
     use crate::core::paths::file;
     use crate::core::util::test_dir;

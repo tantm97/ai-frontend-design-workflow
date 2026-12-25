@@ -18,7 +18,7 @@ use super::server::{listener_body, Request, Response, Studio, JSON};
 use crate::assets::{studio_file, studio_text};
 use crate::core::config::{global_config_path, project_canvas};
 use crate::core::error::DfwError;
-use crate::core::paths::{file, project_paths};
+use crate::core::paths::{dfw_paths, file};
 use crate::core::util::{get_path, read_json, to_json_pretty};
 use crate::penpot::export::{export_penpot, ExportOptions};
 use crate::penpot::import::{format_import_changes, import_changes, ImportOptions};
@@ -233,7 +233,7 @@ pub fn route(studio: &Studio, req: &Request) -> Result<Response, DfwError> {
         // A GET only reads the last export: rendering (files written, a browser started) is a
         // POST, so a page elsewhere cannot start it with an <img>.
         route::EXPORT if method == method::GET => {
-            let file = project_paths(&studio.root).penpot.join(file::PENPOT_EXPORT);
+            let file = dfw_paths(&studio.root).penpot.join(file::PENPOT_EXPORT);
             if !file.exists() {
                 return Ok(Response::error(status::NOT_FOUND, NO_EXPORT));
             }
@@ -271,7 +271,7 @@ pub fn route(studio: &Studio, req: &Request) -> Result<Response, DfwError> {
                 .collect();
             Response::json(
                 status::OK,
-                &json!({ (changes_answer::SUMMARY): format_import_changes(&r, false), (changes_answer::COMMENTS): ids, (changes_answer::CHANGES): r.changes.len() }),
+                &json!({ (changes_answer::SUMMARY): format_import_changes(&studio.root.places, &r, false), (changes_answer::COMMENTS): ids, (changes_answer::CHANGES): r.changes.len() }),
             )
         }
         // Live comments: the plugin panel sends the file's threads every few seconds and posts

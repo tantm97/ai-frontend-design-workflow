@@ -14,8 +14,6 @@ mod tests;
 mod text;
 mod tokens;
 
-use std::path::Path;
-
 use serde_json::{json, Value};
 
 use self::components::{comp_section, Inline};
@@ -27,7 +25,7 @@ use super::tokens::{dir_names, TokenEntry};
 use crate::core::error::DfwError;
 use crate::core::js;
 use crate::core::level::finding;
-use crate::core::paths::{file, in_design, project_paths, rel};
+use crate::core::paths::{doc, file, in_design, project_paths, Places, Project};
 use crate::design::dsaudit::audit_design_system;
 use crate::design::style::key as style_key;
 
@@ -36,7 +34,7 @@ const CSS: &str = include_str!("../system_page.css");
 
 /// `renderSystemPage`: the Design System page of a project. `design_base` is the URL prefix
 /// under which `design/` is served (`../` from `design/system/`).
-pub fn render_system_page(root: &Path, design_base: &str) -> Result<String, DfwError> {
+pub fn render_system_page(root: &Project, design_base: &str) -> Result<String, DfwError> {
     let p = project_paths(root);
     let manifest = js::read_json(&p.manifest, Some(json!({})))?;
     let all = load_tokens(root)?;
@@ -65,7 +63,7 @@ pub fn render_system_page(root: &Path, design_base: &str) -> Result<String, DfwE
         .collect();
     assets.sort_by(|a, b| js::cmp_utf16(a, b));
     let groups = component_groups(&lib);
-    let design_md = root.join("DESIGN.md");
+    let design_md = root.doc_path(doc::DESIGN);
     let md = if design_md.exists() {
         js::read_text(&design_md)?
     } else {
@@ -79,13 +77,13 @@ pub fn render_system_page(root: &Path, design_base: &str) -> Result<String, DfwE
     }
     let sample = manifest_text(&manifest, "sampleText", "The quick brown fox · 0123456789");
     let found = Foundations::render(&all, &tokens, lib.get(Some("text")), &sample)?;
-    let components = components_html(&groups, &vars, &inline)?;
+    let components = components_html(&root.places, &groups, &vars, &inline)?;
     out.push_str(&page_sections(
         &audit,
         &found,
         &icons,
-        &assets,
-        design_base,
+        &assets_html(&root.places, &assets, design_base),
+        assets.len(),
         &components,
         lib.len(),
     ));
@@ -250,9 +248,9 @@ fn icons_html(icons: &[String]) -> String {
 }
 
 /// The brand assets (images shown), or what belongs in design/assets/.
-fn assets_html(assets: &[String], design_base: &str) -> String {
+fn assets_html(places: &Places, assets: &[String], design_base: &str) -> String {
     if assets.is_empty() {
-        format!("<p class=\"ds-empty\">No assets in {}/ yet (logos, ornaments, photography). Placeholders must be labelled as placeholders.</p>", rel::ASSETS)
+        format!("<p class=\"ds-empty\">No assets in {}/ yet (logos, ornaments, photography). Placeholders must be labelled as placeholders.</p>", places.design(in_design::ASSETS))
     } else {
         let figures: String = assets
             .iter()
@@ -281,6 +279,7 @@ fn assets_html(assets: &[String], design_base: &str) -> String {
 
 /// One section per master, by group, or how to make the first component.
 fn components_html(
+    places: &Places,
     groups: &[(&str, Vec<&ComponentDef>)],
     vars: &Vars,
     inline: &Inline,
@@ -294,7 +293,7 @@ fn components_html(
         components.push_str("</div>");
     }
     if components.is_empty() {
-        components.push_str(&format!("<p class=\"ds-empty\">No components yet. Create {}/&lt;name&gt;.html (see the design-format reference).</p>", rel::COMPONENTS));
+        components.push_str(&format!("<p class=\"ds-empty\">No components yet. Create {}/&lt;name&gt;.html (see the design-format reference).</p>", places.design(in_design::COMPONENTS)));
     }
     Ok(components)
 }
@@ -304,8 +303,8 @@ fn page_sections(
     audit: &[Value],
     found: &Foundations,
     icons: &[String],
-    assets: &[String],
-    design_base: &str,
+    assets_html: &str,
+    asset_count: usize,
     components: &str,
     component_count: usize,
 ) -> String {
@@ -322,7 +321,6 @@ fn page_sections(
         shapes,
     } = found;
     let icons_html = icons_html(icons);
-    let assets_html = assets_html(assets, design_base);
     format!(
         "
 
@@ -367,7 +365,7 @@ fn page_sections(
 </html>
 ",
         icons.len(),
-        assets.len(),
+        asset_count,
         component_count,
     )
 }

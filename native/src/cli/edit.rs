@@ -2,13 +2,11 @@
 //! cache). The group has no command of its own: the Studio server calls these modules. The
 //! helpers let `tests/golden/edit.golden.mjs` compare them with the recorded results.
 
-use std::path::PathBuf;
-
 use serde_json::{json, Value};
 
 use super::Ctx;
 use crate::core::error::DfwError;
-use crate::core::paths::resolve;
+use crate::core::paths::{resolve, Project};
 use crate::core::util::{out, read_stdin, to_json_compact};
 use crate::design::edit::{apply_edit, undo_edit};
 use crate::design::layout_cache::{changed_screens, mark_checked};
@@ -23,11 +21,9 @@ mod changed_key {
     pub const TOKENS_CHANGED: &str = "tokensChanged";
 }
 
-fn root_of(ctx: &Ctx, usage: &str) -> Result<PathBuf, DfwError> {
-    ctx.args
-        .pos(2)
-        .map(resolve)
-        .ok_or_else(|| DfwError::new(format!("Usage: dfw __debug {usage}")))
+fn root_of(ctx: &Ctx, usage: &str) -> Result<Project, DfwError> {
+    let root = ctx.args.pos(2).map(resolve);
+    Project::at(root.ok_or_else(|| DfwError::new(format!("Usage: dfw __debug {usage}")))?)
 }
 
 /// `__debug edit <root>`: an edit op as JSON on stdin, `JSON.stringify(applyEdit(root, op))`.
