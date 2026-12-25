@@ -102,7 +102,8 @@ impl Limit {
                     )),
                 },
                 Err(Limit::LIFTED) => return,
-                Err(_) => {}
+                // The answer is being printed.
+                Err(_) => thread::sleep(REFUSE_WITHIN),
             }
             std::process::exit(exit::OK);
         });

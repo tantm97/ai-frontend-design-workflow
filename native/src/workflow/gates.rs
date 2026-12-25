@@ -108,10 +108,19 @@ pub mod message {
         format!("dfw gate: the shell command writes \"{word}\" ({how}).{assumed} {reason} {ending}")
     }
 
-    /// The pre-check stopped after its target cap.
-    /// A command with more paths than the gate decides, while a design is locked.
+    /// A command nested deeper than the gate reads, while a design is locked.
+    pub fn too_deep_to_check(max: usize) -> String {
+        format!("dfw gate: the shell command nests more than {max} levels deep, so dfw cannot read all of it, and a design here is approved and locked. Write it with fewer brackets and blocks inside each other.")
+    }
+
+    /// A write after a `cd` to a wildcard, while a design is locked.
+    pub fn unknown_folder() -> String {
+        "dfw gate: the shell command writes a file after a cd to a wildcard, so dfw cannot tell in which folder, and a design here is approved and locked. Write the folder's name in the cd.".to_string()
+    }
+
+    /// A call with more paths than the gate decides, while a design is locked.
     pub fn too_many_to_check(max: usize) -> String {
-        format!("dfw gate: the shell command writes more than {max} paths, so dfw cannot check them all, and a design here is approved and locked. Split it into smaller commands.")
+        format!("dfw gate: this call writes more than {max} paths, so dfw cannot check them all, and a design here is approved and locked. Split it into smaller calls.")
     }
 
     /// A path no system opens as it is written, while a design is locked.
@@ -124,7 +133,7 @@ pub mod message {
         "dfw gate: dfw could not check this call in time, and a design here is approved and locked. Split it into smaller calls, or try again when the computer is less busy.".to_string()
     }
 
-    /// The line on stderr when no design is locked.
+    /// The pre-check stopped after its target cap: the line on stderr when no design is locked.
     pub fn too_many_targets(max: usize) -> String {
         format!("dfw gate: the shell command writes more than {max} paths; the write gate checked the first {max} only.")
     }
@@ -2439,7 +2448,7 @@ EOF"#,
     }
 
     #[test]
-    fn many_targets_under_many_folders_are_decided_quickly() {
+    fn the_time_for_many_targets_grows_with_their_number() {
         let root = shell_project(r#"shell-many"#);
         // Every candidate folder is in the design, so all 1600 paths are decided and allowed.
         let cds = r#"cd design && "#.to_string()
@@ -2454,20 +2463,14 @@ EOF"#,
             let cmd = format!(r#"{cds}{program} {files}"#);
             let reading = crate::workflow::shell::read(&cmd, HOME);
             assert_eq!(reading.targets[0].dirs.len(), 8);
-            let started = std::time::Instant::now();
-            let paths = ShellPaths::new(&root, &reading);
-            let r = shell_refusal(&root, &draft(), &defaults(), &reading, &paths, TOOLS);
-            // The release budget is 20 ms (tasks 2.4, 4.2: 12.0 ms measured); a debug build on a
-            // CI runner is about ten times slower, so this asserts a bound with room for that.
-            eprintln!(
-                r#"8 x 200 shell targets ({program}) decided in {:?}"#,
-                started.elapsed()
-            );
-            assert_eq!(r, None, "{program}");
-            assert!(
-                started.elapsed().as_millis() < 500,
-                "{program}: {:?}",
-                started.elapsed()
+            assert_eq!(shell(&root, &draft(), &cmd), None, "{program}");
+            // Two folders and up to 512 files: all of them within the cap on paths.
+            let files = |n: usize| (0..n).map(|i| format!(" f{i}")).collect::<String>();
+            assert_linear(
+                program,
+                512,
+                |n| format!("cd design; {program}{}", files(n)),
+                |cmd| assert_eq!(shell(&root, &draft(), cmd), None),
             );
         }
     }
