@@ -226,6 +226,31 @@ test('texts: a new request in a project with a workflow has its commands', () =>
   ]);
 });
 
+test('texts: small work in an approved project runs on open screens, and the mode stays', () => {
+  const s = section(read('references/modes.md'), 'A new request in a project that already has a workflow');
+  const rows = s.split('\n').filter((l) => /^ {2}\| (`quick`|`refine`|the change is in the app)/.test(l));
+  assert.equal(rows.length, 3);
+  for (const row of rows.slice(0, 2)) inOrder(row, ['`dfw reopen --screens <id>', '--reason', 'G2']);
+  inOrder(rows[2], ['`--catch-up`', 'The app was changed first']);
+  inOrder(line(s, '- **Small work:'), ['whatever the mode is', 'the mode stays', "user's yes"]);
+});
+
+test('texts: a design that catches up is asked for, shown and approved', () => {
+  const s = section(read('references/phase-review.md'), 'The app was changed first');
+  inOrder(s, [
+    'Ask in chat before you open anything',
+    'dfw reopen --screens <id>[,<id>] --catch-up --reason',
+    'dfw shoot --url <page>',
+    'mended in the code, never drawn',
+    'it is no proof',
+    'the app beside the redrawn page at every breakpoint',
+    'what nobody saw',
+    'dfw approve G2 --note',
+    'the drawn pages, not the app',
+    'dfw verify --screens <id> --url',
+  ]);
+});
+
 test('texts: the modes that waive DS say what happens to the design system', () => {
   const modes = read('references/modes.md');
   const s = section(modes, 'Design system step when DS is waived');

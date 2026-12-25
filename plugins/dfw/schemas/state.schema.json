@@ -40,7 +40,7 @@
       "properties": { "G1": { "$ref": "#/$defs/gate" }, "DS": { "$ref": "#/$defs/gate" }, "G2": { "$ref": "#/$defs/gate" }, "G4": { "$ref": "#/$defs/gate" } }
     },
     "waived": { "type": "object", "additionalProperties": { "type": "string" } },
-    "history": { "type": "array", "items": { "type": "object", "required": ["at", "event"], "properties": { "at": { "type": "string" }, "event": { "type": "string" } } } }
+    "history": { "type": "array", "items": { "type": "object", "required": ["at", "event"], "properties": { "at": { "type": "string" }, "event": { "type": "string" }, "catchUp": { "type": "array", "description": "On reopen and widen: the screens whose design follows the app (dfw reopen --catch-up)", "items": { "type": "string" } } } } }
   },
   "$defs": {
     "gate": { "type": ["object", "null"], "required": ["approvedAt"], "properties": { "approvedAt": { "type": "string" }, "note": { "type": "string" } } }

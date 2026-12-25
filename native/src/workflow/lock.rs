@@ -43,6 +43,8 @@ pub mod field {
     pub const REMOVED: &str = "removed";
     /// The files the approval deleted because they were not chosen, relative to `design/`.
     pub const PRUNED: &str = "pruned";
+    /// The screens whose design was drawn again after the app (`dfw reopen --catch-up`).
+    pub const CAUGHT_UP: &str = "caughtUp";
 }
 
 /// The number of the lock's form.
