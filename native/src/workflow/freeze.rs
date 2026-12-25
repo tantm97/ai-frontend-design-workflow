@@ -10,6 +10,7 @@ use crate::core::git::Git;
 use crate::core::js;
 use crate::core::lock::{self, Lock as Alone};
 use crate::core::paths::{doc, file, in_design, project_paths, rel, Places, Project};
+use crate::core::state::recorded_places;
 use crate::core::util::{design_files, design_links, now_iso, write_json_inside};
 
 use super::approved_tree::ignore_cache;
@@ -384,7 +385,7 @@ fn freeze_design(
 
 /// Record an approval whose lock is written: the version, the lock on the design, and G2.
 fn record_approval(
-    root: &Path,
+    root: &Project,
     state: &mut Value,
     number: u64,
     hash: &str,
@@ -397,6 +398,7 @@ fn record_approval(
         (state_key::HASH, Some(hash.into())),
         (state_key::AT, Some(at.into())),
         (state_key::NOTE, note.clone()),
+        (state_key::PATHS, recorded_places(&root.places)),
     ]);
     let design = design_of(state)?;
     design.insert(state_key::VERSION.into(), number.into());
@@ -489,7 +491,7 @@ pub fn reopen_approved(
 
 /// Add `more` to the open part of a design, or open all of it. The version stays.
 fn widen(
-    root: &Path,
+    root: &Project,
     state: &mut Value,
     reason: &Value,
     before: OpenPart,
@@ -651,7 +653,7 @@ fn record_loss(root: &Path, loss: &Loss, reason: &Value) -> Result<(), DfwError>
 /// are cleared; a phase after the design goes back to `concepts`, but for a `part`. `loss`: git does not hold the
 /// version, and the user gave it up.
 fn reopen_design(
-    root: &Path,
+    root: &Project,
     state: &mut Value,
     reason: Option<Value>,
     loss: Option<&Loss>,

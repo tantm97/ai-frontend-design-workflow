@@ -16,7 +16,7 @@ use serde_json::{json, Map, Value};
 
 use super::error::DfwError;
 use super::paths::rel::all_under;
-use super::paths::{dfw_paths, file, global_dir, in_design, rel, Places};
+use super::paths::{allowed, dfw_paths, file, global_dir, in_design, rel, Places};
 use super::util::{
     deep_merge, get_path, read_json, require_regular, set_path, to_json_compact, write_json,
     write_json_inside,
@@ -28,6 +28,8 @@ pub mod key {
     pub const SCHEMA: &str = "schema";
     pub const LANGUAGE: &str = "language";
     pub const GATE: &str = "gate";
+    /// Where the design and its two documents are (project config only).
+    pub const PATHS: &str = "paths";
     pub const CHECKS: &str = "checks";
     pub const STUDIO: &str = "studio";
     pub const REVIEW: &str = "review";
@@ -59,6 +61,12 @@ pub mod key {
     pub const DESIGN_PATHS: &str = "designPaths";
     /// Globs the agent's own tools may never write.
     pub const IMMUTABLE: &str = "immutable";
+
+    /* `paths` */
+    /// The design folder.
+    pub const PATHS_DESIGN: &str = "design";
+    /// The folder of `PRODUCT.md` and `DESIGN.md`.
+    pub const PATHS_DOCS: &str = "docs";
 
     /* `checks` */
     /// The checks after an edit: `"fast"`, `"full"` or `false`.
@@ -333,6 +341,126 @@ fn project_layer(file: &Path, warn: &mut dyn FnMut(String)) -> Result<Value, Dfw
     Ok(filter_project_global_only(layer, file, warn))
 }
 
+/// A layer that may not say where the design is: places that differ by machine would give one
+/// approval two meanings.
+fn without_paths(mut layer: Value, file: &Path, warn: &mut dyn FnMut(String)) -> Value {
+    if layer
+        .as_object_mut()
+        .is_some_and(|map| map.shift_remove(key::PATHS).is_some())
+    {
+        warn(format!(
+            "dfw: ignored {} in {} (only the project's {} can set it)",
+            key::PATHS,
+            file.display(),
+            rel::CONFIG
+        ));
+    }
+    layer
+}
+
+/// The places a config names; `file` is it, for the error of a value that cannot be used.
+fn places_of(config: &Value, file: &Path) -> Result<Places, DfwError> {
+    let Some(paths) = config.get(key::PATHS) else {
+        return Ok(Places::default());
+    };
+    let refused = |at: &str, value: &Value, why: &str| {
+        DfwError::new(format!(
+            "{}{at} in {}: {} {why}",
+            key::PATHS,
+            file.display(),
+            to_json_compact(value)
+        ))
+    };
+    if !paths.is_object() {
+        let why = format!(
+            "must be an object with \"{}\" and \"{}\"",
+            key::PATHS_DESIGN,
+            key::PATHS_DOCS
+        );
+        return Err(refused("", paths, &why));
+    }
+    read_places(paths)
+        .map_err(|broken| refused(&format!(".{}", broken.key), &broken.value, &broken.why))
+}
+
+/// A value of `paths` that cannot be used.
+pub struct NotAPlace {
+    /// [`key::PATHS_DESIGN`] or [`key::PATHS_DOCS`].
+    pub key: &'static str,
+    pub value: Value,
+    pub why: String,
+}
+
+/// The places `{ design, docs }` names, in the config or in an approval; what is not there is at
+/// its default place.
+pub fn read_places(paths: &Value) -> Result<Places, NotAPlace> {
+    let default = Places::default();
+    let text = |key: &'static str, default: &str| match paths.get(key) {
+        None => Ok(default.to_string()),
+        Some(Value::String(text)) => Ok(text.clone()),
+        Some(value) => Err(NotAPlace {
+            key,
+            value: value.clone(),
+            why: "must be a text".into(),
+        }),
+    };
+    let design = text(key::PATHS_DESIGN, default.folder())?;
+    let docs = text(key::PATHS_DOCS, default.docs_folder())?;
+    Places::named(&design, &docs).map_err(|(which, why)| {
+        let (key, value) = match which {
+            allowed::Key::Design => (key::PATHS_DESIGN, design),
+            allowed::Key::Docs => (key::PATHS_DOCS, docs),
+        };
+        NotAPlace {
+            key,
+            value: value.into(),
+            why,
+        }
+    })
+}
+
+/// The places the config of the project at `root` names.
+pub fn project_places(root: &Path) -> Result<Places, DfwError> {
+    let file = dfw_paths(root).config;
+    places_of(&read_layer(&file)?, &file)
+}
+
+/// The places the config of the project at `root` names, each on its own: one that cannot be used
+/// is at its default place. For the command that sets them.
+pub fn stated_places(root: &Path) -> Result<Places, DfwError> {
+    let layer = read_layer(&dfw_paths(root).config)?;
+    let paths = layer.get(key::PATHS);
+    let set = |places: Places, which: &'static str| {
+        let value = paths.and_then(|paths| paths.get(which));
+        let with = value.and_then(|value| with_place(&places, which, value).ok());
+        with.unwrap_or(places)
+    };
+    // The documents first: a design folder can depend on theirs.
+    Ok(set(
+        set(Places::default(), key::PATHS_DOCS),
+        key::PATHS_DESIGN,
+    ))
+}
+
+/// `places` with `value` as the one `which` of the two.
+pub fn with_place(places: &Places, which: &str, value: &Value) -> Result<Places, NotAPlace> {
+    let mut paths = json!({
+        (key::PATHS_DESIGN): places.folder(),
+        (key::PATHS_DOCS): places.docs_folder(),
+    });
+    paths[which] = value.clone();
+    read_places(&paths)
+}
+
+/// The places a merged config names, for the gate: a value that cannot be used counts as not set
+/// ([`load_config`] said so).
+pub fn merged_places(config: &Value) -> Places {
+    let paths = config.get(key::PATHS);
+    paths
+        .and_then(|paths| read_places(paths).ok())
+        .unwrap_or_default()
+}
+
 /// `readLayer(file)`: a config file's content (`{}` when missing); anything but a JSON object is
 /// the user's error to fix.
 fn read_layer(file: &Path) -> Result<Value, DfwError> {
@@ -405,13 +533,19 @@ fn merge_layers(
     broken: &mut dyn FnMut(&Path, DfwError) -> Result<Value, DfwError>,
 ) -> Result<Value, DfwError> {
     let global = read_layer(global_file).or_else(|err| broken(global_file, err))?;
-    let mut layers = vec![defaults(), global];
+    let mut layers = vec![defaults(), without_paths(global, global_file, warn)];
     // An empty root is falsy in Node: no project layers.
     if let Some(root) = root.filter(|r| !r.as_os_str().is_empty()) {
         let p = dfw_paths(root);
-        for file in [&p.config, &p.config_local] {
-            layers.push(project_layer(file, warn).or_else(|err| broken(file, err))?);
+        let layer = project_layer(&p.config, warn).or_else(|err| broken(&p.config, err))?;
+        match places_of(&layer, &p.config) {
+            Ok(places) => layers[0] = defaults_at(&places),
+            Err(why) => warn(format!("dfw: ignored {why}")),
         }
+        layers.push(layer);
+        let local = &p.config_local;
+        let layer = project_layer(local, warn).or_else(|err| broken(local, err))?;
+        layers.push(without_paths(layer, local, warn));
     }
     let mut merged = Value::Object(Map::new());
     for layer in &layers {

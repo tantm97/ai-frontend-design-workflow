@@ -2,8 +2,9 @@
 //! none does, where the version is and what the user can do about it. Everything is read; nothing in
 //! the repository changes.
 
-use std::cell::OnceCell;
+use std::cell::{OnceCell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
+use std::rc::Rc;
 
 use serde_json::Value;
 
@@ -18,6 +19,8 @@ use crate::core::git::{
 };
 use crate::core::js;
 use crate::core::paths::{doc, file, in_design, is_content, project_paths, rel, Places, Project};
+use crate::core::project::not_places;
+use crate::core::state::places_of_approval;
 use crate::core::util::design_files;
 
 /// Why git does not hold a version, as a record of the loss says it.
@@ -86,6 +89,8 @@ pub struct Place {
     /// The folder the project was in then, when it was another one: empty for the top of the
     /// repository, else with a `/` at its end.
     pub folder: Option<String>,
+    /// Where the project had its design in that commit.
+    pub places: Places,
 }
 
 /// How many characters of a commit's id a message shows.
@@ -105,7 +110,7 @@ impl Source {
                 "its copy in {}/ is as it was approved",
                 places.design(in_design::APPROVED)
             ),
-            Source::Commit(Place { commit, folder }) => {
+            Source::Commit(Place { commit, folder, .. }) => {
                 let moved = match folder.as_deref() {
                     None => String::new(),
                     Some("") => ", with the project at the top of the repository".to_string(),
@@ -122,7 +127,7 @@ pub struct History<'a> {
     root: &'a Project,
     state: &'a Value,
     git: Result<Git, GitError>,
-    elsewhere: Elsewhere,
+    elsewhere: RefCell<Vec<(Places, Rc<Elsewhere>)>>,
 }
 
 /// The locks of other folders, looked for once and only when they are needed.
@@ -135,8 +140,19 @@ impl<'a> History<'a> {
             root,
             state,
             git,
-            elsewhere: OnceCell::new(),
+            elsewhere: RefCell::default(),
         }
+    }
+
+    /// The locks of other folders that have a design at `places`.
+    fn elsewhere_at(&self, places: &Places) -> Rc<Elsewhere> {
+        let mut known = self.elsewhere.borrow_mut();
+        if let Some((_, found)) = known.iter().find(|(at, _)| at == places) {
+            return Rc::clone(found);
+        }
+        let new = Rc::new(Elsewhere::new());
+        known.push((places.clone(), Rc::clone(&new)));
+        new
     }
 
     /// The approval of the version `named` (`v1` or `1`), or the last one.
@@ -187,8 +203,14 @@ impl<'a> History<'a> {
         if let Some(lock) = approval.copy()? {
             return Ok((Source::Copy, lock));
         }
-        let found = self.git.as_ref().map_err(Clone::clone);
-        let message = match found.and_then(|git| approval.in_history(git, &self.elsewhere)) {
+        // The commits have it where the design was then.
+        let then = places_of_approval(appr).map_err(|broken| not_places(self.root, &broken))?;
+        let then = Project::with(self.root.root(), then);
+        let approval = Approval::new(&then, self.state, appr);
+        let git = self.git.as_ref().map_err(Clone::clone);
+        let git = git.map(|git| git.with_places(&then.places));
+        let elsewhere = self.elsewhere_at(&then.places);
+        let message = match git.and_then(|git| approval.in_history(&git, &elsewhere)) {
             Ok(Ok((commit, lock))) => return Ok((Source::Commit(commit), lock)),
             Ok(Err(message)) => message,
             Err(err) => approval.needs_git(err),
@@ -206,32 +228,33 @@ pub struct Stored {
 }
 
 impl History<'_> {
-    /// git, with the project in `folder` when it was in another one.
-    fn git_in(&self, folder: Option<&str>) -> Result<Git, GitError> {
-        let git = self.git.clone()?;
+    /// git, with the project and its design where they were in the commit `at`.
+    fn git_at(&self, at: &Place) -> Result<Git, GitError> {
+        let git = self.git.as_ref().map_err(Clone::clone)?;
+        let git = git.with_places(&at.places);
+        let folder = at.folder.as_deref();
         Ok(folder.map(|folder| git.in_folder(folder)).unwrap_or(git))
     }
 
     /// The links the design had in the commit of `source`. No approval covers what a link leads to.
     pub fn links(&self, source: &Source) -> Result<Vec<String>, DfwError> {
-        let Source::Commit(Place { commit, folder }) = source else {
+        let Source::Commit(at) = source else {
             return Ok(Vec::new());
         };
-        let links = self.git_in(folder.as_deref())?.links(commit)?;
-        let is_design = |path: &String| self.root.places.below(path).is_some_and(is_content);
-        Ok(links
-            .into_iter()
-            .map(|f| f.path)
-            .filter(is_design)
-            .collect())
+        let links = self.git_at(at)?.links(&at.commit)?;
+        let content = |path: &str| {
+            let below = at.places.below(path).filter(|below| is_content(below))?;
+            Some(self.root.design(below))
+        };
+        Ok(links.iter().filter_map(|f| content(&f.path)).collect())
     }
 
     /// The files of the version of `lock`, which [`History::read_back`] found at `source`.
     pub fn files(&self, source: &Source, lock: &Lock) -> Result<Vec<Stored>, DfwError> {
         let listed: Vec<&LockedFile> = content_of(lock).collect();
         let contents = match source {
-            Source::Commit(Place { commit, folder }) => {
-                let git = &self.git_in(folder.as_deref())?;
+            Source::Commit(at) => {
+                let (git, commit) = (&self.git_at(at)?, &at.commit);
                 let tree = git.tree(commit)?;
                 let (names, mut read) = (Names::of(&tree), Read::default());
                 let mut ids = Vec::with_capacity(listed.len());
@@ -645,6 +668,7 @@ impl<'a> Approval<'a> {
                 Place {
                     commit,
                     folder: None,
+                    places: git.places().clone(),
                 },
                 Box::new(lock.clone()),
             )

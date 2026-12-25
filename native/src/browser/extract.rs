@@ -302,6 +302,7 @@ mod tests {
     use super::*;
     #[cfg(unix)]
     use crate::core::fixture::rel;
+    use crate::core::project;
 
     /// The JavaScript that runs in the page is one self-contained function.
     #[test]
@@ -375,7 +376,7 @@ mod tests {
     #[test]
     fn the_default_seed_file_is_not_written_through_a_link_out() {
         let base = crate::core::util::test_dir("extract-link-out");
-        let root = Project::at(base.join("app")).unwrap();
+        let root = project::at(base.join("app")).unwrap();
         fs::create_dir_all(root.join(rel::DESIGN)).unwrap();
         let victim = base.join("victim");
         fs::create_dir_all(&victim).unwrap();

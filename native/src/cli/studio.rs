@@ -14,8 +14,9 @@ use super::{Ctx, Handler};
 use crate::core::config::{load_config, studio_port};
 use crate::core::error::DfwError;
 use crate::core::js;
-use crate::core::paths::{dfw_paths, file, resolve, same_place, Project};
+use crate::core::paths::{dfw_paths, file, resolve, same_place};
 use crate::core::process::{is_alive, kill, spawn_detached, Pid};
+use crate::core::project;
 use crate::core::util::{ensure_inside, now_iso, out, read_json, write_json_inside, Args};
 use crate::design::pages::system_link;
 use crate::studio::live_proxy::{
@@ -412,14 +413,14 @@ fn studio_server(ctx: &Ctx) -> Result<i32, DfwError> {
         .map(|p| p.trim().parse::<u16>())
         .transpose()
         .map_err(|_| DfwError::new("--port is not a port number."))?;
-    server::serve(&Project::at(root_flag(a))?, port)
+    server::serve(&project::at(root_flag(a))?, port)
 }
 
 /// `dfw __review-server --root <dir> --url <app> --port <n> [--shortcut <combo>] [--no-shots]`
 /// (spawned by `dfw review start`).
 fn review_server(ctx: &Ctx) -> Result<i32, DfwError> {
     let a = &ctx.args;
-    let root = Project::at(root_flag(a))?;
+    let root = project::at(root_flag(a))?;
     let target = a.text("url").unwrap_or_default().to_string();
     let port = a
         .text("port")

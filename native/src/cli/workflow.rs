@@ -25,6 +25,8 @@ use crate::core::paths::{
     doc, file, in_design, machine_files, project_paths, rel, Places, Project, ProjectPaths,
 };
 use crate::core::process::{is_alive, Pid};
+use crate::core::project;
+use crate::core::state::recorded_places;
 use crate::core::util::{
     now_iso, out, parse_value, read_json, to_json_compact, to_json_pretty, write_atomic_inside,
     write_json_inside, Args,
@@ -58,6 +60,7 @@ use crate::workflow::lang::{language_status, set_language};
 use crate::workflow::lock::{approved_differences, check_snapshot_name, short_hash};
 use crate::workflow::names::word_kind;
 use crate::workflow::old_copies::advice;
+use crate::workflow::places;
 use crate::workflow::server::field as record;
 use crate::workflow::stack::{detect_stack, framework_name};
 use crate::workflow::state::{
@@ -219,6 +222,8 @@ mod status_key {
     pub const APP: &str = "app";
     /// With `--app`: the screens on no page that names an app.
     pub const WITHOUT_APP: &str = "screensWithoutApp";
+    /// `{ design, docs }`, only when one of them is not the default.
+    pub const PATHS: &str = "paths";
 }
 
 /// The keys of `dfw status --json` other tools may build on, from the state, whether the version
@@ -290,7 +295,7 @@ fn add_screens(all: &mut Map<String, Value>, screens: &Overview) {
 
 fn status(ctx: &Ctx) -> Result<i32, DfwError> {
     let a = &ctx.args;
-    let root = ctx.design_project()?;
+    let (root, trouble) = project::whatever(ctx.design_root()?);
     let p = project_paths(&root);
     let state = load_state(&root)?;
     let as_json = a.truthy("json");
@@ -367,12 +372,29 @@ fn status(ctx: &Ctx) -> Result<i32, DfwError> {
             (status_key::CANVAS): canvas.name(),
         });
         all.extend(own.as_object().cloned().unwrap_or_default());
+        if let Some(paths) = recorded_places(&root.places) {
+            all.insert(status_key::PATHS.into(), paths);
+        }
+        if let Some(why) = &trouble {
+            eprintln!("dfw status: {}", why.message());
+        }
         if let Some(screens) = &screens {
             add_screens(&mut all, screens);
         }
         return print_json(&Value::Object(all));
     }
     let mut lines = vec![summarize(state.as_ref())?];
+    if !root.places.is_default() {
+        lines.push(format!(
+            "places: design in {}, {} in {}",
+            root.places.folder(),
+            doc::ALL.join(" and "),
+            root.places.docs_folder()
+        ));
+    }
+    if let Some(why) = &trouble {
+        lines.push(format!("places: {}", why.message()));
+    }
     if let Some(state) = &state {
         lines.push(format!(
             "comments: {active} active, {fixed} awaiting user verification, {resolved} resolved"
@@ -836,7 +858,7 @@ fn reopen(ctx: &Ctx) -> Result<i32, DfwError> {
 }
 
 fn pause_resume(ctx: &Ctx) -> Result<i32, DfwError> {
-    let root = ctx.project()?;
+    let (root, _) = project::whatever(ctx.root());
     let cmd = ctx.args.pos(0).unwrap_or_default();
     let resume = cmd == "resume";
     let reason = arg_raw(&ctx.args, "reason");
@@ -901,7 +923,7 @@ fn decide_cmd(ctx: &Ctx) -> Result<i32, DfwError> {
 }
 
 fn decisions(ctx: &Ctx) -> Result<i32, DfwError> {
-    let list = read_decisions(&ctx.project()?)?;
+    let list = read_decisions(&ctx.root())?;
     if ctx.args.truthy("json") {
         return print_json(&Value::Array(list));
     }
@@ -911,7 +933,7 @@ fn decisions(ctx: &Ctx) -> Result<i32, DfwError> {
 
 fn config(ctx: &Ctx) -> Result<i32, DfwError> {
     let a = &ctx.args;
-    let root = ctx.project()?;
+    let root = ctx.root();
     match a.pos(1) {
         Some(sub::GET) => {
             let value = match a.pos(2).filter(|k| !k.is_empty()) {
@@ -936,8 +958,14 @@ fn config(ctx: &Ctx) -> Result<i32, DfwError> {
                     "Usage: dfw config set <key> <value> [--global|--project|--local]",
                 ));
             };
-            let file = set_config_value(scope, &root, key, parse_value(value))?;
+            let value = parse_value(value);
+            let (file, notes) = if places::is_place(key) {
+                places::set_place(&root, key, &value, scope)?
+            } else {
+                (set_config_value(scope, &root, key, value)?, Vec::new())
+            };
             out(&format!("Set {key} in {}", file.display()));
+            notes.iter().for_each(|note| out(note));
             if let Some(version) = locked_by(&root).filter(|_| opens_nothing(key)) {
                 out(&gate_message::stays_locked(&version));
             }
@@ -1035,7 +1063,7 @@ fn files_in(folder: &Path) -> String {
 /// - `stack-detect <root>`: `JSON.stringify(detectStack(root))`.
 pub(super) fn debug_hot(ctx: &Ctx) -> Result<i32, DfwError> {
     let a = &ctx.args;
-    let root = Project::at(a.pos(3).unwrap_or_default())?;
+    let root = project::at(a.pos(3).unwrap_or_default())?;
     match a.pos(2) {
         Some("add-comments") => {
             let tag = a.pos(4).unwrap_or_default();

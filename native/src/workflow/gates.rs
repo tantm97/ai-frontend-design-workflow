@@ -24,7 +24,7 @@ use super::state::{design_lock, field, OpenPart};
 /// The text of the gate's refusals and errors, named once (the golden tests record it).
 pub mod message {
     use crate::core::paths::{rel, Places};
-    use crate::core::state::{design_name, OpenPart};
+    use crate::core::state::{design_name, NotPlaces, OpenPart};
 
     /// A write to the gate's own state in `.dfw/`.
     pub fn gate_state(file: &str) -> String {
@@ -39,6 +39,18 @@ pub mod message {
     pub fn unreadable_config(reason: &str, files: &str) -> String {
         let reason = reason.replace(CONFIG_SET, "");
         format!("{reason} dfw decided without the settings in {files}, which it cannot read: tell the user, who repairs the file in an editor or with git.")
+    }
+
+    /// An approval whose places break the rules: the gate protects the default ones.
+    pub fn places_of_approval(broken: &NotPlaces) -> String {
+        format!(
+            "dfw: {}: the places of the approval {} cannot be used ({} {}); {}/ is protected instead. Take the file back from git.",
+            rel::STATE,
+            broken.version,
+            broken.key,
+            broken.why,
+            Places::default().folder()
+        )
     }
 
     /// What `dfw config set` says about a setting of the gate while the design is locked.
@@ -281,7 +293,7 @@ impl GateGlobs {
     /// command could put a link in its place and write through that.
     fn covered(&self, rel: &str) -> bool {
         let notes = |places: &Places| places.under(in_design::HANDOFF, rel);
-        self.approved.first_match(&[rel]).is_some() && !self.places.each().any(notes)
+        self.approved.first_match(&[rel]).is_some() && !notes(&self.places.own)
     }
 
     /// `rel` is in the part of a locked design that is open. Only the design's own places have one.

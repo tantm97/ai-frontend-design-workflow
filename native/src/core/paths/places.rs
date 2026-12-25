@@ -12,7 +12,6 @@ use std::path::{Path, PathBuf};
 
 use super::allowed;
 use super::layout::{doc, file, in_design, is_content, rel};
-use crate::core::error::DfwError;
 
 /// The places of the design and the root documents, relative to the project with `/`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -54,6 +53,11 @@ impl Places {
     #[cfg(test)]
     pub fn in_folder(design: &str) -> Self {
         Places::new(design, allowed::ROOT)
+    }
+
+    /// Whether these are the places of a project that names none.
+    pub fn is_default(&self) -> bool {
+        *self == Places::default()
     }
 
     /// The design folder.
@@ -214,15 +218,6 @@ pub struct Project {
 }
 
 impl Project {
-    /// The project at `root`, for a command: an error when its places cannot be used.
-    #[expect(
-        clippy::unnecessary_wraps,
-        reason = "reading the places from the project's config can fail"
-    )]
-    pub fn at(root: impl Into<PathBuf>) -> Result<Project, DfwError> {
-        Ok(Project::with(root, Places::default()))
-    }
-
     /// The project at `root` with places that are known.
     pub fn with(root: impl Into<PathBuf>, places: Places) -> Project {
         Project {
@@ -340,7 +335,6 @@ mod tests {
         assert_eq!(project.root(), Path::new(ROOT));
         let manifest = Path::new(ROOT).join(ELSEWHERE).join(in_design::MANIFEST);
         assert_eq!(project.design_path(in_design::MANIFEST), manifest);
-        assert_eq!(Project::at(ROOT).unwrap().places, Places::default());
     }
 
     #[test]

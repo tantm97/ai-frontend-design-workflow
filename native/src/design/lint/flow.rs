@@ -135,6 +135,7 @@ mod tests {
     use super::*;
     use crate::core::fixture::rel;
     use crate::core::fixture::HTML_FILE;
+    use crate::core::project;
     use crate::core::util::test_dir;
     use serde_json::json;
     use std::fs;
@@ -174,7 +175,7 @@ mod tests {
 
     /// The project the design folder `design` is in.
     fn project_of(design: &Path) -> Project {
-        Project::at(design.parent().unwrap()).unwrap()
+        project::at(design.parent().unwrap()).unwrap()
     }
 
     fn lint(design: &Path, m: &Value) -> Vec<(String, String)> {

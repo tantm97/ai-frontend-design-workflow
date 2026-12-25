@@ -6,6 +6,7 @@ use std::path::Path;
 
 use serde_json::{json, Value};
 
+use crate::core::config::{key, read_places};
 use crate::core::error::DfwError;
 use crate::core::js;
 use crate::core::paths::{dfw_paths, in_design, Places, Project, Recorded};
@@ -64,6 +65,9 @@ pub mod field {
     pub const MANIFEST: &str = "manifest";
     /// `design.approved`: the list of approved versions, `{ version, hash, at, note? }`.
     pub const APPROVED: &str = "approved";
+    /// An entry of `design.approved`: where the design was, `{ design, docs }`, when that is not
+    /// the default.
+    pub const PATHS: &str = "paths";
     /// The hash of a frozen design (an entry of `design.approved`, the G2 record).
     pub const HASH: &str = "hash";
 
@@ -278,6 +282,57 @@ pub fn generated_files_are_frozen(root: &Path) -> Result<bool, DfwError> {
 /// `design.approved` as found: callers check its type with their own error.
 pub fn approved_versions(state: &Value) -> Option<&Value> {
     state.get(field::DESIGN)?.get(field::APPROVED)
+}
+
+/// An approval whose places cannot be used.
+pub struct NotPlaces {
+    pub version: String,
+    pub key: String,
+    pub value: String,
+    pub why: String,
+}
+
+/// Where the entry `approval` of `design.approved` has its design.
+pub fn places_of_approval(approval: &Value) -> Result<Places, NotPlaces> {
+    let Some(paths) = approval.get(field::PATHS) else {
+        return Ok(Places::default());
+    };
+    let version = js::to_string(approval.get(field::VERSION));
+    let broken = |key: String, value: &Value, why: String| NotPlaces {
+        version: version.clone(),
+        key,
+        value: js::to_string(Some(value)),
+        why,
+    };
+    if !paths.is_object() {
+        return Err(broken(
+            field::PATHS.into(),
+            paths,
+            "must be an object".into(),
+        ));
+    }
+    read_places(paths)
+        .map_err(|not| broken(format!("{}.{}", field::PATHS, not.key), &not.value, not.why))
+}
+
+/// Where the last approval has the design; a lock without an approval, of an old state, is at the
+/// default places.
+pub fn approved_places(state: &Value) -> Result<Places, NotPlaces> {
+    let last = approved_versions(state).and_then(|list| list.as_array()?.last());
+    last.map_or_else(|| Ok(Places::default()), places_of_approval)
+}
+
+/// Whether an approval records its places.
+pub fn records_places(state: &Value) -> bool {
+    let list = approved_versions(state).and_then(Value::as_array);
+    list.is_some_and(|list| list.iter().any(|entry| entry.get(field::PATHS).is_some()))
+}
+
+/// `{ design, docs }` of an approval; `None` for the default places.
+pub fn recorded_places(places: &Places) -> Option<Value> {
+    (!places.is_default()).then(
+        || json!({ (key::PATHS_DESIGN): places.folder(), (key::PATHS_DOCS): places.docs_folder() }),
+    )
 }
 
 /// Whether gate `gate` (`G1`, `DS`, ...) holds an approval record: an object with a text

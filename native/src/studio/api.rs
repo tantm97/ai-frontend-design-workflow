@@ -589,6 +589,7 @@ fn local_stamp() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::project;
 
     /// a design file or a screenshot reached through a symlink (file or folder) that leads
     /// out of its root is not served
@@ -629,7 +630,7 @@ mod tests {
         assert!(
             safe_join(&design, "../../outside/secret.txt").is_none_or(|p| p.starts_with(&design))
         );
-        let root = Project::at(dir.join("project")).unwrap();
+        let root = project::at(dir.join("project")).unwrap();
         assert_eq!(design_file(&root, LEAK).unwrap(), DesignFile::Missing);
         assert_eq!(
             design_file(&root, LINKED_SECRET).unwrap(),

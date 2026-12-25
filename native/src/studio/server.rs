@@ -487,6 +487,7 @@ mod tests {
     use crate::core::fixture::rel;
     use crate::core::fixture::{ITEMS_PAGE, REVIEW_SESSION};
     use crate::core::paths::file;
+    use crate::core::project;
     use crate::core::util::test_dir;
     use crate::review::comments::all_comments;
     use crate::studio::http::{header, status_line, END_OF_HEAD};
@@ -603,7 +604,7 @@ mod tests {
     #[test]
     fn foreign_hosts_and_origins_are_refused() {
         let dir = test_dir("studio-foreign");
-        let s = Studio::new(Project::at(dir.root()).unwrap(), Some(PORT)).unwrap();
+        let s = Studio::new(project::at(dir.root()).unwrap(), Some(PORT)).unwrap();
         let own = format!("{LOOPBACK}:{PORT}");
         let get = |host: &str| s.foreign(&head(method::GET, &[(header::HOST, host)]));
         assert_eq!(get(&own), None);
@@ -665,7 +666,7 @@ mod tests {
     fn start(root: &Path) -> (u16, Arc<Studio>) {
         let listener = TcpListener::bind((LOOPBACK, 0)).unwrap();
         let port = listener.local_addr().unwrap().port();
-        let studio = Arc::new(Studio::new(Project::at(root).unwrap(), Some(port)).unwrap());
+        let studio = Arc::new(Studio::new(project::at(root).unwrap(), Some(port)).unwrap());
         let s = Arc::clone(&studio);
         std::thread::spawn(move || {
             for stream in listener.incoming().flatten() {

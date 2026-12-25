@@ -619,15 +619,18 @@ fn only_places_make_a_path_of_a_design_name() {
 
 /// The default places in product code are right by accident in every project that has them, and in
 /// every test: a place that forgets the project's own is seen nowhere else. Allowed: the plugin's
-/// own layer of the settings, and a helper of the gate's tests.
+/// own layer of the settings, an approval that records no places or broken ones (it is of an older
+/// dfw, or a merge damaged it), and a helper of the gate's tests.
 #[test]
 fn product_code_takes_the_places_of_the_project() {
     let home = [
         &LAYOUT_HOME[..],
         &[
             "src/core/config.rs",
+            "src/core/state.rs",
             "src/core/test_dir.rs",
             "src/workflow/gates.rs",
+            "src/workflow/guards.rs",
         ],
     ]
     .concat();
@@ -641,7 +644,7 @@ fn product_code_takes_the_places_of_the_project() {
     }
     assert!(
         found.is_empty(),
-        "default places where the project's are meant (Project::at, ctx.project()):\n{}",
+        "default places where the project's are meant (core::project::at, ctx.project()):\n{}",
         found.join("\n")
     );
 }
