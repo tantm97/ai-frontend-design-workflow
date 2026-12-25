@@ -82,10 +82,14 @@ fn layout_findings(root: &Path, state: &Value) -> Result<Option<String>, DfwErro
         return Ok(None);
     }
     let root = &Project::at(root)?;
-    let ch = changed_screens(root)?;
     // Nobody may edit an approved design, so there is nothing to ask. The phase does not say it:
     // it stays `concepts` after G2. Nothing is recorded: once open again, the design is checked.
-    if ch.is_empty() || is_as_approved(root, state) {
+    // Asked first: both questions read every page.
+    if is_as_approved(root, state) {
+        return Ok(None);
+    }
+    let ch = changed_screens(root)?;
+    if ch.is_empty() {
         return Ok(None);
     }
     let opts = LayoutOptions {
