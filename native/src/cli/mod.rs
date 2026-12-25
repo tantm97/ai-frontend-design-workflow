@@ -33,6 +33,7 @@ pub(crate) mod flag_key {
     pub const GLOBAL: &str = "global";
     pub const JSON: &str = "json";
     pub const SCREENS: &str = "screens";
+    pub const SHARED: &str = "shared";
     pub const STRICT: &str = "strict";
     pub const ACCENT: &str = "accent";
     pub const SIGNATURE: &str = "signature";
@@ -175,6 +176,13 @@ fn strict_form(args: &Args) -> Option<(&'static [&'static str], usize)> {
             (&["screens", "json", "root"], 0)
         }
         (command::VERIFY, _) => (&browser::FLAGS_OF_VERIFY, 0),
+        (command::REOPEN, _)
+            if [flag_key::SCREENS, flag_key::SHARED]
+                .iter()
+                .any(|flag| args.get(flag).is_some()) =>
+        {
+            (&["screens", "shared", "reason", "accept-lost", "root"], 0)
+        }
         (command::HANDOFF, _) if args.get(flag_key::SCREENS).is_some() => {
             (&["screens", "json", "root"], 0)
         }

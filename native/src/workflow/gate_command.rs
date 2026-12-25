@@ -13,7 +13,7 @@ use crate::core::paths::{env_nonempty, find_project_root, project_env, real_path
 use crate::core::util::{parse_args, require_flag_values, wants_help, Args};
 use crate::core::word::command;
 use crate::workflow::names::{removed, word_kind};
-use crate::workflow::state::{gate_title, load_state, mode_info, normalize_mode, PHASES};
+use crate::workflow::state::{gate_title, load_state, mode_info, normalize_mode, OpenPart, PHASES};
 
 /// The flags the list and the answers read, by key.
 mod key {
@@ -25,6 +25,8 @@ mod key {
     pub const TEXT: &str = "text";
     pub const ACCEPT_LOST: &str = "accept-lost";
     pub const PRUNE: &str = "prune";
+    pub const SCREENS: &str = "screens";
+    pub const SHARED: &str = "shared";
 }
 
 /// Whether a `dfw reopen` with these arguments gives the approved version up when git does not
@@ -66,6 +68,10 @@ pub enum GateCommand {
     Reopen {
         /// With `--accept-lost`: also when git does not hold the approved version.
         accept_lost: bool,
+        /// `--screens`: the only screens to open, as typed.
+        screens: Option<String>,
+        /// `--shared`: also what all screens share.
+        shared: bool,
     },
     /// `phase <phase> --force`.
     Phase(String),
@@ -213,6 +219,10 @@ fn classify(words: &[String], args: &Args) -> Option<GateCommand> {
         },
         command::REOPEN => GateCommand::Reopen {
             accept_lost: accepts_loss(args),
+            screens: args
+                .get(key::SCREENS)
+                .map(|_| args.text(key::SCREENS).unwrap_or_default().to_string()),
+            shared: args.get(key::SHARED).is_some(),
         },
         command::PHASE if args.truthy(key::FORCE) => GateCommand::Phase(named()),
         command::PAUSE => GateCommand::Pause,
@@ -390,7 +400,9 @@ fn answer_one(call: &DfwCall, target: Target, prompts: bool) -> Answer {
         return Answer::Deny(message::incomplete(&why));
     }
     if prompts {
-        Answer::Ask(message::ask(&shown(&words), &folder, &gate))
+        let state = load_state(&project.root).ok().flatten();
+        let open = state.as_ref().and_then(OpenPart::of);
+        Answer::Ask(message::ask(&shown(&words), &folder, &gate, open.as_ref()))
     } else {
         let pasted = shown(&with_root(&words, &project.start));
         Answer::Deny(message::in_a_terminal(&pasted, &folder, &gate))
@@ -545,10 +557,10 @@ fn shown(words: &[String]) -> String {
 mod message {
     use super::{command, GateCommand};
     use crate::core::paths::rel;
-    use crate::workflow::state::gate;
+    use crate::workflow::state::{gate, OpenPart};
 
-    /// The question, in the host's own prompt.
-    pub fn ask(shown: &str, folder: &str, gate: &GateCommand) -> String {
+    /// The question, in the host's own prompt. `open`: the part of the design that is open already.
+    pub fn ask(shown: &str, folder: &str, gate: &GateCommand, open: Option<&OpenPart>) -> String {
         let (does, only_if) = match gate {
             GateCommand::Approve { gate: name, .. } if name == gate::G2 => (
                 format!("records your approval of gate {name} and freezes the design"),
@@ -558,8 +570,10 @@ mod message {
                 format!("records your approval of gate {name}"),
                 "you approve this",
             ),
-            GateCommand::Reopen { .. } => (
-                "opens your approved, frozen design again as a new version".into(),
+            GateCommand::Reopen {
+                screens, shared, ..
+            } => (
+                reopening(screens.as_deref(), *shared, open),
                 "you asked for this",
             ),
             GateCommand::Phase(name) => (
@@ -585,10 +599,47 @@ mod message {
         )
     }
 
+    /// How much a reopening opens.
+    fn reopening(screens: Option<&str>, shared: bool, open: Option<&OpenPart>) -> String {
+        let more = if shared {
+            "the tokens, styles, components and documents that all screens share"
+        } else {
+            ""
+        };
+        if let Some(open) = open {
+            let what = match (screens, shared) {
+                (None, false) => {
+                    return format!("opens the whole design, with every screen and what they share; so far it is open only for {}", open.names());
+                }
+                (None, true) => more.into(),
+                (Some(screens), false) => format!("these screens too: {screens}"),
+                (Some(screens), true) => format!("these screens too: {screens}, and {more}"),
+            };
+            return format!(
+                "opens more of your frozen design, {what}; it is open already for {}",
+                open.names()
+            );
+        }
+        match (screens, shared) {
+            (None, false) => {
+                "opens your whole approved, frozen design again as a new version".into()
+            }
+            (None, true) => format!("opens more of your approved, frozen design: {more}"),
+            (Some(screens), false) => {
+                format!(
+                    "opens your approved, frozen design again, only for these screens: {screens}"
+                )
+            }
+            (Some(screens), true) => format!(
+                "opens your approved, frozen design again, for these screens: {screens}, and {more}"
+            ),
+        }
+    }
+
     /// The sentence for a command that can lose the approved version or deletes files, else nothing.
     fn loss(gate: &GateCommand) -> &'static str {
         match gate {
-            GateCommand::Reopen { accept_lost: true } => {
+            GateCommand::Reopen { accept_lost: true, .. } => {
                 "The approved version may be lost for good: with --accept-lost the design is opened also when git cannot give that version back. "
             }
             GateCommand::Approve { prune: true, .. } => {

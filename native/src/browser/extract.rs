@@ -11,8 +11,8 @@ use serde_json::{json, Map, Value};
 use super::launch::{fonts_ready, open_renderer_with, LaunchOptions};
 use crate::core::error::DfwError;
 use crate::core::js;
-use crate::core::paths::{inside, project_paths, rel, resolve, Place};
-use crate::core::state::refuse_locked_design;
+use crate::core::paths::{inside, project_paths, rel, resolve, to_posix, Place};
+use crate::core::state::refuse_locked_file;
 use crate::core::util::{ensure_inside, now_iso, to_json_pretty, write_atomic};
 use crate::design::color::{hex_to_oklch, hex_to_rgb, Oklch};
 use crate::design::tokens::{relative_path, TYPE_KEY};
@@ -255,7 +255,10 @@ fn target(root: &Path, out: Option<&str>) -> PathBuf {
 pub fn refuse_locked_target(root: &Path, out: Option<&str>) -> Result<(), DfwError> {
     match inside(&project_paths(root).design, &target(root, out)) {
         Place::Outside(_) => Ok(()),
-        Place::Inside { .. } | Place::Unresolved => refuse_locked_design(root),
+        Place::Inside { rel, .. } => {
+            refuse_locked_file(root, &rel::design(&to_posix(&rel.to_string_lossy())))
+        }
+        Place::Unresolved => refuse_locked_file(root, ""),
     }
 }
 

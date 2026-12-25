@@ -1,0 +1,15 @@
+{
+  "test": "reopen > with the shared files: the other screens that use a component are named",
+  "results": [
+    {
+      "code": 0,
+      "stdout": "dfw: product=\"Fixture\" mode=design phase=done\ndesign: v2 draft (open only for cart and the shared files)\ngates: G1=open DS=open G2=open G4=open\nTokens, styles and the head touch every screen. The components of the opened screens, and the other screens that use them:\n  design/system/components/button.html: items\n",
+      "stderr": "",
+      "files": {
+        ".dfw/decisions.jsonl": "{\"at\":\"2026-01-02T03:04:05.678Z\",\"level\":1,\"topic\":\"design:reopen\",\"decision\":\"Design v1 re-opened for cart and the shared files - new step\",\"version\":\"v1\",\"by\":\"cli\"}\n",
+        ".dfw/state.json": "{\n  \"schema\": 2,\n  \"product\": \"Fixture\",\n  \"mode\": \"design\",\n  \"phase\": \"done\",\n  \"active\": true,\n  \"createdAt\": \"2026-01-02T03:04:05.678Z\",\n  \"updatedAt\": \"2026-01-02T03:04:05.678Z\",\n  \"design\": {\n    \"version\": 2,\n    \"status\": \"draft\",\n    \"locked\": true,\n    \"approved\": [\n      {\n        \"version\": \"v1\",\n        \"hash\": \"0797290f52c80612ae494d91bdd4e77a45ecca542ae1d3e924322081118c0d86\",\n        \"at\": \"2026-01-02T03:04:05.678Z\"\n      }\n    ],\n    \"open\": {\n      \"screens\": [\n        \"cart\"\n      ],\n      \"shared\": true,\n      \"files\": [\n        \"design/screens/cart/a.html\",\n        \"design/design.json\",\n        \"PRODUCT.md\",\n        \"DESIGN.md\"\n      ],\n      \"folders\": [\n        \"design/screens/cart\",\n        \"design/tokens\",\n        \"design/styles\",\n        \"design/system\"\n      ],\n      \"manifest\": \"0838221e59d8c43c61701427fec0e22e0a2653b3094453a379d3d4ea9437784f\"\n    }\n  },\n  \"gates\": {\n    \"G1\": null,\n    \"DS\": null,\n    \"G2\": null,\n    \"G4\": null\n  },\n  \"waived\": {},\n  \"history\": [\n    {\n      \"at\": \"2026-01-02T03:04:05.678Z\",\n      \"event\": \"init\",\n      \"mode\": \"design\"\n    },\n    {\n      \"at\": \"2026-01-02T03:04:05.678Z\",\n      \"event\": \"reopen\",\n      \"from\": \"v1\",\n      \"to\": \"v2\",\n      \"reason\": \"new step\",\n      \"screens\": [\n        \"cart\"\n      ],\n      \"shared\": true\n    }\n  ]\n}\n",
+        "design/CHANGELOG.md": "<!-- Written by dfw: one entry per approval and per reopening, added at the end. -->\n# Design change log\n\n## v1 approved, 2026-01-02T03:04:05.678Z\n\nsha256 `0797290f52c8`, the first approval, 5 files.\n\n## v1 reopened, 2026-01-02T03:04:05.678Z\n\n> new step\n\nThe design is a draft of v2.\n"
+      }
+    }
+  ]
+}

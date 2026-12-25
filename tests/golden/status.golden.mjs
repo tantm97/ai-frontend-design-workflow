@@ -128,8 +128,8 @@ describe('status --json', { skip: skipReason() }, () => {
         { version: null, status: null, locked: true, approved: null, open: [] },
       ],
       [
-        { version: '4', status: 'draft', approved: 'v1', open: { screens: ['a', 7] } },
-        { version: null, status: 'draft', locked: false, approved: null, open: ['a'] },
+        { version: '4', status: 'draft', locked: true, approved: 'v1', open: { screens: ['a', 7] } },
+        { version: null, status: 'draft', locked: true, approved: null, open: [] },
       ],
     ];
     for (const [design, want] of designs) assert.deepEqual(status({ state: st({ design }) }).json.design, want);

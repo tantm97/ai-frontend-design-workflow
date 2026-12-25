@@ -18,11 +18,12 @@ use crate::core::paths::{
 use crate::core::util::{glob_to_regex, FoldedGlobs};
 
 use super::shell::{Kind, Reading, Target, MAX_TARGETS};
-use super::state::{design_lock, field};
+use super::state::{design_lock, field, OpenPart};
 
 /// The text of the gate's refusals and errors, named once (the golden tests record it).
 pub mod message {
     use crate::core::paths::rel;
+    use crate::core::state::{design_name, OpenPart};
 
     /// A write to the gate's own state in `.dfw/`.
     pub fn gate_state(file: &str) -> String {
@@ -55,16 +56,15 @@ pub mod message {
     }
 
     /// A write to the design while design `v{version}` is locked. The state can be another
-    /// project's: a version that is not a number, as dfw writes it, is not repeated.
+    /// project's: see [`design_name`].
     pub fn locked(version: &str) -> String {
-        let number =
-            (1..=9).contains(&version.len()) && version.bytes().all(|b| b.is_ascii_digit());
-        let design = if number {
-            format!("design v{version}")
-        } else {
-            "the design".into()
-        };
+        let design = design_name(version);
         format!("dfw gate: {design} is approved and locked. Visual changes to an approved design need user approval: ask the user, then run \"dfw reopen --reason <why>\".")
+    }
+
+    /// A design file outside the part that is open.
+    pub fn closed(file: &str, version: &str, open: &OpenPart) -> String {
+        format!("dfw gate: \"{file}\" is locked: {}", open.refusal(version))
     }
 
     /// A shell command that writes the tracking file while the design is locked: a file tool may.
@@ -231,10 +231,17 @@ impl GateGlobs {
             return Some(immutable_refusal(head));
         }
         let version = design_lock(state)?;
-        self.design_heads
-            .matching(rel)
-            .is_some()
-            .then(|| Decision::deny(Why::Locked, message::locked(&version)))
+        let open = OpenPart::of(state);
+        if open.as_ref().is_some_and(|open| open.holds(rel)) {
+            return None;
+        }
+        self.design_heads.matching(rel).is_some().then(|| {
+            let message = match open {
+                Some(open) => message::closed(rel, &version, &open),
+                None => message::locked(&version),
+            };
+            Decision::deny(Why::Locked, message)
+        })
     }
 }
 
@@ -580,7 +587,11 @@ fn decide_rel(state: &Value, globs: &GateGlobs, spot: &Spot) -> Decision {
     // A locked design is refused under any case of its name.
     let locked = design_lock(state).filter(|_| globs.design_any_case.first_match(&[rel]).is_some());
     if let Some(version) = locked {
-        return Decision::deny(Why::Locked, message::locked(&version));
+        return match OpenPart::of(state) {
+            Some(open) if open.holds(rel) => Decision::allow(),
+            Some(open) => Decision::deny(Why::Locked, message::closed(shown, &version, &open)),
+            None => Decision::deny(Why::Locked, message::locked(&version)),
+        };
     }
     Decision::allow()
 }

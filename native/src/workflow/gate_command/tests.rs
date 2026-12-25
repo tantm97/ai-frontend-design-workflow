@@ -16,6 +16,13 @@ fn args(words: &[&str]) -> Vec<Arg> {
     words.iter().map(arg).collect()
 }
 
+/// `dfw reopen` with its reason alone.
+const REOPEN: GateCommand = GateCommand::Reopen {
+    accept_lost: false,
+    screens: None,
+    shared: false,
+};
+
 /// What [`classify`] makes of a command line written as words.
 fn gate_of(line: &str) -> Option<GateCommand> {
     let words: Vec<String> = line.split(' ').map(str::to_string).collect();
@@ -97,13 +104,22 @@ fn every_row_of_the_list_and_every_form_outside_it() {
         (r#"approve ds --note a"#, approve("DS")),
         (r#"--root web approve G1"#, approve("G1")),
         (r#"approve G1 help --note a"#, approve("G1")),
+        (r#"reopen --reason x"#, Some(REOPEN)),
         (
-            r#"reopen --reason x"#,
-            Some(GateCommand::Reopen { accept_lost: false }),
+            r#"reopen --screens a,b --shared --reason x"#,
+            Some(GateCommand::Reopen {
+                accept_lost: false,
+                screens: Some(r#"a,b"#.into()),
+                shared: true,
+            }),
         ),
         (
             r#"--root x reopen --accept-lost=true --reason x"#,
-            Some(GateCommand::Reopen { accept_lost: true }),
+            Some(GateCommand::Reopen {
+                accept_lost: true,
+                screens: None,
+                shared: false,
+            }),
         ),
         (
             r#"phase verify --force --reason x"#,
@@ -190,6 +206,15 @@ fn each_gate_command_has_its_sentence() {
         ),
         (r#"reopen --reason a"#, r#"again as a new version"#),
         (
+            r#"reopen --screens a,b --reason x"#,
+            r#"only for these screens: a,b"#,
+        ),
+        (
+            r#"reopen --screens a --shared --reason x"#,
+            r#"these screens: a, and the tokens, styles"#,
+        ),
+        (r#"reopen --shared --reason x"#, r#"more of your approved"#),
+        (
             r#"phase audit --force"#,
             r#"to phase audit past the checks"#,
         ),
@@ -198,7 +223,7 @@ fn each_gate_command_has_its_sentence() {
         (r#"decide --level 1 a"#, r#"a decision as yours"#),
     ] {
         let words: Vec<String> = line.split(' ').map(str::to_string).collect();
-        let reason = message::ask(&shown(&words), r#"/w"#, &gate_of(line).unwrap());
+        let reason = message::ask(&shown(&words), r#"/w"#, &gate_of(line).unwrap(), None);
         assert!(
             reason.starts_with(&format!("dfw: \"dfw {line}\" in /w ")),
             "{reason}"
@@ -208,6 +233,48 @@ fn each_gate_command_has_its_sentence() {
             "{reason}"
         );
     }
+}
+
+/// A design that is open in part: the version stays, and what is open stays open.
+#[test]
+fn the_question_says_what_is_open_already() {
+    let open = OpenPart {
+        screens: vec!["cart".into()],
+        shared: false,
+        files: Vec::new(),
+        folders: Vec::new(),
+        manifest: String::new(),
+    };
+    for (line, says) in [
+        (
+            r#"reopen --reason a"#,
+            "opens the whole design, with every screen",
+        ),
+        (
+            r#"reopen --screens b --reason a"#,
+            r#"these screens too: b; it is open already for cart"#,
+        ),
+        (
+            r#"reopen --shared --reason a"#,
+            "components and documents that all screens share; it is open already for cart",
+        ),
+    ] {
+        let reason = message::ask("", "", &gate_of(line).unwrap(), Some(&open));
+        assert!(
+            reason.contains(says) && reason.contains(&open.names()),
+            "{reason}"
+        );
+        assert!(!reason.contains("new version"), "{reason}");
+    }
+    // The hook takes it from the state of the project.
+    let dir = test_dir("gate-command-open");
+    let root = project(&dir);
+    let mut state = load_state(&root).unwrap().unwrap();
+    state[r#"design"#][r#"locked"#] = true.into();
+    state[r#"design"#][r#"open"#] = open.to_json();
+    save_state(&root, &mut state).unwrap();
+    let reason = ask_reason(asked(&root, r#"dfw reopen --shared --reason a"#));
+    assert!(reason.contains(r#"open already for cart"#), "{reason}");
 }
 
 #[test]

@@ -587,6 +587,33 @@ fn refused_when_locked_or_review_only() {
     assert_eq!(read_g(&root), GRID.replace(">A<", ">Z<"));
 }
 
+/// A design that is open for some screens: only their files can be edited, and undone.
+#[test]
+fn only_the_open_part_of_a_locked_design_is_edited() {
+    let root = grid_project();
+    let open_for = |file: &str| {
+        let open = OpenPart {
+            screens: vec!["dash".into()],
+            shared: false,
+            files: vec![rel::design(file)],
+            folders: Vec::new(),
+            manifest: "0".into(),
+        };
+        let state = json!({ "schema": 2, "mode": "design", "design": { "version": 2, "status": "draft", "locked": true, "open": open.to_json() } });
+        write(&root, rel::STATE, &state.to_string());
+    };
+    let edit = json!({ "file": G, "op": ops::TEXT, "id": CARD_A, "value": "Z" });
+    open_for(OUTSIDE_DIR_PAGE);
+    refused(&root, edit.clone(), "open only for dash");
+    open_for(G);
+    assert!(apply(&root, edit).changed);
+    open_for(OUTSIDE_DIR_PAGE);
+    assert!(undo_edit(&root).is_err(), "undone only while it is open");
+    open_for(G);
+    undo_edit(&root).unwrap();
+    assert_eq!(read_g(&root), GRID);
+}
+
 /// layout: rules outrank class-based screen rules via :not(#dfw); older unsuffixed blocks still parse
 #[test]
 fn layout_specificity() {

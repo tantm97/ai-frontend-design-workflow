@@ -33,6 +33,7 @@ use crate::core::error::DfwError;
 use crate::core::js;
 use crate::core::js::regex::fixed_regex;
 use crate::core::paths::{file, rel, SafeName};
+use crate::core::state::OpenPart;
 use crate::core::util::{
     create_unique, now_iso, read_json, sha256, to_json_compact, to_json_pretty, write_json_inside,
 };
@@ -757,10 +758,16 @@ fn read_ledger(ledger_file: &Path) -> Result<Vec<Value>, DfwError> {
     Ok(ledger)
 }
 
-/// The note every comment carries while the design is frozen.
+/// The note every comment carries while the design, or a part of it, is frozen.
 fn gate_note(opts: &ImportOptions, frozen: bool) -> String {
     let design = opts.state.and_then(|s| s.get(wire::state::DESIGN));
-    if frozen {
+    if let Some(open) = opts.state.and_then(OpenPart::of) {
+        let version = js::to_string(design.and_then(|d| d.get(wire::state::VERSION)));
+        format!(
+            "\n(Discuss with the user before applying this outside the open part: {})",
+            open.refusal(&version)
+        )
+    } else if frozen {
         format!(
             "\n(Design v{} is approved and frozen: discuss with the user; applying this needs \"dfw reopen\".)",
             js::to_string(design.and_then(|d| d.get(wire::state::VERSION)))

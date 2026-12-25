@@ -23,7 +23,7 @@ use crate::core::error::DfwError;
 use crate::core::js;
 use crate::core::js::regex::fixed_regex;
 use crate::core::paths::{file, project_paths, rel, resolve_inside, ProjectPaths, SafeName};
-use crate::core::state::locked_for_command;
+use crate::core::state::{locked_for_command, open_part, OpenPart};
 use crate::core::util::{create_first_free, read_json, write_json_inside};
 use crate::design::compose::{attr, load_components, Library};
 use crate::design::edit::edit_lock;
@@ -123,7 +123,13 @@ impl Added {
 }
 
 /// The refusal while the design is approved and locked.
-fn frozen(version: &str) -> DfwError {
+fn frozen(version: &str, open: Option<&OpenPart>) -> DfwError {
+    if let Some(open) = open {
+        return DfwError::new(format!(
+            "A new screen is outside the open part: {}",
+            open.refusal(version)
+        ));
+    }
     DfwError::new(format!(
         "Design v{version} is approved and locked (G2); adding a screen changes the approved design. It needs the user's approval and \"dfw reopen --reason <why>\" first."
     ))
@@ -232,7 +238,7 @@ pub fn add_screen(root: &Path, new: &NewScreen) -> Result<Added, DfwError> {
 /// (a paused workflow does not lock), missing, or of the wrong shape.
 fn open_manifest(p: &ProjectPaths) -> Result<Value, DfwError> {
     if let Some(version) = locked_for_command(&p.root)? {
-        return Err(frozen(&version));
+        return Err(frozen(&version, open_part(&p.root)?.as_ref()));
     }
     if !p.manifest.is_file() {
         return Err(DfwError::new(format!(
@@ -989,6 +995,17 @@ mod tests {
         );
         assert!(err.message().contains("dfw reopen"));
         assert_eq!(files(&root), before);
+        // Open for another screen: what is open, and that a new screen needs all of it.
+        write(
+            &root,
+            rel::STATE,
+            r#"{"active":true,"design":{"version":2,"locked":true,"open":{"screens":["cart"],"shared":true,"files":[],"folders":[],"manifest":""}}}"#,
+        );
+        let err = add_screen(&root, &req(REVIEW)).unwrap_err();
+        assert!(!err.message().contains("is approved"), "{}", err.message());
+        assert!(
+            err.message().contains("open only for cart") && err.message().contains("a new screen")
+        );
         // After reopen the design is unlocked.
         write(
             &root,
