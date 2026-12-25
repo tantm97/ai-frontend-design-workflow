@@ -1,5 +1,5 @@
-//! The ids of the hosts, as `--host` and `DFW_HOST` name them. It uses nothing else, so the
-//! binary tests include it too (`#[path = "../src/core/host/id.rs"] mod host_id;`).
+//! The ids of the hosts, as `--host` and `DFW_HOST` name them. The binary
+//! tests use them too (`dfw::testing::host_id`).
 
 pub const CLAUDE: &str = "claude";
 pub const COPILOT: &str = "copilot";
