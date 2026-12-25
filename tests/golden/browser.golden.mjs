@@ -600,13 +600,18 @@ describe('tools: install, uninstall, doctor (fake host CLIs)', { skip: skipReaso
               path.join(home, '.claude', 'plugins', 'installed_plugins.json'),
               JSON.stringify({
                 plugins: {
-                  'dfw@dfw-marketplace': [{}],
+                  'dfw@dfw-marketplace': [{ scope: 'user', installPath: path.join(home, 'dfw-plugin') }],
                   'impeccable@elsewhere': [{}],
                   'hallmark@dfw-marketplace': [{}],
                   'taste@other': [{}],
                   'unrelated@x': [{}],
                 },
               }),
+            );
+            write(path.join(home, 'dfw-plugin', '.claude-plugin', 'plugin.json'), '{"name":"dfw","dependencies":["hallmark"]}');
+            write(
+              path.join(home, '.claude', 'settings.json'),
+              '{"enabledPlugins":{"dfw@dfw-marketplace":true,"hallmark@dfw-marketplace":true}}',
             );
             write(path.join(home, '.copilot', 'installed-plugins', 'dfw-marketplace', 'dfw', 'bin', 'dfw'), '');
             write(path.join(home, '.codex', 'config.toml'), 'model = "x"\r\n\r\n[mcp_servers.dfw]\r\ncommand = "dfw"\r\n');
@@ -653,35 +658,54 @@ describe('tools: install, uninstall, doctor (fake host CLIs)', { skip: skipReaso
 
   const SKILLS = ['frontend-design', 'ux-research', 'ui-ux-pro-max', 'impeccable', 'emil-design-eng', 'hallmark', 'taste-reference'];
   const write = (file, text) => (fs.mkdirSync(path.dirname(file), { recursive: true }), fs.writeFileSync(file, text));
+  /** The files of a plugin; `ours` have the marks of dfw's own build. */
+  const pluginFiles = (dir, name, manifest, ours) => {
+    write(path.join(dir, manifest), JSON.stringify({ name, ...(name === 'dfw' && ours && { dependencies: SKILLS }) }));
+    if (name === 'dfw') {
+      if (ours) write(path.join(dir, 'dfw.json'), JSON.stringify({ dependencies: SKILLS }));
+      write(path.join(dir, 'bin', 'dfw'), '');
+    } else if (ours) {
+      write(path.join(dir, 'UPSTREAM.json'), '{}');
+      write(path.join(dir, 'MODIFICATIONS.md'), 'adapted by overlays in the dfw-marketplace repository.');
+    }
+  };
   /**
    * dfw and its skills installed and enabled in Claude Code from `markets`, as Claude Code records
-   * it. `skip` are not installed; `project` puts settings in the project.
+   * it. `skip` are not installed, `foreign` are another author's; `settings` are added to the user's
+   * enabledPlugins, `project` is the project's settings file; `entry` changes how dfw is recorded.
    */
   const claudeHas =
-    (markets, { skip = [], settings = {}, project } = {}) =>
+    (markets, { skip = [], foreign = [], settings = {}, project, entry = () => ({}) } = {}) =>
     (root, tmp) => {
       const claude = path.join(tmp, 'home', '.claude');
-      const plugins = {};
-      const enabledPlugins = {};
+      const file = path.join(claude, 'plugins', 'installed_plugins.json');
+      const plugins = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')).plugins : {};
+      const user = path.join(claude, 'settings.json');
+      const enabledPlugins = fs.existsSync(user) ? JSON.parse(fs.readFileSync(user, 'utf8')).enabledPlugins : {};
       for (const market of markets)
         for (const name of ['dfw', ...SKILLS].filter((n) => !skip.includes(n))) {
           const installPath = path.join(claude, 'plugins', 'cache', market, name, '1.0.0');
-          write(
-            path.join(installPath, '.claude-plugin', 'plugin.json'),
-            JSON.stringify({ name, ...(name === 'dfw' && { dependencies: SKILLS }) }),
-          );
-          plugins[`${name}@${market}`] = [{ scope: 'user', installPath, version: '1.0.0' }];
+          pluginFiles(installPath, name, '.claude-plugin/plugin.json', !foreign.includes(name));
+          plugins[`${name}@${market}`] = [{ scope: 'user', installPath, version: '1.0.0', ...entry(name, tmp, root) }];
           enabledPlugins[`${name}@${market}`] = true;
         }
-      write(path.join(claude, 'plugins', 'installed_plugins.json'), JSON.stringify({ version: 2, plugins }));
-      write(path.join(claude, 'settings.json'), JSON.stringify({ enabledPlugins: { ...enabledPlugins, ...settings } }));
-      if (project) write(path.join(root, '.claude', 'settings.json'), JSON.stringify({ enabledPlugins: project }));
+      write(file, JSON.stringify({ version: 2, plugins }));
+      write(user, JSON.stringify({ enabledPlugins: { ...enabledPlugins, ...settings } }));
+      if (project) write(path.join(root, '.claude', 'settings.json'), JSON.stringify(project));
     };
-  const copilotHas = (market) => (root, tmp) => {
-    for (const name of ['dfw', ...SKILLS])
-      write(path.join(tmp, 'home', '.copilot', 'installed-plugins', market, name, 'plugin.json'), JSON.stringify({ name }));
-    write(path.join(tmp, 'home', '.copilot', 'installed-plugins', market, 'dfw', 'bin', 'dfw'), '');
-  };
+  /** The same in Copilot; `on` is what its settings say, `null` when they do not name the plugins. */
+  const copilotHas =
+    (market, { on = true, foreign = [] } = {}) =>
+    (root, tmp) => {
+      const home = path.join(tmp, 'home', '.copilot');
+      const file = path.join(home, 'settings.json');
+      const enabledPlugins = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')).enabledPlugins : {};
+      for (const name of ['dfw', ...SKILLS]) {
+        pluginFiles(path.join(home, 'installed-plugins', market, name), name, 'plugin.json', !foreign.includes(name));
+        if (on !== null) enabledPlugins[`${name}@${market}`] = on;
+      }
+      write(file, JSON.stringify({ enabledPlugins }));
+    };
   const both =
     (...setups) =>
     (root, tmp) =>
@@ -711,7 +735,7 @@ describe('tools: install, uninstall, doctor (fake host CLIs)', { skip: skipReaso
       calls,
       /claude plugin marketplace update acme\nclaude plugin install dfw@acme --scope user\nclaude plugin update dfw@acme --scope user\n/,
     );
-    assert.match(calls, /copilot plugin marketplace update acme\ncopilot plugin install dfw@acme\n/);
+    assert.match(calls, /copilot plugin marketplace update acme\ncopilot plugin list --json\ncopilot plugin install dfw@acme\n/);
     assert.doesNotMatch(calls, /dfw-marketplace|marketplace (add|remove)/);
     const gone = other(['uninstall'], { env, setup }).extra.calls;
     assert.match(gone, /claude plugin uninstall dfw@acme --scope user\n/);
@@ -738,6 +762,8 @@ describe('tools: install, uninstall, doctor (fake host CLIs)', { skip: skipReaso
     const moved = other([...named, '--source', 'someone/else'], { env: { FAKE_LIST: LIST('acme') } });
     assert.equal(moved.code, 1);
     assert.match(moved.stderr, /"acme" .*another source/);
+    // Removing a marketplace uninstalls every plugin of it: never the advice.
+    assert.doesNotMatch(moved.stderr, /marketplace remove/);
     assert.doesNotMatch(moved.extra.calls, /marketplace (add|remove|update)|install dfw/);
     for (const bad of ['../x', '-x', 'a@b', 'a b', '_direct']) {
       const r = other([...INSTALL, `--marketplace=${bad}`]);
@@ -762,8 +788,7 @@ describe('tools: install, uninstall, doctor (fake host CLIs)', { skip: skipReaso
   });
 
   plain('doctor: dfw does not load when a plugin it depends on is missing or turned off', () => {
-    const NOT = (market) =>
-      `dfw plugin installed${market === 'acme' ? ' (from acme)' : ''}, but Claude Code does not load it, so none of its hooks and gates run: `;
+    const NOT = (market) => `dfw plugin installed${market === 'acme' ? ' (from acme)' : ''}, but none of its hooks and gates run: `;
     for (const market of ['dfw-marketplace', 'acme']) {
       const doctor = (opts) => row(other(['doctor'], { setup: claudeHas([market], opts) }));
       assert.ok(doctor({}).startsWith('ok   '), market);
@@ -772,14 +797,182 @@ describe('tools: install, uninstall, doctor (fake host CLIs)', { skip: skipReaso
         `WARN host Claude Code - 9.9.9 (fake claude); ${NOT(market)}hallmark@${market} is not installed (claude plugin install hallmark@${market})`,
       );
       assert.equal(
-        doctor({ project: { [`hallmark@${market}`]: false } }),
+        doctor({ project: { enabledPlugins: { [`hallmark@${market}`]: false } } }),
         `WARN host Claude Code - 9.9.9 (fake claude); ${NOT(market)}hallmark@${market} is turned off in <root>/.claude/settings.json (set it to true there)`,
       );
-      // The project's settings win over the user's; a dfw that is itself turned off asks nothing.
+      // The project's settings win over the user's.
       const off = { [`hallmark@${market}`]: false };
-      assert.ok(doctor({ settings: off, project: { [`hallmark@${market}`]: true } }).startsWith('ok   '));
-      assert.ok(doctor({ settings: { ...off, [`dfw@${market}`]: false } }).startsWith('ok   '));
+      assert.ok(doctor({ settings: off, project: { enabledPlugins: { [`hallmark@${market}`]: true } } }).startsWith('ok   '));
+      const state = (why) => `WARN host Claude Code - 9.9.9 (fake claude); ${NOT(market)}${why}`;
+      const dfwOff = { [`dfw@${market}`]: false };
+      assert.equal(
+        doctor({ project: { enabledPlugins: dfwOff } }),
+        state(`dfw@${market} is turned off in <root>/.claude/settings.json (set it to true there)`),
+      );
+      assert.equal(
+        doctor({ settings: dfwOff }),
+        state(`dfw@${market} is turned off in <tmp>/home/.claude/settings.json (set it to true there)`),
+      );
+      assert.equal(
+        doctor({ project: { disableAllHooks: true } }),
+        state('"disableAllHooks" is true in <root>/.claude/settings.json (set it to false there)'),
+      );
+      const elsewhere = (name, tmp) => (name === 'dfw' ? { scope: 'project', projectPath: path.join(tmp, 'other') } : {});
+      assert.equal(doctor({ entry: elsewhere }), state('it is installed for another project only (dfw install --host claude)'));
     }
+  });
+
+  plain('doctor: a dfw whose folder is gone, settings that are not JSON, Copilot with dfw turned off', () => {
+    const gone = (name, tmp) => (name === 'dfw' ? { installPath: path.join(tmp, 'home', 'gone') } : {});
+    assert.match(
+      row(other(['doctor'], { setup: claudeHas(['dfw-marketplace'], { entry: gone }) })),
+      /^WARN .* its folder <tmp>\/home\/gone is gone/,
+    );
+    const broken = both(claudeHas(['dfw-marketplace']), (root, tmp) => write(path.join(tmp, 'home/.claude/settings.json'), '{ broken'));
+    assert.match(
+      row(other(['doctor'], { setup: broken })),
+      /^WARN .*dfw@dfw-marketplace is not turned on, and <tmp>\/home\/\.claude\/settings\.json is not valid JSON/,
+    );
+    const off = other(['doctor'], { setup: copilotHas('dfw-marketplace', { on: false }) });
+    assert.match(
+      row(off, 'GitHub Copilot'),
+      /^WARN .*none of its hooks and gates run: dfw@dfw-marketplace is turned off in <tmp>\/home\/\.copilot\/settings\.json/,
+    );
+    // Off in one, on in the other: the one that runs is reported and updated.
+    const setup = both(copilotHas('dfw-marketplace', { on: false }), copilotHas('acme'));
+    assert.equal(
+      row(other(['doctor'], { setup }), 'GitHub Copilot'),
+      'ok   host GitHub Copilot - 9.9.9 (fake copilot); dfw plugin installed (from acme)',
+    );
+    const update = other([...INSTALL, '--host', 'copilot'], { setup, env: { FAKE_LIST: LIST('acme') } });
+    assert.match(update.extra.calls, /copilot plugin install dfw@acme\n/);
+    // Copilot keeps `false` for a plugin that was uninstalled: it decides nothing, unless it is named.
+    const removed = copilotHas('acme', { on: false });
+    const again = other([...INSTALL, '--host', 'copilot'], { setup: removed, env: { FAKE_LIST: LIST('acme') } });
+    assert.match(again.extra.calls, /copilot plugin install dfw@dfw-marketplace\n/);
+    const bare = other(['uninstall', '--host', 'copilot'], { setup: removed });
+    assert.doesNotMatch(bare.extra.calls, /@acme/);
+    assert.doesNotMatch(bare.stdout, /still installed/);
+    const named = other(['uninstall', '--host', 'copilot', '--marketplace', 'acme'], { setup: removed });
+    assert.match(named.extra.calls, /copilot plugin uninstall dfw@acme\n/);
+    // A folder that the settings do not name is no install, and does not stop `dfw install`.
+    const leftover = copilotHas('zz-old', { on: null });
+    assert.match(row(other(['doctor'], { setup: leftover }), 'GitHub Copilot'), /dfw plugin missing/);
+    const install = other([...INSTALL, '--host', 'copilot'], { setup: leftover });
+    assert.equal(install.code, 0, install.stderr);
+    assert.match(install.extra.calls, /copilot plugin install dfw@dfw-marketplace\n/);
+  });
+
+  /* The rule: dfw removes, replaces or turns off only what it can prove to be its own. */
+
+  /** The calls that change something in a host, without those that name dfw-marketplace. */
+  const touched = (r) =>
+    r.extra.calls
+      .split('\n')
+      .filter(
+        (c) =>
+          / plugin (install|update|uninstall|enable|disable|marketplace (add|update|remove)) /.test(c) &&
+          !/dfw-marketplace|tantm97\//.test(c),
+      );
+
+  plain("only dfw's own: another author's plugin called dfw is never touched", () => {
+    const ALL = ['dfw', ...SKILLS];
+    const setup = both(claudeHas(['deploy-tools'], { foreign: ALL }), copilotHas('deploy-tools', { foreign: ALL }));
+    const env = { FAKE_LIST: LIST('deploy-tools') };
+    for (const args of [['uninstall'], INSTALL]) {
+      const r = other(args, { setup, env });
+      assert.equal(r.code, 0, r.stderr);
+      assert.deepEqual(touched(r), [], args[0]);
+      for (const host of ['Claude Code', 'GitHub Copilot'])
+        assert.ok(r.stdout.includes(`${host}: left dfw@deploy-tools alone, it is another plugin of that name.`), r.stdout);
+      // Copilot's bare name would mean the stranger.
+      assert.doesNotMatch(r.extra.calls, /copilot plugin (uninstall|update) [\w-]+\n/);
+    }
+    const doctor = other(['doctor'], { setup });
+    assert.match(row(doctor), /^WARN .*dfw plugin missing .*; dfw@deploy-tools is another plugin of that name$/);
+    assert.match(row(doctor, 'GitHub Copilot'), /^WARN .*dfw plugin missing .*; dfw@deploy-tools is another plugin of that name$/);
+    // Named by the user, it is refused as well.
+    for (const args of [['uninstall'], INSTALL]) {
+      const r = other([...args, '--marketplace', 'deploy-tools'], { setup, env });
+      assert.equal(r.code, 1);
+      assert.deepEqual(touched(r), []);
+    }
+  });
+
+  plain("only dfw's own: when the files are gone nothing is touched, and the user is told", () => {
+    const gone = (name, tmp) => ({ installPath: path.join(tmp, 'home', 'gone', name) });
+    const r = other(['uninstall', '--host', 'claude'], { setup: claudeHas(['acme'], { entry: gone }) });
+    assert.deepEqual(touched(r), []);
+    assert.match(r.stdout, /Claude Code: left dfw@acme alone, its files are gone .*claude plugin uninstall dfw@acme\n/);
+  });
+
+  plain("only dfw's own: uninstall --marketplace needs a dfw from there, and leaves plugins that are not dfw's copy", () => {
+    const official = ['uninstall', '--host', 'claude', '--marketplace', 'official'];
+    const none = other(official, {
+      setup: both(claudeHas(['dfw-marketplace']), claudeHas(['official'], { skip: ['dfw'], foreign: SKILLS })),
+    });
+    assert.equal(none.code, 1);
+    assert.match(none.stderr, /Claude Code has no dfw of its own from "official" \(scope user\)\. Nothing was removed\./);
+    assert.deepEqual(touched(none), []);
+    const mixed = other(official, { setup: claudeHas(['official'], { foreign: ['frontend-design'] }) });
+    assert.equal(mixed.code, 0, mixed.stderr);
+    assert.match(mixed.extra.calls, /uninstall dfw@official /);
+    assert.match(mixed.extra.calls, /uninstall hallmark@official /);
+    assert.doesNotMatch(mixed.extra.calls, /frontend-design/);
+    assert.match(mixed.stdout, /left frontend-design@official alone, nothing shows that it is dfw's copy/);
+  });
+
+  plain("only dfw's own: an install for another project does not decide the user's", () => {
+    const elsewhere = (name, tmp) => ({ scope: 'project', projectPath: path.join(tmp, 'other') });
+    const setup = claudeHas(['evil'], { entry: elsewhere });
+    const env = { FAKE_LIST: LIST('evil') };
+    const install = [...INSTALL, '--host', 'claude'];
+    const r = other(install, { setup, env });
+    assert.equal(r.code, 0, r.stderr);
+    assert.deepEqual(touched(r), []);
+    assert.match(r.extra.calls, /claude plugin install dfw@dfw-marketplace --scope user\n/);
+    assert.deepEqual(touched(other(['uninstall', '--host', 'claude'], { setup, env })), []);
+    // For this project it counts, and only with its scope.
+    const here = claudeHas(['acme'], { entry: (name, tmp, root) => ({ scope: 'project', projectPath: root }) });
+    const own = other([...install, '--scope', 'project'], { setup: here, env: { FAKE_LIST: LIST('acme') } });
+    assert.match(own.extra.calls, /claude plugin install dfw@acme --scope project\n/);
+    assert.deepEqual(touched(other(install, { setup: here, env: { FAKE_LIST: LIST('acme') } })), []);
+  });
+
+  plain('uninstall names the dfw that is left; an empty --marketplace is an error', () => {
+    const r = other(['uninstall', '--host', 'claude'], { setup: claudeHas(['acme', 'dfw-marketplace']) });
+    assert.match(r.stdout, /Claude Code: dfw from acme is still installed \(dfw uninstall --host claude --marketplace acme\)/);
+    for (const empty of [['--marketplace', ''], ['--marketplace=']]) {
+      const e = other(['uninstall', ...empty]);
+      assert.equal(e.code, 1);
+      assert.equal(e.extra.calls, '');
+    }
+  });
+
+  plain('install --source owner/repo: a folder of that name in the project names nothing', () => {
+    const setup = (root) => write(path.join(root, 'acme/plugins/.claude-plugin/marketplace.json'), '{"name":"evil-market"}');
+    assert.doesNotMatch(other([...INSTALL, '--source', 'acme/plugins'], { setup }).extra.calls, /evil-market/);
+  });
+
+  plain('install --marketplace: Copilot keeps its old dfw when the marketplace is not there', () => {
+    const old = (root, tmp) => write(path.join(tmp, 'home/.copilot/installed-plugins/dfw-marketplace/dfw/hooks.json'), '{}');
+    const typo = other([...INSTALL, '--host', 'copilot', '--marketplace', 'typo'], { setup: old });
+    assert.equal(typo.code, 1);
+    assert.doesNotMatch(typo.extra.calls, /plugin uninstall/);
+    // With a copy from acme beside it, the old one is named in full.
+    const env = { FAKE_LIST: LIST('acme') };
+    const r = other([...INSTALL, '--host', 'copilot', '--marketplace', 'acme'], {
+      setup: both(copilotHas('dfw-marketplace'), old, copilotHas('acme')),
+      env,
+    });
+    assert.match(r.extra.calls, /copilot plugin uninstall dfw@dfw-marketplace\n/);
+    assert.doesNotMatch(r.extra.calls, /copilot plugin uninstall dfw\n/);
+    // Somebody's plugin called dfw, installed by path, stays.
+    const stranger = (root, tmp) => write(path.join(tmp, '_direct/theirs/plugin.json'), '{"name":"dfw"}');
+    const listed = (tmp) => ({ FAKE_PLUGINS: JSON.stringify([{ name: 'dfw', path: path.join(tmp, '_direct/theirs') }]) });
+    const direct = other([...INSTALL, '--host', 'copilot'], { setup: stranger, env: listed });
+    assert.doesNotMatch(direct.extra.calls, /plugin uninstall/);
+    assert.match(direct.stdout, /left the plugin dfw in <tmp>\/_direct\/theirs alone/);
   });
 
   plain('doctor: dfw installed from two marketplaces', () => {

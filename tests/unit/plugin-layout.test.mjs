@@ -184,6 +184,7 @@ test(
       const launcher = (dir) => {
         fs.mkdirSync(path.join(dir, 'bin'), { recursive: true });
         fs.writeFileSync(path.join(dir, 'bin', 'dfw'), `#!/bin/sh\necho "${path.basename(path.dirname(dir))} $*"\n`, { mode: 0o755 });
+        fs.writeFileSync(path.join(dir, 'dfw.json'), '{}');
       };
       const run = (cmd, env = {}) =>
         spawnSync('/bin/sh', ['-c', cmd], { encoding: 'utf8', env: { PATH: '/usr/bin:/bin', HOME: home, ...env } });
@@ -192,9 +193,18 @@ test(
       for (const [event, groups] of Object.entries(hooks))
         for (const h of groups) {
           assert.match(run(h.bash).stdout, /^acme hook [a-z-]+ --host copilot\n$/, event);
-          assert.match(h.powershell, /installed-plugins\\\*\\dfw\\bin\\dfw\.cmd/, event);
+          assert.match(h.powershell, /Test-Path -LiteralPath "\$o\\dfw\.json"/, event);
+          assert.doesNotMatch(h.powershell, /Test-Path (?!-LiteralPath)/, event);
         }
       const cmd = hooks.PreToolUse[0].bash;
+      // Another author's plugin called dfw is not run, and the dfw on PATH comes before other marketplaces.
+      const strange = path.join(home, 'strange');
+      launcher(path.join(strange, 'installed-plugins', 'aaa', 'dfw'));
+      fs.rmSync(path.join(strange, 'installed-plugins', 'aaa', 'dfw', 'dfw.json'));
+      assert.equal(run(cmd, { COPILOT_HOME: strange }).stdout, '');
+      const onPath = path.join(home, 'tools');
+      launcher(onPath);
+      assert.match(run(cmd, { PATH: `${onPath}/bin:/usr/bin:/bin` }).stdout, new RegExp(`^${path.basename(home)} hook `));
       const moved = path.join(home, 'moved here');
       launcher(path.join(moved, 'installed-plugins', 'other', 'dfw'));
       assert.match(run(cmd, { COPILOT_HOME: moved }).stdout, /^other hook /);

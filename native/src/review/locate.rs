@@ -12,7 +12,9 @@ use crate::core::error::DfwError;
 use crate::core::host::HOSTS;
 use crate::core::js;
 use crate::core::marketplace::claude_search;
-use crate::core::paths::{claude_dir, file, global_dir, manifest_path, plugin_root, resolve};
+use crate::core::paths::{
+    claude_dir, file, find_project_root, global_dir, manifest_path, plugin_root, resolve,
+};
 use crate::core::platform::{arch, node_arch, node_platform, os, system_libc, Libc};
 use crate::core::process::{plan_for, Spawn, PATH_VAR};
 use crate::core::util::{read_json, sha256, write_json};
@@ -45,6 +47,7 @@ pub fn plugin_root_of(name: &str) -> Result<Option<PathBuf>, DfwError> {
         &claude_dir(),
         &host_dirs,
         &global_dir(),
+        &find_project_root(None),
     )
 }
 
@@ -54,6 +57,7 @@ fn plugin_root_in(
     claude: &Path,
     host_dirs: &[PathBuf],
     global: &Path,
+    project: &Path,
 ) -> Result<Option<PathBuf>, DfwError> {
     let is_plugin = |dir: &Path| manifest_path(dir).is_some();
     if let Some(own) = own_root {
@@ -70,7 +74,7 @@ fn plugin_root_in(
     }
     // 2. Plugin cache: <claudeDir>/plugins/cache/<marketplace>/<plugin>/<version>/
     let cache = claude.join("plugins").join("cache");
-    if let Some(cached) = claude_search(claude, own_root)
+    if let Some(cached) = claude_search(claude, own_root, project)
         .iter()
         .find_map(|market| newest_dir(&cache.join(market).join(name)).filter(|c| is_plugin(c)))
     {
@@ -500,8 +504,9 @@ mod tests {
         let tmp = test_dir("locate");
         let (claude, global) = (tmp.join("claude"), tmp.join("global"));
         let hosts = [tmp.join("copilot/installed-plugins")];
-        let find =
-            |own: &Path| plugin_root_in(IMPECCABLE, Some(own), &claude, &hosts, &global).unwrap();
+        let find = |own: &Path| {
+            plugin_root_in(IMPECCABLE, Some(own), &claude, &hosts, &global, &tmp).unwrap()
+        };
         // The plugin in the `plugins/` folder of a marketplace checkout.
         let installed = |base: &Path| base.join("plugins").join(IMPECCABLE);
         let market = tmp.join("market");
@@ -509,7 +514,7 @@ mod tests {
         let own = market.join("plugins/dfw");
         assert_eq!(find(&own), None);
         assert_eq!(
-            plugin_root_in(IMPECCABLE, None, &claude, &hosts, &global).unwrap(),
+            plugin_root_in(IMPECCABLE, None, &claude, &hosts, &global, &tmp).unwrap(),
             None
         );
         // 3. The marketplace repo recorded in the global config.

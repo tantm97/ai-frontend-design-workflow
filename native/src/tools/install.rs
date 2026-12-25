@@ -14,9 +14,12 @@ use super::binary::{self, remove_node_binaries, RELEASE_REPO};
 use crate::browser::a11y::{axe_status, install_axe, AxeStatus};
 use crate::browser::download::install_browser;
 use crate::browser::launch::{browser_status, BrowserStatus};
+use crate::core::copilot;
 use crate::core::error::DfwError;
 use crate::core::host::{self, get_host, supported_hosts, Host, Status, HOSTS};
-use crate::core::marketplace::{claude_marketplaces, claude_search, is_name, name_of_folder};
+use crate::core::marketplace::{
+    claude_installs, is_dfw, is_name, is_path, name_of_folder, own_marketplaces, Owner, Reach,
+};
 use crate::core::paths::{claude_dir, file, plugin_root, rel, resolve};
 use crate::core::process::{find_executable, plan_for, run_timed, Ran, Spawn};
 use crate::core::util::make_temp_dir;
@@ -308,6 +311,8 @@ const OLD_LAYOUT_ENTRIES: [&str; 2] = [OLD_HOOKS, OLD_AGENTS];
 /// The root hooks file and the agents folder of the two-folder layout.
 const OLD_HOOKS: &str = "hooks.json";
 const OLD_AGENTS: &str = "agents";
+/// The folder of dfw's own plugin for Copilot before 0.6.2.
+const OLD_FOLDER: &str = "dfw-copilot";
 
 /// The name of dfw's plugin in a host's plugin listing.
 const PLUGIN: &str = "dfw";
@@ -362,7 +367,7 @@ pub fn old_copilot_installs(dfw_dir: &Path, entries: &[String], plugin_list: &st
         collect_texts(row, &mut texts);
         let old = texts.into_iter().find(|t| {
             let parts: Vec<&str> = t.split(['/', '\\']).filter(|p| !p.is_empty()).collect();
-            parts.contains(&"_direct") || parts.last() == Some(&"dfw-copilot")
+            parts.contains(&"_direct") || parts.last() == Some(&OLD_FOLDER)
         });
         if let Some(path) = old {
             if !found.contains(&path) {
@@ -398,18 +403,78 @@ pub fn copilot_plugin_state(dir: &Path) -> (bool, String) {
     (true, "installed".to_string())
 }
 
-/// The marketplace `h` has dfw installed from, the default when it has none.
-pub fn host_marketplace(h: &Host) -> String {
-    let found = if h.id == host::id::CLAUDE {
-        let claude = claude_dir();
-        claude_search(&claude, plugin_root().as_deref())
+/// A plugin called like dfw or one of its skills, in a marketplace, as a host has it installed.
+struct Held {
+    market: String,
+    owner: Owner,
+}
+
+/// Every install of `plugin` that `h` has: in Claude Code those of `reach`, in Copilot all, since it
+/// has one list for the user.
+fn held(h: &Host, plugin: &str, reach: Option<Reach>) -> Vec<Held> {
+    if h.id == host::id::CLAUDE {
+        return claude_installs(&claude_dir(), plugin)
             .into_iter()
-            .next()
-            .filter(|_| !claude_marketplaces(&claude).is_empty())
-    } else {
-        h.dfw_marketplace()
-    };
-    found.unwrap_or_else(|| MARKET.to_string())
+            .filter(|i| reach.is_none_or(|r| i.counts(r)))
+            .map(|i| Held {
+                owner: i.owner,
+                market: i.market,
+            })
+            .collect();
+    }
+    copilot::installs()
+        .into_iter()
+        .filter(|i| i.on.is_some() || i.dfw.is_dir())
+        .map(|i| Held {
+            owner: i.owner(plugin),
+            market: i.market,
+        })
+        .collect()
+}
+
+/// The marketplaces `h` has dfw's own plugin from for one scope and the current folder.
+fn own_markets(h: &Host, scope: &str) -> Vec<String> {
+    let here = env::current_dir().unwrap_or_default();
+    if h.id == host::id::CLAUDE {
+        let installs = claude_installs(&claude_dir(), PLUGIN);
+        return own_marketplaces(&installs, Reach::Scope(scope, &here));
+    }
+    // Copilot keeps `false` for a plugin that was uninstalled, so what is off is no install.
+    copilot::installs()
+        .into_iter()
+        .filter(|i| i.owner == Owner::Ours && i.on == Some(true))
+        .map(|i| i.market)
+        .collect()
+}
+
+/// The marketplace dfw is installed or uninstalled from when the user names none: the one it is
+/// installed from, else the default.
+fn host_marketplace(h: &Host, scope: &str) -> String {
+    if h.id == host::id::COPILOT {
+        return copilot::installed().market;
+    }
+    let own = own_markets(h, scope);
+    own.into_iter().next().unwrap_or_else(|| MARKET.to_string())
+}
+
+/// Says which plugins called dfw were left alone, and why.
+fn say_not_ours(h: &Host, scope: &str) {
+    let here = env::current_dir().unwrap_or_default();
+    for other in held(h, PLUGIN, Some(Reach::Scope(scope, &here))) {
+        let id = format!("{PLUGIN}@{}", other.market);
+        match other.owner {
+            Owner::Ours => {}
+            Owner::Stranger => out(&format!(
+                "{}: left {id} alone, it is another plugin of that name.",
+                h.name
+            )),
+            Owner::Unknown => out(&format!(
+                "{}: left {id} alone, its files are gone and nothing shows whether it is this dfw. To remove it: {} plugin uninstall {id}",
+                h.name,
+                h.cli.unwrap_or_default()
+            )),
+        }
+    }
 }
 
 /// A `--marketplace` value, checked: it becomes an argument of a host CLI and a folder name.
@@ -433,6 +498,8 @@ fn asked_marketplace(opts: &InstallOptions) -> Result<Option<String>, DfwError> 
     let in_folder = opts
         .source
         .as_ref()
+        // `owner/repo` is a repository for the hosts, whatever folder of that name is here.
+        .filter(|source| is_path(source))
         .and_then(|source| name_of_folder(&resolve(source)));
     match (named, in_folder) {
         (Some(named), Some(real)) if named != real => Err(DfwError::new(format!(
@@ -453,6 +520,15 @@ fn use_other_marketplace(
     market: &str,
 ) -> Result<(), DfwError> {
     let cli = h.cli.unwrap_or_default();
+    let stranger = held(h, PLUGIN, None)
+        .iter()
+        .any(|i| i.market == market && i.owner == Owner::Stranger);
+    if stranger {
+        return Err(DfwError::new(format!(
+            "{PLUGIN}@{market} in {} is another plugin of that name. dfw does not touch it.",
+            h.name
+        )));
+    }
     let place = source.map(|s| format!(" from {s}")).unwrap_or_default();
     step(&format!("{}: marketplace {market}{place}", h.name));
     let mut list = run.run(cli, &["plugin", "marketplace", "list", "--json"], true)?;
@@ -473,7 +549,7 @@ fn use_other_marketplace(
             run.run(cli, &args, false).map(|_| ())
         }
         (market::READD, Some(source)) => Err(DfwError::new(format!(
-            "The marketplace \"{market}\" of {} is registered from another source than {source}. Leave out --source to use it as it is, or remove it first: {cli} plugin marketplace remove {market}.",
+            "The marketplace \"{market}\" of {} is registered from another source than {source}. Leave out --source to use it as it is. dfw does not replace it: that would uninstall every plugin you have from it.",
             h.name
         ))),
         _ => run
@@ -510,13 +586,61 @@ fn use_own_marketplace(run: &Runner, scope: &str, source: &str) -> Result<(), Df
 }
 
 /// How Copilot is told which installed plugin is meant: the bare name for dfw's own marketplace, as
-/// always, unless Copilot has dfw from another one; a bare name could then mean that one.
-fn copilot_id(h: &Host, plugin: &str, market: &str) -> String {
-    if market == MARKET && host_marketplace(h) == MARKET {
+/// always, unless Copilot has a plugin of that name from anywhere else, which it could then mean.
+fn copilot_id(plugin: &str, market: &str) -> String {
+    if market == MARKET && !copilot::has_elsewhere(plugin, market) {
         plugin.to_string()
     } else {
         format!("{plugin}@{market}")
     }
+}
+
+/// Uninstalls the dfw of the two-folder layout, or installed by path, from Copilot, and says where it
+/// was. An update is not trusted to remove the old root hooks.json and agents/, which Copilot would
+/// load.
+fn remove_old_copilot(run: &Runner) -> Result<Vec<String>, DfwError> {
+    let used = copilot::installed();
+    let listed = run.run("copilot", &["plugin", "list", "--json"], true)?;
+    let listed = if listed.status == Some(0) {
+        listed.stdout
+    } else {
+        String::new()
+    };
+    let in_place = used.dfw.display().to_string();
+    let (old, unproven): (Vec<String>, Vec<String>) =
+        old_copilot_installs(&used.dfw, &root_entries(&used.dfw), &listed)
+            .into_iter()
+            .partition(|path| *path == in_place || is_old_dfw(path));
+    for path in unproven {
+        out(&format!(
+            "GitHub Copilot: left the plugin dfw in {path} alone, nothing shows that it is this dfw."
+        ));
+    }
+    if old.is_empty() {
+        return Ok(old);
+    }
+    // One installed by path has only its bare name.
+    let id = if old.contains(&in_place) {
+        copilot_id(PLUGIN, &used.market)
+    } else if copilot::installs()
+        .iter()
+        .any(|i| i.market != MARKET && i.on.is_some())
+    {
+        return Err(DfwError::new(format!(
+            "GitHub Copilot has an old dfw ({}) and another plugin called dfw, and one name for both. Uninstall the old one yourself, then run this again.",
+            old.join(", ")
+        )));
+    } else {
+        PLUGIN.to_string()
+    };
+    run.run("copilot", &["plugin", "uninstall", &id], false)?;
+    Ok(old)
+}
+
+/// Whether an old install at `path` is dfw's: its files say so, or the folder has the name only dfw's
+/// old plugin had.
+fn is_old_dfw(path: &str) -> bool {
+    path.split(['/', '\\']).rfind(|p| !p.is_empty()) == Some(OLD_FOLDER) || is_dfw(Path::new(path))
 }
 
 /// `installInHost`: register the marketplace and install dfw + its skills in one host.
@@ -560,27 +684,16 @@ fn install_in_host(
         return Ok("Restart Claude Code (or run /reload-plugins), open a project and type /dfw.");
     }
     if h.id == host::id::COPILOT {
-        if market == MARKET {
+        let replaced;
+        if market != MARKET {
+            // Before anything is removed: this can fail.
+            use_other_marketplace(h, run, scope, source, market)?;
+            replaced = remove_old_copilot(run)?;
+        } else {
             step(&format!(
                 "GitHub Copilot: marketplace {MARKET} from {own_source}"
             ));
-        }
-        // A dfw of the two-folder layout (or installed by path) is uninstalled first: an update
-        // is not trusted to remove the old root hooks.json and agents/, which Copilot would load.
-        let dfw_dir = h.dfw_plugin_dir().unwrap_or_default();
-        let listed = run.run("copilot", &["plugin", "list", "--json"], true)?;
-        let listed = if listed.status == Some(0) {
-            listed.stdout
-        } else {
-            String::new()
-        };
-        let replaced = old_copilot_installs(&dfw_dir, &root_entries(&dfw_dir), &listed);
-        if !replaced.is_empty() {
-            run.run("copilot", &["plugin", "uninstall", PLUGIN], false)?;
-        }
-        if market != MARKET {
-            use_other_marketplace(h, run, scope, source, market)?;
-        } else {
+            replaced = remove_old_copilot(run)?;
             // An explicit --source replaces a marketplace registered from somewhere else ("add"
             // alone would fail and keep it).
             if own_source != RELEASE_REPO {
@@ -607,7 +720,7 @@ fn install_in_host(
             let plugin = format!("{p}@{market}");
             let r = run.run("copilot", &["plugin", "install", &plugin], true)?;
             if r.status != Some(0) {
-                let installed = copilot_id(h, p, market);
+                let installed = copilot_id(p, market);
                 run.run("copilot", &["plugin", "update", &installed], p != "dfw")?;
             }
         }
@@ -696,7 +809,10 @@ pub fn install(opts: &InstallOptions) -> Result<(), DfwError> {
         let market = match (&asked, &opts.source) {
             (Some(name), _) => name.clone(),
             (None, Some(_)) => MARKET.to_string(),
-            (None, None) => host_marketplace(h),
+            (None, None) => {
+                say_not_ours(h, &opts.scope);
+                host_marketplace(h, &opts.scope)
+            }
         };
         next.push(install_in_host(
             h,
@@ -754,8 +870,9 @@ pub fn install(opts: &InstallOptions) -> Result<(), DfwError> {
     Ok(())
 }
 
-/// `uninstall({ host, scope, quiet })`: remove dfw and its skills from the hosts. Another marketplace
-/// than dfw's own stays registered: the user may have other plugins from it.
+/// `uninstall({ host, scope, quiet })`: remove dfw and its skills from the hosts. From another
+/// marketplace than dfw's own only what is provably dfw's is removed, and it stays registered: the
+/// user may have other plugins from it.
 pub fn uninstall(
     host: &str,
     scope: &str,
@@ -764,44 +881,85 @@ pub fn uninstall(
 ) -> Result<(), DfwError> {
     let run = Runner { quiet };
     let asked = marketplace.map(named_marketplace).transpose()?;
+    let mut refused = Vec::new();
+    let mut removed = false;
     for h in resolve_hosts(host)? {
-        let market = asked.clone().unwrap_or_else(|| host_marketplace(h));
-        if h.id == host::id::CLAUDE {
-            for p in plugin_list()? {
-                let plugin = format!("{p}@{market}");
-                run.run(
-                    "claude",
-                    &["plugin", "uninstall", &plugin, "--scope", scope],
-                    true,
-                )?;
-            }
-            if market == MARKET {
-                run.run("claude", &["plugin", "marketplace", "remove", MARKET], true)?;
-            }
-        } else if h.id == host::id::COPILOT {
-            // Named before the first removal changes what Copilot has.
-            let ids: Vec<String> = plugin_list()?
-                .iter()
-                .map(|p| copilot_id(h, p, &market))
-                .collect();
-            for plugin in &ids {
-                run.run("copilot", &["plugin", "uninstall", plugin], true)?;
-            }
-            if market == MARKET {
-                run.run(
-                    "copilot",
-                    &["plugin", "marketplace", "remove", MARKET],
-                    true,
-                )?;
-            }
+        say_not_ours(h, scope);
+        let own = own_markets(h, scope);
+        let market = asked.clone().unwrap_or_else(|| host_marketplace(h, scope));
+        let here = env::current_dir().unwrap_or_default();
+        let provable = held(h, PLUGIN, Some(Reach::Scope(scope, &here)))
+            .iter()
+            .any(|i| i.market == market && i.owner == Owner::Ours);
+        if market != MARKET && !provable {
+            refused.push(format!(
+                "{} has no dfw of its own from \"{market}\" (scope {scope}). Nothing was removed.",
+                h.name
+            ));
+            continue;
         }
+        uninstall_from(h, &run, scope, &market)?;
+        removed = true;
         out(&ok(&format!("{}: removed dfw and its skills.", h.name)));
+        for left in own.iter().filter(|m| **m != market) {
+            out(&warn(&format!(
+                "{}: dfw from {left} is still installed (dfw uninstall --host {} --marketplace {left}).",
+                h.name, h.id
+            )));
+        }
+    }
+    if !removed {
+        return Err(DfwError::new(refused.join("\n")));
+    }
+    for line in refused {
+        out(&warn(&line));
     }
     out(&format!(
         "Project files ({}/, {}/) are untouched.",
         rel::DFW,
         rel::DESIGN
     ));
+    Ok(())
+}
+
+fn uninstall_from(h: &Host, run: &Runner, scope: &str, market: &str) -> Result<(), DfwError> {
+    let here = env::current_dir().unwrap_or_default();
+    let cli = h.cli.unwrap_or_default();
+    // All chosen before the first removal changes what the host has.
+    let mut ids = Vec::new();
+    for p in plugin_list()? {
+        let id = if h.id == host::id::COPILOT {
+            copilot_id(&p, market)
+        } else {
+            format!("{p}@{market}")
+        };
+        if market != MARKET {
+            let Some(found) = held(h, &p, Some(Reach::Scope(scope, &here)))
+                .into_iter()
+                .find(|i| i.market == market)
+            else {
+                continue;
+            };
+            if found.owner != Owner::Ours {
+                out(&format!(
+                    "{}: left {id} alone, nothing shows that it is dfw's copy.",
+                    h.name
+                ));
+                continue;
+            }
+        }
+        ids.push(id);
+    }
+    for id in &ids {
+        let mut args = vec!["plugin", "uninstall", id];
+        if h.id == host::id::CLAUDE {
+            args.extend(["--scope", scope]);
+        }
+        run.run(cli, &args, true)?;
+    }
+    if market == MARKET {
+        run.run(cli, &["plugin", "marketplace", "remove", MARKET], true)?;
+    }
     Ok(())
 }
 

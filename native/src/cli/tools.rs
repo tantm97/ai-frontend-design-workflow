@@ -86,7 +86,7 @@ fn cmd_install(ctx: &Ctx) -> Result<i32, DfwError> {
         host: flag_or(a, "host", "auto"),
         scope: flag_or(a, "scope", "user"),
         source: text_of(a, "source"),
-        marketplace: text_of(a, "marketplace"),
+        marketplace: a.text("marketplace").map(str::to_string),
         runtime: !a.truthy("no-runtime"),
         quiet: a.truthy("quiet"),
     })?;
@@ -99,7 +99,7 @@ fn cmd_uninstall(ctx: &Ctx) -> Result<i32, DfwError> {
     uninstall(
         &flag_or(a, "host", "auto"),
         &flag_or(a, "scope", "user"),
-        text_of(a, "marketplace").as_deref(),
+        a.text("marketplace"),
         a.truthy("quiet"),
     )?;
     Ok(0)

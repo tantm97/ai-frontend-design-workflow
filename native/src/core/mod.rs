@@ -1,6 +1,7 @@
 //! Shared foundations: errors, JSON io, paths, globs, argument parsing, configuration, hosts.
 
 pub mod config;
+pub mod copilot;
 pub mod encoding;
 pub mod error;
 #[cfg(test)]
