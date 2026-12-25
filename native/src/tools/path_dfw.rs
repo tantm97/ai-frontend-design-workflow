@@ -11,6 +11,7 @@ use std::time::Duration;
 use serde_json::Value;
 
 use super::binary::{binary_path, RELEASE_REPO};
+use super::tracking::is_unseen;
 use crate::core::host::{Host, HOSTS};
 use crate::core::js;
 use crate::core::marketplace::{installed, ENABLED_PLUGINS, PLUGIN};
@@ -264,7 +265,7 @@ impl PathDfw {
                         .next()
                         .unwrap_or("")
                         .chars()
-                        .filter(|c| !c.is_control())
+                        .filter(|c| !is_unseen(*c))
                         .take(60)
                         .collect();
                     format!("gave no version (it printed \"{}\")", line.trim())
