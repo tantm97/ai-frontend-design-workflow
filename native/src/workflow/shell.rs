@@ -75,6 +75,10 @@ pub struct Reading {
     pub nul: bool,
     /// The reading stopped before the end (unclosed quote, `$(` or heredoc, nesting too deep).
     pub stopped: bool,
+    /// It stopped because the nesting is deeper than [`MAX_DEPTH`].
+    pub too_deep: bool,
+    /// A relative path is written after a `cd` to a wildcard (`cd s*`): its folder is not known.
+    pub unknown_folder: bool,
     /// The dfw commands that record the user's decision, or may.
     pub calls: Calls,
 }
@@ -94,6 +98,8 @@ struct Here {
     /// A `cd` the reader could not follow came before: `dirs` may miss the real folder. Write
     /// targets are decided under `dirs` all the same; a dfw command's project is not guessed.
     lost: bool,
+    /// That `cd` was to a wildcard.
+    wild: bool,
     /// More folders a dfw command may run in: where the shell was before a group, a function or a
     /// condition whose `cd`s may not hold after it. Write targets are not decided under these.
     also: Vec<String>,
@@ -106,6 +112,7 @@ impl Here {
     /// or still where the shell was before it.
     fn or(&mut self, before: &Here) {
         self.lost |= before.lost;
+        self.wild |= before.wild;
         for dir in before.dirs.iter().chain(&before.also) {
             self.add(dir.clone());
         }
@@ -135,6 +142,7 @@ pub fn read(command: &str, home: &str) -> Reading {
         at: Here {
             dirs: vec![String::new()],
             lost: false,
+            wild: false,
             also: Vec::new(),
             project_set: false,
         },
@@ -210,6 +218,8 @@ struct Scanner {
     pending: Vec<(String, bool, usize)>,
     heredocs: Vec<Option<String>>,
     stopped: bool,
+    /// A construct was nested deeper than [`MAX_DEPTH`].
+    too_deep: bool,
     nul: bool,
     /// Where the last token started.
     from: usize,
@@ -225,6 +235,7 @@ impl Scanner {
             pending: Vec::new(),
             heredocs: Vec::new(),
             stopped: false,
+            too_deep: false,
             nul: false,
             from: 0,
             unfinished: 0,
@@ -281,6 +292,7 @@ impl Scanner {
                 if c == open {
                     depth += 1;
                     if depth > MAX_DEPTH {
+                        self.too_deep = true;
                         return None;
                     }
                 } else if c == close {
@@ -379,6 +391,7 @@ impl Scanner {
                 }
             }
             if open.len() > MAX_DEPTH {
+                self.too_deep = true;
                 return None;
             }
             self.at += 1;
@@ -836,7 +849,9 @@ impl<'a> Reader<'a> {
 
     fn push(&mut self, open: Open) -> bool {
         self.stack.push(open);
-        self.stack.len() <= MAX_DEPTH
+        let fits = self.stack.len() <= MAX_DEPTH;
+        self.scanner.too_deep |= !fits;
+        fits
     }
 
     fn run(&mut self) {
@@ -912,6 +927,7 @@ impl<'a> Reader<'a> {
             }
         }
         self.out.stopped |= self.scanner.stopped;
+        self.out.too_deep |= self.out.stopped && self.scanner.too_deep;
         if self.out.stopped || self.out.capped {
             let rest = self.scanner.chars.get(self.scanner.from..);
             let rest: String = rest.unwrap_or_default().iter().collect();
@@ -1071,6 +1087,7 @@ impl<'a> Reader<'a> {
                 Some(Some(b)) => join(b, &word),
                 None => word,
             };
+            self.out.unknown_folder |= self.at.wild && !is_absolute(&word);
             self.add(Target {
                 word,
                 how: how.to_string(),
@@ -1340,11 +1357,9 @@ impl<'a> Reader<'a> {
                 {
                     None
                 } else {
-                    self.expand(w)
-                        .into_iter()
-                        .next()
-                        .filter(|(_, g)| !g)
-                        .map(|(p, _)| p)
+                    let first = self.expand(w).into_iter().next();
+                    self.at.wild |= first.as_ref().is_some_and(|(_, glob)| *glob);
+                    first.filter(|(_, glob)| !glob).map(|(p, _)| p)
                 }
             }
         };
@@ -1367,6 +1382,7 @@ impl<'a> Reader<'a> {
             self.at.also.clear();
             self.at.dirs = moved;
             self.at.lost &= !is_absolute(&to);
+            self.at.wild &= !is_absolute(&to);
         } else {
             for d in moved {
                 if !self.at.dirs.contains(&d) {

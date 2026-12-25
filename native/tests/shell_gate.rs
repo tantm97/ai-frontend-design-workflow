@@ -14,7 +14,7 @@ use serde_json::{json, Value};
 
 use dfw::testing::fixture;
 use dfw::testing::test_dir::TestDir;
-use dfw::testing::{host_id, layout, wire, word};
+use dfw::testing::{host_id, layout, mcp_names, wire, word};
 use layout::{file, rel};
 
 use wire::{reply, tool};
@@ -393,6 +393,236 @@ fn a_link_into_a_locked_design_is_refused_from_outside_its_project() {
     std::os::unix::fs::symlink(&file, shared.join(fixture::HTML_FILE)).unwrap();
     let payload = json!({ r#"cwd"#: shared.as_path(), r#"tool_name"#: tool::WRITE, r#"tool_input"#: { r#"file_path"#: shared.join(fixture::HTML_FILE) } });
     assert!(from_folder(&shared, &payload).stdout.contains(reply::DENY));
+}
+
+/// `link`, a link to the folder `to`; on Windows a junction, which needs no right of its own.
+fn link_folder(to: &Path, link: &Path) {
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(to, link).unwrap();
+    #[cfg(windows)]
+    {
+        let folder = link.parent().unwrap();
+        let mut cmd = home::command(r#"cmd"#, folder, folder, folder);
+        cmd.args([r#"/d"#, r#"/c"#, r#"mklink"#, r#"/J"#])
+            .args([link, to]);
+        assert!(run::run(cmd, "").status.success());
+    }
+}
+
+/// `design/` can be a link to another folder, of the project or not. What is there is the design,
+/// by the name of the link and by its own.
+#[test]
+fn a_locked_design_that_is_a_link_is_refused_by_both_names() {
+    let around = TestDir::new(r#"shell-gate-around"#);
+    for place in [r#"shop/packages/look"#, r#"look"#] {
+        let root = around.join(r#"shop"#);
+        fs::rename(locked_project(r#"look"#).as_path(), &root).unwrap();
+        let look = around.join(place);
+        fs::create_dir_all(look.parent().unwrap()).unwrap();
+        fs::rename(root.join(rel::DESIGN), &look).unwrap();
+        link_folder(&look, &root.join(rel::DESIGN));
+        fs::write(root.join(r#"x"#), "x").unwrap();
+        let write = |path: &str| {
+            let input = json!({ r#"file_path"#: path, r#"edits"#: [], r#"notebook_path"#: path });
+            [
+                tool::WRITE,
+                tool::EDIT,
+                tool::MULTI_EDIT,
+                tool::NOTEBOOK_EDIT,
+            ]
+            .map(|name| {
+                let call = json!({ r#"cwd"#: root, r#"tool_name"#: name, r#"tool_input"#: input });
+                from_folder(&root, &call).stdout
+            })
+        };
+        let real = match place.strip_prefix(r#"shop/"#) {
+            Some(inside) => inside.to_string(),
+            None => format!("../{place}"),
+        };
+        for name in [rel::DESIGN, &real] {
+            let page = rel::join(name, fixture::HTML_FILE);
+            for out in write(&page) {
+                assert!(out.contains(r#"approved and locked"#), "{page}: {out}");
+            }
+            for text in [
+                format!("echo x > {page}"),
+                format!("rm {page}"),
+                format!("sed -i s/a/b/ {page}"),
+                format!("cp x {name}/"),
+                format!("cp -r x {name}/screens/"),
+                format!("cd {name} && echo x > {}", fixture::HTML_FILE),
+                format!("rm -rf {name}/screens"),
+                format!("rm -rf {name}"),
+                format!("mv {name} old"),
+            ] {
+                let (out, _) = shell(&root, &text, None);
+                assert!(out.to_string().contains(reply::DENY), "{text}: {out}");
+            }
+            let note = rel::join(file::HANDOFF, fixture::HANDOFF_NOTE);
+            // The handoff notes stay open, as in a design that is no link.
+            for out in write(&rel::join(name, &note)) {
+                assert_eq!(out, "", "{name}");
+            }
+        }
+        let holder = Path::new(&real)
+            .parent()
+            .unwrap()
+            .to_string_lossy()
+            .replace('\\', "/");
+        let (out, _) = shell(&root, &format!("rm -rf {holder}"), None);
+        assert!(out.to_string().contains(reply::DENY), "{holder}: {out}");
+        // A path the project leaves open by its real name does not open the design in it.
+        let config = root.join(rel::join(rel::DFW, file::CONFIG));
+        fs::write(&config, r#"{"gate":{"allow":["packages/**"]}}"#).unwrap();
+        for out in write(&rel::join(&real, fixture::HTML_FILE)) {
+            assert!(out.contains(r#"approved and locked"#), "{out}");
+        }
+        // The app beside it is not the design.
+        for path in [
+            r#"src/app.ts"#,
+            r#"packages/app/a.ts"#,
+            r#"../looks/a.html"#,
+        ] {
+            for out in write(path) {
+                assert_eq!(out, "", "{path}");
+            }
+        }
+        fs::remove_dir_all(&root).unwrap();
+        if look.exists() {
+            fs::remove_dir_all(&look).unwrap();
+        }
+    }
+}
+
+/// The file tools and `dfw_can_write` follow a link before the `..` after it, as the system does.
+#[test]
+fn a_file_tool_reaches_no_locked_design_by_a_parent_after_a_link() {
+    let root = locked_project(r#"parts"#);
+    fs::create_dir_all(root.join(r#"src/deep"#)).unwrap();
+    link_folder(&root.join(r#"src/deep"#), &root.join(r#"l"#));
+    let up = |path: &str| format!("l/../../{path}");
+    let page = rel::join(rel::DESIGN, fixture::HTML_FILE);
+    let edit = |name: &str, path: &str| json!({ r#"cwd"#: root.as_path(), r#"tool_name"#: name, r#"tool_input"#: { r#"file_path"#: path } });
+    let patch = |path: &str| {
+        let body = wire::patch::body(&[(wire::patch::UPDATE, path)]);
+        json!({ r#"cwd"#: root.as_path(), r#"toolName"#: tool::alias::APPLY_PATCH, r#"toolArgs"#: body })
+    };
+    let can_write = |path: &str| {
+        let call = json!({
+            (mcp_names::key::JSONRPC): "2.0",
+            (mcp_names::key::ID): 1,
+            (mcp_names::key::METHOD): r#"tools/call"#,
+            (mcp_names::key::PARAMS): {
+                (mcp_names::key::NAME): mcp_names::tool::CAN_WRITE,
+                r#"arguments"#: { r#"files"#: [path], r#"cwd"#: root.as_path() },
+            },
+        });
+        dfw(&root, &[command::MCP], &format!("{call}\n")).stdout
+    };
+    for path in [&page, rel::STATE] {
+        let path = up(path);
+        for call in [
+            edit(tool::WRITE, &path),
+            edit(tool::EDIT, &path),
+            edit(tool::WRITE, &root.join(&path).to_string_lossy()),
+            patch(&path),
+        ] {
+            let out = from_folder(&root, &call).stdout;
+            assert!(out.contains(reply::DENY), "{call}: {out}");
+        }
+        assert!(can_write(&path).contains(r#"DENIED"#), "{path}");
+    }
+    for path in [r#"l/../a.ts"#, r#"l/../../src/a.ts"#] {
+        assert_eq!(from_folder(&root, &edit(tool::WRITE, path)).stdout, "");
+        assert_eq!(from_folder(&root, &patch(path)).stdout, "");
+        assert!(can_write(path).contains(r#"ALLOWED"#), "{path}");
+    }
+}
+
+/// What the gate does not look at is refused while a design is locked: a path longer than any the
+/// system takes, the paths after the first 1000, what is nested too deep, and a write in a folder
+/// only the shell knows. Each reason is its own, so none of them comes from the time limit.
+#[test]
+fn what_is_too_much_to_check_is_refused_while_a_design_is_locked() {
+    let (locked, open) = (locked_project(r#"much"#), project(r#"much-open"#));
+    let up = |n: usize| format!("{}{}", r#"a/"#.repeat(n), r#"../"#.repeat(n));
+    let page = rel::join(rel::DESIGN, fixture::HTML_FILE);
+    let write = |root: &Path, path: &str| {
+        let call = json!({ r#"cwd"#: root, r#"tool_name"#: tool::WRITE, r#"tool_input"#: { r#"file_path"#: path } });
+        from_folder(root, &call).stdout
+    };
+    let long = up(20_000) + r#"src/app.ts"#;
+    assert!(write(&locked, &long).contains(r#"characters this system takes"#));
+    assert_eq!(write(&open, &long), "");
+    for path in [up(1000) + &page, up(1000) + rel::STATE] {
+        assert!(!write(&locked, &path).is_empty());
+        assert_eq!(write(&open, &path).is_empty(), path.ends_with(&page));
+    }
+    let deep = r#"a/"#.repeat(40_000) + r#"x"#;
+    let many = |n: usize| {
+        let names = (0..n).map(|i| format!(" src/f{i}"));
+        format!("touch{}", names.collect::<String>())
+    };
+    for (command, part) in [
+        (format!("touch {long}"), r#"characters this system takes"#),
+        (format!("touch {deep}"), r#"characters this system takes"#),
+        (many(1001), r#"more than 1000 paths"#),
+        (
+            format!("touch {}; echo x > {page}", up(1000) + r#"src/a"#),
+            r#"approved and locked"#,
+        ),
+    ] {
+        let (out, _) = shell(&locked, &command, None);
+        assert!(out.to_string().contains(part), "{part}: {out}");
+        let (out, _) = shell(&open, &command, None);
+        assert_eq!(out, Value::Null);
+    }
+    assert_eq!(shell(&locked, &many(1000), None).0, Value::Null);
+    // Nesting deeper than the gate reads, with nothing to read before it.
+    for (open_with, close_with) in [("( ", " )"), (r#"echo $("#, ")"), (r#"{ "#, r#"; }"#)] {
+        let nested = |n: usize| {
+            let (start, end) = (open_with.repeat(n), close_with.repeat(n));
+            format!("{start}true{end}; echo x > {page}")
+        };
+        for (n, why) in [(50, r#"levels deep"#), (20, r#"approved and locked"#)] {
+            let (out, _) = shell(&locked, &nested(n), None);
+            assert!(out.to_string().contains(why), "{n} {open_with}: {out}");
+        }
+        assert_eq!(shell(&open, &nested(50), None).0, Value::Null);
+    }
+    // A folder only the shell knows.
+    for command in [
+        r#"cd s*/../design && echo x > a.html"#,
+        r#"pushd */../design; rm a.html"#,
+        r#"sh -c 'cd des* && touch a.html'"#,
+    ] {
+        let (out, _) = shell(&locked, command, None);
+        assert!(out.to_string().contains(r#"cd to a wildcard"#), "{command}");
+        assert_eq!(shell(&open, command, None).0, Value::Null, "{command}");
+    }
+    for command in [
+        r#"cd s* && ls"#,
+        r#"cd s* && echo x > /tmp/a"#,
+        r#"(cd s* && ls); echo x > a"#,
+    ] {
+        assert_eq!(shell(&locked, command, None).0, Value::Null, "{command}");
+    }
+    // A patch of very many files, one of them the design's.
+    let patch = |root: &Path, n: usize| {
+        let names: Vec<String> = (0..n).map(|i| format!("src/d{i}/e/f/g.ts")).collect();
+        let mut files: Vec<_> = names
+            .iter()
+            .map(|f| (wire::patch::ADD, f.as_str()))
+            .collect();
+        files.push((wire::patch::UPDATE, &page));
+        let body = wire::patch::body(&files);
+        let call =
+            json!({ r#"cwd"#: root, r#"toolName"#: tool::alias::APPLY_PATCH, r#"toolArgs"#: body });
+        from_folder(root, &call).stdout
+    };
+    assert!(patch(&locked, 12_000).contains(r#"more than 1000 paths"#));
+    assert!(patch(&locked, 900).contains(r#"approved and locked"#));
+    assert_eq!(patch(&open, 1500), "");
 }
 
 /// A shell call of a session in `cwd` that shows the user a question.

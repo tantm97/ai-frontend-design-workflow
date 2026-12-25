@@ -58,13 +58,13 @@ impl Taken {
     }
 }
 
-/// Refuse a design with a link in it or for a document: the lock would not have what it leads to,
-/// and git keeps only where it leads.
+/// Refuse a design that is a link, or has one in it or for a document: the lock would not have what
+/// it leads to, and git keeps only where it leads.
 fn refuse_links(root: &Path) -> Result<(), DfwError> {
     let is_link =
         |doc: &&&str| fs::symlink_metadata(root.join(**doc)).is_ok_and(|m| m.is_symlink());
-    let docs = ROOT_DOCS.iter().filter(is_link).map(ToString::to_string);
-    let mut links: Vec<String> = docs.collect();
+    let places = [rel::DESIGN].iter().chain(&ROOT_DOCS);
+    let mut links: Vec<String> = places.filter(is_link).map(ToString::to_string).collect();
     let inside = design_links(&project_paths(root).design)?;
     links.extend(inside.iter().map(|link| rel::design(link)));
     if links.is_empty() {
@@ -717,6 +717,18 @@ mod tests {
     use crate::workflow::state::mode_name::DESIGN;
     use crate::workflow::state::new_state;
     use std::sync::atomic::{AtomicUsize, Ordering};
+
+    /// git takes no file behind a link, so `design/` itself may not be one either.
+    #[cfg(unix)]
+    #[test]
+    fn a_design_folder_that_is_a_link_is_not_approved() {
+        const LOOK: &str = "look";
+        let root = test_dir("freeze-linked-design");
+        std::fs::create_dir_all(root.join(LOOK)).unwrap();
+        std::os::unix::fs::symlink(LOOK, root.join(rel::DESIGN)).unwrap();
+        let err = refuse_links(&root).unwrap_err().report();
+        assert!(err.contains(&format!("\n  {}\n", rel::DESIGN)), "{err}");
+    }
 
     /// e: a comment file or snapshot version from input never leaves design/
     /// (tests/unit/node-stable.test.mjs; the snapshot part)
