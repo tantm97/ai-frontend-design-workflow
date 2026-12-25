@@ -86,10 +86,21 @@ impl fmt::Display for Busy {
 /// One request, and the document it belongs to.
 #[derive(Debug, PartialEq, Eq)]
 struct Request {
-    /// Without query and fragment, which can hold what nobody should read.
+    /// [`plain_address`].
     address: String,
     frame: String,
     loader: String,
+}
+
+/// `url` without user, password, query and fragment, which can hold what nobody should read.
+fn plain_address(url: &str) -> String {
+    let url = url.split(['?', '#']).next().unwrap_or_default();
+    let Some((scheme, rest)) = url.split_once("://") else {
+        return url.to_string();
+    };
+    let (host, path) = rest.split_at(rest.find('/').unwrap_or(rest.len()));
+    let host = host.rsplit('@').next().unwrap_or_default();
+    format!("{scheme}://{host}{path}")
 }
 
 fn text(value: Option<&Value>) -> &str {
@@ -136,13 +147,9 @@ impl Requests {
         // The script of a worker belongs to no document, and its end is told to the worker alone.
         let counts = !LASTING.contains(&kind) && (kind, started) != OTHER && !loader.is_empty();
         if counts {
-            let address = text(params.get(key::REQUEST).and_then(|r| r.get(key::URL)));
+            let url = text(params.get(key::REQUEST).and_then(|r| r.get(key::URL)));
             let request = Request {
-                address: address
-                    .split(['?', '#'])
-                    .next()
-                    .unwrap_or_default()
-                    .to_string(),
+                address: plain_address(url),
                 frame: of(key::FRAME_ID).to_string(),
                 loader: loader.to_string(),
             };
@@ -193,8 +200,8 @@ impl Traffic {
         }
     }
 
-    /// Wait until the page is quiet, `limit` at most and a moment more for a request to end. What it was still doing at the limit; `None`
-    /// when it came to rest.
+    /// Wait until the page is quiet. After `limit` it gives up, after a moment more when a request
+    /// is open then. What the page was still doing; `None` when it came to rest.
     pub fn settle(&mut self, page: &Page, limit: Duration) -> Option<Busy> {
         let left_until = |end: Instant| end.saturating_duration_since(Instant::now());
         let end = Instant::now() + limit;
@@ -250,6 +257,15 @@ mod tests {
         event[key::REQUEST] = json!({ (key::URL): format!("{NEVER}?token=x#top") });
         requests.take(START, &event);
         assert_eq!(requests.0["1"].address, NEVER);
+        for (url, shown) in [
+            ("http://user:pass@localhost/never", NEVER),
+            ("https://u@host", "https://host"),
+        ] {
+            assert_eq!(plain_address(url), shown);
+        }
+        for plain in ["https://host/@scope/x.js", "blob:x"] {
+            assert_eq!(plain_address(plain), plain);
+        }
         let after = Duration::from_secs(10);
         let loading = |n: usize| {
             let open = vec![NEVER.to_string(); n];
