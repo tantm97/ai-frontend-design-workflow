@@ -299,7 +299,6 @@ mod tests {
     #[ignore = "needs Chrome"]
     fn a_page_that_loads_after_its_load_event_is_waited_for() {
         const LIMIT: Duration = Duration::from_secs(6);
-        const PLACEHOLDER: &str = "the placeholder was shot";
         const STILL: &str = "still";
         const GREEN: [u8; 3] = [0, 200, 0];
         let dir = test_dir("settle");
@@ -316,22 +315,23 @@ mod tests {
             let results = screenshot(&jobs, CONCURRENCY).unwrap();
             (results, started.elapsed())
         };
-        let shown = |result: &ShotResult| {
+        let loaded = |name: &str, result: &ShotResult| {
             assert!(result.ok, "{result:?}");
             let image = decode_rgba(&result.out).unwrap();
             let middle = (image.w * 100 + image.w / 2) as usize * 4;
-            [0, 1, 2].map(|i| image.rgba[middle + i])
+            let shown = [0, 1, 2].map(|i| image.rgba[middle + i]);
+            assert_eq!(shown, GREEN, "{name}: the placeholder was shot");
         };
         let quiet = ["module", "timer", "stream", "fetched-stream"];
         let (results, _) = shoot(&quiet, Some(LIMIT));
         for (name, result) in quiet.iter().zip(&results) {
-            assert_eq!(shown(result), GREEN, "{name}: {PLACEHOLDER}");
+            loaded(name, result);
             assert_eq!(result.busy, None, "{name}");
         }
         let restless = ["polls", "animates"];
         let (results, took) = shoot(&restless, Some(LIMIT));
         for (name, result) in restless.iter().zip(&results) {
-            assert_eq!(shown(result), GREEN, "{name}: {PLACEHOLDER}");
+            loaded(name, result);
             assert!(result.busy.is_some(), "{name} never comes to rest");
         }
         assert!(took < LIMIT * 5, "{took:?}");
