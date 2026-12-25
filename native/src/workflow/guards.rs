@@ -102,7 +102,7 @@ impl Settings {
 /// `root` as an argument to paste. On Windows the shell can be PowerShell, which takes the text
 /// in single quotes as it is, like a POSIX shell, but ends it at another kind of quote and has
 /// another way to write one: a path with such a quote has no form for both.
-pub fn root_for_a_shell(root: &str, windows: bool) -> Option<String> {
+fn root_for_a_shell(root: &str, windows: bool) -> Option<String> {
     let quote = |c: char| matches!(c, '\'' | '\u{2018}'..='\u{201b}');
     (!(windows && root.contains(quote))).then(|| quoted(root))
 }

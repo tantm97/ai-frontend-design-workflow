@@ -276,7 +276,9 @@ impl GateGlobs {
     }
 
     /// `rel` is a file an approval covers: the design folder without the handoff notes, and the
-    /// two documents. The settings cannot open it while the design is locked.
+    /// two documents. The settings cannot open it while the design is locked. `tracking.json` is
+    /// in no approval, but counts here: a file tool may write it (`is_tracking_file`), a shell
+    /// command could put a link in its place and write through that.
     fn covered(&self, rel: &str) -> bool {
         let notes = |places: &Places| places.under(in_design::HANDOFF, rel);
         self.approved.first_match(&[rel]).is_some() && !self.places.each().any(notes)
@@ -321,7 +323,12 @@ fn approved_globs(places: &Protected) -> Vec<String> {
 /// covers, and takes nothing away.
 fn design_globs(config: &Value, places: &Protected) -> Vec<String> {
     let mut globs = approved_globs(places);
-    globs.extend(gate_design_paths(config));
+    // Each one is resolved on the disk, in every call of the hook ([`Linked`]).
+    for glob in gate_design_paths(config) {
+        if !globs.contains(&glob) {
+            globs.push(glob);
+        }
+    }
     globs
 }
 
