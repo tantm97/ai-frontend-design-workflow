@@ -113,6 +113,7 @@ mod tests {
     use crate::browser::pixeldiff::decode_rgba;
     use crate::core::util::test_dir;
     use std::process::Command;
+    use std::time::{Duration, Instant};
 
     fn job(url: &str, out: PathBuf) -> Job {
         Job {
@@ -199,10 +200,16 @@ mod tests {
             0,
             "profile removed"
         );
-        let left = Command::new("pgrep")
-            .args(["-f", &tmp.display().to_string()])
-            .output()
-            .unwrap();
-        assert!(left.stdout.is_empty(), "browser processes left behind");
+        // A killed process is still listed for a moment: wait for the end, red when one stays.
+        let left = || {
+            let mut pgrep = Command::new("pgrep");
+            let found = pgrep.args(["-f", &tmp.display().to_string()]).output();
+            String::from_utf8_lossy(&found.unwrap().stdout).into_owned()
+        };
+        let deadline = Instant::now() + Duration::from_secs(15);
+        while !left().is_empty() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        assert_eq!(left(), "", "browser processes left behind");
     }
 }
