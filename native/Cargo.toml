@@ -1,6 +1,6 @@
 [package]
 name = "dfw"
-version = "0.7.0"
+version = "0.8.0"
 edition = "2021"
 # The channel of rust-toolchain.toml: no older Rust is tested (scripts/validate.mjs compares them).
 rust-version = "1.100.0"
