@@ -15,6 +15,7 @@ import {
   runWith,
   git,
   copyDesign,
+  lockDesign,
   assertSame,
   skipReason,
   nativeBinary,
@@ -364,7 +365,7 @@ describe('hot: workflow commands', { skip: skipReason() }, () => {
     const ok = [
       [['approve', 'G1', '--note', 'Direction A'], {}],
       [['approve', 'g1', '--note=Direction "B"'], { state: st({ phase: 'direction' }) }],
-      [['approve', 'G4', '--note', 'Matches the design', '--accept-unverified'], { state: verify }],
+      [['approve', 'G4', '--note', 'Matches the design', '--accept-unverified'], { state: verify, setup: (root) => lockDesign(root, 'v1') }],
     ];
     for (const [args, opts] of ok) {
       const r = same(args, opts);
@@ -378,8 +379,8 @@ describe('hot: workflow commands', { skip: skipReason() }, () => {
       [['approve', 'XX', '--note', 'x'], {}],
       [['approve', '--note', 'x'], {}],
       [['approve', 'G4', '--note', 'x'], { state: FROZEN }],
-      // Forced to verify with a draft: there is no approved design to compare the app with.
-      [['approve', 'G4', '--note', 'x'], { state: st({ phase: 'verify' }) }],
+      // No lock: nothing says which design was approved, and no flag passes that.
+      [['approve', 'G4', '--note', 'x', '--accept-unverified'], { state: verify }],
       // Forced to verify with a draft: there is no approved design to compare the app with.
       [['approve', 'G4', '--note', 'x'], { state: st({ phase: 'verify' }) }],
       [['approve', 'G1', '--note', 'x'], { state: null }],
