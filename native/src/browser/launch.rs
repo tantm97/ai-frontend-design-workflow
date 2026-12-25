@@ -346,6 +346,8 @@ impl Browser {
         if self.closed.swap(true, Ordering::SeqCst) {
             return;
         }
+        // Read first: a browser that ends in the normal way removes the link before the folder.
+        let mut socket = socket_folder(&self.data_dir);
         {
             let mut proc = lock(&self.proc);
             if matches!(proc.try_wait(), Ok(None)) {
@@ -364,6 +366,11 @@ impl Browser {
             process::end_rest_of_group(&proc);
         }
         self.conn.close();
+        socket = socket.or_else(|| socket_folder(&self.data_dir));
+        // Before the profile: the watchdog finds it only by the link in there.
+        if let Some(dir) = socket {
+            remove_socket_folder(&dir);
+        }
         // Our own temporary profile directory (created by make_temp_dir below).
         remove_dir(&self.data_dir);
         if let Some(guard) = lock(&self.guard).take() {
@@ -402,6 +409,56 @@ fn remove_dir(dir: &Path) {
     }
 }
 
+/// The names Chrome gives the socket of its single instance and the cookie beside it, in the
+/// profile (links) and in the folder [`socket_folder`] finds.
+#[cfg(unix)]
+const SOCKET: &str = "SingletonSocket";
+#[cfg(unix)]
+const COOKIE: &str = "SingletonCookie";
+
+/// The folder Chrome made for its socket (`com.google.Chrome.4dyjeT`): it stays when Chrome is ended
+/// before it cleaned up. It lies in the temporary folder, on macOS in the system's whatever `TMPDIR`
+/// says, where the user's own Chrome has one too: so only the link in the profile dfw made names it,
+/// and only a folder of that form and of the same user is taken. A browser ended after it made the
+/// folder and before it wrote the link (the start failed) leaves an empty folder that nothing tells
+/// apart, so that one stays.
+#[cfg(unix)]
+fn socket_folder(profile: &Path) -> Option<PathBuf> {
+    use std::os::unix::fs::MetadataExt;
+    let target = fs::read_link(profile.join(SOCKET)).ok()?;
+    let dir = target.parent()?;
+    let (rest, random) = dir.file_name()?.to_str()?.rsplit_once('.')?;
+    let form = rest.trim_start_matches('.').contains('.')
+        && random.len() == 6
+        && random.bytes().all(|b| b.is_ascii_alphanumeric());
+    let real = fs::symlink_metadata(dir).ok()?;
+    let ours = real.is_dir() && real.uid() == fs::symlink_metadata(profile).ok()?.uid();
+    (target.is_absolute() && target.ends_with(SOCKET) && form && ours).then(|| dir.to_path_buf())
+}
+
+/// Chrome names its single instance in another way there.
+#[cfg(not(unix))]
+fn socket_folder(_profile: &Path) -> Option<PathBuf> {
+    None
+}
+
+/// Removes what [`socket_folder`] found, when it holds nothing but the socket and the cookie.
+#[cfg(unix)]
+fn remove_socket_folder(dir: &Path) {
+    let known = |e: io::Result<fs::DirEntry>| {
+        e.is_ok_and(|e| [SOCKET, COOKIE].iter().any(|name| e.file_name() == *name))
+    };
+    if fs::read_dir(dir).is_ok_and(|mut list| list.all(known)) {
+        for name in [SOCKET, COOKIE] {
+            let _ = fs::remove_file(dir.join(name));
+        }
+        let _ = fs::remove_dir(dir);
+    }
+}
+
+#[cfg(not(unix))]
+fn remove_socket_folder(_dir: &Path) {}
+
 /// Ends the browser and removes its profile when this process ends without `Browser::close`
 /// (crash, kill, SIGTERM from "dfw studio stop" or the MCP tool timeout): `guardProcess`.
 ///
@@ -414,16 +471,29 @@ struct Guard {
 
 // $1 = browser pid, which leads its process group ([`process::lead_group`]), $2 = profile directory.
 // Signals of the terminal's process group must not end the watchdog before it has done its work.
+// The last part is [`socket_folder`] and [`remove_socket_folder`].
 #[cfg(unix)]
 const WATCHDOG: &str = r#"trap '' INT HUP TERM
 read -r _
+s=$(readlink "$2/SingletonSocket")
 kill "$1" 2>/dev/null
 n=0
 while kill -0 "$1" 2>/dev/null && [ "$n" -lt 30 ]; do sleep 0.1; n=$((n+1)); done
 kill -9 "$1" 2>/dev/null
 n=0
 while kill -KILL "-$1" 2>/dev/null && [ "$n" -lt 40 ]; do sleep 0.025; n=$((n+1)); done
-rm -rf "$2""#;
+[ -n "$s" ] || s=$(readlink "$2/SingletonSocket")
+rm -rf "$2"
+d=${s%/SingletonSocket}
+[ "$d" != "$s" ] && [ -d "$d" ] && [ ! -L "$d" ] && [ -O "$d" ] || exit 0
+case $d in [!/]*) exit 0;; esac
+case ${d##*/} in *[!.]*.*.[[:alnum:]][[:alnum:]][[:alnum:]][[:alnum:]][[:alnum:]][[:alnum:]]) ;; *) exit 0;; esac
+for f in "$d"/* "$d"/.[!.]* "$d"/..?*; do
+  case ${f##*/} in SingletonSocket|SingletonCookie|'*'|'.[!.]*'|'..?*') ;; *) exit 0;; esac
+done
+rm -f "$d/SingletonSocket" "$d/SingletonCookie"
+rmdir "$d" 2>/dev/null
+exit 0"#;
 
 #[cfg(unix)]
 fn guard_process(pid: u32, data_dir: &Path) -> Option<Guard> {
@@ -521,10 +591,16 @@ pub fn launch_with(opts: &LaunchOptions) -> Result<Browser, DfwError> {
         }),
         Err(e) => {
             // Never leave a browser or its temporary profile behind when the start fails.
+            let mut socket = socket_folder(&data_dir);
             process::end_group(&proc);
             let _ = proc.kill();
             let _ = proc.wait();
             process::end_rest_of_group(&proc);
+            // It can have written the link in between.
+            socket = socket.or_else(|| socket_folder(&data_dir));
+            if let Some(dir) = socket {
+                remove_socket_folder(&dir);
+            }
             remove_dir(&data_dir);
             if let Some(guard) = guard {
                 guard.disarm();
@@ -787,6 +863,12 @@ echo $$ > "$DFW_FAKE_BROWSER_PID"
 # A helper process that does not notice the end of the browser and writes its profile again.
 for arg; do case "$arg" in --user-data-dir=*) profile=${arg#*=};; esac; done
 case "$DFW_FAKE_BROWSER_MODE" in helper|badws)
+  # The folder of Chrome's socket, which stays when Chrome is ended.
+  socket=${profile%/*}/com.google.Chrome.4dyjeT
+  mkdir "$socket"
+  : > "$socket/SingletonSocket"
+  ln -s 1 "$socket/SingletonCookie"
+  ln -s "$socket/SingletonSocket" "$profile/SingletonSocket"
   while :; do mkdir -p "$profile/Default"; sleep 0.02; done &
   echo $! > "$DFW_FAKE_BROWSER_PID.helper";;
 esac
@@ -1051,6 +1133,52 @@ exec sleep 300
         drop(guard.watchdog.stdin.take());
         assert!(guard.watchdog.wait().unwrap().success());
         f.assert_nothing_left("the end of dfw");
+    }
+
+    /// The temporary folder also holds the folder of the user's own Chrome, and a link proves nothing
+    /// about a folder of another form. dfw and the watchdog decide the same.
+    #[test]
+    fn only_the_socket_folder_of_this_browser_goes() {
+        const NAME: &str = "com.google.Chrome.4dyjeT";
+        let check = |target: &str, more: Option<&str>, goes: bool| {
+            for watchdog in [false, true] {
+                let dir = test_dir("socket");
+                let profile = dir.join("tmp/dfw-browser-x");
+                let users = dir.join("tmp/com.google.Chrome.uSer01");
+                let own = dir.join("tmp").join(target);
+                for folder in [&profile, &users, &own] {
+                    fs::create_dir_all(folder).unwrap();
+                    fs::write(folder.join(COOKIE), "").unwrap();
+                }
+                for name in more.into_iter().chain([SOCKET]) {
+                    fs::write(own.join(name), "").unwrap();
+                }
+                std::os::unix::fs::symlink(own.join(SOCKET), profile.join(SOCKET)).unwrap();
+                if watchdog {
+                    let mut browser = Command::new("sleep").arg("300").spawn().unwrap();
+                    let mut guard = guard_process(browser.id(), &profile).unwrap();
+                    // Waited for at once: the watchdog takes one that nobody waits for as running.
+                    let ended = thread::spawn(move || browser.wait());
+                    drop(guard.watchdog.stdin.take());
+                    assert!(guard.watchdog.wait().unwrap().success());
+                    ended.join().unwrap().unwrap();
+                } else if let Some(dir) = socket_folder(&profile) {
+                    remove_socket_folder(&dir);
+                }
+                let case = format!("{target} {more:?} watchdog: {watchdog}");
+                assert_eq!(own.exists(), !goes, "{case}");
+                assert!(goes || own.join(SOCKET).exists(), "{case}");
+                assert!(users.join(COOKIE).exists(), "{case}");
+            }
+        };
+        check(NAME, None, true);
+        check(".org.chromium.Chromium.a1B2c3", None, true);
+        check(NAME, Some("notes.txt"), false);
+        check(NAME, Some(".hidden"), false);
+        check("../com.google.Chrome.4dyjeT", None, true);
+        check("notes", None, false);
+        check("my.folder", None, false);
+        check("com.google.Chrome.4dyj-T", None, false);
     }
 
     #[test]
