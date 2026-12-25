@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://dfw.local/schemas/status.schema.json",
   "title": "What dfw status --json prints",
-  "description": "For tools that read where a design stands. The keys in \"required\", and with --screens also screens and screensNotInDesign, are the contract: they are not renamed, removed or given another meaning without another number in \"schema\". New keys and new words may come under the same number; a reader ignores what it does not know. The keys \"state\", \"approved\", \"studio\" and \"stack\" are also printed; they are files of dfw as they are and no part of the contract. When a file of the project cannot be read, the command can end with exit code 1, the reason on stderr and nothing on stdout.",
+  "description": "For tools that read where a design stands. The keys in \"required\", with --screens or --app also screens and screensNotInDesign, and with --app also app and screensWithoutApp, are the contract: they are not renamed, removed or given another meaning without another number in \"schema\". New keys and new words may come under the same number; a reader ignores what it does not know. The keys \"state\", \"approved\", \"studio\" and \"stack\" are also printed; they are files of dfw as they are and no part of the contract. When a file of the project cannot be read, the command can end with exit code 1, the reason on stderr and nothing on stdout.",
   "type": "object",
   "required": ["schema", "phase", "mode", "active", "gates", "design", "next", "root", "comments", "canvas"],
   "properties": {

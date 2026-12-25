@@ -439,6 +439,8 @@ fn an_app_is_compared_without_the_screens_that_name_no_single_page() {
         ..ask(&[CART, SCREEN])
     };
     let named = refused(&root, &ask(&[CART, SCREEN]));
+    let kept = root.join(image_of(CART, "mobile-app.png"));
+    write_atomic(&kept, "of a run with --route").unwrap();
     let all = run(&root, &whole, |job| {
         assert!(!job.url.contains(CART), "{}", job.url);
         draw(job)
@@ -458,6 +460,10 @@ fn an_app_is_compared_without_the_screens_that_name_no_single_page() {
     assert_eq!(home.outcome.as_ref().unwrap().len(), 2);
     let file = recorded(&root);
     assert!(file.contains(SCREEN) && !file.contains(CART), "{file}");
+    assert!(
+        kept.is_file(),
+        "the images of the screen that was not compared"
+    );
 
     // Nothing to open: neither a Studio nor a browser is needed to say so.
     fs::remove_file(project_paths(&root).studio).unwrap();

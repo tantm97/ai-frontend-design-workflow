@@ -174,7 +174,8 @@ pub fn verify_screens(
             ]
         })
         .collect();
-    for plan in &plans {
+    // Those of a screen without a page are of a run with `--route`, and stay beside its comparison.
+    for (plan, _) in paged() {
         forget_images(root, plan, &breakpoints);
     }
     let results = if jobs.is_empty() {
