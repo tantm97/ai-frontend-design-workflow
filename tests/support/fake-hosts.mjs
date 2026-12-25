@@ -20,6 +20,9 @@ import { fileURLToPath } from 'node:url';
 /** The host CLIs dfw install, uninstall and doctor start. */
 export const HOST_CLIS = ['claude', 'copilot'];
 
+/** Beside $FAKE_LOG: what the fake claude answers to `plugin list --json`. */
+export const CLAUDE_ROWS = 'claude-rows.json';
+
 /** A fake host CLI as an sh script (Linux, macOS; the golden recordings were made with it). */
 export const FAKE_CLI = `#!/bin/sh
 name=$(basename "$0")
@@ -33,6 +36,10 @@ fi
 if [ "$*" = "plugin marketplace list --json" ]; then
   [ -n "$FAKE_NO_JSON" ] && { echo "unknown option --json" >&2; exit 1; }
   printf '%s\\n' "$FAKE_LIST"
+  exit 0
+fi
+if [ "$name $*" = "claude plugin list --json" ] && [ -f "\${FAKE_LOG%/*}/${CLAUDE_ROWS}" ]; then
+  cat "\${FAKE_LOG%/*}/${CLAUDE_ROWS}"
   exit 0
 fi
 if [ "$*" = "plugin list --json" ] && [ -n "$FAKE_PLUGINS" ]; then

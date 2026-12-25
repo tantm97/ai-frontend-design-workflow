@@ -176,7 +176,7 @@ impl Host {
 
     /// `dfwPluginDir()`: folder of the installed dfw plugin, for the hosts that have a fixed one.
     pub fn dfw_plugin_dir(&self) -> Option<PathBuf> {
-        (self.id == id::COPILOT).then(|| copilot::installed().dfw)
+        (self.id == id::COPILOT).then(|| copilot::installed().dir)
     }
 }
 

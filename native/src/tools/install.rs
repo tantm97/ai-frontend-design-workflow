@@ -17,8 +17,10 @@ use crate::browser::launch::{browser_status, BrowserStatus};
 use crate::core::copilot;
 use crate::core::error::DfwError;
 use crate::core::host::{self, get_host, supported_hosts, Host, Status, HOSTS};
+use crate::core::host_settings::{Dialect, Settings};
 use crate::core::marketplace::{
-    claude_installs, is_dfw, is_name, is_path, name_of_folder, own_marketplaces, Owner, Reach,
+    claude_installs, installed_plugins_file, is_dfw, is_name, is_path, name_of_folder,
+    own_marketplaces, Owner, Reach,
 };
 use crate::core::paths::{claude_dir, file, plugin_root, rel, resolve};
 use crate::core::process::{find_executable, plan_for, run_timed, Ran, Spawn};
@@ -422,25 +424,25 @@ fn held(h: &Host, plugin: &str, reach: Option<Reach>) -> Vec<Held> {
             })
             .collect();
     }
-    copilot::installs()
+    copilot::installs(plugin)
         .into_iter()
-        .filter(|i| i.on.is_some() || i.dfw.is_dir())
+        .filter(|i| i.on.is_some() || i.dir.is_dir())
         .map(|i| Held {
-            owner: i.owner(plugin),
+            owner: i.owner,
             market: i.market,
         })
         .collect()
 }
 
-/// The marketplaces `h` has dfw's own plugin from for one scope and the current folder.
-fn own_markets(h: &Host, scope: &str) -> Vec<String> {
+/// The marketplaces `h` has dfw's own `plugin` from for one scope and the current folder.
+fn own_markets(h: &Host, plugin: &str, scope: &str) -> Vec<String> {
     let here = env::current_dir().unwrap_or_default();
     if h.id == host::id::CLAUDE {
-        let installs = claude_installs(&claude_dir(), PLUGIN);
+        let installs = claude_installs(&claude_dir(), plugin);
         return own_marketplaces(&installs, Reach::Scope(scope, &here));
     }
     // Copilot keeps `false` for a plugin that was uninstalled, so what is off is no install.
-    copilot::installs()
+    copilot::installs(plugin)
         .into_iter()
         .filter(|i| i.owner == Owner::Ours && i.on == Some(true))
         .map(|i| i.market)
@@ -453,8 +455,25 @@ fn host_marketplace(h: &Host, scope: &str) -> String {
     if h.id == host::id::COPILOT {
         return copilot::installed().market;
     }
-    let own = own_markets(h, scope);
+    let own = own_markets(h, PLUGIN, scope);
     own.into_iter().next().unwrap_or_else(|| MARKET.to_string())
+}
+
+/// Stops when the file that says which plugins `h` has cannot be read: dfw would then take an installed
+/// dfw for a missing one, and add a second.
+fn plugins_known(h: &Host) -> Result<(), DfwError> {
+    let file = if h.id == host::id::CLAUDE {
+        Settings::read(&installed_plugins_file(&claude_dir()), Dialect::Json)
+    } else {
+        copilot::user_settings()
+    };
+    match file.and_then(|f| f.unreadable()) {
+        None => Ok(()),
+        Some(why) => Err(DfwError::new(format!(
+            "{}: {why}, so dfw cannot tell which plugins are installed. Nothing was changed. Correct the file, then run this again.",
+            h.name
+        ))),
+    }
 }
 
 /// Says which plugins called dfw were left alone, and why.
@@ -606,9 +625,9 @@ fn remove_old_copilot(run: &Runner) -> Result<Vec<String>, DfwError> {
     } else {
         String::new()
     };
-    let in_place = used.dfw.display().to_string();
+    let in_place = used.dir.display().to_string();
     let (old, unproven): (Vec<String>, Vec<String>) =
-        old_copilot_installs(&used.dfw, &root_entries(&used.dfw), &listed)
+        old_copilot_installs(&used.dir, &root_entries(&used.dir), &listed)
             .into_iter()
             .partition(|path| *path == in_place || is_old_dfw(path));
     for path in unproven {
@@ -622,7 +641,7 @@ fn remove_old_copilot(run: &Runner) -> Result<Vec<String>, DfwError> {
     // One installed by path has only its bare name.
     let id = if old.contains(&in_place) {
         copilot_id(PLUGIN, &used.market)
-    } else if copilot::installs()
+    } else if copilot::installs(PLUGIN)
         .iter()
         .any(|i| i.market != MARKET && i.on.is_some())
     {
@@ -801,6 +820,7 @@ pub fn install(opts: &InstallOptions) -> Result<(), DfwError> {
     let run = Runner { quiet: opts.quiet };
     let asked = asked_marketplace(opts)?;
     let hosts = resolve_hosts(&opts.host)?;
+    hosts.iter().try_for_each(|h| plugins_known(h))?;
     let names: Vec<&str> = hosts.iter().map(|h| h.name).collect();
     step(&format!("Hosts: {} · dfw binary", names.join(", ")));
     let plugins = plugin_list()?;
@@ -881,16 +901,27 @@ pub fn uninstall(
 ) -> Result<(), DfwError> {
     let run = Runner { quiet };
     let asked = marketplace.map(named_marketplace).transpose()?;
-    let mut refused = Vec::new();
+    let hosts = resolve_hosts(host)?;
+    hosts.iter().try_for_each(|h| plugins_known(h))?;
+    let plugins = plugin_list()?;
+    // `refused`: hosts where nothing of dfw was there; `failed`: where something of it is left.
+    let (mut refused, mut failed) = (Vec::new(), Vec::new());
     let mut removed = false;
-    for h in resolve_hosts(host)? {
+    for h in hosts {
         say_not_ours(h, scope);
-        let own = own_markets(h, scope);
-        let market = asked.clone().unwrap_or_else(|| host_marketplace(h, scope));
+        let own = own_markets(h, PLUGIN, scope);
+        let market = match &asked {
+            Some(name) => name.clone(),
+            None if own.is_empty() => left_over(h, &plugins, scope),
+            None => host_marketplace(h, scope),
+        };
         let here = env::current_dir().unwrap_or_default();
-        let provable = held(h, PLUGIN, Some(Reach::Scope(scope, &here)))
-            .iter()
-            .any(|i| i.market == market && i.owner == Owner::Ours);
+        // One of its skills is enough: dfw goes first, so an uninstall that stopped leaves those.
+        let provable = plugins.iter().any(|p| {
+            held(h, p, Some(Reach::Scope(scope, &here)))
+                .iter()
+                .any(|i| i.market == market && i.owner == Owner::Ours)
+        });
         if market != MARKET && !provable {
             refused.push(format!(
                 "{} has no dfw of its own from \"{market}\" (scope {scope}). Nothing was removed.",
@@ -898,7 +929,19 @@ pub fn uninstall(
             ));
             continue;
         }
-        uninstall_from(h, &run, scope, &market)?;
+        let done = uninstall_from(h, &run, scope, &market, &plugins)?;
+        if !done.left.is_empty() {
+            failed.push(format!(
+                "{} did not remove everything. Still installed: {}. Run the same command again when that is solved.",
+                h.name,
+                done.left.join("; ")
+            ));
+            continue;
+        }
+        if let (0, Some(why)) = (done.removed, done.refusal) {
+            refused.push(format!("{} removed nothing: {why}", h.name));
+            continue;
+        }
         removed = true;
         out(&ok(&format!("{}: removed dfw and its skills.", h.name)));
         for left in own.iter().filter(|m| **m != market) {
@@ -908,8 +951,9 @@ pub fn uninstall(
             )));
         }
     }
-    if !removed {
-        return Err(DfwError::new(refused.join("\n")));
+    if !failed.is_empty() || !removed {
+        failed.extend(refused);
+        return Err(DfwError::new(failed.join("\n")));
     }
     for line in refused {
         out(&warn(&line));
@@ -922,19 +966,66 @@ pub fn uninstall(
     Ok(())
 }
 
-fn uninstall_from(h: &Host, run: &Runner, scope: &str, market: &str) -> Result<(), DfwError> {
+/// The marketplace an uninstall that stopped has left skills of dfw from, else the default.
+fn left_over(h: &Host, plugins: &[String], scope: &str) -> String {
+    plugins
+        .iter()
+        .flat_map(|p| own_markets(h, p, scope))
+        .next()
+        .unwrap_or_else(|| MARKET.to_string())
+}
+
+/// What became of an uninstall in one host.
+#[derive(Default)]
+struct Uninstalled {
+    /// How many plugins the host removed.
+    removed: usize,
+    /// Those it did not remove and still has, each with its words.
+    left: Vec<String>,
+    /// Its words about a plugin it does not have.
+    refusal: Option<String>,
+}
+
+/// Whether `h` still records `plugin` from `market`. A plugin of Copilot that its settings do not
+/// name counts when its folder is there.
+fn is_recorded(h: &Host, plugin: &str, market: &str, scope: &str) -> bool {
+    if h.id == host::id::COPILOT {
+        return copilot::installs(plugin)
+            .iter()
+            .any(|i| i.market == market && i.on.unwrap_or_else(|| i.dir.is_dir()));
+    }
+    let here = env::current_dir().unwrap_or_default();
+    held(h, plugin, Some(Reach::Scope(scope, &here)))
+        .iter()
+        .any(|i| i.market == market)
+}
+
+/// The first line a failed host call printed.
+fn host_words(ran: &Ran) -> String {
+    let lines = ran.stderr.lines().chain(ran.stdout.lines());
+    let first = lines.map(str::trim).find(|l| !l.is_empty());
+    first.unwrap_or("the call failed").to_string()
+}
+
+fn uninstall_from(
+    h: &Host,
+    run: &Runner,
+    scope: &str,
+    market: &str,
+    plugins: &[String],
+) -> Result<Uninstalled, DfwError> {
     let here = env::current_dir().unwrap_or_default();
     let cli = h.cli.unwrap_or_default();
     // All chosen before the first removal changes what the host has.
     let mut ids = Vec::new();
-    for p in plugin_list()? {
+    for p in plugins {
         let id = if h.id == host::id::COPILOT {
-            copilot_id(&p, market)
+            copilot_id(p, market)
         } else {
             format!("{p}@{market}")
         };
         if market != MARKET {
-            let Some(found) = held(h, &p, Some(Reach::Scope(scope, &here)))
+            let Some(found) = held(h, p, Some(Reach::Scope(scope, &here)))
                 .into_iter()
                 .find(|i| i.market == market)
             else {
@@ -948,19 +1039,28 @@ fn uninstall_from(h: &Host, run: &Runner, scope: &str, market: &str) -> Result<(
                 continue;
             }
         }
-        ids.push(id);
+        ids.push((p, id));
     }
-    for id in &ids {
+    let mut done = Uninstalled::default();
+    for (plugin, id) in &ids {
         let mut args = vec!["plugin", "uninstall", id];
         if h.id == host::id::CLAUDE {
             args.extend(["--scope", scope]);
         }
-        run.run(cli, &args, true)?;
+        let ran = run.run(cli, &args, true)?;
+        if ran.status == Some(0) {
+            done.removed += 1;
+        } else if is_recorded(h, plugin, market, scope) {
+            done.left.push(format!("{id} ({})", host_words(&ran)));
+        } else {
+            done.refusal.get_or_insert(host_words(&ran));
+        }
     }
-    if market == MARKET {
+    // It stays when something is left: removing it could take that along, or stop the next try.
+    if market == MARKET && done.left.is_empty() {
         run.run(cli, &["plugin", "marketplace", "remove", MARKET], true)?;
     }
-    Ok(())
+    Ok(done)
 }
 
 #[cfg(test)]

@@ -6,13 +6,15 @@
 //! only what is provably its own ([`Owner`]): a plugin of the marketplace [`MARKETPLACE_NAME`], or
 //! one whose installed files carry dfw's marks. What cannot be told is left alone and named.
 //!
-//! Also here: why no hook of an installed dfw runs in Claude Code ([`claude_state`]).
+//! Also here: whether the hooks of an installed dfw run in Claude Code ([`claude_state`]).
 
+use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
+use super::host_settings::{Dialect, Settings};
 use super::paths::{canonicalize, manifest_path, resolve, same_place};
 use super::util::MARKETPLACE_NAME;
 
@@ -22,8 +24,10 @@ pub const PLUGIN: &str = "dfw";
 /// The settings key, in Claude Code and in Copilot, that turns plugins on and off by id.
 pub const ENABLED_PLUGINS: &str = "enabledPlugins";
 
-/// The key of Claude Code's settings that stops every hook.
+/// The settings key, in Claude Code and in Copilot, that stops every hook.
 const DISABLE_ALL_HOOKS: &str = "disableAllHooks";
+/// The key of Claude Code's managed settings that stops the hooks an organization did not put there.
+const MANAGED_HOOKS_ONLY: &str = "allowManagedHooksOnly";
 
 /// The keys of Claude Code's `installed_plugins.json`:
 /// `{ plugins: { "<plugin>@<marketplace>": [{ scope, projectPath, installPath }] } }`.
@@ -39,7 +43,6 @@ mod installed {
 mod manifest {
     pub const NAME: &str = "name";
     pub const DEPENDENCIES: &str = "dependencies";
-    pub const MARKETPLACE: &str = "marketplace";
     /// The plugins of a marketplace file, and the folder of one.
     pub const PLUGINS: &str = "plugins";
     pub const SOURCE: &str = "source";
@@ -64,12 +67,9 @@ pub fn is_name(name: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
 }
 
-/// JSON of a file another program owns: a missing or broken one says nothing.
+/// JSON of a file another program owns, for a look up where a missing or broken one says nothing.
 pub fn read_loose(file: &Path) -> Value {
-    fs::read_to_string(file)
-        .ok()
-        .and_then(|text| serde_json::from_str(&text).ok())
-        .unwrap_or(Value::Null)
+    Settings::read(file, Dialect::Json).map_or(Value::Null, |s| s.value)
 }
 
 /// Whether an installed plugin is dfw's own.
@@ -296,51 +296,13 @@ pub fn name_of_folder(dir: &Path) -> Option<String> {
     })
 }
 
-/// A settings file and what it holds.
-struct Settings {
-    file: PathBuf,
-    value: Value,
-    /// There, and not JSON: the host then takes nothing from it.
-    broken: bool,
-}
-
-fn settings_file(file: PathBuf) -> Settings {
-    let value = read_loose(&file);
-    Settings {
-        broken: value.is_null() && file.is_file(),
-        value,
-        file,
-    }
-}
-
-/// Claude Code's settings for a project, the strongest first: local, project, user.
-fn settings_of(claude: &Path, project: &Path) -> [Settings; 3] {
-    let own = project.join(".claude");
-    [
-        own.join("settings.local.json"),
-        own.join("settings.json"),
-        claude.join("settings.json"),
-    ]
-    .map(settings_file)
-}
-
-/// Why the settings do not turn `id` on, with the fix; `None` when they do.
-fn not_on(settings: &[Settings], id: &str) -> Option<String> {
-    let named = settings.iter().find_map(|s| {
-        let on = s.value.get(ENABLED_PLUGINS)?.get(id)?;
-        Some((on != &Value::Bool(false), &s.file))
-    });
-    match named {
-        Some((true, _)) => None,
-        Some((false, file)) => Some(turned_off(id, file)),
-        None => Some(match settings.iter().find(|s| s.broken) {
-            Some(s) => format!(
-                "{id} is not turned on, and {} is not valid JSON",
-                s.file.display()
-            ),
-            None => format!("{id} is not turned on (claude plugin enable {id})"),
-        }),
-    }
+/// Why the hooks of an installed dfw are not known to run.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Why {
+    /// They do not run.
+    Off(String),
+    /// Something could not be read, or is not understood.
+    Unsure(String),
 }
 
 /// `<id> is turned off in <file>`, with the fix.
@@ -351,131 +313,255 @@ pub fn turned_off(id: &str, file: &Path) -> String {
     )
 }
 
-/// The ids a dfw of `market` in `dir` depends on. A dependency is `name`, `name@marketplace` or an
-/// object with these; without a marketplace it is one of dfw's own.
-fn dependencies(dir: Option<&Path>, market: &str, fallback: &[String]) -> Vec<String> {
-    let listed = dir.and_then(manifest_path).and_then(|file| {
-        read_loose(&file)
-            .get(manifest::DEPENDENCIES)?
-            .as_array()
-            .cloned()
-    });
-    let id = |name: &str, from: Option<&str>| match split_id(name) {
-        Some(_) => name.to_string(),
-        None => format!("{name}@{}", from.unwrap_or(market)),
-    };
-    match listed {
-        Some(list) => list
-            .iter()
-            .filter_map(|d| match d {
-                Value::String(name) => Some(id(name, None)),
-                d => Some(id(
-                    d.get(manifest::NAME)?.as_str()?,
-                    d.get(manifest::MARKETPLACE).and_then(Value::as_str),
-                )),
-            })
-            .collect(),
-        None => fallback.iter().map(|name| id(name, None)).collect(),
-    }
+/// Claude Code's settings for a session in `folder`, the strongest first: local, project, user.
+fn settings_of(claude: &Path, folder: &Path) -> Vec<Settings> {
+    let own = folder.join(".claude");
+    [
+        own.join("settings.local.json"),
+        own.join("settings.json"),
+        claude.join("settings.json"),
+    ]
+    .iter()
+    .filter_map(|f| Settings::read(f, Dialect::Json))
+    .collect()
 }
 
-/// How dfw stands in Claude Code for one project.
+/// The files of Claude Code's managed settings, there or not. The macOS profiles are not JSON, so one
+/// that is there counts as a file that cannot be read. The registry of Windows is not looked at.
+pub fn managed_files(claude: &Path) -> Vec<PathBuf> {
+    let base = if cfg!(windows) {
+        PathBuf::from(env::var_os("ProgramFiles").unwrap_or_default()).join("ClaudeCode")
+    } else if cfg!(target_os = "macos") {
+        PathBuf::from("/Library/Application Support/ClaudeCode")
+    } else {
+        PathBuf::from("/etc/claude-code")
+    };
+    let mut files = vec![
+        claude.join("remote-settings.json"),
+        base.join("managed-settings.json"),
+    ];
+    let more = fs::read_dir(base.join("managed-settings.d"));
+    files.extend(more.into_iter().flatten().flatten().map(|e| e.path()));
+    if cfg!(target_os = "macos") {
+        let profiles = Path::new("/Library/Managed Preferences");
+        let user = env::var_os("USER").unwrap_or_default();
+        for dir in [profiles.to_path_buf(), profiles.join(user)] {
+            files.push(dir.join("com.anthropic.claudecode.plist"));
+        }
+    }
+    files
+}
+
+/// What the settings, strongest first, say against hooks in general.
+pub fn hooks_stopped(settings: &[Settings]) -> Vec<Why> {
+    let mut found: Vec<Why> = settings
+        .iter()
+        .filter_map(Settings::unreadable)
+        .map(Why::Unsure)
+        .collect();
+    let named = settings
+        .iter()
+        .filter_map(|s| Some((s.value.get(DISABLE_ALL_HOOKS)?, &s.file)))
+        .collect::<Vec<_>>();
+    if let Some((value, file)) = named.iter().find(|(v, _)| **v != Value::Bool(false)) {
+        let text = format!(
+            "\"{DISABLE_ALL_HOOKS}\" is {value} in {} (set it to false there)",
+            file.display()
+        );
+        // Only the strongest file decides, when the host accepts it.
+        found.push(if **value == Value::Bool(true) && named[0].1 == *file {
+            Why::Off(text)
+        } else {
+            Why::Unsure(text)
+        });
+    }
+    found
+}
+
+/// What the managed settings say against the hooks of dfw.
+fn managed_stops(files: &[PathBuf]) -> Vec<Why> {
+    let settings: Vec<Settings> = files
+        .iter()
+        .filter_map(|f| Settings::read(f, Dialect::Json))
+        .collect();
+    let mut found = hooks_stopped(&settings);
+    for s in &settings {
+        // `false` is the default. With `true`, a plugin that the same settings turn on still runs.
+        let only = s.value.get(MANAGED_HOOKS_ONLY);
+        if let Some(value) = only.filter(|v| **v != Value::Bool(false)) {
+            found.push(Why::Unsure(format!(
+                "\"{MANAGED_HOOKS_ONLY}\" is {value} in the managed settings {}",
+                s.file.display()
+            )));
+        }
+    }
+    found
+}
+
+/// How dfw stands in Claude Code for a session in one folder.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct State {
     /// The marketplace of dfw's own install that is reported; `None` when there is none.
     pub market: Option<String>,
-    /// Why none of its hooks runs, each with its fix; empty when they run.
-    pub problems: Vec<String>,
-    /// The marketplaces of every dfw that is turned on for the project.
+    /// Why its hooks do not run, or may not; empty only when Claude Code says that it loads dfw and
+    /// no settings file stops hooks.
+    pub problems: Vec<Why>,
+    /// The marketplaces of every dfw of its own that is turned on for the folder.
     pub active: Vec<String>,
 }
 
-/// Whether the hooks of dfw run in `project`, and if not, why. `fallback` names the dependencies of a
-/// dfw whose manifest does not.
+/// The keys of a row of `claude plugin list --json`.
+mod row {
+    pub const ID: &str = "id";
+    pub const ENABLED: &str = "enabled";
+    /// Why Claude Code does not load it, in words, with the fix.
+    pub const ERRORS: &str = "errors";
+}
+
+/// The rows of `claude plugin list --json`, or why there are none.
+pub type Listed = Result<Vec<Value>, String>;
+
+/// Whether the hooks of dfw run in a session in `folder`, and if not, why. `ask` gives what Claude
+/// Code itself says for that folder; it is asked only when dfw is installed. The files give the
+/// reason, and what the list does not show: `disableAllHooks` and the `managed` settings. Without an
+/// answer nothing proves that the hooks run, so there is always a problem then.
 ///
-/// Only files are read. They do not hold settings given on the command line or managed by an
-/// organization, nor what a session that is already running has loaded.
-pub fn claude_state(claude: &Path, project: &Path, fallback: &[String]) -> State {
-    let settings = settings_of(claude, project);
+/// Settings given on the command line, and what a running session has loaded, are not known here.
+pub fn claude_state(
+    claude: &Path,
+    folder: &Path,
+    managed: &[PathBuf],
+    ask: impl FnOnce() -> Listed,
+) -> State {
+    let mut own = claude_installs(claude, PLUGIN);
+    own.retain(|i| i.owner == Owner::Ours);
+    if own.is_empty() {
+        return State::default();
+    }
+    let settings = settings_of(claude, folder);
+    let listed = ask();
     let mut state = State::default();
-    let mut best: Option<(String, Vec<String>)> = None;
-    for install in claude_installs(claude, PLUGIN) {
-        if install.owner != Owner::Ours {
-            continue;
-        }
-        let here = install.counts(Reach::Here(project));
-        let market = install.market.clone();
-        let id = format!("{PLUGIN}@{market}");
-        if here && not_on(&settings, &id).is_none() && !state.active.contains(&market) {
-            state.active.push(market.clone());
-        }
-        let problems = install_problems(claude, project, &settings, &install, fallback);
-        // The first whose hooks run, else the first that is installed for this project.
-        let better = match &best {
-            None => true,
-            Some((_, found)) => !found.is_empty() && problems.is_empty(),
+    let mut best: Option<(u8, State)> = None;
+    for install in own {
+        let here = install.counts(Reach::Here(folder));
+        let mut problems = install_problems(&settings, &listed, &install, folder);
+        let rank = match (problems.is_empty(), here) {
+            (true, _) => 0,
+            (false, true) => 1,
+            (false, false) => 2,
         };
-        if better || (here && best.as_ref().is_some_and(|(_, p)| p[..] == [elsewhere()])) {
-            best = Some((market, problems));
+        let id = format!("{PLUGIN}@{}", install.market);
+        let on = match &listed {
+            Ok(rows) => rows.iter().any(|r| is_row(r, &id) && enabled(r)),
+            Err(_) => here && named(&settings, &id).is_some_and(|(on, _)| on),
+        };
+        if on && !state.active.contains(&install.market) {
+            state.active.push(install.market.clone());
+        }
+        if best.as_ref().is_none_or(|(r, _)| rank < *r) {
+            problems.extend(hooks_stopped(&settings));
+            problems.extend(managed_stops(managed));
+            let market = Some(install.market);
+            best = Some((
+                rank,
+                State {
+                    market,
+                    problems,
+                    active: Vec::new(),
+                },
+            ));
         }
     }
-    if let Some((market, problems)) = best {
-        state.market = Some(market);
-        state.problems = problems;
+    if let Some((_, found)) = best {
+        state.market = found.market;
+        state.problems = found.problems;
     }
     state
 }
 
-fn elsewhere() -> String {
-    "it is installed for another project only (dfw install --host claude)".to_string()
+fn is_row(row: &Value, id: &str) -> bool {
+    row.get(row::ID).and_then(Value::as_str) == Some(id)
 }
 
+fn enabled(row: &Value) -> bool {
+    row.get(row::ENABLED) == Some(&Value::Bool(true))
+}
+
+/// What the strongest settings file that names `id` says: whether it is on, and the file. Only
+/// `true` is on.
+fn named<'a>(settings: &'a [Settings], id: &str) -> Option<(bool, &'a Path)> {
+    settings.iter().find_map(|s| {
+        let on = s.value.get(ENABLED_PLUGINS)?.get(id)?;
+        Some((on == &Value::Bool(true), s.file.as_path()))
+    })
+}
+
+/// What speaks against one install, besides what stops every hook.
 fn install_problems(
-    claude: &Path,
-    project: &Path,
     settings: &[Settings],
+    listed: &Listed,
     install: &Install,
-    fallback: &[String],
-) -> Vec<String> {
-    if !install.counts(Reach::Here(project)) {
-        return vec![elsewhere()];
-    }
-    if let Some(why) = not_on(settings, &format!("{PLUGIN}@{}", install.market)) {
-        return vec![why];
-    }
-    if let Some(dir) = install.dir.as_deref().filter(|d| !d.is_dir()) {
-        return vec![format!(
-            "its folder {} is gone (dfw install --host claude)",
-            dir.display()
+    folder: &Path,
+) -> Vec<Why> {
+    if !install.counts(Reach::Here(folder)) {
+        return vec![Why::Off(
+            "it is installed for another project only (dfw install --host claude)".to_string(),
         )];
     }
-    let mut problems: Vec<String> = dependencies(install.dir.as_deref(), &install.market, fallback)
-        .iter()
-        .filter_map(|dep| {
-            let (plugin, market) = split_id(dep)?;
-            let installed = claude_installs(claude, plugin)
-                .iter()
-                .any(|i| i.market == market && i.counts(Reach::Here(project)));
-            if installed {
-                not_on(settings, dep)
-            } else {
-                Some(format!(
-                    "{dep} is not installed (claude plugin install {dep})"
-                ))
-            }
+    let id = format!("{PLUGIN}@{}", install.market);
+    let off = || {
+        Why::Off(match named(settings, &id) {
+            Some((false, file)) => turned_off(&id, file),
+            _ => format!("{id} is not turned on (claude plugin enable {id})"),
         })
-        .collect();
-    let hooks_off = settings.iter().find_map(|s| {
-        let off = s.value.get(DISABLE_ALL_HOOKS)?.as_bool()?;
-        Some((off, &s.file))
-    });
-    if let Some((true, file)) = hooks_off {
-        problems.push(format!(
-            "\"{DISABLE_ALL_HOOKS}\" is true in {} (set it to false there)",
-            file.display()
-        ));
+    };
+    if let Some(dir) = install.dir.as_deref().filter(|d| !d.is_dir()) {
+        return vec![Why::Off(format!(
+            "its folder {} is gone (dfw install --host claude)",
+            dir.display()
+        ))];
+    }
+    let rows = match listed {
+        Ok(rows) => rows,
+        Err(why) => {
+            let silent = Why::Unsure(format!("\"claude plugin list --json\" {why}"));
+            return match named(settings, &id) {
+                Some((true, _)) => vec![silent],
+                _ => vec![off(), silent],
+            };
+        }
+    };
+    let rows: Vec<&Value> = rows.iter().filter(|r| is_row(r, &id)).collect();
+    if rows.is_empty() {
+        return vec![Why::Unsure(format!(
+            "\"claude plugin list --json\" does not name {id}"
+        ))];
+    }
+    let mut problems = Vec::new();
+    for row in rows.into_iter().filter(|r| enabled(r)) {
+        match row.get(row::ERRORS) {
+            None => return Vec::new(),
+            Some(Value::Array(none)) if none.is_empty() => return Vec::new(),
+            Some(errors) => {
+                let texts: Vec<String> = match errors {
+                    Value::Array(list) => list.iter().map(words).collect(),
+                    one => vec![words(one)],
+                };
+                problems.push(Why::Unsure(format!(
+                    "Claude Code reports: {}",
+                    texts.join("; ")
+                )));
+            }
+        }
+    }
+    if problems.is_empty() {
+        problems.push(off());
     }
     problems
+}
+
+fn words(v: &Value) -> String {
+    v.as_str().map_or_else(|| v.to_string(), str::to_string)
 }
 
 #[cfg(test)]
@@ -656,71 +742,143 @@ mod tests {
         assert!(h.own(Reach::Here(&h.here)).is_empty());
     }
 
-    #[test]
-    fn a_state_without_problems_means_that_the_hooks_run() {
-        let h = Home::new("market-state");
+    /// What `claude plugin list --json` says of `id`, with its errors.
+    fn listed(id: &str, on: bool, errors: &Value) -> Value {
+        json!({ (row::ID): id, (row::ENABLED): on, (row::ERRORS): errors })
+    }
+
+    const ID: &str = "dfw@acme";
+
+    /// The problems of `dfw@acme` for a session in `here`, as text: `off: ...` or `unsure: ...`.
+    fn problems(h: &Home, answer: Listed, managed: &[PathBuf]) -> Vec<String> {
+        let state = claude_state(&h.claude, &h.here, managed, || answer);
+        assert_eq!(state.market.as_deref(), Some(ACME));
+        let text = |why: &Why| match why {
+            Why::Off(t) => format!("off: {t}"),
+            Why::Unsure(t) => format!("unsure: {t}"),
+        };
+        state.problems.iter().map(text).collect()
+    }
+
+    fn assert_why(found: &[String], kind: &str, part: &str) {
+        let good = found.len() == 1 && found[0].starts_with(kind) && found[0].contains(part);
+        assert!(good, "{kind} {part}: {found:?}");
+    }
+
+    /// `dfw@acme` for the user, turned on in the user's settings.
+    fn with_dfw(name: &str) -> Home {
+        let h = Home::new(name);
         let dir = h.plugin(PLUGIN, ACME, true);
-        let skill = h.plugin(HALLMARK, ACME, true);
-        fs::write(
-            dir.join(crate::core::paths::CLAUDE_MANIFEST),
-            json!({ (manifest::NAME): PLUGIN, (manifest::DEPENDENCIES): [HALLMARK] }).to_string(),
-        )
-        .unwrap();
-        fs::write(
-            dir.join("dfw.json"),
-            json!({ (manifest::DEPENDENCIES): DEPENDS_ON }).to_string(),
-        )
-        .unwrap();
-        let installed = |dfw: &Value, hallmark: &Value| {
-            h.list(&json!({ "dfw@acme": dfw, "hallmark@acme": hallmark }));
-        };
-        let user =
-            |settings: &Value| fs::write(h.claude.join(SETTINGS), settings.to_string()).unwrap();
-        let project = |settings: &Value| {
-            fs::write(h.here.join(".claude").join(SETTINGS), settings.to_string()).unwrap()
-        };
-        let gone = h.tmp.join("gone");
-        let state = || claude_state(&h.claude, &h.here, &[]);
-        let why = |part: &str| {
-            let problems = state().problems;
+        h.list(&json!({ (ID): h.entry(USER, &h.here, &dir) }));
+        h.user(&json!({ (ENABLED_PLUGINS): { (ID): true } }).to_string());
+        h
+    }
+
+    impl Home {
+        fn user(&self, text: &str) {
+            fs::write(self.claude.join(SETTINGS), text).unwrap();
+        }
+        fn project(&self, text: &str) {
+            fs::write(self.here.join(".claude").join(SETTINGS), text).unwrap();
+        }
+    }
+
+    #[test]
+    fn only_claude_code_itself_proves_that_the_hooks_run() {
+        let h = with_dfw("market-state");
+        let yes = || Ok(vec![listed(ID, true, &json!([]))]);
+        assert!(problems(&h, yes(), &[]).is_empty());
+        // The files say yes; the list says no, reports a problem, does not name dfw, or is silent.
+        let no = || Ok(vec![listed(ID, false, &json!([]))]);
+        assert_why(
+            &problems(&h, no(), &[]),
+            "off",
+            "claude plugin enable dfw@acme",
+        );
+        let gone = json!(["Dependency \"hallmark@acme\" is not installed"]);
+        let reported = Ok(vec![listed(ID, true, &gone)]);
+        assert_why(&problems(&h, reported, &[]), "unsure", "hallmark@acme");
+        let other = Ok(vec![listed("dfw@tools", true, &json!([]))]);
+        assert_why(
+            &problems(&h, other, &[]),
+            "unsure",
+            "does not name dfw@acme",
+        );
+        let odd = Ok(vec![json!({ (row::ID): ID, (row::ENABLED): "yes" })]);
+        assert_why(&problems(&h, odd, &[]), "off", ID);
+        let silent = || Err("failed".to_string());
+        assert_why(&problems(&h, silent(), &[]), "unsure", "--json\" failed");
+        // Without an answer the files still give the reason.
+        for value in ["false", "[]", "1"] {
+            h.project(&format!(
+                "\u{feff}{{\"{ENABLED_PLUGINS}\":{{\"{ID}\":{value}}}}}"
+            ));
+            let found = problems(&h, silent(), &[]);
             assert!(
-                problems.len() == 1 && problems[0].contains(part),
-                "{part}: {problems:?}"
+                found[0].starts_with("off: dfw@acme is turned off in"),
+                "{found:?}"
             );
+        }
+        // The list knows better than the files which of them count.
+        assert!(problems(&h, yes(), &[]).is_empty());
+        let state = claude_state(&h.claude, &h.here, &[], yes);
+        assert_eq!(state.active, [ACME]);
+    }
+
+    #[test]
+    fn what_the_list_does_not_show_is_read_from_the_files() {
+        let h = with_dfw("market-hooks-off");
+        let found =
+            |managed: &[PathBuf]| problems(&h, Ok(vec![listed(ID, true, &json!([]))]), managed);
+        let set = |key: &str, value: &str| format!("{{\"{key}\":{value}}}");
+        h.project(&set(DISABLE_ALL_HOOKS, "true"));
+        assert_why(&found(&[]), "off", DISABLE_ALL_HOOKS);
+        h.project(&set(DISABLE_ALL_HOOKS, "\"yes\""));
+        assert_why(&found(&[]), "unsure", DISABLE_ALL_HOOKS);
+        // A stronger file says no: it decides only when Claude Code accepts it.
+        h.user(&set(DISABLE_ALL_HOOKS, "true"));
+        h.project(&set(DISABLE_ALL_HOOKS, "false"));
+        assert_why(&found(&[]), "unsure", DISABLE_ALL_HOOKS);
+        h.user("{}");
+        assert!(found(&[]).is_empty());
+        h.project("{ \"permissions\": {}, }");
+        assert_why(&found(&[]), "unsure", "cannot be read");
+        h.project("{}");
+        let managed = [h.tmp.join("managed.json"), h.tmp.join("none.json")];
+        let manage = |text: &str| fs::write(&managed[0], text).unwrap();
+        manage("{\"model\":\"x\"}");
+        assert!(found(&managed).is_empty());
+        manage(&set(DISABLE_ALL_HOOKS, "true"));
+        assert_why(&found(&managed), "off", "managed.json");
+        manage(&set(MANAGED_HOOKS_ONLY, "true"));
+        assert_why(&found(&managed), "unsure", "managed settings");
+        manage("bplist00");
+        assert_why(&found(&managed), "unsure", "managed.json cannot be read");
+    }
+
+    #[test]
+    fn an_install_elsewhere_or_without_files_runs_nothing() {
+        let h = with_dfw("market-elsewhere");
+        let yes = |id: &str| Ok(vec![listed(id, true, &json!([]))]);
+        let dir = h.plugin(PLUGIN, ACME, true);
+        h.list(&json!({ (ID): h.entry(PROJECT, &h.there, &dir) }));
+        assert_why(&problems(&h, yes(ID), &[]), "off", "another project only");
+        let gone = h.tmp.join("gone");
+        let ask = |asked: &std::cell::Cell<bool>| {
+            claude_state(&h.claude, &h.here, &[], || {
+                asked.set(true);
+                yes("dfw@dfw-marketplace")
+            })
         };
-        let on = json!({ (ENABLED_PLUGINS): { "dfw@acme": true, "hallmark@acme": true } });
-        let (dfw, hallmark) = (h.entry(USER, &h.here, &dir), h.entry(USER, &h.here, &skill));
-        assert_eq!(state(), State::default());
-        installed(&dfw, &hallmark);
-        user(&on);
-        let good = State {
-            market: Some(ACME.into()),
-            problems: vec![],
-            active: vec![ACME.into()],
-        };
-        assert_eq!(state(), good);
-        installed(&h.entry(PROJECT, &h.there, &dir), &hallmark);
-        why("for another project only");
-        installed(&h.entry(USER, &h.here, &gone), &hallmark);
-        assert_eq!(state().market, None, "nothing proves that it is dfw");
-        installed(&dfw, &h.entry(PROJECT, &h.there, &skill));
-        why("hallmark@acme is not installed");
-        installed(&dfw, &hallmark);
-        project(&json!({ (ENABLED_PLUGINS): { "dfw@acme": false } }));
-        why("dfw@acme is turned off in");
-        assert!(state().active.is_empty());
-        project(&json!({ (ENABLED_PLUGINS): { "hallmark@acme": false } }));
-        why("hallmark@acme is turned off in");
-        project(&json!({ (DISABLE_ALL_HOOKS): true }));
-        why(DISABLE_ALL_HOOKS);
-        project(&json!({}));
-        user(&json!({}));
-        why("dfw@acme is not turned on");
-        fs::write(h.claude.join(SETTINGS), "{ broken").unwrap();
-        why("is not valid JSON");
+        // Nothing proves that it is dfw, so Claude Code is not asked.
+        let asked = std::cell::Cell::new(false);
+        h.list(&json!({ (ID): h.entry(USER, &h.here, &gone) }));
+        assert_eq!(ask(&asked), State::default());
+        assert!(!asked.get());
         // Of the default marketplace the name is enough, so a missing folder is named.
         h.list(&json!({ "dfw@dfw-marketplace": h.entry(USER, &h.here, &gone) }));
-        user(&json!({ (ENABLED_PLUGINS): { "dfw@dfw-marketplace": true } }));
-        why("is gone");
+        let state = ask(&asked);
+        assert!(asked.get());
+        assert!(matches!(&state.problems[..], [Why::Off(t)] if t.contains("is gone")));
     }
 }

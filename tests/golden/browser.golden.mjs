@@ -28,7 +28,7 @@ import {
   suite,
   expected,
 } from './harness.mjs';
-import { FAKE_BROWSER, refuseRealHosts, writeFakes } from '../support/fake-hosts.mjs';
+import { CLAUDE_ROWS, FAKE_BROWSER, refuseRealHosts, writeFakes } from '../support/fake-hosts.mjs';
 
 const test = suite('browser');
 const FIX = path.join(REPO, 'tests', 'fixtures', 'inspector');
@@ -55,7 +55,7 @@ function tree(dir) {
  * Like harness.run, for commands that write outside .dfw/ and design/: every file of the project
  * copy and of the temporary home is collected, and `after(ctx)` can collect more (its return
  * value lands in `.extra`). args: a list, or (root, tmp) => list. opts: project, state (null =
- * none), setup(root, tmp), env(tmp), normalize, after({ root, tmp, normalize }), images (true: a
+ * none), setup(root, tmp), env(tmp), cwd (below the project), normalize, after({ root, tmp, normalize }), images (true: a
  * written PNG is kept by name only; the recorded bytes were written by another encoder).
  */
 function run(args, opts = {}) {
@@ -101,7 +101,13 @@ function run(args, opts = {}) {
       ...(opts.env ? opts.env(tmp) : {}),
     });
     const list = typeof args === 'function' ? args(root, tmp) : args;
-    const r = spawnSync(nativeBinary(), list, { cwd: root, env, input: '', encoding: 'utf8', timeout: opts.timeout ?? 120_000 });
+    const r = spawnSync(nativeBinary(), list, {
+      cwd: path.join(root, opts.cwd ?? '.'),
+      env,
+      input: '',
+      encoding: 'utf8',
+      timeout: opts.timeout ?? 120_000,
+    });
     if (r.error) throw r.error;
     const escaped = (p) => JSON.stringify(p).slice(1, -1);
     const normalize = (text) => {
@@ -369,6 +375,8 @@ function withFakes({ env = {}, setup, ...rest } = {}) {
 }
 
 const INSTALL = ['install', '--no-runtime', '--no-binary'];
+/** Copilot's settings after `copilot plugin install dfw@dfw-marketplace`. */
+const COPILOT_ON = '{"enabledPlugins":{"dfw@dfw-marketplace":true}}';
 
 describe('tools: install, uninstall, doctor (fake host CLIs)', { skip: skipReason() || posix }, () => {
   test('install: both hosts, the default source', () => {
@@ -506,6 +514,7 @@ describe('tools: install, uninstall, doctor (fake host CLIs)', { skip: skipReaso
         const launcher = path.join(tmp, 'home', '.copilot', 'installed-plugins', 'dfw-marketplace', 'dfw', 'bin', 'dfw');
         fs.mkdirSync(path.dirname(launcher), { recursive: true });
         fs.writeFileSync(launcher, '');
+        fs.writeFileSync(path.join(tmp, 'home', '.copilot', 'settings.json'), COPILOT_ON);
         fs.symlinkSync(launcher, file);
       }),
       undefined,
@@ -521,6 +530,7 @@ describe('tools: install, uninstall, doctor (fake host CLIs)', { skip: skipReaso
         if (e.endsWith('/')) fs.mkdirSync(f, { recursive: true });
         else fs.writeFileSync(f, '{}');
       }
+      fs.writeFileSync(path.join(tmp, 'home', '.copilot', 'settings.json'), COPILOT_ON);
     };
     const copilot = [...INSTALL, '--host', 'copilot'];
     // The installed folder still has the root hooks.json and agents/ of plugins/dfw-copilot.
@@ -549,7 +559,10 @@ describe('tools: install, uninstall, doctor (fake host CLIs)', { skip: skipReaso
     const byPath = same(run2(copilot, withFakes({ env: { FAKE_PLUGINS: listed }, setup: layout(['plugin.json', 'hosts/', 'bin/dfw']) })));
     assert.match(byPath.extra.calls, /copilot plugin list --json\ncopilot plugin uninstall dfw\n/);
     assert.match(byPath.stdout, /\nReplaced the old dfw for GitHub Copilot \(\/clone\/plugins\/dfw-copilot\): two-folder layout\.\n/);
-    assert.match(byPath.stdout, /ok {3}host GitHub Copilot - 9\.9\.9 \(fake copilot\); dfw plugin installed\n/);
+    assert.match(
+      byPath.stdout,
+      /ok {3}host GitHub Copilot - 9\.9\.9 \(fake copilot\); dfw plugin installed; its hooks run in a session in <root>\n/,
+    );
 
     // Already on the one folder: installed as before, nothing replaced.
     const current = JSON.stringify([{ name: 'dfw', path: '<home>/.copilot/installed-plugins/dfw-marketplace/dfw' }]);
@@ -613,7 +626,9 @@ describe('tools: install, uninstall, doctor (fake host CLIs)', { skip: skipReaso
               path.join(home, '.claude', 'settings.json'),
               '{"enabledPlugins":{"dfw@dfw-marketplace":true,"hallmark@dfw-marketplace":true}}',
             );
+            write(path.join(tmp, CLAUDE_ROWS), '[{"id":"dfw@dfw-marketplace","scope":"user","enabled":true}]');
             write(path.join(home, '.copilot', 'installed-plugins', 'dfw-marketplace', 'dfw', 'bin', 'dfw'), '');
+            write(path.join(home, '.copilot', 'settings.json'), COPILOT_ON);
             write(path.join(home, '.codex', 'config.toml'), 'model = "x"\r\n\r\n[mcp_servers.dfw]\r\ncommand = "dfw"\r\n');
             write(path.join(home, '.cursor', 'mcp.json'), '{"mcpServers":{"dfw":{"command":"dfw"}}}');
             write(path.join(home, '.config', 'opencode', 'opencode.json'), '{"mcp":{}}');
@@ -636,7 +651,7 @@ describe('tools: install, uninstall, doctor (fake host CLIs)', { skip: skipReaso
     assert.match(full.stdout, /\nok {3}project workflow - design\/done\nWARN approved design matches its lock - .*\n/);
     assert.match(
       full.stdout,
-      /\nok {3}host Claude Code - 9\.9\.9 \(fake claude\); dfw plugin installed\nok {3}host GitHub Copilot - 9\.9\.9 \(fake copilot\); dfw plugin installed\n/,
+      /\nok {3}host Claude Code - 9\.9\.9 \(fake claude\); dfw plugin installed; its hooks run in a session in <root>\nok {3}host GitHub Copilot - 9\.9\.9 \(fake copilot\); dfw plugin installed; its hooks run in a session in <root>\n/,
     );
     assert.match(
       full.stdout,
@@ -673,9 +688,11 @@ describe('tools: install, uninstall, doctor (fake host CLIs)', { skip: skipReaso
    * dfw and its skills installed and enabled in Claude Code from `markets`, as Claude Code records
    * it. `skip` are not installed, `foreign` are another author's; `settings` are added to the user's
    * enabledPlugins, `project` is the project's settings file; `entry` changes how dfw is recorded.
+   * `rows` is what `claude plugin list --json` prints; without it, what Claude Code 2.1.358 prints
+   * for these files.
    */
   const claudeHas =
-    (markets, { skip = [], foreign = [], settings = {}, project, entry = () => ({}) } = {}) =>
+    (markets, { skip = [], foreign = [], settings = {}, project, entry = () => ({}), rows } = {}) =>
     (root, tmp) => {
       const claude = path.join(tmp, 'home', '.claude');
       const file = path.join(claude, 'plugins', 'installed_plugins.json');
@@ -692,6 +709,14 @@ describe('tools: install, uninstall, doctor (fake host CLIs)', { skip: skipReaso
       write(file, JSON.stringify({ version: 2, plugins }));
       write(user, JSON.stringify({ enabledPlugins: { ...enabledPlugins, ...settings } }));
       if (project) write(path.join(root, '.claude', 'settings.json'), JSON.stringify(project));
+      const on = { ...enabledPlugins, ...settings, ...project?.enabledPlugins };
+      const list = Object.entries(plugins).map(([id, [install]]) => {
+        const enabled = on[id] === true && (!install.projectPath || install.projectPath === root);
+        const missing = SKILLS.map((name) => `${name}@${id.split('@')[1]}`).filter((d) => !plugins[d] || !on[d]);
+        const errors = missing.map((d) => `Dependency "${d}" is ${plugins[d] ? 'disabled' : 'not installed'}`);
+        return { id, scope: install.scope, enabled, ...(id.startsWith('dfw@') && enabled && errors.length && { errors }) };
+      });
+      write(path.join(tmp, CLAUDE_ROWS), rows ?? JSON.stringify(list));
     };
   /** The same in Copilot; `on` is what its settings say, `null` when they do not name the plugins. */
   const copilotHas =
@@ -718,8 +743,14 @@ describe('tools: install, uninstall, doctor (fake host CLIs)', { skip: skipReaso
     // The dfw that runs is the installed one, not this repository, whose own plugins/ would be found.
     const env = (tmp) => ({ DFW_PLUGIN_ROOT: path.join(tmp, 'home/.claude/plugins/cache/acme/dfw/1.0.0') });
     const r = other(['doctor'], { env, setup: both(claudeHas(['acme']), copilotHas('acme')) });
-    assert.equal(row(r), 'ok   host Claude Code - 9.9.9 (fake claude); dfw plugin installed (from acme)');
-    assert.equal(row(r, 'GitHub Copilot'), 'ok   host GitHub Copilot - 9.9.9 (fake copilot); dfw plugin installed (from acme)');
+    assert.equal(
+      row(r),
+      'ok   host Claude Code - 9.9.9 (fake claude); dfw plugin installed (from acme); its hooks run in a session in <root>',
+    );
+    assert.equal(
+      row(r, 'GitHub Copilot'),
+      'ok   host GitHub Copilot - 9.9.9 (fake copilot); dfw plugin installed (from acme); its hooks run in a session in <root>',
+    );
     for (const name of SKILLS)
       assert.ok(r.stdout.includes(`\nok   plugin ${name} - <tmp>/home/.claude/plugins/cache/acme/${name}/1.0.0\n`), name);
     assert.match(r.stdout, /\nok {3}no duplicate upstream installs\s*\n/);
@@ -788,17 +819,19 @@ describe('tools: install, uninstall, doctor (fake host CLIs)', { skip: skipReaso
   });
 
   plain('doctor: dfw does not load when a plugin it depends on is missing or turned off', () => {
-    const NOT = (market) => `dfw plugin installed${market === 'acme' ? ' (from acme)' : ''}, but none of its hooks and gates run: `;
+    const NOT = (market) =>
+      `dfw plugin installed${market === 'acme' ? ' (from acme)' : ''}, but none of its hooks and gates run in a session in <root>: `;
+    const UNSURE = (market) => NOT(market).replace('none of its hooks and gates run', 'dfw cannot tell whether its hooks and gates run');
     for (const market of ['dfw-marketplace', 'acme']) {
       const doctor = (opts) => row(other(['doctor'], { setup: claudeHas([market], opts) }));
       assert.ok(doctor({}).startsWith('ok   '), market);
       assert.equal(
         doctor({ skip: ['hallmark'] }),
-        `WARN host Claude Code - 9.9.9 (fake claude); ${NOT(market)}hallmark@${market} is not installed (claude plugin install hallmark@${market})`,
+        `WARN host Claude Code - 9.9.9 (fake claude); ${UNSURE(market)}Claude Code reports: Dependency "hallmark@${market}" is not installed`,
       );
       assert.equal(
         doctor({ project: { enabledPlugins: { [`hallmark@${market}`]: false } } }),
-        `WARN host Claude Code - 9.9.9 (fake claude); ${NOT(market)}hallmark@${market} is turned off in <root>/.claude/settings.json (set it to true there)`,
+        `WARN host Claude Code - 9.9.9 (fake claude); ${UNSURE(market)}Claude Code reports: Dependency "hallmark@${market}" is disabled`,
       );
       // The project's settings win over the user's.
       const off = { [`hallmark@${market}`]: false };
@@ -831,18 +864,18 @@ describe('tools: install, uninstall, doctor (fake host CLIs)', { skip: skipReaso
     const broken = both(claudeHas(['dfw-marketplace']), (root, tmp) => write(path.join(tmp, 'home/.claude/settings.json'), '{ broken'));
     assert.match(
       row(other(['doctor'], { setup: broken })),
-      /^WARN .*dfw@dfw-marketplace is not turned on, and <tmp>\/home\/\.claude\/settings\.json is not valid JSON/,
+      /^WARN .*cannot tell whether .*: <tmp>\/home\/\.claude\/settings\.json cannot be read \(/,
     );
     const off = other(['doctor'], { setup: copilotHas('dfw-marketplace', { on: false }) });
     assert.match(
       row(off, 'GitHub Copilot'),
-      /^WARN .*none of its hooks and gates run: dfw@dfw-marketplace is turned off in <tmp>\/home\/\.copilot\/settings\.json/,
+      /^WARN .*none of its hooks and gates run in a session in <root>: dfw@dfw-marketplace is turned off in <tmp>\/home\/\.copilot\/settings\.json/,
     );
     // Off in one, on in the other: the one that runs is reported and updated.
     const setup = both(copilotHas('dfw-marketplace', { on: false }), copilotHas('acme'));
     assert.equal(
       row(other(['doctor'], { setup }), 'GitHub Copilot'),
-      'ok   host GitHub Copilot - 9.9.9 (fake copilot); dfw plugin installed (from acme)',
+      'ok   host GitHub Copilot - 9.9.9 (fake copilot); dfw plugin installed (from acme); its hooks run in a session in <root>',
     );
     const update = other([...INSTALL, '--host', 'copilot'], { setup, env: { FAKE_LIST: LIST('acme') } });
     assert.match(update.extra.calls, /copilot plugin install dfw@acme\n/);
@@ -861,6 +894,144 @@ describe('tools: install, uninstall, doctor (fake host CLIs)', { skip: skipReaso
     const install = other([...INSTALL, '--host', 'copilot'], { setup: leftover });
     assert.equal(install.code, 0, install.stderr);
     assert.match(install.extra.calls, /copilot plugin install dfw@dfw-marketplace\n/);
+  });
+
+  plain('doctor: only what Claude Code itself says proves that the hooks run', () => {
+    const market = 'dfw-marketplace';
+    const id = `dfw@${market}`;
+    const WARN = `WARN host Claude Code - 9.9.9 (fake claude); dfw plugin installed, but `;
+    const off = `${WARN}none of its hooks and gates run in a session in <root>: `;
+    const unsure = `${WARN}dfw cannot tell whether its hooks and gates run in a session in <root>: `;
+    const doctor = (opts, ...more) => row(other(['doctor'], { setup: both(claudeHas([market], opts), ...more) }));
+    const list = (r) => JSON.stringify([{ id, enabled: true, ...r }]);
+    // The files say yes, Claude Code says no: a wrong type in another key, a folder it does not read.
+    assert.equal(doctor({ rows: list({ enabled: false }) }), `${off}${id} is not turned on (claude plugin enable ${id})`);
+    assert.ok(doctor({ rows: list({ errors: ['it broke'] }) }).startsWith(`${unsure}Claude Code reports: it broke`));
+    assert.ok(doctor({ rows: '[]' }).startsWith(`${unsure}"claude plugin list --json" does not name ${id}`));
+    assert.ok(doctor({ rows: 'unknown option' }).startsWith(`${unsure}"claude plugin list --json" did not answer with a list`));
+    // Not in the list: a file that stops hooks, or that could.
+    const file = (rel, text) => (root, tmp) => write(path.join(rel.startsWith('home') ? tmp : root, rel), text);
+    const bom = file('.claude/settings.json', '\ufeff{"disableAllHooks":true}');
+    assert.equal(doctor({}, bom), `${off}"disableAllHooks" is true in <root>/.claude/settings.json (set it to false there)`);
+    for (const text of ['{ "model": "x", }', '[]'])
+      assert.ok(
+        doctor({}, file('.claude/settings.local.json', text)).startsWith(`${unsure}<root>/.claude/settings.local.json cannot be read (`),
+      );
+    const managed = file('home/.claude/remote-settings.json', '{"allowManagedHooksOnly":true}');
+    assert.equal(
+      doctor({}, managed),
+      `${unsure}"allowManagedHooksOnly" is true in the managed settings <tmp>/home/.claude/remote-settings.json`,
+    );
+  });
+
+  plain('doctor answers for a session in the folder it is run in', () => {
+    const setup = both(
+      claudeHas(['dfw-marketplace']),
+      copilotHas('dfw-marketplace'),
+      (root) => (
+        write(path.join(root, '.dfw/state.json'), JSON.stringify(MINIMAL_STATE)),
+        write(path.join(root, 'web/.claude/settings.json'), '{"disableAllHooks":true}')
+      ),
+    );
+    const from = (cwd) => other(['doctor'], { setup, cwd, env: (tmp) => ({ DFW_PROJECT_DIR: path.join(tmp, 'project') }) });
+    assert.match(
+      row(from('web')),
+      /^WARN .*none of its hooks and gates run in a session in <root>\/web: "disableAllHooks" is true in <root>\/web\//,
+    );
+    assert.match(row(from('.')), /^ok .*in a session in <root>$/);
+  });
+
+  plain('doctor: Copilot reads the settings of the project, and comments in its own', () => {
+    const market = 'dfw-marketplace';
+    const id = `dfw@${market}`;
+    const file = (rel, text) => (root, tmp) => write(path.join(rel.startsWith('home') ? tmp : root, rel), text);
+    const doctor = (...setups) => row(other(['doctor'], { setup: both(copilotHas(market), ...setups) }), 'GitHub Copilot');
+    const unsure =
+      'WARN host GitHub Copilot - 9.9.9 (fake copilot); dfw plugin installed, but dfw cannot tell whether its hooks and gates run in a session in <root>: ';
+    const projectOff = JSON.stringify({ enabledPlugins: { [id]: false } });
+    for (const rel of [
+      '.github/copilot/settings.json',
+      '.github/copilot/settings.local.json',
+      '.claude/settings.json',
+      '.claude/settings.local.json',
+    ])
+      assert.equal(doctor(file(rel, projectOff)), `${unsure}${id} is turned off in <root>/${rel} (set it to true there)`);
+    assert.ok(
+      doctor(file('.github/copilot/settings.json', '{"disableAllHooks":true}')).startsWith(`${unsure}"disableAllHooks" is true in `),
+    );
+    const USER = 'home/.copilot/settings.json';
+    const on = `{"enabledPlugins":{"${id}":true},"disableAllHooks":true}`;
+    assert.ok(doctor(file(USER, on)).startsWith(`${unsure}"disableAllHooks" is true in <tmp>/${USER}`));
+    // As Copilot reads them: comments, a last comma, a byte order mark.
+    for (const text of [`// mine\n${projectOff}`, `{"enabledPlugins":{"${id}":false,},}`, `\ufeff${projectOff}`])
+      assert.match(doctor(file(USER, text)), /none of its hooks and gates run .*is turned off in/, text);
+    assert.match(doctor(file(USER, '{ broken')), /^WARN .*dfw plugin not known: <tmp>\/home\/\.copilot\/settings\.json cannot be read \(/);
+    assert.match(doctor(file(USER, '{}')), /^WARN .*cannot tell .*does not say that dfw@dfw-marketplace is on/);
+  });
+
+  plain('install and uninstall change nothing when they cannot tell what a host has', () => {
+    const file = (rel, text) => (root, tmp) => write(path.join(tmp, 'home', rel), text);
+    const acme = copilotHas('acme');
+    const env = { FAKE_LIST: LIST('acme') };
+    // With a comment in its settings Copilot has dfw from acme on: no second one is added.
+    const commented = both(acme, file('.copilot/settings.json', '{ // mine\n"enabledPlugins":{"dfw@acme":true}}'));
+    const calls = other([...INSTALL, '--host', 'copilot'], { setup: commented, env }).extra.calls;
+    assert.match(calls, /copilot plugin install dfw@acme\n/);
+    assert.doesNotMatch(calls, /dfw-marketplace/);
+    for (const [name, setup] of [
+      ['GitHub Copilot', both(claudeHas(['acme']), acme, file('.copilot/settings.json', '{ broken'))],
+      ['Claude Code', both(claudeHas(['acme']), acme, file('.claude/plugins/installed_plugins.json', '{ broken'))],
+    ])
+      for (const args of [INSTALL, ['uninstall']]) {
+        const r = other(args, { setup, env });
+        assert.equal(r.code, 1);
+        assert.match(r.stderr, new RegExp(`${name}: .* cannot be read \\(.*Nothing was changed`));
+        assert.doesNotMatch(r.extra.calls, / plugin (install|uninstall|update|marketplace) /);
+      }
+  });
+
+  plain('uninstall does not say "removed" when the host refused', () => {
+    const run = (setup, env, ...more) => other(['uninstall', ...more], { setup, env });
+    const all = run(both(claudeHas(['dfw-marketplace']), copilotHas('dfw-marketplace')), { FAKE_FAIL: 'plugin uninstall' });
+    assert.equal(all.code, 1);
+    assert.doesNotMatch(all.stdout, /removed dfw/);
+    for (const host of ['Claude Code', 'GitHub Copilot'])
+      assert.match(all.stderr, new RegExp(`${host} did not remove everything\\. Still installed: dfw`));
+    assert.match(all.stderr, /boom: plugin uninstall dfw@dfw-marketplace --scope user/);
+    // The marketplace stays, so the next try finds everything.
+    assert.doesNotMatch(all.extra.calls, /marketplace remove/);
+    const one = run(claudeHas(['dfw-marketplace']), { FAKE_FAIL: 'uninstall hallmark@' }, '--host', 'claude');
+    assert.equal(one.code, 1);
+    assert.match(one.stderr, /Still installed: hallmark@dfw-marketplace \(boom: [^;]*\)\. Run the same command again/);
+    // Not there at all: nothing was removed, and that is what it says.
+    const none = run(undefined, { FAKE_FAIL: 'plugin uninstall' });
+    assert.equal(none.code, 1);
+    assert.match(none.stderr, /Claude Code removed nothing: boom/);
+  });
+
+  plain('uninstall: one that stopped half way can be run again to its end', () => {
+    const rest = { skip: ['dfw', 'hallmark'] };
+    for (const args of [[], ['--marketplace', 'acme']]) {
+      const r = other(['uninstall', '--host', 'claude', ...args], { setup: claudeHas(['acme'], rest) });
+      assert.equal(r.code, 0, r.stderr);
+      assert.match(r.extra.calls, /claude plugin uninstall impeccable@acme --scope user\n/);
+      assert.doesNotMatch(r.extra.calls, /dfw-marketplace|uninstall (dfw|hallmark)@/);
+    }
+    // Copilot keeps `false` for what is gone.
+    const half = (root, tmp) => {
+      copilotHas('acme')(root, tmp);
+      const file = path.join(tmp, 'home/.copilot/settings.json');
+      write(file, fs.readFileSync(file, 'utf8').replace('"dfw@acme":true', '"dfw@acme":false'));
+    };
+    const r = other(['uninstall', '--host', 'copilot'], { setup: half });
+    assert.equal(r.code, 0, r.stderr);
+    assert.match(r.extra.calls, /copilot plugin uninstall impeccable@acme\n/);
+    // Skills of another author are no leftover of dfw.
+    const theirs = other(['uninstall', '--host', 'claude', '--marketplace', 'acme'], {
+      setup: claudeHas(['acme'], { skip: ['dfw'], foreign: SKILLS }),
+    });
+    assert.equal(theirs.code, 1);
+    assert.deepEqual(touched(theirs), []);
   });
 
   /* The rule: dfw removes, replaces or turns off only what it can prove to be its own. */

@@ -9,6 +9,7 @@ pub mod git;
 #[cfg(test)]
 pub mod growth;
 pub mod host;
+pub mod host_settings;
 pub mod http;
 pub mod js;
 pub mod level;
