@@ -548,6 +548,31 @@ pub fn design_files(design: &Path) -> Result<Vec<String>, DfwError> {
     Ok(files)
 }
 
+/// The links in the design folder `design` that stand where its content does. What they lead to is
+/// not read as design ([`list_files`]), and no approval covers it.
+pub fn design_links(design: &Path) -> Result<Vec<String>, DfwError> {
+    let mut links = Vec::new();
+    let mut folders = vec![String::new()];
+    while let Some(folder) = folders.pop() {
+        for entry in fs::read_dir(design.join(&folder)).into_iter().flatten() {
+            let entry = entry?;
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let rel = match folder.as_str() {
+                "" => name,
+                folder => format!("{folder}/{name}"),
+            };
+            let kind = entry.file_type()?;
+            if kind.is_symlink() && is_content(&rel) {
+                links.push(rel);
+            } else if kind.is_dir() {
+                folders.push(rel);
+            }
+        }
+    }
+    links.sort();
+    Ok(links)
+}
+
 fn walk(abs: &Path, rel: &str, exclude: &[&str], out: &mut Vec<String>) -> Result<(), DfwError> {
     for entry in fs::read_dir(abs)? {
         let entry = entry?;

@@ -48,8 +48,8 @@ pub fn approved_tree(
         .filter(|f| !f.approved)
         .map(|f| f.path.clone())
         .collect();
-    if let (Source::Commit(commit), false) = (source, filtered.is_empty()) {
-        return Ok(ApprovedTree::Filtered(format!("dfw starts no filter of git, and git keeps these files of design {} through one:\n{}\nTo get them, let git write the commit into a folder of its own: git worktree add <folder> {commit}", lock.version, listed(&filtered))));
+    if let (Source::Commit(at), false) = (source, filtered.is_empty()) {
+        return Ok(ApprovedTree::Filtered(format!("dfw starts no filter of git, and git keeps these files of design {} through one:\n{}\nTo get them, let git write the commit into a folder of its own: git worktree add <folder> {}", lock.version, listed(&filtered), at.commit)));
     }
     write_atomic_inside(root, &cache.join(file::GITIGNORE), IGNORE_ALL)?;
     let temporary = folder.with_file_name(format!("{name}.{}.tmp", unique_suffix()));

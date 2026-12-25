@@ -52,6 +52,27 @@ const approved =
   };
 /** `git <args>` that is expected to stop half way. */
 const stops = (root, ...args) => assert.throws(() => git(root, ...args));
+/** The project moved into `folder` of the repository, which stays at the top; `env` then has its new place. */
+const into = (folder, env) => (root) => {
+  const to = path.join(root, folder);
+  const names = fs.readdirSync(root).filter((name) => name !== '.git');
+  fs.mkdirSync(to, { recursive: true });
+  for (const name of names) fs.renameSync(path.join(root, name), path.join(to, name));
+  env.DFW_PROJECT_DIR = to;
+  env.CLAUDE_PROJECT_DIR = to;
+};
+/** `steps` in the folder the project was moved to. */
+const inside =
+  (env, ...list) =>
+  () => {
+    for (const step of list) step(env.DFW_PROJECT_DIR);
+  };
+const link = (to, rel) => (root) => {
+  fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
+  fs.rmSync(path.join(root, rel), { force: true });
+  fs.symlinkSync(to, path.join(root, rel));
+};
+const noLinks = { skip: process.platform === 'win32' };
 const last = (r) => JSON.parse(r.files['.dfw/decisions.jsonl'].trim().split('\n').pop());
 
 describe('history: reopen', { skip: skipReason() }, () => {
@@ -165,6 +186,34 @@ describe('history: reopen', { skip: skipReason() }, () => {
       const r = runWith(nativeBinary(), [], REOPEN, { state, setup });
       assert.equal(r.code, 0, r.stderr);
     }
+  });
+
+  test('held: the folder of the project has another letter case than in git', { skip: process.platform === 'linux' }, () => {
+    const env = {};
+    const setup = approved(into('apps/web', env), commitAll, (root) => {
+      const at = (name) => path.join(root, 'apps', name);
+      fs.renameSync(at('web'), at('tmp'));
+      fs.renameSync(at('tmp'), at('Web'));
+      env.DFW_PROJECT_DIR = env.CLAUDE_PROJECT_DIR = at('Web');
+    });
+    const r = same(REOPEN, { state, setup, env });
+    assert.equal(r.code, 0, r.stderr);
+    assert.match(r.stdout, /design: v2 draft/);
+  });
+
+  test('refused: the lock names the id of another file as the approved one', () => {
+    const forged = (root) => {
+      const good = fs.readFileSync(path.join(root, PAGE));
+      git(root, 'init', '-q', '-b', 'main');
+      edit(root);
+      const blob = git(root, 'hash-object', PAGE).trim();
+      const changed = fs.readFileSync(path.join(root, PAGE));
+      fs.writeFileSync(path.join(root, PAGE), good);
+      lockDesign(root, 'v1', (files) => files.map((f) => (PAGE.endsWith(f.path) ? { ...f, blob } : f)));
+      fs.writeFileSync(path.join(root, PAGE), changed);
+      commitAll(root);
+    };
+    refused(forged, { says: [/No commit holds design v1/, /design\/screens\/items\/a\.html/], flag: true, why: 'in-no-commit' });
   });
 
   test('refused: not committed, only staged, ignored', () => {
@@ -330,6 +379,37 @@ describe('history: approve', { skip: skipReason() }, () => {
     approves([...next, ...next], 'v3', (r) =>
       assert.deepEqual(lockOf(r).changes, { since: 'v2', added: [], changed: ['screens/items/a.html'], removed: [] }),
     );
+  });
+
+  test('a project in a deeper folder of a repository that has nothing of it yet', () => {
+    for (const folder of ['web', 'apps/web', 'apps/web app/ü']) {
+      const env = {};
+      const setup = (root) => {
+        git(root, 'init', '-q', '-b', 'main');
+        into(folder, env)(root);
+        write(root, 'apps/api/x', 'x');
+        git(root, 'add', 'apps/api');
+      };
+      const r = runWith(nativeBinary(), [], APPROVE, { state: draft, setup, env });
+      assert.equal(r.code, 0, `${folder}: ${r.stderr}`);
+    }
+  });
+
+  test('refused: a link in the design, or one for a document', noLinks, () => {
+    const outside = (root) => write(root, 'shared/a.html', '<p>shared</p>\n');
+    for (const [rel, to] of [
+      ['design/screens/cart', '../../shared'],
+      ['design/styles/theme.css', '../../shared/a.html'],
+      ['design/assets/gone.png', 'nowhere.png'],
+      ['PRODUCT.md', 'shared/a.html'],
+      ['DESIGN.md', 'shared/a.html'],
+    ]) {
+      const r = same(APPROVE, { state: draft, setup: (root) => (outside(root), link(to, rel)(root), commitAll(root)) });
+      assert.equal(r.code, 1);
+      assert.deepEqual(r.files, {});
+      assert.ok(r.stderr.includes(`\n  ${rel}\n`) || r.stderr.includes(rel), r.stderr);
+      assert.match(r.stderr, /These are links.*Put a copy of the file or folder in the place of each link/s);
+    }
   });
 
   test('a stop between the lock and the state: the same design is recorded, another one gets the next number', () => {
@@ -668,6 +748,98 @@ describe('history: an earlier version', { skip: skipReason() }, () => {
     });
     assert.equal(lost.code, 3);
     assert.match(lost.stderr, /was given up at 2026-01-02T/);
+  });
+
+  test('found under another folder: the project was moved, or renamed by letter case', () => {
+    const env = {};
+    const moved = (from, to) => (root) => {
+      into(from, env)(root);
+      inside(
+        env,
+        lock('v1'),
+        () => commitAll(root),
+        draftOf(2),
+        edit,
+        () => commitAll(root),
+      )();
+      const old = path.join(root, from);
+      env.DFW_PROJECT_DIR = env.CLAUDE_PROJECT_DIR = path.join(root, to);
+      const names = fs.readdirSync(old).filter((name) => name !== '.git');
+      const tmp = path.join(path.dirname(root), 'moving');
+      fs.mkdirSync(tmp);
+      for (const name of names) fs.renameSync(path.join(old, name), path.join(tmp, name));
+      if (from !== '.') fs.rmdirSync(old);
+      fs.mkdirSync(path.join(root, to), { recursive: true });
+      for (const name of names) fs.renameSync(path.join(tmp, name), path.join(root, to, name));
+      fs.rmdirSync(tmp);
+    };
+    const says = (from, to, commit, words) => {
+      const setup = (root) => (moved(from, to)(root), commit && commitAll(root));
+      const r = runWith(nativeBinary(), [], ['verify-snapshot', 'v1'], { state, setup, env });
+      assert.equal(r.code, 0, `${from} to ${to}: ${r.stderr}`);
+      assert.match(r.stdout, words);
+    };
+    says('old', 'web', true, /commit [0-9a-f]{12} holds it, with the project in old\/\./);
+    says('old', 'web', false, /commit [0-9a-f]{12} holds it, with the project in old\/\./);
+    says('.', 'apps/web', true, /holds it, with the project at the top of the repository\./);
+    if (process.platform !== 'linux') says('web', 'Web', false, COMMIT);
+  });
+
+  test('not found: a lock whose list is not the approved one, or names the id of another file', () => {
+    // The hash is right and the list is not.
+    const list = (root) => {
+      lockDesign(root, 'v1');
+      const file = path.join(root, LOCK);
+      const doc = JSON.parse(fs.readFileSync(file, 'utf8'));
+      doc.files.pop();
+      write(root, LOCK, JSON.stringify(doc));
+    };
+    ask(steps(list, commitAll, draftOf(2), edit, commitAll), 'v1', 3, /is in no commit/);
+    const forged = (root) => {
+      git(root, 'init', '-q', '-b', 'main');
+      const blob = git(root, 'hash-object', 'design/design.json').trim();
+      lockDesign(root, 'v1', (files) => files.map((f) => (PAGE.endsWith(f.path) ? { ...f, blob } : f)));
+      fs.copyFileSync(path.join(root, 'design/design.json'), path.join(root, PAGE));
+      steps(commitAll, draftOf(2), edit, commitAll)(root);
+    };
+    ask(forged, 'v1', 3, [/has its lock, but there these files are missing or different/, /design\/screens\/items\/a\.html/]);
+  });
+
+  test('links: what they lead to is not covered, and the checks say so', noLinks, () => {
+    const cart = 'design/screens/cart';
+    // As 0.7 before this check wrote it: without what the link leads to.
+    const unlinked = (root) => lockDesign(root, 'v1', (files) => files.filter((f) => !f.path.startsWith('screens/cart')));
+    const linked = steps((root) => write(root, 'shared/a.html', '<p>shared</p>\n'), link('../../shared', cart), unlinked, commitAll);
+    ask(linked, 'v1', 2, /link: screens\/cart \(the approval does not cover what it leads to\)/);
+    ask(steps(unlinked, commitAll, link('../../shared', cart)), 'v1', 2, /link: screens\/cart/);
+    ask(steps(linked, draftOf(2), edit, commitAll), 'v1', 2, [
+      /v1 had links/,
+      /design\/screens\/cart/,
+      /Everything else is intact: commit/,
+    ]);
+    for (const setup of [linked, steps(linked, draftOf(2))]) {
+      const handoff = same(['handoff'], { state, setup });
+      assert.equal(handoff.code, 1);
+      assert.match(handoff.stderr, /screens\/cart/);
+    }
+    const check = runWith(nativeBinary(), [], ['check', '--json'], { state, setup: linked });
+    assert.match(check.stdout, /link: screens\/cart/);
+    // The next version can be made: the link does not make v1 a lost one.
+    const reopened = same(REOPEN, { state, setup: linked });
+    assert.equal(reopened.code, 0, reopened.stderr);
+  });
+
+  test('a clone without the contents: the next step works', () => {
+    const partial = (root) => {
+      const origin = `${root}-origin`;
+      steps(...three.slice(0, 5))(root);
+      fs.renameSync(root, origin);
+      git(origin, 'config', 'uploadpack.allowFilter', 'true');
+      git(path.dirname(root), 'clone', '-q', '--filter=blob:none', `file://${origin}`, root);
+    };
+    ask(partial, 'v1', 3, /"git fetch --refetch --filter=blob:limit=1g"/);
+    const fetched = (root) => git(root, 'fetch', '-q', '--refetch', '--filter=blob:limit=1g');
+    ask(steps(partial, fetched), 'v1', 0, COMMIT);
   });
 
   /** The folder `verify-snapshot v1` prints, and what is in it. */

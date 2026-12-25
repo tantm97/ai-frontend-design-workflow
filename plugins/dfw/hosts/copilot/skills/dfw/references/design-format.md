@@ -26,6 +26,8 @@ design/
   approved/vN/                copies made by dfw 0.6 and earlier (immutable); newer versions are in git
   handoff/vN.md               design-to-implementation contract
 ```
+Put files themselves into `design/`, never symbolic links: `dfw approve G2` refuses a link, because the approval cannot cover what it leads to. Once `approval.lock.json` exists, everybody on the project uses dfw 0.7.0 or later: 0.6 reopens a design without looking whether the approved version is committed, and an uncommitted one can be lost.
+
 The hook regenerates `tokens.css` and `components.css` after every edit; `dfw build` does it by hand.
 
 The format is split by job; load the part the phase needs:

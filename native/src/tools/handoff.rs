@@ -19,7 +19,7 @@ use crate::review::comments::all_comments;
 use crate::review::status::{self, field as comment, Status};
 use crate::workflow::approved_tree::{approved_tree, ApprovedTree};
 use crate::workflow::changelog::catch_up;
-use crate::workflow::committed::History;
+use crate::workflow::committed::{listed, History};
 use crate::workflow::gates::relative;
 use crate::workflow::lock::snapshot_dir;
 use crate::workflow::lock::{approved_differences, short_hash};
@@ -248,6 +248,14 @@ fn tree_of(
     // Nothing is written, so this fails like any command that could not do its job.
     let failed = |err: DfwError| DfwError::new(err.message());
     let (source, lock) = history.read_back(appr).map_err(failed)?;
+    let links = history.links(&source)?;
+    if !links.is_empty() {
+        return Err(DfwError::new(format!(
+            "Design {} had links, and the approval does not cover what they lead to, so no handoff can be made of it:\n{}",
+            lock.version,
+            listed(&links)
+        )));
+    }
     match approved_tree(root, history, &source, &lock)? {
         ApprovedTree::At(folder) => Ok(folder),
         ApprovedTree::Filtered(message) => Err(DfwError::new(message)),

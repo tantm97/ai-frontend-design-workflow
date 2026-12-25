@@ -1,7 +1,7 @@
 //! The project's git repository, read only: the one place that starts git. Nothing here commits,
 //! stages, fetches or checks anything out; `hash-object` runs without `-w`.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -89,11 +89,15 @@ impl From<GitError> for DfwError {
 }
 
 /// The repository a project is in.
+#[derive(Clone)]
 pub struct Git {
     exe: PathBuf,
     root: PathBuf,
-    /// The project's folder in the repository: empty, or with a `/` at its end.
+    /// The project's folder in the repository, as git has it: empty, or with a `/` at its end.
     prefix: String,
+    /// The top of the repository, when git has the folder's name in another letter case than the
+    /// disk. git takes no file below the folder for tracked then, unless it is asked from here.
+    top: Option<PathBuf>,
     timeout: Duration,
     /// When a search has to be done.
     deadline: Option<Instant>,
@@ -129,13 +133,55 @@ impl Git {
             exe,
             root: root.to_path_buf(),
             prefix: String::new(),
+            top: None,
             timeout,
             deadline: None,
         };
         let prefix = git.answer(&["rev-parse", "--show-prefix"])?;
         let prefix = String::from_utf8_lossy(&prefix);
         git.prefix = prefix.strip_suffix('\n').unwrap_or(&prefix).to_string();
+        if let Some((top, tracked)) = git.tracked_folder()? {
+            git.prefix = tracked;
+            git.top = Some(top);
+        }
         Ok(git)
+    }
+
+    /// The top of the repository and the project's folder as git has it, when that differs from
+    /// the disk in letter case and both names lead to this folder.
+    fn tracked_folder(&self) -> Result<Option<(PathBuf, String)>, GitError> {
+        if self.prefix.is_empty() {
+            return Ok(None);
+        }
+        let mut args = vec!["ls-files", "-z", "--full-name", "--"];
+        let design = self.design_from_top();
+        args.extend(design.iter().map(String::as_str));
+        let tracked = self.answer(&args)?;
+        let folders: BTreeSet<String> = fields(&tracked)
+            .filter_map(|name| Some(split_folder(&name, &self.prefix)?.0.to_string()))
+            .collect();
+        if folders.is_empty() || folders.contains(&self.prefix) {
+            return Ok(None);
+        }
+        let up = self.lines(&["rev-parse", "--show-cdup"])?;
+        let top = self.root.join(up.first().map_or("", String::as_str));
+        let here = canonicalize(&self.root).ok();
+        let same = |folder: &String| canonicalize(&top.join(folder)).ok() == here;
+        Ok(folders.into_iter().find(same).map(|folder| (top, folder)))
+    }
+
+    /// Pathspecs from the top of the repository for the design and its documents, in any letter
+    /// case.
+    fn design_from_top(&self) -> [String; 3] {
+        DESIGN_AND_DOCS.map(|path| format!(":(top,icase,literal){}{path}", self.prefix))
+    }
+
+    /// The same repository, with the project in `folder` of it.
+    pub fn in_folder(&self, folder: &str) -> Git {
+        Git {
+            prefix: folder.to_string(),
+            ..self.clone()
+        }
     }
 
     /// The same repository, for calls that together have the time of one search.
@@ -165,14 +211,24 @@ impl Git {
         args: &[&str],
         input: Option<Vec<u8>>,
     ) -> Result<(i32, Vec<u8>, String), GitError> {
+        self.call_in(&self.root, args, input)
+    }
+
+    /// [`Git::call`] in the folder `dir`.
+    fn call_in(
+        &self,
+        dir: &Path,
+        args: &[&str],
+        input: Option<Vec<u8>>,
+    ) -> Result<(i32, Vec<u8>, String), GitError> {
         let left = self.deadline.map_or(self.timeout, |end| {
             end.saturating_duration_since(Instant::now())
         });
         if left.is_zero() {
             return Err(GitError::OutOfTime);
         }
-        let root = self.root.to_string_lossy();
-        let args: Vec<String> = ["-C", &root]
+        let dir = dir.to_string_lossy();
+        let args: Vec<String> = ["-C", &dir]
             .iter()
             .chain(args)
             .map(|a| a.to_string())
@@ -203,18 +259,7 @@ impl Git {
     /// to the project); `None` for one git does not take: ignored, in another repository, or
     /// behind a link.
     pub fn names(&self, files: &[String]) -> Result<Vec<Option<String>>, GitError> {
-        let known = Names::parse(&self.answer(&[
-            "ls-files",
-            "-z",
-            "-t",
-            "--cached",
-            "--others",
-            "--exclude-standard",
-            "--",
-            &any_case(rel::DESIGN),
-            &any_case(rel::PRODUCT_DOC),
-            &any_case(rel::DESIGN_DOC),
-        ])?);
+        let known = self.known()?;
         let mut by_place = None;
         Ok(files
             .iter()
@@ -232,6 +277,63 @@ impl Git {
                 }
             })
             .collect())
+    }
+
+    /// The names git has for the design and its documents, tracked or not.
+    fn known(&self) -> Result<Names, GitError> {
+        let (dir, folder) = match &self.top {
+            Some(top) => (top, self.prefix.as_str()),
+            None => (&self.root, ""),
+        };
+        let mut paths: Vec<String> = Vec::new();
+        for path in DESIGN_AND_DOCS {
+            // Two folders or more below the top, git 2.39 finds no untracked file for a pathspec
+            // in any letter case, only for a plain one: as we name it, and as the disk does.
+            paths.push(format!(":(icase,literal){folder}{path}"));
+            paths.push(format!(":(literal){folder}{path}"));
+        }
+        for entry in fs::read_dir(&self.root).into_iter().flatten().flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if DESIGN_AND_DOCS
+                .iter()
+                .any(|path| *path != name && path.eq_ignore_ascii_case(&name))
+            {
+                paths.push(format!(":(literal){folder}{name}"));
+            }
+        }
+        let mut args = vec![
+            "ls-files",
+            "-z",
+            "-t",
+            "--cached",
+            "--others",
+            "--exclude-standard",
+            "--",
+        ];
+        args.extend(paths.iter().map(String::as_str));
+        let (code, out, words) = self.call_in(dir, &args, None)?;
+        match code {
+            0 => Ok(Names::parse(&out, folder)),
+            _ => Err(GitError::Refused(words)),
+        }
+    }
+
+    /// Whether git keeps the project's file `path` in another form than the disk has it: a filter
+    /// (as git LFS has), `ident`, or another encoding. Line ends are not meant.
+    pub fn is_filtered(&self, path: &str) -> Result<bool, GitError> {
+        let args = [
+            "check-attr",
+            "-z",
+            "filter",
+            "ident",
+            "working-tree-encoding",
+            "--",
+            path,
+        ];
+        let answer: Vec<String> = fields(&self.answer(&args)?).collect();
+        // Path, attribute, value.
+        let mut values = answer.iter().skip(2).step_by(3);
+        Ok(values.any(|value| !["unspecified", "unset"].contains(&value.as_str())))
     }
 
     /// Those of `files` a rule of git ignores. A tracked file is not ignored, and a file need not
@@ -267,7 +369,7 @@ impl Git {
                 self.lines(&["rev-list", "--no-walk", "--branches", "--tags", "--remotes"])?,
             ),
         };
-        let design = [rel::DESIGN, rel::PRODUCT_DOC, rel::DESIGN_DOC].map(any_case);
+        let design = self.design_from_top();
         let mut args = vec!["log", "--full-history", "--format=%H"];
         args.extend(start);
         args.push("--");
@@ -279,6 +381,39 @@ impl Git {
             }
         }
         Ok(commits)
+    }
+
+    /// The other folders of the repository where a file `file` of a project was at some time, each
+    /// with the name git has for the file below it: the project's folder may have been moved.
+    pub fn other_folders(
+        &self,
+        which: &Commits,
+        file: &str,
+    ) -> Result<Vec<(String, String)>, GitError> {
+        let place = format!(":(top,icase,glob)**/{file}");
+        let mut args = vec![
+            "log",
+            "-m",
+            "--full-history",
+            "--format=",
+            "--name-only",
+            "-z",
+        ];
+        match which {
+            Commits::Branch if !self.has_commit()? => return Ok(Vec::new()),
+            Commits::Branch => args.push(Git::HEAD),
+            Commits::Everywhere => args.extend(["--branches", "--tags", "--remotes"]),
+        }
+        args.extend(["--", &place]);
+        let found: BTreeSet<String> = fields(&self.answer(&args)?).collect();
+        let folder = |path: &String| {
+            let (folder, name) = path.split_at_checked(path.len().checked_sub(file.len())?)?;
+            Some((folder.to_string(), name.to_string()))
+        };
+        let folders = found.iter().filter_map(folder);
+        Ok(folders
+            .filter(|(folder, _)| *folder != self.prefix)
+            .collect())
     }
 
     /// The name of the file `path` of the project in `commit`, for [`Git::ids_of`].
@@ -360,11 +495,27 @@ impl Git {
     /// The files of the project in `commit`; no links and no submodules.
     pub fn tree(&self, commit: &str) -> Result<Vec<TreeFile>, GitError> {
         const FILE: &str = "100";
-        Ok(fields(&self.answer(&["ls-tree", "-r", "-z", commit])?)
+        self.entries(commit, FILE)
+    }
+
+    /// The links of the project in `commit`.
+    pub fn links(&self, commit: &str) -> Result<Vec<TreeFile>, GitError> {
+        const LINK: &str = "120";
+        self.entries(commit, LINK)
+    }
+
+    /// The entries of the project in `commit` whose mode starts with `mode`.
+    fn entries(&self, commit: &str, mode: &str) -> Result<Vec<TreeFile>, GitError> {
+        let mut args = vec!["ls-tree", "-r", "-z", "--full-tree", commit];
+        if !self.prefix.is_empty() {
+            args.push(&self.prefix);
+        }
+        Ok(fields(&self.answer(&args)?)
             .filter_map(|entry| {
                 let (about, path) = entry.split_once('\t')?;
                 let id = about.rsplit(' ').next()?;
-                about.starts_with(FILE).then(|| TreeFile {
+                let path = path.strip_prefix(&self.prefix)?;
+                about.starts_with(mode).then(|| TreeFile {
                     path: path.to_string(),
                     id: id.to_string(),
                 })
@@ -422,9 +573,13 @@ fn text_lines(out: &[u8]) -> Vec<String> {
         .collect()
 }
 
-/// A pathspec that finds `path` under any letter case: the folder may be tracked as `Design`.
-fn any_case(path: &str) -> String {
-    format!(":(icase){path}")
+/// What an approval is made of.
+const DESIGN_AND_DOCS: [&str; 3] = [rel::DESIGN, rel::PRODUCT_DOC, rel::DESIGN_DOC];
+
+/// `name` as the folder it starts with, which is `folder` in any letter case, and the rest.
+fn split_folder<'a>(name: &'a str, folder: &str) -> Option<(&'a str, &'a str)> {
+    let (first, rest) = name.split_at_checked(folder.len())?;
+    (first.to_lowercase() == folder.to_lowercase()).then_some((first, rest))
 }
 
 /// The NUL-terminated fields of an output.
@@ -441,10 +596,13 @@ impl Names {
     /// How `-t` marks a file git does not track yet.
     const UNTRACKED: &'static str = "?";
 
-    fn parse(out: &[u8]) -> Names {
+    /// The names of the project in `folder`; they are given without it.
+    fn parse(out: &[u8], folder: &str) -> Names {
         let mut names = BTreeMap::new();
         for field in fields(out) {
-            if let Some((mark, name)) = field.split_once(' ') {
+            let entry = field.split_once(' ');
+            let name = |name| Some(split_folder(name, folder)?.1);
+            if let Some((mark, name)) = entry.and_then(|(mark, full)| Some((mark, name(full)?))) {
                 let tracked = names.entry(name.to_string()).or_insert(false);
                 *tracked |= mark != Names::UNTRACKED;
             }
@@ -505,6 +663,7 @@ pub mod tests {
             exe: find_executable(PROGRAM).unwrap(),
             root: dir.to_path_buf(),
             prefix: String::new(),
+            top: None,
             deadline: None,
             timeout: CALL_TIMEOUT,
         };

@@ -37,12 +37,12 @@ use crate::review::status::{self, field as comment, Status};
 use crate::tools::check::{format_report, run_checks, CheckOptions};
 use crate::tools::handoff::{handoff_state, Handoff};
 use crate::workflow::approved_tree::{approved_tree, ApprovedTree};
-use crate::workflow::committed::{commit_reminder, History};
+use crate::workflow::committed::{commit_reminder, listed, History};
 use crate::workflow::decisions::{
     decide, format_decisions, read_decisions, record_change, record_override, topic, Accepted,
     Change, Override, Place, MAX_FINDINGS,
 };
-use crate::workflow::freeze::{freeze_design, reopen_approved, require_git_takes_design, Frozen};
+use crate::workflow::freeze::{approve_design, reopen_approved, require_git_takes_design, Frozen};
 use crate::workflow::gate_command::accepts_loss;
 use crate::workflow::lang::{language_status, set_language};
 use crate::workflow::lock::{approved_differences, short_hash};
@@ -517,7 +517,7 @@ fn approve_g2(root: &Path, a: &Args, state: &mut Value, note: Value) -> Result<i
         version,
         hash,
         said,
-    } = freeze_design(root, state, Some(note.clone()))?;
+    } = approve_design(root, state, Some(note.clone()))?;
     // Recorded only once the design is frozen: a refusal after the checks records nothing.
     let unverified: Vec<Value> = report
         .unverified
@@ -728,8 +728,16 @@ fn verify_snapshot_cmd(ctx: &Ctx) -> Result<i32, DfwError> {
             ApprovedTree::At(folder) => files_in(&folder),
             ApprovedTree::Filtered(message) => message,
         };
-        out(&format!("Design {version} is intact: {source}.\n{files}"));
-        return Ok(0);
+        let links = history.links(&source)?;
+        if links.is_empty() {
+            out(&format!("Design {version} is intact: {source}.\n{files}"));
+            return Ok(0);
+        }
+        out(&format!(
+            "Design {version} had links, and the approval does not cover what they lead to:\n{}\nEverything else is intact: {source}.\n{files}",
+            listed(&links)
+        ));
+        return Ok(exit::PROBLEMS);
     }
     let found = approved_differences(&root, &state)?.unwrap_or_default();
     if found.is_empty() {

@@ -11,7 +11,7 @@ use super::state::{current_approval, field as state_key};
 use crate::core::error::DfwError;
 use crate::core::js;
 use crate::core::paths::{canonicalize, file, is_content, project_paths, rel, ProjectPaths};
-use crate::core::util::{design_files, list_files, read_json, sha256};
+use crate::core::util::{design_files, design_links, list_files, read_json, sha256};
 
 /// The keys of the lock of an approved version (`design/approval.lock.json`; its shape is
 /// `core/schemas/approval-lock.schema.json`). The one dfw wrote into a copy before 0.7.0 has no
@@ -256,6 +256,8 @@ pub enum Difference {
     Missing(String),
     Modified(String),
     Added(String),
+    /// A link in the design: the approval does not cover what it leads to.
+    Link(String),
     /// Nothing to compare with: what is wrong with the lock.
     NoLock(String),
 }
@@ -266,6 +268,10 @@ impl std::fmt::Display for Difference {
             Difference::Missing(path) => write!(f, "missing: {path}"),
             Difference::Modified(path) => write!(f, "modified: {path}"),
             Difference::Added(path) => write!(f, "added: {path}"),
+            Difference::Link(path) => write!(
+                f,
+                "link: {path} (the approval does not cover what it leads to)"
+            ),
             Difference::NoLock(why) => f.write_str(why),
         }
     }
@@ -275,9 +281,10 @@ impl Difference {
     /// The project-relative file it is about.
     pub fn file(&self, root: &Path) -> String {
         let path = match self {
-            Difference::Missing(path) | Difference::Modified(path) | Difference::Added(path) => {
-                path
-            }
+            Difference::Missing(path)
+            | Difference::Modified(path)
+            | Difference::Added(path)
+            | Difference::Link(path) => path,
             Difference::NoLock(_) => return rel::APPROVAL_LOCK.to_string(),
         };
         // `design/` may have a file of that path itself, when the root has none.
@@ -367,6 +374,8 @@ pub fn differences(root: &Path, lock: &Lock) -> Result<Vec<Difference>, DfwError
     }
     let added = on_disk.keys().filter(|path| !seen.contains(path));
     found.extend(added.map(|path| Difference::Added(path.clone())));
+    let links = design_links(&project_paths(root).design)?;
+    found.extend(links.into_iter().map(Difference::Link));
     Ok(found)
 }
 

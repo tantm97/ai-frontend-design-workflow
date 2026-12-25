@@ -8,8 +8,9 @@ use serde_json::{json, Map, Value};
 use crate::core::error::DfwError;
 use crate::core::git::Git;
 use crate::core::js;
+use crate::core::lock::{self, Lock as Alone};
 use crate::core::paths::{file, project_paths, rel};
-use crate::core::util::{design_files, now_iso, write_json_inside};
+use crate::core::util::{design_files, design_links, now_iso, write_json_inside};
 
 use super::changelog::{
     add_approval, add_reopening, approved_in, catch_up, refuse_foreign, REOPEN_EVENT,
@@ -26,7 +27,7 @@ use super::lock::{
 use super::state::field as state_key;
 use super::state::phase::{CONCEPTS, DONE, VERIFY};
 use super::state::{
-    approve_gate, approved_versions, current_approval, gate, push_history, save_state,
+    approve_gate, approved_versions, current_approval, gate, load_state, push_history, save_state,
     state_field_error,
 };
 
@@ -56,9 +57,28 @@ impl Taken {
     }
 }
 
+/// Refuse a design with a link in it or for a document: the lock would not have what it leads to,
+/// and git keeps only where it leads.
+fn refuse_links(root: &Path) -> Result<(), DfwError> {
+    let is_link =
+        |doc: &&&str| fs::symlink_metadata(root.join(**doc)).is_ok_and(|m| m.is_symlink());
+    let docs = ROOT_DOCS.iter().filter(is_link).map(ToString::to_string);
+    let mut links: Vec<String> = docs.collect();
+    let inside = design_links(&project_paths(root).design)?;
+    links.extend(inside.iter().map(|link| rel::design(link)));
+    if links.is_empty() {
+        return Ok(());
+    }
+    Err(DfwError::new(format!(
+        "These are links, and an approval covers only files that are in the design itself:\n{}\nPut a copy of the file or folder in the place of each link, or remove the link, and run the command again.",
+        listed(&links)
+    )))
+}
+
 /// The files of the design with git's names, or the refusal of [`require_git_takes_design`].
 fn taken_by_git(git: &Git, root: &Path) -> Result<Vec<Taken>, DfwError> {
     let p = project_paths(root);
+    refuse_links(root)?;
     let mut files: Vec<String> = design_files(&p.design)?
         .iter()
         .map(|f| rel::design(f))
@@ -145,7 +165,7 @@ fn changes(root: &Path, files: &[LockedFile], before: &Before) -> Result<Value, 
             // The lock itself is listed when its hash is not that of its files.
             Difference::Modified(path) if path != file::APPROVAL_LOCK => changed.push(path),
             Difference::Missing(path) => removed.push(path),
-            Difference::Modified(_) | Difference::NoLock(_) => {}
+            Difference::Modified(_) | Difference::NoLock(_) | Difference::Link(_) => {}
         }
     }
     // The name of a new file is the disk's; the lock has git's.
@@ -215,16 +235,35 @@ fn design_of(state: &mut Value) -> Result<&mut Map<String, Value>, DfwError> {
     }
 }
 
+/// Approve or reopen alone: another dfw that does the same at this moment is waited for, and the
+/// state is read again after it.
+fn alone(root: &Path, state: &mut Value) -> Result<Alone, DfwError> {
+    let held = lock::acquire(
+        &root.join(rel::CACHE).join("approval.lock"),
+        &lock::STANDARD,
+    )?;
+    if let Some(now) = load_state(root)? {
+        *state = now;
+    }
+    Ok(held)
+}
+
+/// [`freeze_design`] for `dfw approve G2`, one at a time.
+pub fn approve_design(
+    root: &Path,
+    state: &mut Value,
+    note: Option<Value>,
+) -> Result<Frozen, DfwError> {
+    let _held = alone(root, state)?;
+    freeze_design(root, state, note)
+}
+
 /// `freezeDesign(root, state, { note })`: write the lock of the design, lock it and record G2.
 ///
 /// The lock is written first, so a stop in between leaves a draft whose lock is there: the next
 /// approval then records it, or takes the next number when the design is another one by now. No
 /// number is ever given to two designs.
-pub fn freeze_design(
-    root: &Path,
-    state: &mut Value,
-    note: Option<Value>,
-) -> Result<Frozen, DfwError> {
+fn freeze_design(root: &Path, state: &mut Value, note: Option<Value>) -> Result<Frozen, DfwError> {
     let p = project_paths(root);
     let note = note.filter(|v| js::truthy(v));
     if !p.manifest.exists() {
@@ -371,6 +410,7 @@ pub fn reopen_approved(
     reason: Option<Value>,
     accept_lost: bool,
 ) -> Result<(), DfwError> {
+    let _held = alone(root, state)?;
     let reason = reopen_reason(state, reason)?;
     refuse_foreign(root)?;
     let loss = match current_approval(state)? {
@@ -572,6 +612,33 @@ mod tests {
         assert_eq!(told(&root, &state), [format!("modified: {page}")]);
         let err = freeze_design(&root, &mut state, None).err().unwrap();
         assert!(err.message().contains("already approved"));
+    }
+
+    /// Several `dfw approve G2` at one moment each read the state before one of them wrote it.
+    #[test]
+    fn a_second_approval_at_the_same_moment_is_refused() {
+        let (root, state) = draft("freeze-twice");
+        let results: Vec<_> = std::thread::scope(|all| {
+            let runs: Vec<_> = (0..4)
+                .map(|_| {
+                    let mut old = state.clone();
+                    let root = &root;
+                    std::thread::Builder::new()
+                        .spawn_scoped(all, move || approve_design(root, &mut old, None).is_ok())
+                        .unwrap()
+                })
+                .collect();
+            runs.into_iter().map(|run| run.join().unwrap()).collect()
+        });
+        assert_eq!(results.iter().filter(|ok| **ok).count(), 1);
+        assert_eq!(approved_in(&root).unwrap(), ["v1"]);
+        // A reopening that read the state before another one does not open the next version.
+        let mut state = load_state(&root).unwrap().unwrap();
+        let mut old = state.clone();
+        let why = || Some("r".into());
+        reopen_approved(&root, &mut state, why(), true).unwrap();
+        let err = reopen_approved(&root, &mut old, why(), true).unwrap_err();
+        assert!(err.message().contains("nothing to re-open"));
     }
 
     #[test]
