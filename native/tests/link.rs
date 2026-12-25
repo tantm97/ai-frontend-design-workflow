@@ -185,7 +185,13 @@ fn init_names_what_belongs_to_one_machine_and_keeps_a_list_that_is_there() {
     assert_eq!(fs::read_to_string(list(&old)).unwrap(), OWN);
     let ignored = fs::read_to_string(list(&new)).unwrap();
     let ignored: Vec<&str> = ignored.lines().collect();
-    for machine in ["edits/", "build/", "layout-cache.json", "reviews/.lock"] {
+    for machine in [
+        "edits/",
+        "build/",
+        file::LAYOUT_CACHE,
+        "*.tmp",
+        "reviews/.lock",
+    ] {
         assert!(ignored.contains(&machine), "{machine}: {ignored:?}");
     }
     for shared in [file::STATE, file::CONFIG, file::DECISIONS, file::REVIEWS] {

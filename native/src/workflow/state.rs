@@ -343,6 +343,7 @@ fn upgrade(mut state: Value) -> Result<Value, DfwError> {
     let to = names(&state);
     if let Some(Value::Array(history)) = state.get_mut(field::HISTORY) {
         history.push(json!({ (field::AT): now_iso(), (field::EVENT): "upgrade", (field::FROM): from, (field::TO): to }));
+        shorten(&mut state);
     }
     Ok(state)
 }

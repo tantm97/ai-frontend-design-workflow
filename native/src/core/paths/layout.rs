@@ -231,6 +231,8 @@ pub fn machine_files() -> String {
         reviews(file::REVIEWS_DELIVERED),
         penpot(file::PENPOT_LOCK),
         penpot(file::PENPOT_EXPORT_LOCK),
+        // What a process that was stopped leaves: a file or a lock on its way to its name.
+        "*.tmp".to_string(),
     ];
     lines.map(|line| line + "\n").concat()
 }
