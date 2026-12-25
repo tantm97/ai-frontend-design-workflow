@@ -488,8 +488,8 @@ pub fn render_text(text: &str, host_id: &str) -> Result<String, DfwError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::fixture::rel;
     use crate::core::fixture::{ADDED_APP_FILE, APP_FILE, HTML_FILE};
-    use crate::core::paths::rel;
     use crate::core::util::to_json_compact;
 
     use super::event::{PRE_TOOL_USE, SESSION_START, STOP, USER_PROMPT_SUBMIT};

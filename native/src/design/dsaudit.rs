@@ -20,10 +20,8 @@ use super::tokens::{extension, key as dtcg_key};
 use crate::core::error::DfwError;
 use crate::core::js;
 use crate::core::level::{finding, Level};
-use crate::core::paths::{project_paths, rel};
+use crate::core::paths::{doc, in_design, project_paths, Places, Project};
 use crate::core::util::read_json;
-
-const TOKENS_FILE: &str = rel::TOKENS_JSON;
 
 /// The role of the page background: a tinted canvas wants tinted shadows.
 const CANVAS_ROLE: &str = "canvas";
@@ -204,13 +202,13 @@ fn max_min(items: &[Value]) -> (f64, f64) {
 
 /// A token value of the wrong type: the audit stops (a token file of the wrong shape never
 /// passes a gate).
-fn malformed(what: &str) -> DfwError {
-    super::malformed(TOKENS_FILE, what)
+fn malformed(places: &Places, what: &str) -> DfwError {
+    super::malformed(&places.design(in_design::TOKENS_JSON), what)
 }
 
 /// A shadow whose every layer is a neutral near-black. Like `every`, it stops at the first
 /// layer that is not, so only the layers before it have to be well-formed.
-fn is_grey_shadow(name: &str, value: Option<&Value>) -> Result<bool, DfwError> {
+fn is_grey_shadow(places: &Places, name: &str, value: Option<&Value>) -> Result<bool, DfwError> {
     let layers = match value {
         Some(Value::Array(layers)) => layers.as_slice(),
         Some(layer) => std::slice::from_ref(layer),
@@ -218,7 +216,10 @@ fn is_grey_shadow(name: &str, value: Option<&Value>) -> Result<bool, DfwError> {
     };
     for layer in layers {
         if layer.is_null() {
-            return Err(malformed(&format!("a layer of shadow {name} is null")));
+            return Err(malformed(
+                places,
+                &format!("a layer of shadow {name} is null"),
+            ));
         }
         let components = layer
             .get(dtcg_key::COLOR)
@@ -236,9 +237,10 @@ fn is_grey_shadow(name: &str, value: Option<&Value>) -> Result<bool, DfwError> {
                 max - min < 0.02 && max < 0.05
             }
             Some(_) => {
-                return Err(malformed(&format!(
-                    "the colour components of shadow {name} must be a list"
-                )))
+                return Err(malformed(
+                    places,
+                    &format!("the colour components of shadow {name} must be a list"),
+                ))
             }
         };
         if !grey {
@@ -319,13 +321,20 @@ fn count_decisions(body: &str) -> usize {
     count
 }
 
+/// The findings of an audit, and where the project has its design.
+struct Findings<'a> {
+    places: &'a Places,
+    out: Vec<Value>,
+}
+
 /// One finding on the token file, at line 1.
-fn add(findings: &mut Vec<Value>, level: &str, rule: &str, message: String) {
-    findings.push(json!({ (finding::LEVEL): level, (finding::RULE): rule, (finding::FILE): TOKENS_FILE, (finding::LINE): 1, (finding::MESSAGE): message, (finding::SOURCE): "dfw-ds" }));
+fn add(findings: &mut Findings<'_>, level: &str, rule: &str, message: String) {
+    let file = findings.places.design(in_design::TOKENS_JSON);
+    findings.out.push(json!({ (finding::LEVEL): level, (finding::RULE): rule, (finding::FILE): file, (finding::LINE): 1, (finding::MESSAGE): message, (finding::SOURCE): "dfw-ds" }));
 }
 
 /// Findings of a colour or type check, added in their order with their level and rule.
-fn add_all(findings: &mut Vec<Value>, found: Vec<Value>) {
+fn add_all(findings: &mut Findings<'_>, found: Vec<Value>) {
     for x in found {
         add(
             findings,
@@ -338,23 +347,27 @@ fn add_all(findings: &mut Vec<Value>, found: Vec<Value>) {
 
 /// `auditDesignSystem(root)`: findings `{ level, rule, file, line, message, source: "dfw-ds" }`.
 /// Nothing when the project has no `design/tokens/tokens.json`.
-pub fn audit_design_system(root: &Path) -> Result<Vec<Value>, DfwError> {
+pub fn audit_design_system(root: &Project) -> Result<Vec<Value>, DfwError> {
     let p = project_paths(root);
     let file = &p.tokens_json;
-    let mut findings = Vec::new();
     if !file.exists() {
-        return Ok(findings);
+        return Ok(Vec::new());
     }
     let tree = read_json(file, Some(json!({})))?;
     let tokens = collect(&tree);
     let r = Resolver { tokens: &tokens };
 
+    let mut findings = Findings {
+        places: &root.places,
+        out: Vec::new(),
+    };
     let roles = audit_color_roles(&tree, &r, &mut findings);
     audit_usage_rules(&tokens, &mut findings);
     audit_type(&p.manifest, &r, &tokens, &mut findings)?;
     audit_shape(&tokens, &roles, &mut findings)?;
     audit_spacing(&tokens, &mut findings);
     audit_rationale(root, &mut findings)?;
+    let mut findings = findings.out;
     findings.extend(inventory_findings(root)?);
     Ok(findings)
 }
@@ -364,7 +377,7 @@ pub fn audit_design_system(root: &Path) -> Result<Vec<Value>, DfwError> {
 fn audit_color_roles(
     tree: &Value,
     r: &Resolver<'_>,
-    findings: &mut Vec<Value>,
+    findings: &mut Findings<'_>,
 ) -> Map<String, Value> {
     let mut roles = Map::new();
     for role in ROLES {
@@ -399,7 +412,7 @@ fn audit_color_roles(
 }
 
 /// Usage rules: every palette entry and role should say what it is for.
-fn audit_usage_rules(tokens: &[Token<'_>], findings: &mut Vec<Value>) {
+fn audit_usage_rules(tokens: &[Token<'_>], findings: &mut Findings<'_>) {
     let color_tokens: Vec<&Token> = tokens
         .iter()
         .filter(|t| {
@@ -421,7 +434,7 @@ fn audit_type(
     manifest_file: &Path,
     r: &Resolver<'_>,
     tokens: &[Token<'_>],
-    findings: &mut Vec<Value>,
+    findings: &mut Findings<'_>,
 ) -> Result<(), DfwError> {
     let sizes = |keys: &[&str]| -> Vec<Value> {
         keys.iter()
@@ -437,7 +450,7 @@ fn audit_type(
     if manifest.is_null() {
         // A design.json that holds `null` (lint reports it as manifest-missing).
         return Err(DfwError::new(
-            format!("{} holds null instead of the design manifest. Write the manifest there (\"dfw lint\" says what it needs) and run the command again.", rel::MANIFEST),
+            format!("{} holds null instead of the design manifest. Write the manifest there (\"dfw lint\" says what it needs) and run the command again.", findings.places.design(in_design::MANIFEST)),
         ));
     }
     let body = r
@@ -494,7 +507,7 @@ fn audit_type(
 fn audit_shape(
     tokens: &[Token<'_>],
     roles: &Map<String, Value>,
-    findings: &mut Vec<Value>,
+    findings: &mut Findings<'_>,
 ) -> Result<(), DfwError> {
     let radii = distinct(
         tokens
@@ -517,14 +530,19 @@ fn audit_shape(
     // is a TypeError there.
     let canvas_chroma = match roles.get(CANVAS_ROLE) {
         Some(Value::String(hex)) => hex_to_oklch(hex).c,
-        Some(_) => return Err(malformed("the hex of color.canvas must be text")),
+        Some(_) => {
+            return Err(malformed(
+                findings.places,
+                "the hex of color.canvas must be text",
+            ))
+        }
         None => 0.0,
     };
     for shadow in tokens
         .iter()
         .filter(|t| t.kind.and_then(Value::as_str) == Some("shadow"))
     {
-        if is_grey_shadow(&shadow.name, shadow.value)? && canvas_chroma > 0.008 {
+        if is_grey_shadow(findings.places, &shadow.name, shadow.value)? && canvas_chroma > 0.008 {
             add(findings, Level::Warn.as_str(), "shadow-tint", format!("{} uses a neutral black shadow on a tinted canvas; tint shadows with the darkest neutral so elevation belongs to the palette.", shadow.name));
             break;
         }
@@ -533,7 +551,7 @@ fn audit_shape(
 }
 
 /// Spacing grid: px spacing above 2 sits on the 4px grid (6 allowed).
-fn audit_spacing(tokens: &[Token<'_>], findings: &mut Vec<Value>) {
+fn audit_spacing(tokens: &[Token<'_>], findings: &mut Findings<'_>) {
     let off: Vec<String> = tokens
         .iter()
         .filter(|t| {
@@ -562,8 +580,8 @@ fn audit_spacing(tokens: &[Token<'_>], findings: &mut Vec<Value>) {
 }
 
 /// Rationale in DESIGN.md: at least five written decisions.
-fn audit_rationale(root: &Path, findings: &mut Vec<Value>) -> Result<(), DfwError> {
-    let design = root.join("DESIGN.md");
+fn audit_rationale(root: &Project, findings: &mut Findings<'_>) -> Result<(), DfwError> {
+    let design = root.doc_path(doc::DESIGN);
     let text = if design.exists() {
         js::read_text(&design)?
     } else {
@@ -571,7 +589,8 @@ fn audit_rationale(root: &Path, findings: &mut Vec<Value>) -> Result<(), DfwErro
     };
     let bullets = count_decisions(&rationale_body(&text));
     if bullets < 5 {
-        findings.push(json!({ (finding::LEVEL): Level::Warn.as_str(), (finding::RULE): "rationale", (finding::FILE): "DESIGN.md", (finding::LINE): 1, (finding::MESSAGE): format!("DESIGN.md \"## Rationale\" has {bullets} decision(s); write at least 5 \"decision - because <context fact or principle>\" lines (accent choice, neutrals, type scale, density, motif)."), (finding::SOURCE): "dfw-ds" }));
+        let file = root.places.doc(doc::DESIGN);
+        findings.out.push(json!({ (finding::LEVEL): Level::Warn.as_str(), (finding::RULE): "rationale", (finding::FILE): file, (finding::LINE): 1, (finding::MESSAGE): format!("{file} \"## Rationale\" has {bullets} decision(s); write at least 5 \"decision - because <context fact or principle>\" lines (accent choice, neutrals, type scale, density, motif)."), (finding::SOURCE): "dfw-ds" }));
     }
     Ok(())
 }
@@ -579,6 +598,7 @@ fn audit_rationale(root: &Path, findings: &mut Vec<Value>) -> Result<(), DfwErro
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::fixture::rel;
     use crate::core::util::test_dir;
     use std::fs;
 

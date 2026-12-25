@@ -18,7 +18,7 @@ use crate::core::marketplace::{
     claude_installs, claude_state, installed_plugins_file, managed_files, own_marketplaces, Listed,
     Owner, Reach, State, Why, PLUGIN,
 };
-use crate::core::paths::{claude_dir, global_dir};
+use crate::core::paths::{claude_dir, global_dir, Project};
 use crate::core::process::{find_executable, plan_for, run_timed};
 use crate::core::util::{read_json, MARKETPLACE_NAME};
 use crate::review::locate::{
@@ -83,7 +83,7 @@ impl Report {
 ///
 /// # Errors
 /// When a plugin lookup, the installed plugins file, the state or a design file cannot be read.
-pub fn doctor_checks(root: &Path) -> Result<Vec<Check>, DfwError> {
+pub fn doctor_checks(root: &Project) -> Result<Vec<Check>, DfwError> {
     let mut report = Report::default();
     check_runtime(&mut report);
     check_programs(&mut report);
@@ -323,7 +323,7 @@ fn check_duplicate_installs(
 }
 
 /// The project's mode and phase, and whether the approved design is as its lock says.
-fn check_project(report: &mut Report, root: &Path) -> Result<(), DfwError> {
+fn check_project(report: &mut Report, root: &Project) -> Result<(), DfwError> {
     let state = load_state(root)?;
     let detail = state
         .as_ref()
@@ -350,7 +350,7 @@ fn check_project(report: &mut Report, root: &Path) -> Result<(), DfwError> {
     for appr in history.earlier()? {
         let version = js::to_string(appr.get(field::VERSION));
         let (found, detail) = match history.read_back(&appr) {
-            Ok((source, _)) => (true, source.to_string()),
+            Ok((source, _)) => (true, source.told(&root.places)),
             Err(why) => (
                 false,
                 why.message()

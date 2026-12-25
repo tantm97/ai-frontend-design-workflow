@@ -281,3 +281,76 @@ mod tests {
         assert_eq!(SCREEN_PAGE_B, variant_page(SCREEN, "b"));
     }
 }
+
+/// The project-relative paths of a project with the default places, as `rel` names the rest: what
+/// a fixture is built from and what a message shows. Product code asks `core::paths::Places`.
+pub mod rel {
+    pub use crate::core::paths::layout::rel::*;
+
+    pub const DESIGN: &str = "design";
+    pub const MANIFEST: &str = "design/design.json";
+    pub const SCREENS: &str = "design/screens";
+    pub const STYLES: &str = "design/styles";
+    pub const BASE_CSS: &str = "design/styles/base.css";
+    pub const APPROVED: &str = "design/approved";
+    pub const ASSETS: &str = "design/assets";
+    pub const HANDOFF: &str = "design/handoff";
+    /// The generated handoff of each screen (`dfw handoff --screens`).
+    pub const HANDOFF_SCREENS: &str = "design/handoff/screens";
+    pub const SYSTEM: &str = "design/system";
+    pub const TOKENS: &str = "design/tokens";
+    pub const COMPONENTS: &str = "design/system/components";
+    pub const ICONS: &str = "design/system/icons";
+    pub const THEMES: &str = "design/tokens/themes";
+    pub const HEAD: &str = "design/system/head.html";
+    pub const STYLE: &str = "design/system/style.json";
+    pub const INVENTORY: &str = "design/system/inventory.json";
+    pub const COMPONENTS_CSS: &str = "design/system/components.css";
+    pub const TOKENS_JSON: &str = "design/tokens/tokens.json";
+    /// The brief `dfw init` creates and `dfw style match` reads.
+    pub const BRIEF: &str = "design/system/brief.json";
+    /// A project's own style guide file (core/workflow/references/phase-direction.md).
+    pub const STYLE_SOURCE: &str = "design/system/style-source.json";
+    /// Where `dfw tokens extract` writes its seed by default.
+    pub const EXTRACTED_TOKENS: &str = "design/system/extracted.tokens.json";
+    /// The built Design System page.
+    pub const SYSTEM_PAGE: &str = "design/system/index.html";
+    /// The lock of the approved version: which files it has, with their hashes.
+    pub const APPROVAL_LOCK: &str = "design/approval.lock.json";
+    /// The history of the approvals.
+    pub const CHANGELOG: &str = "design/CHANGELOG.md";
+    /// The links of the screens and where their implementation stands.
+    pub const TRACKING: &str = "design/tracking.json";
+    /// The records of the approvals: dfw writes them, nobody else.
+    pub const DESIGN_RECORDS: [&str; 2] = [APPROVAL_LOCK, CHANGELOG];
+    /// The product brief at the project root.
+    pub const PRODUCT_DOC: &str = "PRODUCT.md";
+    /// The design notes at the project root.
+    pub const DESIGN_DOC: &str = "DESIGN.md";
+
+    /// A master file (`button.html`) of `design/system/components/`.
+    pub fn component(file: &str) -> String {
+        join(COMPONENTS, file)
+    }
+
+    /// A path relative to `design/` (`screens/a.html`, as the manifest writes it) made
+    /// project-relative.
+    pub fn design(rest: &str) -> String {
+        join(DESIGN, rest)
+    }
+
+    /// The master of the component `name` (`design/system/components/button.html`).
+    pub fn master(name: &str) -> String {
+        component(&crate::core::paths::file::master(name))
+    }
+
+    /// A file or folder of `design/screens/` (`home/a.html`).
+    pub fn screen(rest: &str) -> String {
+        join(SCREENS, rest)
+    }
+
+    /// A file or folder of `design/approved/` (`v1`, `v1/design.json`).
+    pub fn approved(rest: &str) -> String {
+        join(APPROVED, rest)
+    }
+}

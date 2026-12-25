@@ -25,8 +25,7 @@ use crate::core::error::DfwError;
 use crate::core::http::{self, Failed, Source, Verify};
 use crate::core::js;
 use crate::core::level::{finding, result, Level};
-use crate::core::paths::file_url;
-use crate::core::paths::{global_dir, project_paths, rel};
+use crate::core::paths::{file_url, global_dir, project_paths, Project};
 use crate::core::util::read_json;
 use crate::design::compose::{build_composed, build_system};
 use crate::design::manifest::{key as manifest_key, Manifest, Screen, Variant};
@@ -264,7 +263,7 @@ struct Job {
     live: bool,
 }
 
-fn screen_jobs(root: &Path, opts: &A11yOptions) -> Result<Vec<Job>, DfwError> {
+fn screen_jobs(root: &Project, opts: &A11yOptions) -> Result<Vec<Job>, DfwError> {
     let manifest = read_json(&project_paths(root).manifest, Some(json!({})))?;
     let bps = manifest_breakpoints(&manifest, &load_config(Some(root))?);
     let bp = bps.iter().find(|b| b.width >= 1024).or(bps.first());
@@ -306,7 +305,7 @@ fn screen_jobs(root: &Path, opts: &A11yOptions) -> Result<Vec<Job>, DfwError> {
                     let state = truthy(st).map(|t| format!(" [{t}]")).unwrap_or_default();
                     let theme = truthy(th).map(|t| format!(" {{{t}}}")).unwrap_or_default();
                     jobs.push(Job {
-                        rel: rel::design(&js::to_string(v.get(manifest_key::FILE))),
+                        rel: root.design(&js::to_string(v.get(manifest_key::FILE))),
                         label: format!(
                             "{id}/{}{state}{theme}",
                             js::to_string(v.get(manifest_key::ID))
@@ -325,13 +324,13 @@ fn screen_jobs(root: &Path, opts: &A11yOptions) -> Result<Vec<Job>, DfwError> {
 }
 
 /// `a11yCheck(root, opts)`: run axe on a live URL or on every screen of the design.
-pub fn a11y_check(root: &Path, opts: &A11yOptions) -> Result<A11yResult, DfwError> {
+pub fn a11y_check(root: &Project, opts: &A11yOptions) -> Result<A11yResult, DfwError> {
     a11y_check_with(root, opts, &LaunchOptions::default())
 }
 
 /// [`a11y_check`] with launch options for the browser.
 pub fn a11y_check_with(
-    root: &Path,
+    root: &Project,
     opts: &A11yOptions,
     launch: &LaunchOptions,
 ) -> Result<A11yResult, DfwError> {
@@ -498,6 +497,7 @@ mod tests {
     use super::*;
     #[cfg(unix)]
     use crate::core::encoding::base64_encode;
+    use crate::core::fixture::rel;
     use crate::core::fixture::COMPOSED_PAGE;
     #[cfg(unix)]
     use sha2::{Digest, Sha512};

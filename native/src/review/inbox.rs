@@ -15,7 +15,7 @@ use serde_json::{json, Value};
 
 use crate::core::error::DfwError;
 use crate::core::js;
-use crate::core::paths::{file, project_paths, rel};
+use crate::core::paths::{dfw_paths, file, rel};
 use crate::core::process::{is_alive, Pid};
 use crate::core::util::{now_iso, read_json};
 use crate::design::pages::page;
@@ -47,7 +47,7 @@ fn key(c: &Value) -> String {
 }
 
 fn delivered_file(root: &Path) -> PathBuf {
-    project_paths(root).reviews.join(file::REVIEWS_DELIVERED)
+    dfw_paths(root).reviews.join(file::REVIEWS_DELIVERED)
 }
 
 fn read_delivered(root: &Path) -> Result<Vec<Value>, DfwError> {
@@ -255,7 +255,7 @@ impl Default for WaitOptions {
 }
 
 fn listening_file(root: &Path) -> PathBuf {
-    project_paths(root).reviews.join(file::REVIEWS_LISTENING)
+    dfw_paths(root).reviews.join(file::REVIEWS_LISTENING)
 }
 
 /// The entries of `.listening.json`, one per running wait. A marker of an older dfw (one
@@ -390,7 +390,7 @@ pub fn listener(root: &Path) -> Result<Listener, DfwError> {
             && status::of(c).is_some_and(Status::is_active)
     });
     let now = SystemTime::now();
-    let active = recent(&delivered_file(root), now) || recent(&project_paths(root).presence, now);
+    let active = recent(&delivered_file(root), now) || recent(&dfw_paths(root).presence, now);
     Ok(if busy && active {
         Listener::Working
     } else {
@@ -423,7 +423,9 @@ pub fn wait_for_comments(root: &Path, options: WaitOptions) -> Result<Vec<Value>
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::fixture::rel;
     use crate::core::fixture::SCREEN_PAGE;
+    use crate::core::paths::Project;
     use crate::core::util::test_dir;
     use crate::review::comments::{add_comment, update_comment, Update};
     use crate::workflow::state::{new_state, save_state};
@@ -457,7 +459,7 @@ mod tests {
         let root = project("inbox-wait");
         const CONFIRM: &str = "slip.confirm";
         let writer = {
-            let root = root.to_path_buf();
+            let root = Project::at(root.root()).unwrap();
             thread::spawn(move || {
                 thread::sleep(Duration::from_millis(100));
                 add_comment(&root, &json!({ "comment": "Make the confirm button bigger", "screen": "borrow", "target": { "dfwId": CONFIRM } })).unwrap();
@@ -681,7 +683,7 @@ mod tests {
     #[test]
     fn a_dead_entry_is_not_listening_and_is_dropped_by_the_next_wait() {
         let root = project("inbox-dead-entry");
-        std::fs::create_dir_all(project_paths(&root).reviews).unwrap();
+        std::fs::create_dir_all(dfw_paths(&root).reviews).unwrap();
         let dead = json!([{ (listening::PID): 2_147_483_646u32 }]);
         std::fs::write(listening_file(&root), dead.to_string()).unwrap();
         assert!(!is_listening(&root));

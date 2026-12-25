@@ -1,4 +1,5 @@
 use super::*;
+use crate::core::fixture::rel;
 use crate::core::fixture::{screen_page, BUTTON_MASTER, SCREEN};
 use crate::core::paths::{file, in_design};
 use crate::core::test_dir::TestDir;
@@ -44,7 +45,7 @@ fn project(label: &str) -> TestDir {
 }
 
 /// Approve the design as it is: its lock, and the state.
-fn approve(root: &Path, version: &str) {
+fn approve(root: &Project, version: &str) {
     let design = project_paths(root).design;
     let files: Vec<LockedFile> = design_files(&design)
         .unwrap()
@@ -73,7 +74,7 @@ fn ids(names: &[&str]) -> Vec<String> {
     names.iter().map(|id| id.to_string()).collect()
 }
 
-fn mark(root: &Path, names: &[&str], progress: Option<Progress>) -> Result<Vec<Row>, DfwError> {
+fn mark(root: &Project, names: &[&str], progress: Option<Progress>) -> Result<Vec<Row>, DfwError> {
     let route = None;
     edit(root, &ids(names), &Edit::Mark { progress, route })
 }
@@ -83,7 +84,7 @@ fn tickets(values: &[&str]) -> Vec<(&'static str, Vec<String>)> {
 }
 
 /// `id: standing` of every screen in scope.
-fn told(root: &Path) -> Vec<String> {
+fn told(root: &Project) -> Vec<String> {
     let rows = overview(root).unwrap().rows;
     rows.iter()
         .map(|r| format!("{}: {}", r.id, standing(r)))
@@ -144,7 +145,7 @@ fn a_mark_needs_the_screen_as_it_was_approved() {
 }
 
 /// The screens nobody compared with the design as it is.
-fn unchecked(root: &Path) -> Vec<String> {
+fn unchecked(root: &Project) -> Vec<String> {
     let rows = overview(root).unwrap().rows.into_iter();
     rows.filter(|r| !r.is_checked()).map(|r| r.id).collect()
 }
@@ -303,7 +304,7 @@ fn writers_at_one_moment_all_count() {
         // A comparison (`dfw verify`) among them.
         scope.spawn(|| assert!(compare(&root, CART, 0.5)));
         for i in 0..WRITERS {
-            let root = root.as_path();
+            let root: &Project = &root;
             scope.spawn(move || {
                 let ticket = format!("T-{i}");
                 edit(root, &ids(&[CART]), &Edit::Link(tickets(&[&ticket]))).unwrap();
@@ -482,7 +483,7 @@ fn approved_screens_are_given_with_their_version_or_refused_in_the_callers_words
 }
 
 /// Keep a comparison of `id` with its design as it is.
-fn compare(root: &Path, id: &str, differs: f64) -> bool {
+fn compare(root: &Project, id: &str, differs: f64) -> bool {
     let design = Design::read(root).unwrap();
     let stamp = approved_screens(root, &design, &ids(&[id]), &MARK).unwrap()[id].clone();
     let route = "/cart".to_string();
@@ -494,7 +495,7 @@ fn compare(root: &Path, id: &str, differs: f64) -> bool {
     record_check(root, id, &checked).unwrap()
 }
 
-fn row_of(root: &Path, id: &str) -> Row {
+fn row_of(root: &Project, id: &str) -> Row {
     let mut rows = overview(root).unwrap().rows.into_iter();
     rows.find(|row| row.id == id).unwrap()
 }

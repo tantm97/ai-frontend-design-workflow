@@ -22,7 +22,7 @@ use crate::core::marketplace::{
     claude_installs, installed_plugins_file, is_dfw, is_name, is_path, name_of_folder,
     own_marketplaces, Owner, Reach,
 };
-use crate::core::paths::{claude_dir, file, plugin_root, rel, resolve};
+use crate::core::paths::{claude_dir, file, plugin_root, rel, resolve, Places};
 use crate::core::process::{find_executable, plan_for, run_timed, Ran, Spawn};
 use crate::core::util::make_temp_dir;
 use crate::core::util::{out, plugin_manifest, read_json};
@@ -962,7 +962,7 @@ pub fn uninstall(
     out(&format!(
         "Project files ({}/, {}/) are untouched.",
         rel::DFW,
-        rel::DESIGN
+        Places::default().folder()
     ));
     Ok(())
 }

@@ -21,7 +21,7 @@ use super::wire;
 
 use crate::core::error::DfwError;
 use crate::core::js;
-use crate::core::paths::{file, project_paths};
+use crate::core::paths::{file, project_paths, Project};
 use crate::core::util::{design_files, read_json};
 
 use crate::review::comments::all_comments;
@@ -215,7 +215,7 @@ fn epoch_ms(time: SystemTime) -> f64 {
 
 /// When the newest file under `design/` (of the design's content) changed,
 /// in milliseconds since 1970; `None` when there is no such file.
-fn design_newest_ms(root: &Path) -> Result<Option<f64>, DfwError> {
+fn design_newest_ms(root: &Project) -> Result<Option<f64>, DfwError> {
     let design = project_paths(root).design;
     let mut newest: Option<f64> = None;
     for rel in design_files(&design)? {
@@ -245,7 +245,7 @@ fn latest_export(root: &Path) -> Result<(Option<String>, Option<f64>), DfwError>
 
 /// `exportStale`: true when a design file changed after the latest export was rendered (the
 /// Penpot boards are behind).
-pub fn export_stale(root: &Path) -> Result<bool, DfwError> {
+pub fn export_stale(root: &Project) -> Result<bool, DfwError> {
     let (_, at) = latest_export(root)?;
     let Some(at) = at else {
         return Ok(false);
@@ -255,7 +255,7 @@ pub fn export_stale(root: &Path) -> Result<bool, DfwError> {
 
 /// How long the design has been quiet: milliseconds since the newest design file changed, never
 /// below 0 (a file dated in the future reads as just changed); `None` without design files.
-pub fn design_quiet_ms(root: &Path) -> Result<Option<u64>, DfwError> {
+pub fn design_quiet_ms(root: &Project) -> Result<Option<u64>, DfwError> {
     let now = epoch_ms(SystemTime::now());
     Ok(design_newest_ms(root)?.map(|newest| (now - newest).max(0.0) as u64))
 }
@@ -266,7 +266,7 @@ pub fn design_quiet_ms(root: &Path) -> Result<Option<u64>, DfwError> {
 /// quietMs }`: with the last two the panel decides whether to update the boards itself (the id
 /// of the latest export, and how long the design has been quiet).
 pub fn sync_threads(
-    root: &Path,
+    root: &Project,
     payload: &Value,
     state: Option<&Value>,
 ) -> Result<Value, DfwError> {

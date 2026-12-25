@@ -30,7 +30,7 @@ use crate::browser::screenshot::{screenshot, Job};
 use crate::core::js;
 
 use crate::core::error::DfwError;
-use crate::core::paths::{project_paths, to_posix};
+use crate::core::paths::{dfw_paths, to_posix, Project};
 use crate::core::util::to_json_compact;
 use crate::design::tokens::relative_path;
 use crate::review::comments::{add_comment, set_comment_screenshot};
@@ -81,7 +81,7 @@ const MAX_HTML: usize = 64 * 1024 * 1024;
 /// What `createLiveServer` takes.
 #[derive(Debug, Clone)]
 pub struct LiveOptions {
-    pub root: PathBuf,
+    pub root: Project,
     /// The app, e.g. `http://localhost:5173`.
     pub target: String,
     /// Screenshot the app for each comment.
@@ -95,7 +95,7 @@ type Shot = (String, String, u32, u32);
 
 /// A review proxy, ready to serve.
 pub struct LiveServer {
-    root: PathBuf,
+    root: Project,
     t: Target,
     keys: String,
     shots: bool,
@@ -138,7 +138,7 @@ impl LiveServer {
         ];
         let shot_queue = opts
             .shots
-            .then(|| spawn_shots(opts.root.clone(), t.origin()))
+            .then(|| spawn_shots(opts.root.to_path_buf(), t.origin()))
             .flatten();
         Ok(LiveServer {
             root: opts.root.clone(),
@@ -740,7 +740,7 @@ fn spawn_shots(root: PathBuf, origin: String) -> Option<Sender<Shot>> {
     let (tx, rx) = channel::<Shot>();
     let started = std::thread::Builder::new().spawn(move || {
         for (id, route, vw, vh) in rx {
-            let out = project_paths(&root)
+            let out = dfw_paths(&root)
                 .shots
                 .join("live")
                 .join(format!("{id}.png"));

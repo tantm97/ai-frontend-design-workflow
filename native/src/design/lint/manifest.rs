@@ -8,7 +8,7 @@ use super::{finding, malformed, rule};
 use crate::core::error::DfwError;
 use crate::core::js;
 use crate::core::level::Level;
-use crate::core::paths::{project_paths, rel};
+use crate::core::paths::{in_design, project_paths, Places, Project};
 use crate::core::util::read_json;
 use crate::design::manifest::{
     blueprint as plan, items_checked as list, key, not_null as item, Manifest, Screen,
@@ -29,12 +29,19 @@ fn join_below(dir: &Path, file: &str) -> PathBuf {
     dir.join(file.trim_start_matches(['/', '\\']))
 }
 
-/// The file every finding of this lint names.
-const REL: &str = rel::MANIFEST;
+/// The findings on design/design.json.
+struct Found<'a> {
+    places: &'a Places,
+    out: Vec<Value>,
+}
 
-/// One finding on design/design.json, at line 1.
-fn add(out: &mut Vec<Value>, level: Level, rule: &str, message: String) {
-    out.push(finding(level.as_str(), rule, REL, 1, message));
+impl Found<'_> {
+    /// One more, at line 1.
+    fn add(&mut self, level: Level, rule: &str, message: String) {
+        let file = self.places.design(in_design::MANIFEST);
+        self.out
+            .push(finding(level.as_str(), rule, &file, 1, message));
+    }
 }
 
 /// The id of a screen, page or variant as text.
@@ -44,42 +51,38 @@ fn id(v: &Value) -> String {
 
 /// `lintManifest(root)`: design/design.json. A value of the wrong type ends the lint with an
 /// error that names the field.
-pub fn lint_manifest(root: &Path) -> Result<Vec<Value>, DfwError> {
+pub fn lint_manifest(root: &Project) -> Result<Vec<Value>, DfwError> {
     let p = project_paths(root);
-    let mut out = Vec::new();
+    let mut out = Found {
+        places: &root.places,
+        out: Vec::new(),
+    };
     let manifest = match read_json(&p.manifest, Some(Value::Null)) {
         Ok(manifest) => manifest,
         Err(err) => {
-            add(
-                &mut out,
-                Level::Error,
-                "manifest-json",
-                err.message().to_string(),
-            );
-            return Ok(out);
+            out.add(Level::Error, "manifest-json", err.message().to_string());
+            return Ok(out.out);
         }
     };
     if !js::truthy(Some(&manifest)) {
-        add(
-            &mut out,
+        out.add(
             Level::Error,
             rule::MANIFEST_MISSING,
-            format!("{REL} is missing."),
+            format!("{} is missing.", root.design(in_design::MANIFEST)),
         );
-        return Ok(out);
+        return Ok(out.out);
     }
     // A list or a text is not a manifest with no screens: the lint stops (`errors.md` E7).
     if !manifest.is_object() {
-        return Err(malformed("the file must hold a JSON object"));
+        return Err(malformed(&root.places, "the file must hold a JSON object"));
     }
-    Manifest(&manifest).shape_checked()?;
-    let screens = list(manifest.get(key::SCREENS), "\"screens\"")?;
+    Manifest(&manifest).shape_checked(&root.places)?;
+    let screens = list(&root.places, manifest.get(key::SCREENS), "\"screens\"")?;
     for screen in screens {
-        item(screen, "a screen")?;
+        item(&root.places, screen, "a screen")?;
     }
     if screens.is_empty() {
-        add(
-            &mut out,
+        out.add(
             Level::Warn,
             rule::MANIFEST_SCREENS,
             "Manifest has no screens yet (fine during the system phase).".into(),
@@ -88,25 +91,24 @@ pub fn lint_manifest(root: &Path) -> Result<Vec<Value>, DfwError> {
     check_blueprints(screens, &mut out);
     check_page_screens(&manifest, screens, &mut out)?;
     check_screens(&p.design, screens, &mut out)?;
-    super::flow::check_flow(root, &manifest, &mut out)?;
-    Ok(out)
+    super::flow::check_flow(root, &manifest, &mut out.out)?;
+    Ok(out.out)
 }
 
 /// Every public screen has a blueprint with its five parts filled in.
-fn check_blueprints(screens: &[Value], out: &mut Vec<Value>) {
+fn check_blueprints(screens: &[Value], out: &mut Found) {
     for screen in screens {
         if Screen(screen).is_private() {
             continue;
         }
         let Some(blueprint) = screen.get(key::BLUEPRINT).filter(|b| js::truthy(Some(b))) else {
-            add(out, Level::Warn, "blueprint", format!("Screen \"{}\" has no blueprint (goal, layout, aboveFold, data, feedback). Agree it with the user before building: it is cheaper to fix a blueprint than a screen.", id(screen)));
+            out.add(Level::Warn, "blueprint", format!("Screen \"{}\" has no blueprint (goal, layout, aboveFold, data, feedback). Agree it with the user before building: it is cheaper to fix a blueprint than a screen.", id(screen)));
             continue;
         };
         for key in ["goal", "layout", "aboveFold", "data", "feedback"] {
             let value = blueprint.get(key);
             if !js::truthy(value) || value.and_then(Value::as_array).is_some_and(Vec::is_empty) {
-                add(
-                    out,
+                out.add(
                     Level::Warn,
                     "blueprint",
                     format!("Screen \"{}\" blueprint is missing \"{key}\".", id(screen)),
@@ -114,8 +116,7 @@ fn check_blueprints(screens: &[Value], out: &mut Vec<Value>) {
             }
         }
         if let Some(message) = blueprint_shape(blueprint) {
-            add(
-                out,
+            out.add(
                 Level::Warn,
                 "blueprint",
                 format!("Screen \"{}\" blueprint: {message}", id(screen)),
@@ -161,31 +162,30 @@ fn blueprint_shape(blueprint: &Value) -> Option<String> {
 fn check_page_screens(
     manifest: &Value,
     screens: &[Value],
-    out: &mut Vec<Value>,
+    out: &mut Found,
 ) -> Result<(), DfwError> {
     // `for (const pg of m.pages || [])`: a text is iterated letter by letter (no letter has
     // screens), any other value that is not a list is a TypeError.
     let pages = match manifest.get(key::PAGES) {
         Some(Value::String(_)) => &[],
-        other => list(other, "\"pages\"")?,
+        other => list(out.places, other, "\"pages\"")?,
     };
     for page in pages {
         // Of a text, each character is taken for a screen id.
         let letters: Vec<Value>;
-        let listed = match item(page, "a page")?.get(key::SCREENS) {
+        let listed = match item(out.places, page, "a page")?.get(key::SCREENS) {
             Some(Value::String(text)) => {
                 letters = text.chars().map(|c| Value::String(c.into())).collect();
                 letters.as_slice()
             }
-            other => list(other, "\"screens\" of a page")?,
+            other => list(out.places, other, "\"screens\" of a page")?,
         };
         for sid in listed {
             let known = screens
                 .iter()
                 .any(|s| s.get(key::ID).is_some_and(|have| same_value(have, sid)));
             if !known {
-                add(
-                    out,
+                out.add(
                     Level::Error,
                     "manifest-page-screen",
                     format!(
@@ -201,13 +201,12 @@ fn check_page_screens(
 }
 
 /// Every screen has a unique id and variants, and every variant a file that exists.
-fn check_screens(design: &Path, screens: &[Value], out: &mut Vec<Value>) -> Result<(), DfwError> {
+fn check_screens(design: &Path, screens: &[Value], out: &mut Found) -> Result<(), DfwError> {
     let mut seen: Vec<Option<&Value>> = Vec::new();
     for screen in screens {
         let sid = screen.get(key::ID);
         if !js::truthy(sid) {
-            add(
-                out,
+            out.add(
                 Level::Error,
                 "manifest-screen-id",
                 "A screen has no id.".into(),
@@ -219,8 +218,7 @@ fn check_screens(design: &Path, screens: &[Value], out: &mut Vec<Value>) -> Resu
             _ => false,
         });
         if again {
-            add(
-                out,
+            out.add(
                 Level::Error,
                 "manifest-screen-dup",
                 format!("Duplicate screen id \"{}\".", id(screen)),
@@ -233,14 +231,13 @@ fn check_screens(design: &Path, screens: &[Value], out: &mut Vec<Value>) -> Resu
 }
 
 /// A screen has variants, and each variant names a file that exists under design/.
-fn check_variants(design: &Path, screen: &Value, out: &mut Vec<Value>) -> Result<(), DfwError> {
+fn check_variants(design: &Path, screen: &Value, out: &mut Found) -> Result<(), DfwError> {
     let variants = screen
         .get(key::VARIANTS)
         .and_then(Value::as_array)
         .map_or(&[][..], Vec::as_slice);
     if variants.is_empty() {
-        add(
-            out,
+        out.add(
             Level::Error,
             "manifest-variants",
             format!("Screen \"{}\" has no variants.", id(screen)),
@@ -248,10 +245,9 @@ fn check_variants(design: &Path, screen: &Value, out: &mut Vec<Value>) -> Result
         return Ok(());
     }
     for variant in variants {
-        let file = item(variant, "a variant")?.get(key::FILE);
+        let file = item(out.places, variant, "a variant")?.get(key::FILE);
         let Some(file) = file.filter(|f| js::truthy(Some(f))) else {
-            add(
-                out,
+            out.add(
                 Level::Error,
                 "manifest-variant-file",
                 format!("Variant \"{}/{}\" has no file.", id(screen), id(variant)),
@@ -259,18 +255,17 @@ fn check_variants(design: &Path, screen: &Value, out: &mut Vec<Value>) -> Result
             continue;
         };
         let Some(file) = file.as_str() else {
-            return Err(malformed("\"file\" of a variant must be text"));
+            return Err(malformed(out.places, "\"file\" of a variant must be text"));
         };
         if !join_below(design, file).exists() {
-            add(
-                out,
+            out.add(
                 Level::Error,
                 "manifest-file-missing",
                 format!(
                     "Variant \"{}/{}\" points to missing file {}.",
                     id(screen),
                     id(variant),
-                    rel::design(file)
+                    out.places.design(file)
                 ),
             );
         }
@@ -285,9 +280,14 @@ mod tests {
 
     /// The blueprint findings of one screen with `blueprint`.
     fn shape(blueprint: Value) -> Vec<String> {
-        let mut out = Vec::new();
+        let places = Places::default();
+        let mut out = Found {
+            places: &places,
+            out: Vec::new(),
+        };
         check_blueprints(&[json!({ "id": "s", "blueprint": blueprint })], &mut out);
-        out.iter()
+        out.out
+            .iter()
             .map(|f| js::to_string(f.get("message")))
             .filter(|m| !m.contains("is missing"))
             .collect()

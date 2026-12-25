@@ -5,7 +5,7 @@
 
 use std::path::Path;
 
-use crate::core::paths::{rel, resolve, to_posix};
+use crate::core::paths::{in_design, resolve, to_posix, Places};
 use crate::design::compose::attr;
 use crate::design::html::{attr_value, line_of, Tag, Token, Tokenizer};
 use crate::design::tokens::relative_path;
@@ -144,9 +144,9 @@ impl SourceMap {
 
     /// The parts the copy holds that are not pages of their own, project-relative: the
     /// stylesheets it inlines and the shared head part it expands.
-    pub(super) fn inlined_files(&self) -> impl Iterator<Item = &str> {
-        let head = self.head.then_some(rel::HEAD);
-        self.inlined.iter().map(|i| i.file.as_str()).chain(head)
+    pub(super) fn inlined_files(&self, places: &Places) -> impl Iterator<Item = String> + '_ {
+        let head = self.head.then(|| places.design(in_design::HEAD));
+        self.inlined.iter().map(|i| i.file.clone()).chain(head)
     }
 
     /// Where line `line` of the copy comes from: a stylesheet and its line, or (`None`) a line
@@ -172,6 +172,7 @@ impl SourceMap {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::fixture::rel;
     use crate::core::fixture::SCREEN_PAGE;
     use crate::core::paths::in_design;
     use crate::core::util::test_dir;
@@ -213,7 +214,7 @@ mod tests {
         .join("\n");
         let map = SourceMap::new(&root, &rel::screen(SCREEN_PAGE), &copy, source);
         assert_eq!(
-            map.inlined_files().collect::<Vec<_>>(),
+            map.inlined_files(&Places::default()).collect::<Vec<_>>(),
             [
                 &rel::design(in_design::TOKENS_CSS),
                 rel::COMPONENTS_CSS,

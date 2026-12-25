@@ -10,7 +10,9 @@ use serde_json::Value;
 use super::state::{current_approval, field as state_key};
 use crate::core::error::DfwError;
 use crate::core::js;
-use crate::core::paths::{canonicalize, file, is_content, project_paths, rel, ProjectPaths};
+use crate::core::paths::{
+    canonicalize, doc, file, in_design, is_content, project_paths, rel, Project, ProjectPaths,
+};
 use crate::core::util::{design_files, design_links, list_files, read_json, sha256};
 
 /// The keys of the lock of an approved version (`design/approval.lock.json`; its shape is
@@ -45,10 +47,6 @@ pub mod field {
 
 /// The number of the lock's form.
 pub const SCHEMA: u64 = 1;
-
-/// Canonical product/design documents live at the project root because Impeccable and Hallmark
-/// read them there; they are frozen with the design.
-pub const ROOT_DOCS: [&str; 2] = [rel::PRODUCT_DOC, rel::DESIGN_DOC];
 
 /// One file of a lock.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -123,7 +121,7 @@ pub fn check_snapshot_name(version: &str) -> Result<(), DfwError> {
 
 /// `verifySnapshot(root, version)`: verify an approved snapshot is intact (nobody edited it).
 /// Returns one line per missing, modified or added file.
-pub fn verify_snapshot(root: &Path, version: &str) -> Result<Vec<String>, DfwError> {
+pub fn verify_snapshot(root: &Project, version: &str) -> Result<Vec<String>, DfwError> {
     let dir = snapshot_dir(&project_paths(root), version)?;
     let lock = read_json(&dir.join(file::APPROVAL_LOCK), Some(Value::Null))?;
     if !js::truthy(&lock) {
@@ -281,18 +279,18 @@ impl std::fmt::Display for Difference {
 
 impl Difference {
     /// The project-relative file it is about.
-    pub fn file(&self, root: &Path) -> String {
+    pub fn file(&self, root: &Project) -> String {
         let path = match self {
             Difference::Missing(path)
             | Difference::Modified(path)
             | Difference::Added(path)
             | Difference::Link(path) => path,
-            Difference::NoLock(_) => return rel::APPROVAL_LOCK.to_string(),
+            Difference::NoLock(_) => return root.design(in_design::APPROVAL_LOCK),
         };
         // `design/` may have a file of that path itself, when the root has none.
-        let own = rel::design(path);
-        match ROOT_DOCS.iter().find(|doc| *path == locked_doc(doc)) {
-            Some(doc) if !root.join(&own).exists() => doc.to_string(),
+        let own = root.design(path);
+        match doc::ALL.iter().find(|name| *path == locked_doc(name)) {
+            Some(name) if !root.join(&own).exists() => root.places.doc(name),
             _ => own,
         }
     }
@@ -303,14 +301,14 @@ pub fn short_hash(hash: &str) -> &str {
     hash.get(..12).unwrap_or(hash)
 }
 
-/// The path of a root document in a lock.
-pub fn locked_doc(doc: &str) -> String {
-    format!("docs/{doc}")
+/// The path in a lock of the root document `name`.
+pub fn locked_doc(name: &str) -> String {
+    format!("docs/{name}")
 }
 
 /// The approved design's differences from its lock; `None` while the current version is a draft.
 pub fn approved_differences(
-    root: &Path,
+    root: &Project,
     state: &Value,
 ) -> Result<Option<Vec<Difference>>, DfwError> {
     let Some(appr) = current_approval(state)? else {
@@ -321,7 +319,10 @@ pub fn approved_differences(
     let no_lock = |why: String| Ok(Some(vec![Difference::NoLock(why)]));
     match lock_of(&p, &appr)? {
         Found::Lock(lock) => Ok(Some(differences(root, &lock)?)),
-        Found::Missing => no_lock(format!("no lock: {} does not exist", rel::APPROVAL_LOCK)),
+        Found::Missing => no_lock(format!(
+            "no lock: {} does not exist",
+            root.design(in_design::APPROVAL_LOCK)
+        )),
         Found::Unreadable => no_lock(format!("the lock of {version} cannot be read")),
         Found::Other(other) => no_lock(format!(
             "the lock is of another design: it names {} ({}), and {} approved {version} ({})",
@@ -334,7 +335,7 @@ pub fn approved_differences(
 }
 
 /// The approved content on disk: the path a lock gives each file, and where it is.
-fn content(root: &Path) -> Result<BTreeMap<String, PathBuf>, DfwError> {
+fn content(root: &Project) -> Result<BTreeMap<String, PathBuf>, DfwError> {
     let design = project_paths(root).design;
     let mut files: BTreeMap<String, PathBuf> = design_files(&design)?
         .into_iter()
@@ -343,10 +344,10 @@ fn content(root: &Path) -> Result<BTreeMap<String, PathBuf>, DfwError> {
             (rel, abs)
         })
         .collect();
-    for doc in ROOT_DOCS {
-        let abs = root.join(doc);
+    for name in doc::ALL {
+        let abs = root.doc_path(name);
         if abs.exists() {
-            files.insert(locked_doc(doc), abs);
+            files.insert(locked_doc(name), abs);
         }
     }
     Ok(files)
@@ -354,7 +355,7 @@ fn content(root: &Path) -> Result<BTreeMap<String, PathBuf>, DfwError> {
 
 /// Compare the files on disk with `lock`: the listed ones in their order, then those it does not
 /// list.
-pub fn differences(root: &Path, lock: &Lock) -> Result<Vec<Difference>, DfwError> {
+pub fn differences(root: &Project, lock: &Lock) -> Result<Vec<Difference>, DfwError> {
     let on_disk = content(root)?;
     let mut found = Vec::new();
     // The state holds the hash too, so a lock changed together with a file is seen.
@@ -384,7 +385,7 @@ pub fn differences(root: &Path, lock: &Lock) -> Result<Vec<Difference>, DfwError
 /// The file on disk a lock lists as `path`: by that name, else the one file that name leads to when
 /// the disk spells it in another way (NFD on macOS, another letter case).
 fn on_disk_as<'a>(
-    root: &Path,
+    root: &Project,
     on_disk: &'a BTreeMap<String, PathBuf>,
     path: &str,
 ) -> Option<(&'a String, &'a PathBuf)> {
@@ -450,6 +451,7 @@ pub fn fits(bytes: &[u8], hash: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::fixture::rel;
     use crate::core::fixture::{CSS_FILE, HTML_FILE, HTML_FILE_B};
     use crate::core::paths::OS_FILES;
     use crate::core::test_dir::TestDir;
@@ -505,7 +507,7 @@ mod tests {
         json!({ (state_key::DESIGN): { (state_key::STATUS): "approved", (state_key::APPROVED): [approval(lock)] } })
     }
 
-    fn told(root: &Path, lock: &Lock) -> Vec<String> {
+    fn told(root: &Project, lock: &Lock) -> Vec<String> {
         let found = approved_differences(root, &state(lock)).unwrap().unwrap();
         found.iter().map(ToString::to_string).collect()
     }

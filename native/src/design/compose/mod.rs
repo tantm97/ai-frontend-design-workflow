@@ -20,7 +20,7 @@ use super::html::{element_at, escape_html, line_of, parse_attrs, Attr, Tag, Toke
 use super::tokens::{dir_names, relative_path};
 use crate::core::error::DfwError;
 use crate::core::js;
-use crate::core::paths::{in_design, project_paths, rel, resolve, to_posix};
+use crate::core::paths::{in_design, resolve, to_posix, Places};
 
 /// Attributes of `<dfw-use>` that are not props and are not copied to the root element.
 const RESERVED: [&str; 6] = ["c", "component", "variant", "size", "id", "class"];
@@ -69,9 +69,9 @@ pub const COMPONENT_UNKNOWN: &str = "component-unknown";
 
 /// The message of [`COMPONENT_UNKNOWN`] for the name written (`None`: none), with what to do
 /// next.
-pub fn unknown_component_message(name: Option<&str>) -> String {
+pub fn unknown_component_message(places: &Places, name: Option<&str>) -> String {
     let shown = name.unwrap_or("undefined");
-    format!("Unknown component \"{shown}\": no master in {}/ has this name. Fix the name, or add the master there first (design system before screens).", rel::COMPONENTS)
+    format!("Unknown component \"{shown}\": no master in {}/ has this name. Fix the name, or add the master there first (design system before screens).", places.design(in_design::COMPONENTS))
 }
 
 /// The slot that takes the content of an instance outside any named fill.

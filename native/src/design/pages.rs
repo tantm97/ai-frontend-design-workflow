@@ -6,11 +6,11 @@
 
 use crate::core::error::DfwError;
 use crate::core::js;
+use crate::core::paths::Project;
 use crate::design::compose::Library;
 use crate::design::links;
 use crate::design::manifest::{self, key};
 use std::collections::HashMap;
-use std::path::Path;
 
 use serde_json::{json, Map, Value};
 
@@ -68,7 +68,7 @@ fn id_of(screen: &Value) -> Value {
 /// its first link ([`links::screen_links`]: the rules Present follows, components composed).
 /// `files` maps a design-relative file to its HTML. Returns `[{ from, to, label }]` (screen ids).
 pub fn screen_flows(
-    root: &Path,
+    root: &Project,
     lib: &Library,
     manifest: &Value,
     files: &HashMap<String, String>,
@@ -311,8 +311,9 @@ fn page_list(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::fixture::rel;
     use crate::core::fixture::{screen_page, HTML_FILE};
-    use crate::core::paths::{file, rel};
+    use crate::core::paths::file;
     use crate::core::util::test_dir;
     use crate::design::compose::load_components;
 

@@ -74,7 +74,7 @@ fn shoot_options(a: &Args) -> ShootOptions {
 /// `dfw shoot`: screenshots in one browser run.
 fn shoot(ctx: &Ctx) -> Result<i32, DfwError> {
     let a = &ctx.args;
-    let root = ctx.root();
+    let root = ctx.project()?;
     let bps = shoot_breakpoints(&root, flag(a, "bp").as_deref())?;
     let opts = shoot_options(a);
     let jobs = match flag(a, "url") {
@@ -117,7 +117,7 @@ fn layout(ctx: &Ctx) -> Result<i32, DfwError> {
     if a.pos(1).filter(|sub| !sub.is_empty()).unwrap_or(sub::CHECK) != sub::CHECK {
         return Err(DfwError::new("Usage: dfw layout check [--screen a,b] [--bp ids] [--states] [--no-stress] [--changed] [--no-system] [--json]"));
     }
-    let root = ctx.root();
+    let root = ctx.project()?;
     let ids = |key: &str| flag(a, key).map(|v| v.split(',').map(str::to_string).collect());
     let mut screens: Option<Vec<String>> = ids("screen");
     let mut system = !a.truthy("no-system");
@@ -240,7 +240,9 @@ fn verify(ctx: &Ctx) -> Result<i32, DfwError> {
         url,
         route: a.text("route").map(|route| route.trim().to_string()),
     };
-    let all = verify_screens(&ctx.root(), &request, &|jobs| screenshot(jobs, CONCURRENCY))?;
+    let all = verify_screens(&ctx.project()?, &request, &|jobs| {
+        screenshot(jobs, CONCURRENCY)
+    })?;
     if a.truthy(flag_key::JSON) {
         let all: Vec<Value> = all.iter().map(Compared::to_json).collect();
         out(&to_json_pretty(&json!({ (tracking_key::SCREENS): all })));
@@ -314,7 +316,9 @@ pub(super) fn debug_a11y(ctx: &Ctx) -> Result<i32, DfwError> {
         states: a.truthy("states"),
         themes: a.truthy("themes"),
     };
-    out(&to_json_pretty(&a11y_check(&ctx.root(), &opts)?.to_json()));
+    out(&to_json_pretty(
+        &a11y_check(&ctx.project()?, &opts)?.to_json(),
+    ));
     Ok(0)
 }
 

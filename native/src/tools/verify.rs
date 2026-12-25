@@ -18,7 +18,7 @@ use crate::browser::shoot::shoot_breakpoints;
 use crate::core::config::Breakpoint;
 use crate::core::error::DfwError;
 use crate::core::js;
-use crate::core::paths::{file, project_paths, rel};
+use crate::core::paths::{file, in_design, project_paths, route, Places, Project};
 use crate::core::util::ensure_inside;
 use crate::design::manifest::{file_name_of, items, key, Screen};
 use crate::design::screen_files::Design;
@@ -141,7 +141,7 @@ struct Plan {
 /// Compare the screens of `request` with the approved design and record each comparison. An error
 /// means that nothing ran; a screen that could not be compared says so in its result.
 pub fn verify_screens(
-    root: &Path,
+    root: &Project,
     request: &Request,
     shoot: Shooting,
 ) -> Result<Vec<Compared>, DfwError> {
@@ -154,7 +154,12 @@ pub fn verify_screens(
         .iter()
         .flat_map(|plan| breakpoints.iter().map(move |at| (plan, at)))
         .flat_map(|(plan, at)| {
-            let design = format!("{studio}{}", rel::design(&plan.file));
+            let design = format!(
+                "{}{}{}",
+                studio.trim_end_matches('/'),
+                route::DESIGN,
+                plan.file
+            );
             [
                 job(root, plan, at, field::DESIGN, design),
                 job(root, plan, at, field::APP, plan.page.url.clone()),
@@ -186,7 +191,7 @@ pub fn verify_screens(
 }
 
 /// Every screen of the request, or why one of them cannot be compared.
-fn plans(root: &Path, request: &Request) -> Result<Vec<Plan>, DfwError> {
+fn plans(root: &Project, request: &Request) -> Result<Vec<Plan>, DfwError> {
     let base = Base::parse(&request.url)?;
     let mut seen = HashSet::new();
     let ids = request.screens.iter().cloned();
@@ -208,7 +213,7 @@ fn plans(root: &Path, request: &Request) -> Result<Vec<Plan>, DfwError> {
         let (Some(screen), Some(stamp)) = (screens.get(id.as_str()), stamps.remove(&id)) else {
             continue;
         };
-        let name = file_name_of(&id)?;
+        let name = file_name_of(&root.places, &id)?;
         if !files.insert(name.to_string_lossy().to_ascii_lowercase()) {
             return Err(DfwError::new(format!(
                 "Another screen of this run differs from \"{id}\" only in letter case, so both would have the same images. Compare them one by one."
@@ -224,7 +229,7 @@ fn plans(root: &Path, request: &Request) -> Result<Vec<Plan>, DfwError> {
         let states = texts(screen.value().get(key::STATES));
         plans.push(Plan {
             page: base.page(&id, route)?,
-            file: approved_file(&id, *screen)?,
+            file: approved_file(&root.places, &id, *screen)?,
             folder: project_paths(root)
                 .shots
                 .join(file::SHOTS_VERIFY)
@@ -243,7 +248,7 @@ fn plans(root: &Path, request: &Request) -> Result<Vec<Plan>, DfwError> {
 }
 
 /// The file of the variant the app has to look like: the approved one, or the only one.
-fn approved_file(id: &str, screen: Screen) -> Result<String, DfwError> {
+fn approved_file(places: &Places, id: &str, screen: Screen) -> Result<String, DfwError> {
     let chosen = screen
         .value()
         .get(key::APPROVED_VARIANT)
@@ -263,24 +268,26 @@ fn approved_file(id: &str, screen: Screen) -> Result<String, DfwError> {
             DfwError::new(format!(
                 "The screen \"{id}\" has {} variants in {} and \"{}\" names none of them, so nothing says which one the app should look like.",
                 variants.len(),
-                rel::MANIFEST,
+                places.design(in_design::MANIFEST),
                 key::APPROVED_VARIANT
             ))
         })
 }
 
 /// The breakpoints of the design; each gives a part of a file name.
-fn breakpoints(root: &Path) -> Result<Vec<Breakpoint>, DfwError> {
+fn breakpoints(root: &Project) -> Result<Vec<Breakpoint>, DfwError> {
     let all = shoot_breakpoints(root, None)?;
     let mut seen = HashSet::new();
     let good = |at: &Breakpoint| {
-        !at.id.contains('/') && file_name_of(&at.id).is_ok() && seen.insert(at.id.to_lowercase())
+        !at.id.contains('/')
+            && file_name_of(&root.places, &at.id).is_ok()
+            && seen.insert(at.id.to_lowercase())
     };
     if all.is_empty() || !all.iter().all(good) {
         return Err(DfwError::new(format!(
             "\"{}\" in {} must list at least one breakpoint, each under a plain name of its own (letters, digits, \"-\", \"_\", \".\").",
             key::BREAKPOINTS,
-            rel::MANIFEST
+            root.design(in_design::MANIFEST)
         )));
     }
     Ok(all)
@@ -392,7 +399,7 @@ fn compare(
 }
 
 /// Keep the comparison, unless the design of the screen is another one by now.
-fn record(root: &Path, plan: &Plan, shots: &[Shot]) -> Result<(), String> {
+fn record(root: &Project, plan: &Plan, shots: &[Shot]) -> Result<(), String> {
     let checked = Checked {
         stamp: plan.stamp.clone(),
         route: plan.page.route.clone(),

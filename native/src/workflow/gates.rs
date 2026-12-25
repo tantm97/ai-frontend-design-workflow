@@ -13,8 +13,8 @@ use crate::core::error::DfwError;
 use crate::core::host::{input, patch, tool};
 use crate::core::js;
 use crate::core::paths::{
-    self, file, global_dir, inside_real, real_path, resolve, strip_verbatim, to_posix, Place, Seen,
-    Walk, FOLD_CASE, LONGEST_PATH,
+    self, file, global_dir, in_design, inside_real, real_path, resolve, strip_verbatim, to_posix,
+    Place, Places, Protected, Seen, Walk, FOLD_CASE, LONGEST_PATH,
 };
 use crate::core::util::{glob_to_regex, FoldedGlobs};
 
@@ -23,7 +23,7 @@ use super::state::{design_lock, field, OpenPart};
 
 /// The text of the gate's refusals and errors, named once (the golden tests record it).
 pub mod message {
-    use crate::core::paths::rel;
+    use crate::core::paths::{rel, Places};
     use crate::core::state::{design_name, OpenPart};
 
     /// A write to the gate's own state in `.dfw/`.
@@ -32,8 +32,8 @@ pub mod message {
     }
 
     /// A write to a frozen snapshot (or another immutable path).
-    pub fn frozen(file: &str) -> String {
-        format!("dfw gate: \"{file}\" is part of a frozen, approved design snapshot and is immutable. To change the approved design, ask the user, then run \"dfw reopen --reason <why>\" and edit the working copy in {}/.", rel::DESIGN)
+    pub fn frozen(file: &str, places: &Places) -> String {
+        format!("dfw gate: \"{file}\" is part of a frozen, approved design snapshot and is immutable. To change the approved design, ask the user, then run \"dfw reopen --reason <why>\" and edit the working copy in {}/.", places.folder())
     }
 
     /// A write to the lock or the log of the approvals.
@@ -64,8 +64,11 @@ pub mod message {
     }
 
     /// A design file outside the part that is open.
-    pub fn closed(file: &str, version: &str, open: &OpenPart) -> String {
-        format!("dfw gate: \"{file}\" is locked: {}", open.refusal(version))
+    pub fn closed(file: &str, version: &str, open: &OpenPart, places: &Places) -> String {
+        format!(
+            "dfw gate: \"{file}\" is locked: {}",
+            open.refusal(version, places)
+        )
     }
 
     /// A shell command that writes the tracking file while the design is locked: a file tool may.
@@ -213,6 +216,7 @@ impl Decision {
 /// on every operating system and volume (`security-privacy.md` S2): on a case-sensitive volume this
 /// only refuses more. `gate.allow` matches with case.
 pub struct GateGlobs {
+    places: Protected,
     /// `gate.immutable`, without case.
     immutable: FoldedGlobs,
     allow: Vec<Regex>,
@@ -226,7 +230,7 @@ pub struct GateGlobs {
 }
 
 impl GateGlobs {
-    pub fn new(config: &Value) -> Self {
+    pub fn new(config: &Value, places: &Protected) -> Self {
         let heads = |globs: &[String]| -> FoldedGlobs {
             let heads: Vec<String> = globs.iter().filter_map(|g| glob_head(g)).collect();
             FoldedGlobs::holding(&heads)
@@ -234,6 +238,7 @@ impl GateGlobs {
         let immutable = gate_immutable(config);
         let design = gate_design_paths(config);
         GateGlobs {
+            places: places.clone(),
             immutable: FoldedGlobs::new(&immutable),
             allow: gate_allow(config)
                 .iter()
@@ -250,20 +255,25 @@ impl GateGlobs {
         self.allow.iter().any(|re| re.is_match(rel))
     }
 
+    /// `rel` is in the part of a locked design that is open. Only the design's own places have one.
+    fn is_open(&self, open: &OpenPart, rel: &str) -> bool {
+        open.lets(&self.places.own, rel)
+    }
+
     /// The refusal for writing the folder `rel` as a whole: a protected path lies under it.
     /// The message names the protected folder as it is configured.
     fn folder_refusal(&self, state: &Value, rel: &str) -> Option<Decision> {
         if let Some(head) = self.immutable_heads.matching(rel) {
-            return Some(immutable_refusal(head));
+            return Some(immutable_refusal(head, &self.places));
         }
         let version = design_lock(state)?;
         let open = OpenPart::of(state);
-        if open.as_ref().is_some_and(|open| open.holds(rel)) {
+        if open.as_ref().is_some_and(|open| self.is_open(open, rel)) {
             return None;
         }
         self.design_heads.matching(rel).is_some().then(|| {
             let message = match open {
-                Some(open) => message::closed(rel, &version, &open),
+                Some(open) => message::closed(rel, &version, &open, &self.places.own),
                 None => message::locked(&version),
             };
             Decision::deny(Why::Locked, message)
@@ -272,22 +282,22 @@ impl GateGlobs {
 }
 
 /// The refusal for a path `gate.immutable` matched, by what the path is.
-fn immutable_refusal(path: &str) -> Decision {
+fn immutable_refusal(path: &str, places: &Protected) -> Decision {
     let lower = path.to_lowercase();
     let within = |dir: &str| lower == dir || paths::rel::under(dir, &lower);
     if within(paths::rel::DFW) {
         Decision::deny(Why::GateState, message::gate_state(path))
-    } else if paths::rel::DESIGN_RECORDS
-        .iter()
-        .any(|r| r.to_lowercase() == lower)
-    {
+    } else if places.each().any(|places| {
+        let mut records = in_design::RECORDS.iter();
+        records.any(|record| places.design(record).to_lowercase() == lower)
+    }) {
         Decision::deny(Why::DesignRecord, message::design_record(path))
     } else if within(paths::rel::GIT) {
         Decision::deny(Why::GitStore, message::git_store(path))
     } else if paths::rel::HOST_SETTINGS.contains(&lower.as_str()) {
         Decision::deny(Why::HostSettings, message::host_settings(path))
     } else {
-        Decision::deny(Why::Frozen, message::frozen(path))
+        Decision::deny(Why::Frozen, message::frozen(path, &places.own))
     }
 }
 
@@ -467,7 +477,7 @@ pub fn decide_write(
     config: &Value,
     abs_file: &Path,
 ) -> Decision {
-    WriteGate::new(root, state, config).decide(abs_file)
+    WriteGate::new(root, state, config, &Protected::default()).decide(abs_file)
 }
 
 /// The write gate of one call: dfw's global files, the project's globs and its snapshot folder,
@@ -483,10 +493,21 @@ pub struct WriteGate<'a> {
 
 impl<'a> WriteGate<'a> {
     /// `state` is `None` when the project has no workflow.
-    pub fn new(root: &'a Path, state: Option<&'a Value>, config: &Value) -> Self {
+    pub fn new(
+        root: &'a Path,
+        state: Option<&'a Value>,
+        config: &Value,
+        places: &Protected,
+    ) -> Self {
         let active = state
             .filter(|s| s.get(field::ACTIVE) != Some(&Value::Bool(false)))
-            .map(|s| (s, GateGlobs::new(config), Snapshots::of(root, config)));
+            .map(|s| {
+                (
+                    s,
+                    GateGlobs::new(config, places),
+                    Snapshots::of(root, config, places),
+                )
+            });
         WriteGate {
             root,
             global: GlobalFiles::default(),
@@ -505,7 +526,7 @@ impl<'a> WriteGate<'a> {
         // By real path: a symlink, a case variant or an alias of the root (`/tmp` and
         // `/private/tmp`) names the file it reaches.
         let place = paths::inside(self.root, &self.root.join(abs_file));
-        let tracking = is_tracking_file(self.root, &place, abs_file);
+        let tracking = is_tracking_file(self.root, &globs.places.own, &place, abs_file);
         let decision = decide_at(self.root, snapshots, state, globs, place, abs_file);
         // The lock is for the approved design, and the tracking file is no part of it. Every
         // other refusal holds for it too.
@@ -519,12 +540,12 @@ impl<'a> WriteGate<'a> {
 /// Whether a file tool writes `design/tracking.json` itself: under exactly this name, no link to
 /// it or in its place, no folder. The shell is not asked: one command can put a link there and
 /// write through it.
-fn is_tracking_file(root: &Path, place: &Place, abs_file: &Path) -> bool {
+fn is_tracking_file(root: &Path, places: &Places, place: &Place, abs_file: &Path) -> bool {
     let Place::Inside { real, rel } = place else {
         return false;
     };
     let written = relative(&resolve(root), &resolve(root.join(abs_file)));
-    written == paths::rel::TRACKING
+    places.is(in_design::TRACKING, &written)
         && to_posix(&rel.to_string_lossy()) == written
         && fs::symlink_metadata(real).map_or(true, |m| m.is_file() && !has_other_names(&m))
 }
@@ -606,14 +627,16 @@ struct Snapshots {
 impl Snapshots {
     /// Resolved once per call. Nothing when the folder is a link out of the project, or its real
     /// name holds a glob wildcard (the `gate.immutable` glob still applies).
-    fn of(root: &Path, config: &Value) -> Self {
-        let folder: Vec<String> = match paths::inside(root, &root.join(paths::rel::APPROVED)) {
-            Place::Inside { rel, .. } => Some(to_posix(&rel.to_string_lossy())),
-            _ => None,
-        }
-        .filter(|rel| !rel.is_empty() && !rel.contains(['*', '?']))
-        .into_iter()
-        .collect();
+    fn of(root: &Path, config: &Value, places: &Protected) -> Self {
+        let real_name = |places: &Places| {
+            let folder = root.join(places.design(in_design::APPROVED));
+            let Place::Inside { rel, .. } = paths::inside(root, &folder) else {
+                return None;
+            };
+            let rel = to_posix(&rel.to_string_lossy());
+            (!rel.is_empty() && !rel.contains(['*', '?'])).then_some(rel)
+        };
+        let folder: Vec<String> = places.each().filter_map(real_name).collect();
         let under: Vec<String> = folder.iter().map(|f| paths::rel::all_under(f)).collect();
         Snapshots {
             under: FoldedGlobs::new(&under),
@@ -707,10 +730,10 @@ fn decide_rel(state: &Value, globs: &GateGlobs, spot: &Spot) -> Decision {
     let real: Vec<&str> = std::iter::once(rel).chain(spot.design.as_deref()).collect();
     // The reason comes from the path that matched.
     if let Some(hit) = globs.immutable.first_match(&names) {
-        return immutable_refusal(hit);
+        return immutable_refusal(hit, &globs.places);
     }
     if spot.in_approved {
-        return Decision::deny(Why::Frozen, message::frozen(shown));
+        return Decision::deny(Why::Frozen, message::frozen(shown, &globs.places.own));
     }
     // What a linked design path leads to is allowed by its name in the design only: `docs/**` does
     // not open `design -> docs/look`.
@@ -725,11 +748,18 @@ fn decide_rel(state: &Value, globs: &GateGlobs, spot: &Spot) -> Decision {
     // The open part names the files as the design does. A file that is two of them, one a link to
     // the other, is open only when both are.
     let is_design = |name: &&&str| globs.design_any_case.first_match(&[**name]).is_some();
-    let held = |open: &OpenPart| real.iter().filter(is_design).all(|name| open.holds(name));
+    let held = |open: &OpenPart| {
+        real.iter()
+            .filter(is_design)
+            .all(|name| globs.is_open(open, name))
+    };
     if let Some(version) = locked {
         return match OpenPart::of(state) {
             Some(open) if held(&open) => Decision::allow(),
-            Some(open) => Decision::deny(Why::Locked, message::closed(shown, &version, &open)),
+            Some(open) => Decision::deny(
+                Why::Locked,
+                message::closed(shown, &version, &open, &globs.places.own),
+            ),
             None => Decision::deny(Why::Locked, message::locked(&version)),
         };
     }
@@ -1076,14 +1106,15 @@ pub fn shell_refusal(
     root: &Path,
     state: &Value,
     config: &Value,
+    places: &Protected,
     reading: &Reading,
     paths: &ShellPaths,
     file_tools: &str,
 ) -> Option<String> {
-    let globs = GateGlobs::new(config);
+    let globs = GateGlobs::new(config, places);
     let mut reals = RealPaths::default();
     let real_root = real_path(root);
-    let snapshots = Snapshots::of(root, config);
+    let snapshots = Snapshots::of(root, config, places);
     let decide =
         |place: &Place, abs: &Path| decide_at(root, &snapshots, state, &globs, place.clone(), abs);
     for (i, p) in &paths.paths {
@@ -1157,8 +1188,9 @@ pub fn shell_refusal(
                             .or_else(|| by_design(real).filter(|_| kind != Kind::File))
                             .or_else(|| {
                                 let name = if written_inside { &written } else { &rel };
-                                holds_snapshots
-                                    .then(|| Decision::deny(Why::Frozen, message::frozen(name)))
+                                holds_snapshots.then(|| {
+                                    Decision::deny(Why::Frozen, message::frozen(name, &places.own))
+                                })
                             });
                         match folder {
                             Some(refused) => refused,
@@ -1199,7 +1231,7 @@ pub fn shell_refusal(
                 Why::GateState | Why::Frozen | Why::DesignRecord | Why::Global | Why::HoldsProject
             );
             // No reopening for a file the lock leaves out ([`is_tracking_file`]).
-            let tracking = decision.why == Why::Locked && word == paths::rel::TRACKING;
+            let tracking = decision.why == Why::Locked && places.own.is(in_design::TRACKING, &word);
             let reason = if tracking {
                 message::tracking_by_shell(&word, file_tools)
             } else {
@@ -1269,15 +1301,16 @@ pub fn files_from_tool_input(
 mod tests {
     use super::*;
     use crate::core::config::defaults;
+    use crate::core::fixture::rel;
     use crate::core::fixture::{
         ADDED_APP_FILE, APP_COMPONENT, APP_FILE, APP_MODULE, ELSEWHERE_FILE, HANDOFF_NOTE,
-        HTML_FILE, NOTES_FILE, OTHER_HTML_FILE, SIBLING_FILE,
+        HTML_FILE, NOTES_FILE, OTHER_HTML_FILE, SCREEN, SCREEN_PAGE, SCREEN_PAGE_B, SIBLING_FILE,
     };
     use crate::core::growth::assert_linear;
     use crate::core::host::normalize_hook_input;
     #[cfg(unix)]
     use crate::core::paths::real_path;
-    use crate::core::paths::rel;
+    use crate::core::paths::Recorded;
     use crate::workflow::state::new_state;
     use serde_json::json;
     use std::fs;
@@ -1361,7 +1394,10 @@ mod tests {
                 .unwrap()
         };
         let frozen = rel::approved("v1/a.html");
-        assert_eq!(reason(&s, &frozen), message::frozen(&frozen));
+        assert_eq!(
+            reason(&s, &frozen),
+            message::frozen(&frozen, &Places::default())
+        );
         s["design"]["locked"] = true.into();
         assert_eq!(reason(&s, &rel::design(HTML_FILE)), message::locked("1"));
         let page = rel::design(HTML_FILE);
@@ -1410,7 +1446,39 @@ mod tests {
             design: None,
             resolved: true,
         };
-        decide_rel(s, &GateGlobs::new(config), &spot)
+        decide_rel(s, &GateGlobs::new(config, &Protected::default()), &spot)
+    }
+
+    /// The open part of the state names files by their recorded names, which the default folder's
+    /// files have as paths too: it opens the files of the project's own places only.
+    #[test]
+    fn the_open_part_is_in_the_projects_own_places() {
+        let page = rel::screen(SCREEN_PAGE);
+        let mut state = locked_design();
+        let design = &mut state[field::DESIGN];
+        design[field::STATUS] = "draft".into();
+        design[field::OPEN] = json!({ "screens": [SCREEN], "shared": false, "files": [page], "folders": [], "manifest": "" });
+        let elsewhere = Places::in_folder("ui/design");
+        let both = [Places::default().folder(), elsewhere.folder()].map(rel::all_under);
+        let config = json!({ "gate": { "designPaths": both } });
+        let allowed = |own: &Places, path: &str| {
+            let places = Protected {
+                own: own.clone(),
+                also: vec![Places::default()],
+            };
+            let spot = Spot {
+                rel: path.to_string(),
+                written: None,
+                in_approved: false,
+                design: None,
+                resolved: true,
+            };
+            decide_rel(&state, &GateGlobs::new(&config, &places), &spot).allow
+        };
+        assert!(allowed(&Places::default(), &page));
+        assert!(allowed(&elsewhere, &elsewhere.screen(SCREEN_PAGE)));
+        assert!(!allowed(&elsewhere, &page));
+        assert!(!allowed(&elsewhere, &elsewhere.screen(SCREEN_PAGE_B)));
     }
 
     /// CO-4: a case variant of a frozen, gate or locked path is refused on every operating system
@@ -1429,7 +1497,10 @@ mod tests {
         let frozen = rel::design(FROZEN_VARIANT);
         for variant in [frozen.as_str(), "DESIGN/APPROVED/v1/a.html"] {
             let d = decide(&draft, variant);
-            assert_eq!(d.reason.as_deref(), Some(message::frozen(variant).as_str()));
+            assert_eq!(
+                d.reason.as_deref(),
+                Some(message::frozen(variant, &Places::default()).as_str())
+            );
         }
         for variant in [
             rel::STATE.to_uppercase(),
@@ -1544,7 +1615,7 @@ mod tests {
         assert!(!snap.allow);
         assert_eq!(
             snap.reason.unwrap(),
-            message::frozen(&rel::approved("v1/a.html"))
+            message::frozen(&rel::approved("v1/a.html"), &Places::default())
         );
         let through = decide(&rel::join(&to_design, HTML_FILE));
         assert_eq!(through.why, Why::Locked);
@@ -1580,11 +1651,14 @@ mod tests {
             |s: &Value, f: &str| decide_write(&root, Some(s), &config, &root.join(f)).reason;
         let page = crate::core::fixture::index_page("v1");
         let by_link = rel::approved(&page);
-        assert_eq!(reason(&draft, &by_link), Some(message::frozen(&by_link)));
+        assert_eq!(
+            reason(&draft, &by_link),
+            Some(message::frozen(&by_link, &Places::default()))
+        );
         let by_real_name = rel::join(&snapshots, &page);
         assert_eq!(
             reason(&draft, &by_real_name),
-            Some(message::frozen(&by_real_name))
+            Some(message::frozen(&by_real_name, &Places::default()))
         );
         // The real folder under another case: refused on every volume (on Linux the real path
         // keeps the case as written, also where the volume ignores case).
@@ -1636,7 +1710,10 @@ mod tests {
         state[state_key::DESIGN][state_key::OPEN] = OpenPart {
             screens: Vec::new(),
             shared: true,
-            files: vec![rel::design(HTML_FILE), rel::PRODUCT_DOC.into()],
+            files: vec![
+                Recorded::design(HTML_FILE),
+                Recorded::read(rel::PRODUCT_DOC),
+            ],
             folders: Vec::new(),
             manifest: "0".into(),
         }
@@ -1704,7 +1781,7 @@ mod tests {
         );
         assert_eq!(
             decide_text(&draft, &config, &in_app).reason,
-            Some(message::frozen(&in_app))
+            Some(message::frozen(&in_app, &Places::default()))
         );
     }
 
@@ -1857,7 +1934,15 @@ mod tests {
     fn shell(root: &Path, state: &Value, cmd: &str) -> Option<String> {
         let reading = crate::workflow::shell::read(cmd, HOME);
         let paths = ShellPaths::new(root, &reading);
-        shell_refusal(root, state, &defaults(), &reading, &paths, TOOLS)
+        shell_refusal(
+            root,
+            state,
+            &defaults(),
+            &Protected::default(),
+            &reading,
+            &paths,
+            TOOLS,
+        )
     }
 
     /// Shell commands that write `{}`, a folder, in some way, and some that only read it.
@@ -2103,8 +2188,16 @@ mod tests {
         let refusal = |cmd: &str| {
             let reading = crate::workflow::shell::read(cmd, HOME);
             let paths = ShellPaths::new(&root, &reading);
-            shell_refusal(&root, &locked_design(), &config, &reading, &paths, TOOLS)
-                .unwrap_or_else(|| panic!("allowed: {cmd}"))
+            shell_refusal(
+                &root,
+                &locked_design(),
+                &config,
+                &Protected::default(),
+                &reading,
+                &paths,
+                TOOLS,
+            )
+            .unwrap_or_else(|| panic!("allowed: {cmd}"))
         };
         const FROZEN: &str = "is part of a frozen";
         for (cmd, name, reason) in [
@@ -2326,7 +2419,15 @@ mod tests {
         let check = |s: &Value, cmd: &str| {
             let reading = crate::workflow::shell::read(cmd, HOME);
             let paths = ShellPaths::new(&root, &reading);
-            shell_refusal(&root, s, &config, &reading, &paths, TOOLS)
+            shell_refusal(
+                &root,
+                s,
+                &config,
+                &Protected::default(),
+                &reading,
+                &paths,
+                TOOLS,
+            )
         };
         for cmd in [
             r#"chmod 755 docs"#,
@@ -2373,8 +2474,16 @@ mod tests {
         let refusal = |config: &Value, state: &Value, cmd: &str| {
             let reading = crate::workflow::shell::read(cmd, HOME);
             let paths = ShellPaths::new(&root, &reading);
-            shell_refusal(&root, state, config, &reading, &paths, TOOLS)
-                .unwrap_or_else(|| panic!("allowed: {cmd}"))
+            shell_refusal(
+                &root,
+                state,
+                config,
+                &Protected::default(),
+                &reading,
+                &paths,
+                TOOLS,
+            )
+            .unwrap_or_else(|| panic!("allowed: {cmd}"))
         };
         let config = defaults();
         // `deſign` holds the snapshots: frozen first; `deſign.md` is a locked design file.
@@ -2739,7 +2848,15 @@ EOF"#,
         let check = |cmd: &str| {
             let reading = crate::workflow::shell::read(cmd, HOME);
             let paths = ShellPaths::new(&root, &reading);
-            shell_refusal(&root, &locked_design(), &config, &reading, &paths, TOOLS)
+            shell_refusal(
+                &root,
+                &locked_design(),
+                &config,
+                &Protected::default(),
+                &reading,
+                &paths,
+                TOOLS,
+            )
         };
         for cmd in [
             r#"rm -rf design/screens"#,
@@ -2831,6 +2948,7 @@ EOF"#,
                 &root,
                 &locked_design(),
                 &defaults(),
+                &Protected::default(),
                 &reading,
                 &paths,
                 TOOLS,

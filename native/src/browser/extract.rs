@@ -4,14 +4,14 @@
 //! and changes nothing else.
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use serde_json::{json, Map, Value};
 
 use super::launch::{fonts_ready, open_renderer_with, LaunchOptions};
 use crate::core::error::DfwError;
 use crate::core::js;
-use crate::core::paths::{inside, project_paths, rel, resolve, to_posix, Place};
+use crate::core::paths::{in_design, inside, project_paths, resolve, to_posix, Place, Project};
 use crate::core::state::refuse_locked_file;
 use crate::core::util::{ensure_inside, now_iso, to_json_pretty, write_atomic};
 use crate::design::color::{hex_to_oklch, hex_to_rgb, Oklch};
@@ -246,17 +246,17 @@ pub fn extract_tokens_with(url: &str, launch: &LaunchOptions) -> Result<Value, D
 }
 
 /// The file `dfw tokens extract` writes: `--out`, else the seed in the design system's folder.
-fn target(root: &Path, out: Option<&str>) -> PathBuf {
-    resolve(root.join(out.unwrap_or(rel::EXTRACTED_TOKENS)))
+fn target(root: &Project, out: Option<&str>) -> PathBuf {
+    resolve(root.join(out.unwrap_or(&root.design(in_design::EXTRACTED_TOKENS))))
 }
 
 /// Refused while the design is locked, when the file (its real path) is inside the design; one
 /// that cannot be resolved counts as inside.
-pub fn refuse_locked_target(root: &Path, out: Option<&str>) -> Result<(), DfwError> {
+pub fn refuse_locked_target(root: &Project, out: Option<&str>) -> Result<(), DfwError> {
     match inside(&project_paths(root).design, &target(root, out)) {
         Place::Outside(_) => Ok(()),
         Place::Inside { rel, .. } => {
-            refuse_locked_file(root, &rel::design(&to_posix(&rel.to_string_lossy())))
+            refuse_locked_file(root, &root.design(&to_posix(&rel.to_string_lossy())))
         }
         Place::Unresolved => refuse_locked_file(root, ""),
     }
@@ -265,7 +265,7 @@ pub fn refuse_locked_target(root: &Path, out: Option<&str>) -> Result<(), DfwErr
 /// `extractTokensToFile(root, url, out)`: write the seed (default
 /// `design/system/extracted.tokens.json`) and return the line to print.
 pub fn extract_tokens_to_file(
-    root: &Path,
+    root: &Project,
     url: &str,
     out: Option<&str>,
 ) -> Result<String, DfwError> {
@@ -300,6 +300,7 @@ pub fn extract_tokens_to_file(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::fixture::rel;
 
     /// The JavaScript that runs in the page is one self-contained function.
     #[test]
@@ -373,7 +374,7 @@ mod tests {
     #[test]
     fn the_default_seed_file_is_not_written_through_a_link_out() {
         let base = crate::core::util::test_dir("extract-link-out");
-        let root = base.join("app");
+        let root = Project::at(base.join("app")).unwrap();
         fs::create_dir_all(root.join(rel::DESIGN)).unwrap();
         let victim = base.join("victim");
         fs::create_dir_all(&victim).unwrap();

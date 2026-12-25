@@ -20,8 +20,6 @@ mod slop;
 mod tests;
 mod tokens;
 
-use std::path::Path;
-
 use serde_json::{json, Value};
 
 pub use self::manifest::lint_manifest;
@@ -37,7 +35,7 @@ use crate::core::error::DfwError;
 use crate::core::js;
 use crate::core::js::regex::{blank_css_comments, js_re, js_regex};
 use crate::core::level::{finding, Level};
-use crate::core::paths::{self, project_paths, resolve, to_posix};
+use crate::core::paths::{self, in_design, project_paths, resolve, to_posix, Places, Project};
 use crate::core::util::{design_files, list_files, read_json};
 use crate::design::manifest::{key as manifest_key, Manifest};
 
@@ -207,7 +205,7 @@ fn hardcoded_colors<'a>(block: &StyleBlock<'a>) -> Vec<(usize, &'a str)> {
 }
 
 /// `lintHtml(rel, text)`: lint one HTML screen file.
-pub fn lint_html(rel: &str, text: &str) -> Vec<Value> {
+pub fn lint_html(places: &Places, rel: &str, text: &str) -> Vec<Value> {
     let mut out = Vec::new();
     let mut add =
         |level: &'static str, rule: &'static str, index: Option<usize>, message: String| {
@@ -313,14 +311,14 @@ pub fn lint_html(rel: &str, text: &str) -> Vec<Value> {
             );
         }
     }
-    slop_html(text, &mut add);
+    slop_html(places, text, &mut add);
     out
 }
 
 /// Every `<dfw-use>` of a master file that names no master: each screen that uses the master
 /// shows an empty box there. A name with a `{{prop}}` is filled per instance and checked on the
 /// screens (`lint_screen`, through compose).
-fn unknown_masters(rel: &str, text: &str, lib: &Library) -> Vec<Value> {
+fn unknown_masters(places: &Places, rel: &str, text: &str, lib: &Library) -> Vec<Value> {
     let mut out = Vec::new();
     for token in Tokenizer::new(text) {
         let Token::Open(tag) = token else { continue };
@@ -337,17 +335,17 @@ fn unknown_masters(rel: &str, text: &str, lib: &Library) -> Vec<Value> {
             COMPONENT_UNKNOWN,
             rel,
             line_of(text, tag.range.start),
-            unknown_component_message(name),
+            unknown_component_message(places, name),
         ));
     }
     out
 }
 
 /// The message of `no-components`.
-fn no_components() -> String {
+fn no_components(places: &Places) -> String {
     format!(
         "Screen uses no design-system components; build screens from {}.",
-        paths::rel::COMPONENTS
+        places.design(in_design::COMPONENTS)
     )
 }
 
@@ -356,7 +354,7 @@ fn no_components() -> String {
 // Over 120 lines, one function as in lint.mjs: the rules run in the order their findings are
 // printed and share the composed result.
 pub fn lint_screen(
-    root: &Path,
+    root: &Project,
     rel: &str,
     text: &str,
     lib: &Library,
@@ -371,7 +369,7 @@ pub fn lint_screen(
         text,
         ComposeOptions {
             lib: Some(lib),
-            design_base: Some(&design_base_for(rel)),
+            design_base: Some(&design_base_for(&root.places, rel)),
             prop_values: false,
         },
     )?;
@@ -394,7 +392,7 @@ pub fn lint_screen(
                 if prop.starts_with("--") || !VISUAL_PROPS.is_match(prop) {
                     continue;
                 }
-                add(error, "screen-visual-style", line_of(text, block.offset + whole.start()), format!("\"{prop}\" set in a screen. Visual styling lives in the design system: use or extend a component variant ({}/) or a token; screens only handle layout.", paths::rel::COMPONENTS));
+                add(error, "screen-visual-style", line_of(text, block.offset + whole.start()), format!("\"{prop}\" set in a screen. Visual styling lives in the design system: use or extend a component variant ({}/) or a token; screens only handle layout.", root.design(in_design::COMPONENTS)));
             }
         }
         for c in INLINE_STYLE.captures_iter(text) {
@@ -464,7 +462,7 @@ pub fn lint_screen(
         let instances = &composed.instances;
         if instances.is_empty() && BODY.is_match(text) {
             let at = line_of(text, body);
-            add(warn, rule::NO_COMPONENTS, at, no_components());
+            add(warn, rule::NO_COMPONENTS, at, no_components(&root.places));
         }
         let shared = |name: &str| {
             lib.get(Some(name)).is_some()
@@ -487,8 +485,8 @@ pub fn lint_screen(
 
 /// A design.json value of the wrong type: the lint stops (a manifest of the wrong shape never
 /// passes a gate).
-fn malformed(what: &str) -> DfwError {
-    super::malformed(paths::rel::MANIFEST, what)
+fn malformed(places: &Places, what: &str) -> DfwError {
+    super::malformed(&places.design(in_design::MANIFEST), what)
 }
 
 js_re!(STATE_NAME, r"^[a-z][a-z0-9-]*$");
@@ -497,7 +495,7 @@ js_re!(STATE_NAME, r"^[a-z][a-z0-9-]*$");
 /// `.unless-<state>` class, or a `data-state` rule naming it, in the screen's source or in a
 /// master it uses. A declared state without any is the default screen again (same frame).
 pub fn designed_states(
-    root: &Path,
+    root: &Project,
     text: &str,
     states: &[String],
 ) -> Result<Vec<String>, DfwError> {
@@ -541,17 +539,20 @@ pub fn designed_states(
 /// `stateCoverage(root, rel, text)`: warn when a screen with a table/list or a form declares no
 /// loading/empty/error states (design.json states), and when a declared state is not designed
 /// (its frame would be the default screen again).
-pub fn state_coverage(root: &Path, rel: &str, text: &str) -> Result<Vec<Value>, DfwError> {
+pub fn state_coverage(root: &Project, rel: &str, text: &str) -> Result<Vec<Value>, DfwError> {
     // A design.json that is not JSON is reported by lint_manifest (manifest-json).
     let Ok(manifest) = read_json(&project_paths(root).manifest, Some(Value::Null)) else {
         return Ok(Vec::new());
     };
-    let file = paths::rel::inside(paths::rel::DESIGN, rel).unwrap_or(rel);
+    let file = root.places.below(rel).unwrap_or(rel);
     let m = Manifest(&manifest);
-    let Some(screen) = m.screen_of_file_checked(file)?.filter(|s| !s.is_private()) else {
+    let Some(screen) = m
+        .screen_of_file_checked(&root.places, file)?
+        .filter(|s| !s.is_private())
+    else {
         return Ok(Vec::new());
     };
-    let declared = screen.declared_states_checked(m)?;
+    let declared = screen.declared_states_checked(&root.places, m)?;
     let screen = screen.value();
     let states: Vec<String> = declared
         .iter()
@@ -598,7 +599,7 @@ pub fn state_coverage(root: &Path, rel: &str, text: &str) -> Result<Vec<Value>, 
 }
 
 /// `lintComponentFile(rel, text)`: lint a component master file.
-pub fn lint_component_file(rel: &str, text: &str) -> Vec<Value> {
+pub fn lint_component_file(places: &Places, rel: &str, text: &str) -> Vec<Value> {
     let mut out = Vec::new();
     let mut add =
         |level: &'static str, rule: &'static str, index: Option<usize>, message: String| {
@@ -662,7 +663,7 @@ pub fn lint_component_file(rel: &str, text: &str) -> Vec<Value> {
             }
         }
     }
-    slop_html(text, &mut add);
+    slop_html(places, text, &mut add);
     // Interactive masters design their state matrix: hover, keyboard focus, disabled.
     let template = TEMPLATE
         .captures(text)
@@ -760,10 +761,10 @@ fn is_token_file(rel: &str) -> bool {
 
 /// The project-relative targets of [`lint_design`]: every file under a directory target, the
 /// path itself otherwise.
-fn lint_targets(root: &Path, files: Option<&[String]>) -> Result<Vec<String>, DfwError> {
+fn lint_targets(root: &Project, files: Option<&[String]>) -> Result<Vec<String>, DfwError> {
     let Some(files) = files else {
         let all = design_files(&project_paths(root).design)?;
-        return Ok(all.into_iter().map(|r| paths::rel::design(&r)).collect());
+        return Ok(all.into_iter().map(|r| root.design(&r)).collect());
     };
     let mut targets = Vec::new();
     for f in files {
@@ -782,16 +783,20 @@ fn lint_targets(root: &Path, files: Option<&[String]>) -> Result<Vec<String>, Df
 
 /// `lintDesign(root, files)`: lint the whole design workspace, or only the given files
 /// (absolute or project-relative).
-pub fn lint_design(root: &Path, files: Option<&[String]>) -> Result<Vec<Value>, DfwError> {
+pub fn lint_design(root: &Project, files: Option<&[String]>) -> Result<Vec<Value>, DfwError> {
     let p = project_paths(root);
     let mut out = Vec::new();
     let targets = lint_targets(root, files)?;
-    if files.is_none() || targets.iter().any(|t| t == paths::rel::MANIFEST) {
+    if files.is_none()
+        || targets
+            .iter()
+            .any(|t| t == &root.design(in_design::MANIFEST))
+    {
         out.extend(lint_manifest(root)?);
     }
     let lib = load_components(root)?;
     for rel in &targets {
-        if !paths::is_content_or_elsewhere(rel) {
+        if !root.places.is_content_or_elsewhere(rel) {
             continue;
         }
         let abs = root.join(rel);
@@ -800,18 +805,18 @@ pub fn lint_design(root: &Path, files: Option<&[String]>) -> Result<Vec<Value>, 
         }
         let text = js::read_text(&abs)?;
         // head.html is a font links snippet, not a page; components.css is generated.
-        if rel == paths::rel::HEAD {
+        if rel == &root.design(in_design::HEAD) {
             continue;
         }
-        if paths::rel::under(paths::rel::COMPONENTS, rel) && rel.ends_with(".html") {
-            out.extend(lint_component_file(rel, &text));
-            out.extend(unknown_masters(rel, &text, &lib));
+        if root.places.under(in_design::COMPONENTS, rel) && rel.ends_with(".html") {
+            out.extend(lint_component_file(&root.places, rel, &text));
+            out.extend(unknown_masters(&root.places, rel, &text, &lib));
         } else if rel.ends_with(".html") {
-            out.extend(lint_html(rel, &text));
-            if paths::rel::under(paths::rel::SCREENS, rel) {
+            out.extend(lint_html(&root.places, rel, &text));
+            if root.places.under(in_design::SCREENS, rel) {
                 out.extend(lint_screen(root, rel, &text, &lib)?);
             }
-        } else if rel == paths::rel::COMPONENTS_CSS {
+        } else if rel == &root.design(in_design::COMPONENTS_CSS) {
             continue;
         } else if rel.ends_with(".css") {
             out.extend(lint_css(rel, &text));
@@ -820,7 +825,7 @@ pub fn lint_design(root: &Path, files: Option<&[String]>) -> Result<Vec<Value>, 
                 Ok(json) => {
                     // A theme overrides part of tokens.json, so its aliases may point at base
                     // tokens. A broken tokens.json gets its own token-json finding.
-                    let base = if paths::rel::under(paths::rel::THEMES, rel) {
+                    let base = if root.places.under(in_design::THEMES, rel) {
                         read_json(&p.tokens_json, Some(Value::Null)).ok()
                     } else {
                         None

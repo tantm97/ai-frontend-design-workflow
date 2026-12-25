@@ -1,4 +1,5 @@
 use super::*;
+use crate::core::fixture::rel;
 use crate::core::fixture::{
     screen_page, BUTTON_MASTER, CHIP_MASTER, CSS_FILE, DIVIDER_MASTER, SCREEN,
 };
@@ -64,11 +65,11 @@ fn project(label: &str, entry: Value) -> TestDir {
     root
 }
 
-fn text(root: &Path) -> String {
+fn text(root: &Project) -> String {
     let design = Design::read(root).unwrap();
     let (id, screen) = design.screens().next().unwrap();
     let approval = json!({ (field::VERSION): "v1", (field::HASH): "abc", (field::AT): "then" });
-    text_of(&design, id, screen, Some(&approval)).unwrap()
+    text_of(&Places::default(), &design, id, screen, Some(&approval)).unwrap()
 }
 
 /// The entries of the section `name`.

@@ -11,7 +11,7 @@ use serde_json::{json, Map, Value};
 
 use crate::core::error::DfwError;
 use crate::core::js;
-use crate::core::paths::{project_paths, rel};
+use crate::core::paths::{dfw_paths, rel};
 use crate::core::util::{
     append_jsonl_inside, now_iso, read_json, require_regular, write_json_inside, ArgValue, Args,
 };
@@ -228,7 +228,7 @@ pub fn load_gate_state(root: &Path) -> Result<Option<GateState>, DfwError> {
 
 /// The state file as it is. One with the conflict markers of a merge is named as such.
 fn read_state(root: &Path) -> Result<Value, DfwError> {
-    let path = project_paths(root).state;
+    let path = dfw_paths(root).state;
     require_regular(&path)?;
     read_json(&path, Some(Value::Null)).map_err(|err| {
         let merged = fs::read_to_string(&path).is_ok_and(|text| {
@@ -438,7 +438,7 @@ pub fn require_checked_state(root: &Path) -> Result<Value, DfwError> {
 /// `saveState(root, state)`: stamps `updatedAt` and writes `.dfw/state.json`.
 pub fn save_state(root: &Path, state: &mut Value) -> Result<(), DfwError> {
     set_field(state, field::UPDATED_AT, Some(Value::String(now_iso())))?;
-    write_json_inside(root, &project_paths(root).state, state)
+    write_json_inside(root, &dfw_paths(root).state, state)
 }
 
 fn unknown_mode(mode: &str) -> DfwError {
@@ -648,7 +648,7 @@ pub fn approve_gate(
         )));
     };
     let note = note.filter(|v| js::truthy(v));
-    let p = project_paths(root);
+    let p = dfw_paths(root);
     let phase = state.get(field::PHASE).and_then(Value::as_str);
     if gate == gate::G1 && phase == Some(DISCOVERY) && note.is_none() {
         return Err(DfwError::new("G1 is normally approved during the direction phase. Pass --note to record what was approved."));

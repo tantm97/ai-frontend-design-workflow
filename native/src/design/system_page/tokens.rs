@@ -2,7 +2,6 @@
 //! followed, and the colour lookups (`HEX_LOOKUP`, `hexOf`, `aliasOf`).
 
 use std::collections::HashMap;
-use std::path::Path;
 
 use regex::{Captures, Regex};
 use serde_json::{json, Value};
@@ -11,12 +10,12 @@ use super::text::{alias, hex_field, slice_inner};
 use crate::core::error::DfwError;
 use crate::core::js;
 use crate::core::js::regex::with_js_classes;
-use crate::core::paths::project_paths;
+use crate::core::paths::{project_paths, Project};
 use crate::design::tokens::{collect_tokens, key as dtcg_key, TokenEntry};
 use crate::design::tokens::{dir_names, file_declarations};
 
 /// `loadTokens`: the tokens of every `design/tokens/*.json`.
-pub(super) fn load_tokens(root: &Path) -> Result<Vec<TokenEntry>, DfwError> {
+pub(super) fn load_tokens(root: &Project) -> Result<Vec<TokenEntry>, DfwError> {
     let dir = project_paths(root).tokens;
     let mut out = Vec::new();
     for f in dir_names(&dir)? {
@@ -35,7 +34,7 @@ pub(super) struct Vars {
 }
 
 impl Vars {
-    pub(super) fn load(root: &Path) -> Result<Vars, DfwError> {
+    pub(super) fn load(root: &Project) -> Result<Vars, DfwError> {
         let file = project_paths(root).tokens_json;
         let tree = if file.exists() {
             js::read_json(&file, Some(json!({})))?

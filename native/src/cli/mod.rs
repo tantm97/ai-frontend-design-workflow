@@ -22,7 +22,7 @@ mod workflow;
 use std::path::PathBuf;
 
 use crate::core::error::DfwError;
-use crate::core::paths::find_project_root;
+use crate::core::paths::{find_project_root, Project};
 use crate::core::platform::dfw_version;
 use crate::core::util::{out, Args};
 use word::{command, sub};
@@ -57,6 +57,11 @@ impl Ctx {
                 .map(PathBuf::from)
                 .as_deref(),
         )
+    }
+
+    /// The same with its places.
+    pub fn project(&self) -> Result<Project, DfwError> {
+        Project::at(self.root())
     }
 }
 

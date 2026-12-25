@@ -20,7 +20,8 @@ use crate::core::js;
 use crate::core::js::regex::fixed_regex;
 use crate::core::level::{finding, result as check};
 use crate::core::paths::{
-    canonicalize, percent_decoded, project_paths, rel, resolve_inside, to_posix,
+    canonicalize, in_design, percent_decoded, project_paths, rel, resolve_inside, to_posix, Places,
+    Project, Recorded,
 };
 use crate::core::util::{design_files, read_json, write_json_inside};
 use crate::design::compose::load_components;
@@ -51,6 +52,7 @@ struct Entry {
 /// What the approval leaves out, or would leave out.
 #[derive(Default)]
 pub struct NotChosen {
+    places: Places,
     /// Relative to `design/`, as they are on disk, each once.
     files: Vec<String>,
     /// The same files as the manifest writes them.
@@ -66,10 +68,13 @@ pub struct NotChosen {
 }
 
 /// The files of the design in `root` the user did not choose.
-pub fn not_chosen(root: &Path) -> Result<NotChosen, DfwError> {
+pub fn not_chosen(root: &Project) -> Result<NotChosen, DfwError> {
     let p = project_paths(root);
     let manifest = read_json(&p.manifest, Some(Value::Null))?;
-    let mut found = NotChosen::default();
+    let mut found = NotChosen {
+        places: root.places.clone(),
+        ..NotChosen::default()
+    };
     let mut entries = entries(&p.design, &manifest, &mut found);
     let kept = Kept::read(root, &manifest, &entries)?;
     // A file that stays can link to another one, so until nothing changes.
@@ -80,7 +85,7 @@ pub fn not_chosen(root: &Path) -> Result<NotChosen, DfwError> {
         .find_map(|(i, e)| Some((i, kept.reason(&entries, e)?)))
     {
         entries[i].chosen = true;
-        let line = format!("{} stays: {why}.", rel::design(&entries[i].file));
+        let line = format!("{} stays: {why}.", root.design(&entries[i].file));
         if !found.stay.contains(&line) {
             found.stay.push(line);
         }
@@ -120,7 +125,7 @@ fn entries(design: &Path, manifest: &Value, found: &mut NotChosen) -> Vec<Entry>
             let chosen = archived || !loses;
             let Some(file) = page(design, written) else {
                 if !chosen && resolve_inside(design, written).is_ok_and(|path| !path.exists()) {
-                    found.gone.push(rel::design(written));
+                    found.gone.push(found.places.design(written));
                 }
                 continue;
             };
@@ -275,32 +280,34 @@ struct Kept {
     comments: Vec<Value>,
     /// The screens the flows of the manifest name.
     flows: BTreeSet<String>,
+    places: Places,
 }
 
 impl Kept {
-    fn read(root: &Path, manifest: &Value, entries: &[Entry]) -> Result<Kept, DfwError> {
+    fn read(root: &Project, manifest: &Value, entries: &[Entry]) -> Result<Kept, DfwError> {
         let mut kept = Kept {
             links: BTreeMap::new(),
             texts: Vec::new(),
             comments: Vec::new(),
             flows: BTreeSet::new(),
+            places: root.places.clone(),
         };
         if entries.iter().all(|e| e.chosen) {
             return Ok(kept);
         }
         let p = project_paths(root);
         let design = design_files(&p.design)?;
-        let docs = [rel::PRODUCT_DOC, rel::DESIGN_DOC].map(str::to_string);
-        for place in design.iter().map(|f| rel::design(f)).chain(docs) {
+        let docs = root.places.docs();
+        for place in design.iter().map(|f| root.design(f)).chain(docs) {
             let path = root.join(&place);
-            if place == rel::MANIFEST || !path.is_file() {
+            if place == root.design(in_design::MANIFEST) || !path.is_file() {
                 continue;
             }
             kept.texts.extend(Text::new(place, &fs::read(path)?));
         }
         let rest = rest_of(manifest).to_string();
         kept.texts
-            .extend(Text::new(rel::MANIFEST.into(), rest.as_bytes()));
+            .extend(Text::new(root.design(in_design::MANIFEST), rest.as_bytes()));
         let lib = load_components(root)?;
         for e in entries {
             if !kept.links.contains_key(&e.file) {
@@ -326,18 +333,19 @@ impl Kept {
             return Some("a variant that stays has the same file".into());
         }
         if !e.file.starts_with(SCREENS) {
-            return Some(format!("it is not in {}", rel::design(SCREENS)));
+            return Some(format!("it is not in {}", self.places.design(SCREENS)));
         }
         if !e.file.rsplit('/').next().is_some_and(str::is_ascii) {
             return Some("its name has letters that a link can write in several ways".into());
         }
-        let place = rel::design(&e.file);
+        // A comment holds the recorded name of its file.
+        let place = Recorded::design(&e.file);
         let is =
             |c: &Value, key: &str, value: &str| c.get(key).and_then(Value::as_str) == Some(value);
-        let written = rel::design(&e.written);
+        let written = Recorded::design(&e.written);
         let on_it = |c: &Value| {
             let file = c.get(comment::FILE).and_then(Value::as_str);
-            file.is_some_and(|f| f.eq_ignore_ascii_case(&place) || f == written)
+            file.is_some_and(|f| f.eq_ignore_ascii_case(place.as_str()) || f == written.as_str())
                 || (is(c, comment::SCREEN, &e.screen_id) && is(c, comment::VARIANT, &e.id))
         };
         if let Some(c) = self.comments.iter().find(|c| on_it(c)) {
@@ -345,16 +353,19 @@ impl Kept {
             return Some(format!("comment {id} on it is not closed"));
         }
         if e.is_exploration() && self.flows.contains(&e.screen_id) {
-            return Some(format!("a flow in {} names its screen", rel::MANIFEST));
+            return Some(format!(
+                "a flow in {} names its screen",
+                self.places.design(in_design::MANIFEST)
+            ));
         }
         if let Some(from) =
             chosen.find(|other| self.links[&other.file].iter().any(|t| e.is_target(t)))
         {
-            return Some(format!("{} links to it", rel::design(&from.file)));
+            return Some(format!("{} links to it", self.places.design(&from.file)));
         }
         let leaves = |text: &Text| {
             let mut out = entries.iter().filter(|other| !other.chosen);
-            out.any(|other| rel::design(&other.file) == text.place)
+            out.any(|other| self.places.design(&other.file) == text.place)
         };
         let mut stay = self.texts.iter().filter(|t| !leaves(t));
         stay.find_map(|text| text.keeps(e))
@@ -369,7 +380,7 @@ fn journal(root: &Path) -> PathBuf {
 
 /// The files, relative to `design/`, that were deleted for the next approval, also by a run that
 /// was stopped. One that came back is in the design again.
-pub fn deleted_so_far(root: &Path) -> Vec<String> {
+pub fn deleted_so_far(root: &Project) -> Vec<String> {
     let design = project_paths(root).design;
     let listed = read_json(&journal(root), Some(Value::Null)).unwrap_or_default();
     let files = items(Some(&listed)).iter().filter_map(Value::as_str);
@@ -405,11 +416,11 @@ impl Entry {
 
 impl NotChosen {
     /// Refuse to delete what the last commit does not hold as it is on disk.
-    pub fn require_committed(&self, root: &Path) -> Result<(), DfwError> {
+    pub fn require_committed(&self, root: &Project) -> Result<(), DfwError> {
         if !self.gone.is_empty() {
             return Err(DfwError::new(format!(
                 "Nothing was deleted or approved: these files are in {} and not on disk:\n{}\n{}",
-                rel::MANIFEST,
+                root.design(in_design::MANIFEST),
                 listed(&self.gone),
                 self.get_back()
             )));
@@ -418,8 +429,8 @@ impl NotChosen {
             return Ok(());
         }
         // Entries of the manifest go, too.
-        let mut places = self.places();
-        places.push(rel::MANIFEST.to_string());
+        let mut places = self.paths();
+        places.push(root.design(in_design::MANIFEST));
         let missing = not_in_last_commit(root, &places)?;
         if missing.is_empty() {
             return Ok(());
@@ -432,14 +443,14 @@ impl NotChosen {
     }
 
     /// Relative to the project.
-    fn places(&self) -> Vec<String> {
-        self.files.iter().map(|f| rel::design(f)).collect()
+    fn paths(&self) -> Vec<String> {
+        self.files.iter().map(|f| self.places.design(f)).collect()
     }
 
     /// Take the findings of these files out of the results of the checks.
     pub fn leave_out(&self, results: &mut [Value]) {
-        let mut places = self.places();
-        places.extend(self.written.iter().map(|f| rel::design(f)));
+        let mut places = self.paths();
+        places.extend(self.written.iter().map(|f| self.places.design(f)));
         for result in results {
             if let Some(Value::Array(findings)) = result.get_mut(check::FINDINGS) {
                 findings.retain(|f| {
@@ -459,12 +470,12 @@ impl NotChosen {
     }
 
     fn get_back(&self) -> String {
-        format!("A run with --prune that was stopped half way leaves this. If the last commit has the files, \"git checkout -- {}\" brings them back; else take their entries out of {}.", self.gone.join(" "), rel::MANIFEST)
+        format!("A run with --prune that was stopped half way leaves this. If the last commit has the files, \"git checkout -- {}\" brings them back; else take their entries out of {}.", self.gone.join(" "), self.places.design(in_design::MANIFEST))
     }
 
     /// Delete the files and their entries in the manifest, and a screen that has none left. Everything is looked at again first, with the lock of the
     /// approval held: the design may have changed since `self` was read.
-    pub fn delete(&self, root: &Path) -> Result<(), DfwError> {
+    pub fn delete(&self, root: &Project) -> Result<(), DfwError> {
         let now = not_chosen(root)?;
         if now.manifest != self.manifest || now.files != self.files {
             let changed = match now.manifest == self.manifest {
@@ -473,14 +484,14 @@ impl NotChosen {
             };
             return Err(DfwError::new(format!(
                 "Nothing was deleted or approved: the design changed while the approval ran ({}: {changed}). Run the command again.",
-                rel::MANIFEST
+                root.design(in_design::MANIFEST)
             )));
         }
         now.require_committed(root)?;
         now.delete_all(root)
     }
 
-    fn delete_all(mut self, root: &Path) -> Result<(), DfwError> {
+    fn delete_all(mut self, root: &Project) -> Result<(), DfwError> {
         if self.files.is_empty() {
             return Ok(());
         }
@@ -489,7 +500,7 @@ impl NotChosen {
         for (at, file) in self.files.iter().enumerate() {
             let path = resolve_inside(&p.design, file)?;
             fs::remove_file(&path).map_err(|err| {
-                let back = match self.places()[..at].join(" ") {
+                let back = match self.paths()[..at].join(" ") {
                     gone if gone.is_empty() => String::new(),
                     gone => {
                         format!(" Deleted before it: \"git checkout -- {gone}\" brings that back.")
@@ -497,7 +508,7 @@ impl NotChosen {
                 };
                 DfwError::new(format!(
                     "{} cannot be deleted ({err}), so the design was not approved.{back}",
-                    rel::design(file)
+                    root.design(file)
                 ))
             })?;
             // The folder of the screen, when it has nothing else.
@@ -508,7 +519,7 @@ impl NotChosen {
         let mut manifest = std::mem::take(&mut self.manifest);
         self.drop_entries(&mut manifest);
         write_json_inside(root, &p.manifest, &manifest).map_err(|err| {
-            DfwError::new(format!("{err}\nThe design was not approved, and the files that were not chosen are deleted. \"git checkout -- {}\" brings them back.", self.places().join(" ")))
+            DfwError::new(format!("{err}\nThe design was not approved, and the files that were not chosen are deleted. \"git checkout -- {}\" brings them back.", self.paths().join(" ")))
         })?;
         Ok(())
     }
@@ -557,7 +568,7 @@ impl NotChosen {
     pub fn lines(&self, deleted: bool) -> Vec<String> {
         let mut lines = Vec::new();
         if !self.files.is_empty() {
-            let files = listed(&self.places());
+            let files = listed(&self.paths());
             lines.push(match deleted {
                 true => format!("Deleted, because they were not chosen:\n{files}"),
                 false => format!("Not chosen, and part of this version:\n{files}\nWith --prune, \"dfw approve G2\" deletes such files before it locks the design."),
@@ -568,7 +579,7 @@ impl NotChosen {
             lines.push(format!(
                 "Several variants and none marked as approved (\"{}\" in {}): {}.",
                 key::APPROVED_VARIANT,
-                rel::MANIFEST,
+                self.places.design(in_design::MANIFEST),
                 self.open.join(", ")
             ));
         }
@@ -579,6 +590,7 @@ impl NotChosen {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::fixture::rel;
     use crate::core::test_dir::TestDir;
     use crate::core::util::{test_dir, write_json};
 

@@ -15,7 +15,7 @@ use serde_json::{json, Map, Value};
 use crate::assets::{self, Folder};
 use crate::core::error::DfwError;
 use crate::core::js;
-use crate::core::paths::{project_paths, rel, resolve};
+use crate::core::paths::{doc, in_design, project_paths, resolve, Project};
 use crate::core::state::refuse_locked_design;
 use crate::core::util::{write_atomic_inside, write_json_inside};
 use crate::design::color::{hex_to_oklch, is_hex6, visually_same};
@@ -806,7 +806,7 @@ fn rationale_block(id: &str, rationale: &[String]) -> String {
 /// Seed DESIGN.md with the guide's reasoning so the DS gate starts from reasons, not from a
 /// blank page. A rationale the user has written is never replaced.
 fn seed_rationale(
-    root: &Path,
+    root: &Project,
     design_md: &Path,
     id: &str,
     rationale: &[String],
@@ -845,14 +845,15 @@ pub struct AppliedStyle {
     pub fonts: Value,
 }
 
-/// The files a preset or a guide replaces whole, recorded in `.dfw/written.json`.
-pub const REPLACED: [&str; 2] = [rel::TOKENS_JSON, rel::HEAD];
+/// The files a preset or a guide replaces whole, recorded in `.dfw/written.json`; named below
+/// the design folder.
+pub const REPLACED: [&str; 2] = [in_design::TOKENS_JSON, in_design::HEAD];
 
 /// The files a guide replaces whole: [`REPLACED`], its motif master and `style.json`.
 pub fn guide_files() -> Vec<String> {
-    let mut files: Vec<String> = REPLACED.iter().map(|f| (*f).to_string()).collect();
-    files.push(rel::component(MOTIF_FILE));
-    files.push(rel::STYLE.to_string());
+    let mut files = REPLACED.map(String::from).to_vec();
+    files.push(in_design::component(MOTIF_FILE));
+    files.push(in_design::STYLE.to_string());
     files
 }
 
@@ -860,7 +861,7 @@ pub fn guide_files() -> Vec<String> {
 /// `design/system/style.json`. A token file or head edited since dfw wrote it is refused unless
 /// `force` (`design-files.md` D7).
 pub fn apply_style(
-    root: &Path,
+    root: &Project,
     id: &str,
     fonts: &str,
     force: bool,
@@ -878,7 +879,7 @@ pub fn apply_style(
 
 /// [`apply_style`] without the check: the caller has checked under `written` and saves it.
 pub(crate) fn write_style(
-    root: &Path,
+    root: &Project,
     id: &str,
     fonts: &str,
     written: &mut Written,
@@ -887,13 +888,13 @@ pub(crate) fn write_style(
     let p = project_paths(root);
     fs::create_dir_all(&p.tokens)?;
     write_json_inside(root, &p.tokens_json, &style_tokens(&g, fonts)?)?;
-    written.record(rel::TOKENS_JSON)?;
+    written.record(in_design::TOKENS_JSON)?;
     fs::create_dir_all(&p.components)?;
     write_atomic_inside(root, &p.head, head_for(&g, fonts))?;
-    written.record(rel::HEAD)?;
+    written.record(in_design::HEAD)?;
     if let Some(motif) = motif_component(&g) {
         write_atomic_inside(root, &p.components.join(MOTIF_FILE), motif)?;
-        written.record(&rel::component(MOTIF_FILE))?;
+        written.record(&in_design::component(MOTIF_FILE))?;
     }
     let font_set = fonts_for(&g, fonts).cloned();
     let mut style = Map::new();
@@ -939,9 +940,9 @@ pub(crate) fn write_style(
     put("fonts", font_set.clone());
     put("fontsVariant", Some(json!(fonts)));
     write_json_inside(root, &p.style, &js::key_order(Value::Object(style)))?;
-    written.record(rel::STYLE)?;
+    written.record(in_design::STYLE)?;
     let id = text(g.get(key::ID));
-    let design_md = root.join("DESIGN.md");
+    let design_md = root.doc_path(doc::DESIGN);
     let rationale = strings(g.get(key::RATIONALE));
     if design_md.exists() && !rationale.is_empty() {
         seed_rationale(root, &design_md, &id, &rationale)?;
@@ -1137,6 +1138,7 @@ pub fn format_style(g: &Value) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::fixture::rel;
     use crate::core::fixture::SWISS_GRID_STYLE;
     use crate::core::util::test_dir;
     use crate::design::color::{hex_to_oklch, hue_distance};
@@ -1188,7 +1190,7 @@ mod tests {
     #[test]
     fn every_guide_preset_and_the_base_stylesheet_pass_the_colour_rules() {
         use crate::assets::{json as asset_json, text as asset_text};
-        use crate::core::paths::{in_design, rel};
+        use crate::core::paths::in_design;
         use crate::design::lint::{lint_css, lint_tokens};
         use crate::design::system::list_presets;
         let rules = |findings: Vec<Value>| -> Vec<String> {

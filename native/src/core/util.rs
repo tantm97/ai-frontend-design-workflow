@@ -998,9 +998,10 @@ pub fn test_dir(label: &str) -> crate::core::test_dir::TestDir {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::fixture::rel;
     use crate::core::fixture::{APP_DIR, HTML_FILE, OTHER_HTML_FILE};
     use crate::core::paths::rel::all_under;
-    use crate::core::paths::{file, rel, CLAUDE_MANIFEST, HOST_MANIFEST, MANIFEST_VERSION};
+    use crate::core::paths::{file, CLAUDE_MANIFEST, HOST_MANIFEST, MANIFEST_VERSION};
     use serde_json::json;
 
     /// glob matching (tests/unit/dfw.test.mjs)
