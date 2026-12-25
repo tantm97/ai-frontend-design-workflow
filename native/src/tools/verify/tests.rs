@@ -497,21 +497,15 @@ fn a_page_that_was_still_loading_is_not_recorded() {
         })
         .unwrap()
     };
-    let requests = 1;
-    let all = with(
-        &[SCREEN],
-        Busy::Loading {
-            requests,
-            after: AFTER,
-        },
-    );
+    let open = vec!["http://localhost:3000/never".to_string()];
+    let all = with(&[SCREEN], Busy::Loading { open, after: AFTER });
     assert_eq!(recorded(&root), before, "the check it had stays");
     let told = all[0].to_json();
-    let why = "the app was still loading after 10 s (1 request) at mobile";
+    let why = "the app was still loading after 10 s (http://localhost:3000/never) at mobile";
     assert_eq!(told[field::NOT_RECORDED], why);
     assert_eq!(told[tracking::field::DIFFERS], 0.25, "the share is shown");
     let (narrow, wide) = (&told[field::BREAKPOINTS][0], &told[field::BREAKPOINTS][1]);
-    let still = "still loading after 10 s (1 request)";
+    let still = "still loading after 10 s (http://localhost:3000/never)";
     assert_eq!(narrow[field::STILL_BUSY], still);
     assert!(wide.get(field::STILL_BUSY).is_none());
 

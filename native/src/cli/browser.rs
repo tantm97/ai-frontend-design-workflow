@@ -257,7 +257,8 @@ fn verify(ctx: &Ctx) -> Result<i32, DfwError> {
     } else {
         out(&verify_report(&all).join("\n"));
     }
-    Ok(if all.iter().all(|screen| screen.outcome.is_ok()) {
+    let kept = |screen: &Compared| screen.outcome.is_ok() && screen.not_recorded().is_none();
+    Ok(if all.iter().all(kept) {
         exit::OK
     } else {
         exit::PROBLEMS
@@ -301,7 +302,7 @@ fn verify_report(all: &[Compared]) -> Vec<String> {
         }
         if let Some(why) = screen.not_recorded() {
             lines.push(format!(
-                "  NOT RECORDED in {}: {why}. Run it again when the page comes to rest.",
+                "  NOT RECORDED in {}: {why}. Find out what does not answer, or look at the images and mark the screen.",
                 rel::TRACKING
             ));
         }

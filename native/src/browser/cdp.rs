@@ -51,6 +51,8 @@ pub mod method {
     pub const NETWORK_RESPONSE_RECEIVED: &str = "Network.responseReceived";
     pub const PAGE_CAPTURE_SCREENSHOT: &str = "Page.captureScreenshot";
     pub const PAGE_ENABLE: &str = "Page.enable";
+    pub const PAGE_FRAME_DETACHED: &str = "Page.frameDetached";
+    pub const PAGE_FRAME_NAVIGATED: &str = "Page.frameNavigated";
     pub const PAGE_GET_LAYOUT_METRICS: &str = "Page.getLayoutMetrics";
     pub const PAGE_LOAD_EVENT_FIRED: &str = "Page.loadEventFired";
     pub const PAGE_NAVIGATE: &str = "Page.navigate";
@@ -149,6 +151,19 @@ pub mod key {
     /// The answer to a request: `{ mimeType }`.
     pub const RESPONSE: &str = "response";
     pub const MIME_TYPE: &str = "mimeType";
+    /// What started a request: `{ type }`.
+    pub const INITIATOR: &str = "initiator";
+    /// The document a request belongs to; empty for the script of a worker.
+    pub const LOADER_ID: &str = "loaderId";
+
+    /* ------------------------------------------------------------------------ frames */
+
+    pub const FRAME_ID: &str = "frameId";
+    /// The frame that has a new document: `{ id, parentId?, loaderId }`.
+    pub const FRAME: &str = "frame";
+    pub const PARENT_ID: &str = "parentId";
+    /// Why a frame was detached: `remove`, or `swap` when it lives on in another process.
+    pub const REASON: &str = "reason";
 }
 
 /// The record of a cached font next to its bytes (`<sha1>.json`).

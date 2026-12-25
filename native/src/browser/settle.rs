@@ -3,7 +3,7 @@
 //! under way and nothing in the document changes. "Network idle" alone would not do: a dev server
 //! keeps a socket or an event stream open for as long as the page lives.
 
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::fmt;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::time::{Duration, Instant};
@@ -20,16 +20,20 @@ const QUIET: Duration = Duration::from_millis(600);
 const PAUSE: Duration = Duration::from_millis(20);
 /// Requests that stay open or that no picture waits for, by the type the browser gives them. A
 /// WebSocket is no request at all in the protocol.
-const LASTING: [&str; 7] = [
+const LASTING: [&str; 6] = [
     "EventSource",
     "Manifest",
     "Media",
     "Ping",
     "Prefetch",
     "CSPViolationReport",
-    // The icon of the tab, which a browser asks for after the load event.
-    "Other",
 ];
+/// The type of what has none of its own, and what started it when that was no part of the page: the
+/// icon of the tab, which a browser asks for after the load event. An SVG sprite and a preload are
+/// `Other` too, started by the page.
+const OTHER: (&str, &str) = ("Other", "other");
+/// The reason of a detached frame that lives on.
+const SWAP: &str = "swap";
 /// The answer to a `fetch` that is an event stream too.
 const EVENT_STREAM: &str = "text/event-stream";
 
@@ -46,11 +50,15 @@ const STILL: &str = "(ms) => new Promise((done) => {
   watch(document);
 })";
 
+/// How many open requests a message names.
+const NAMED: usize = 3;
+
 /// What a page was still doing when the wait for it ended.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Busy {
-    /// Something the page asked for had not come: the picture may show an unfinished page.
-    Loading { requests: usize, after: Duration },
+    /// Something the page asked for had not come: the picture may show an unfinished page. `open`
+    /// has the addresses, without query.
+    Loading { open: Vec<String>, after: Duration },
     /// Everything had come, and the page goes on: it animates by script, or asks again and again.
     Changing { after: Duration },
 }
@@ -58,43 +66,96 @@ pub enum Busy {
 impl fmt::Display for Busy {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Busy::Loading { requests, after } => {
-                let s = if *requests == 1 { "" } else { "s" };
-                let after = after.as_secs();
-                write!(f, "still loading after {after} s ({requests} request{s})")
+            Busy::Loading { open, after } => {
+                let named = open[..open.len().min(NAMED)].join(", ");
+                let more = match open.len().saturating_sub(NAMED) {
+                    0 => String::new(),
+                    more => format!(" and {more} more"),
+                };
+                write!(
+                    f,
+                    "still loading after {} s ({named}{more})",
+                    after.as_secs()
+                )
             }
             Busy::Changing { after } => write!(f, "still changing after {} s", after.as_secs()),
         }
     }
 }
 
-/// The requests of a page under way.
+/// One request, and the document it belongs to.
+#[derive(Debug, PartialEq, Eq)]
+struct Request {
+    /// Without query and fragment, which can hold what nobody should read.
+    address: String,
+    frame: String,
+    loader: String,
+}
+
+fn text(value: Option<&Value>) -> &str {
+    value.and_then(Value::as_str).unwrap_or_default()
+}
+
+/// The requests of a page under way, by id.
 #[derive(Debug, Default)]
-struct Requests(HashSet<String>);
+struct Requests(HashMap<String, Request>);
 
 impl Requests {
     /// Take in one event of the page; whether it is about a request a picture waits for.
     fn take(&mut self, event: &str, params: &Value) -> bool {
-        fn text(value: Option<&Value>) -> &str {
-            value.and_then(Value::as_str).unwrap_or_default()
-        }
-        let id = text(params.get(key::REQUEST_ID));
+        let of = |name: &str| text(params.get(name));
+        let id = of(key::REQUEST_ID);
         match event {
-            method::NETWORK_REQUEST_WILL_BE_SENT => {
-                let counts = !LASTING.contains(&text(params.get(key::TYPE)));
-                if counts {
-                    self.0.insert(id.to_string());
-                }
-                counts
-            }
+            method::NETWORK_REQUEST_WILL_BE_SENT => self.begin(params),
             method::NETWORK_RESPONSE_RECEIVED => {
                 let response = params.get(key::RESPONSE);
                 let kind = text(response.and_then(|r| r.get(key::MIME_TYPE)));
-                kind == EVENT_STREAM && self.0.remove(id)
+                kind == EVENT_STREAM && self.0.remove(id).is_some()
             }
-            method::NETWORK_LOADING_FINISHED | method::NETWORK_LOADING_FAILED => self.0.remove(id),
+            method::NETWORK_LOADING_FINISHED | method::NETWORK_LOADING_FAILED => {
+                self.0.remove(id).is_some()
+            }
+            // The end of a request is not told when its document is gone.
+            method::PAGE_FRAME_NAVIGATED => {
+                let frame = |name: &str| text(params.get(key::FRAME).and_then(|f| f.get(name)));
+                let (own, loader) = (frame(key::ID), frame(key::LOADER_ID));
+                let whole_page = frame(key::PARENT_ID).is_empty();
+                self.keep(|r| r.loader == loader || !(whole_page || r.frame == own))
+            }
+            method::PAGE_FRAME_DETACHED if of(key::REASON) != SWAP => {
+                self.keep(|request| request.frame != of(key::FRAME_ID))
+            }
             _ => false,
         }
+    }
+
+    fn begin(&mut self, params: &Value) -> bool {
+        let of = |name: &str| text(params.get(name));
+        let (kind, loader) = (of(key::TYPE), of(key::LOADER_ID));
+        let started = text(params.get(key::INITIATOR).and_then(|i| i.get(key::TYPE)));
+        // The script of a worker belongs to no document, and its end is told to the worker alone.
+        let counts = !LASTING.contains(&kind) && (kind, started) != OTHER && !loader.is_empty();
+        if counts {
+            let address = text(params.get(key::REQUEST).and_then(|r| r.get(key::URL)));
+            let request = Request {
+                address: address
+                    .split(['?', '#'])
+                    .next()
+                    .unwrap_or_default()
+                    .to_string(),
+                frame: of(key::FRAME_ID).to_string(),
+                loader: loader.to_string(),
+            };
+            self.0.insert(of(key::REQUEST_ID).to_string(), request);
+        }
+        counts
+    }
+
+    /// Forget the requests `stays` refuses; whether there were any.
+    fn keep(&mut self, stays: impl Fn(&Request) -> bool) -> bool {
+        let before = self.0.len();
+        self.0.retain(|_, request| stays(request));
+        self.0.len() != before
     }
 }
 
@@ -132,30 +193,29 @@ impl Traffic {
         }
     }
 
-    /// Wait until the page is quiet, `limit` at most. What it was still doing at the limit; `None`
+    /// Wait until the page is quiet, `limit` at most and a moment more for a request to end. What it was still doing at the limit; `None`
     /// when it came to rest.
     pub fn settle(&mut self, page: &Page, limit: Duration) -> Option<Busy> {
+        let left_until = |end: Instant| end.saturating_duration_since(Instant::now());
         let end = Instant::now() + limit;
         loop {
             // Without a browser the next command says so.
             self.arrived()?;
-            let left = end.saturating_duration_since(Instant::now());
-            let requests = self.requests.0.len();
-            // Before the limit is looked at: a short request of a page that polls, open by chance
-            // at the end, gets the time to finish.
-            if requests > 0 {
+            if !self.requests.0.is_empty() {
+                // A short request of a page that polls can be open at the limit by chance.
+                let left = left_until(end + QUIET);
                 if left.is_zero() {
-                    return Some(Busy::Loading {
-                        requests,
-                        after: limit,
-                    });
+                    let open = self.requests.0.values().map(|r| r.address.clone());
+                    let mut open: Vec<String> = open.collect();
+                    open.sort();
+                    return Some(Busy::Loading { open, after: limit });
                 }
                 if let Ok(Incoming::Event { method, params }) = self.events.recv_timeout(left) {
                     self.requests.take(&method, &params);
                 }
                 continue;
             }
-            if left < QUIET {
+            if left_until(end) < QUIET {
                 return Some(Busy::Changing { after: limit });
             }
             // A page that leads on while it is watched ends the watch with an error.
@@ -173,30 +233,98 @@ impl Traffic {
 mod tests {
     use super::*;
 
+    const DOC: &str = "loader-1";
+    const TOP: &str = "frame-1";
+    const SCRIPT: &str = "Script";
+    const START: &str = method::NETWORK_REQUEST_WILL_BE_SENT;
+
+    fn sent(id: &str, kind: &str) -> Value {
+        json!({ (key::REQUEST_ID): id, (key::TYPE): kind, (key::LOADER_ID): DOC, (key::FRAME_ID): TOP })
+    }
+
+    #[test]
+    fn what_is_open_is_named_without_its_query() {
+        const NEVER: &str = "http://localhost/never";
+        let mut requests = Requests::default();
+        let mut event = sent("1", SCRIPT);
+        event[key::REQUEST] = json!({ (key::URL): format!("{NEVER}?token=x#top") });
+        requests.take(START, &event);
+        assert_eq!(requests.0["1"].address, NEVER);
+        let after = Duration::from_secs(10);
+        let loading = |n: usize| {
+            let open = vec![NEVER.to_string(); n];
+            Busy::Loading { open, after }.to_string()
+        };
+        assert_eq!(loading(1), format!("still loading after 10 s ({NEVER})"));
+        assert!(loading(5).ends_with("/never and 2 more)"));
+    }
+
     #[test]
     fn a_request_counts_until_it_ends_and_a_stream_never() {
         const PAGE: &str = "1";
         const STREAM: &str = "2";
-        const SCRIPT: &str = "Script";
         let mut requests = Requests::default();
-        let sent = |id: &str, kind: &str| json!({ (key::REQUEST_ID): id, (key::TYPE): kind });
         let ended = |id: &str| json!({ (key::REQUEST_ID): id });
-        let start = method::NETWORK_REQUEST_WILL_BE_SENT;
-        assert!(requests.take(start, &sent(PAGE, SCRIPT)));
+        assert!(requests.take(START, &sent(PAGE, SCRIPT)));
         // Led on by the server: the same request.
-        assert!(requests.take(start, &sent(PAGE, SCRIPT)));
+        assert!(requests.take(START, &sent(PAGE, SCRIPT)));
         for lasting in LASTING {
-            assert!(!requests.take(start, &sent(STREAM, lasting)), "{lasting}");
+            assert!(!requests.take(START, &sent(STREAM, lasting)), "{lasting}");
         }
         assert_eq!(requests.0.len(), 1);
         assert!(requests.take(method::NETWORK_LOADING_FAILED, &ended(PAGE)));
         assert!(!requests.take(method::NETWORK_LOADING_FINISHED, &ended(PAGE)));
         // A stream that is read with `fetch` is known by its answer.
-        assert!(requests.take(start, &sent(STREAM, "Fetch")));
+        assert!(requests.take(START, &sent(STREAM, "Fetch")));
         let answer = |kind: &str| json!({ (key::REQUEST_ID): STREAM, (key::RESPONSE): { (key::MIME_TYPE): kind } });
         assert!(!requests.take(method::NETWORK_RESPONSE_RECEIVED, &answer("text/html")));
         assert!(requests.take(method::NETWORK_RESPONSE_RECEIVED, &answer(EVENT_STREAM)));
         assert!(requests.0.is_empty());
         assert!(!requests.take("Network.dataReceived", &ended(PAGE)));
+    }
+
+    #[test]
+    fn a_request_whose_end_is_never_told_does_not_count() {
+        const CHILD: &str = "frame-2";
+        const NEXT: &str = "loader-2";
+        const OWN: &str = "own";
+        const NEW: &str = "new";
+        let mut requests = Requests::default();
+        let with = |id: &str, name: &str, value: Value| {
+            let mut event = sent(id, SCRIPT);
+            event[name] = value;
+            event
+        };
+        let worker = with("w", key::LOADER_ID, "".into());
+        assert!(!requests.take(START, &worker));
+        let mut other = |started: &str| {
+            let mut event = with("o", key::TYPE, OTHER.0.into());
+            event[key::INITIATOR] = json!({ (key::TYPE): started });
+            requests.take(START, &event)
+        };
+        assert!(!other(OTHER.1), "the icon of the tab");
+        assert!(other("parser"), "an SVG sprite");
+        requests.0.clear();
+
+        let went = |frame: &str, parent: Option<&str>| json!({ (key::FRAME): { (key::ID): frame, (key::PARENT_ID): parent, (key::LOADER_ID): NEXT } });
+        let navigated = method::PAGE_FRAME_NAVIGATED;
+        let start = |requests: &mut Requests| {
+            requests.take(START, &with(OWN, key::FRAME_ID, TOP.into()));
+            requests.take(START, &with("child", key::FRAME_ID, CHILD.into()));
+        };
+        // A frame that leads on takes its own requests with it, the page all of them.
+        start(&mut requests);
+        assert!(requests.take(navigated, &went(CHILD, Some(TOP))));
+        assert_eq!(requests.0.keys().collect::<Vec<_>>(), [OWN]);
+        start(&mut requests);
+        requests.take(START, &with(NEW, key::LOADER_ID, NEXT.into()));
+        assert!(requests.take(navigated, &went(TOP, None)));
+        assert_eq!(requests.0.keys().collect::<Vec<_>>(), [NEW]);
+        requests.0.clear();
+        start(&mut requests);
+        let gone = |reason: &str| json!({ (key::FRAME_ID): CHILD, (key::REASON): reason });
+        assert!(!requests.take(method::PAGE_FRAME_DETACHED, &gone(SWAP)));
+        assert!(requests.take(method::PAGE_FRAME_DETACHED, &gone("remove")));
+        assert_eq!(requests.0.len(), 1);
     }
 }

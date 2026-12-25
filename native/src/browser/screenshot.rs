@@ -265,6 +265,13 @@ mod tests {
                 "/stream" => format!("new EventSource('/events');{LATE}"),
                 "/fetched-stream" => format!("fetch('/events');{LATE}"),
                 "/polls" => format!("setInterval(() => fetch('/poll'), 100);{LATE}"),
+                "/worker" => format!("new Worker('/late.js');new SharedWorker('/late.js');{LATE}"),
+                "/leads-on" => {
+                    "fetch('/events-later');setTimeout(() => location.href = '/module', 100);".to_string()
+                }
+                "/sprite" => {
+                    "setTimeout(() => document.body.innerHTML = '<svg width=\"100%\" height=\"200\"><use href=\"/late.svg#a\"/></svg>', 100);".to_string()
+                }
                 "/hangs" => "fetch('/events-later');".to_string(),
                 "/animates" => format!(
                     "let i = 0; setInterval(() => (document.body.dataset.at = i++), 50);{LATE}"
@@ -281,6 +288,11 @@ mod tests {
                     }
                     let page = "document.body.innerHTML = '<div style=\"height:200px;background:#00c800\"></div>';";
                     ("text/javascript", page.to_string())
+                }
+                "/late.svg" => {
+                    std::thread::sleep(Duration::from_millis(1500));
+                    let green = "<rect id='a' width='9999' height='200' fill='#00c800'/>";
+                    ("image/svg+xml", format!("<svg xmlns='http://www.w3.org/2000/svg'>{green}</svg>"))
                 }
                 "/events" => ("text/event-stream", ": open\n\n".to_string()),
                 "/poll" => ("text/plain", "nothing new".to_string()),
@@ -326,7 +338,15 @@ mod tests {
             let shown = [0, 1, 2].map(|i| image.rgba[middle + i]);
             assert_eq!(shown, GREEN, "{name}: the placeholder was shot");
         };
-        let quiet = ["module", "timer", "stream", "fetched-stream"];
+        let quiet = [
+            "module",
+            "timer",
+            "stream",
+            "fetched-stream",
+            "worker",
+            "leads-on",
+            "sprite",
+        ];
         let (results, _) = shoot(&quiet, Some(LIMIT));
         for (name, result) in quiet.iter().zip(&results) {
             loaded(name, result);
@@ -342,7 +362,8 @@ mod tests {
         // An answer that never comes.
         let (results, _) = shoot(&["hangs"], Some(LIMIT));
         let busy = results[0].busy.as_ref();
-        let hangs = matches!(busy, Some(Busy::Loading { requests: 1, .. }));
+        let hangs =
+            matches!(busy, Some(Busy::Loading { open, .. }) if open[0].ends_with("/events-later"));
         assert!(hangs, "{busy:?}");
         assert!(took < LIMIT * 5, "{took:?}");
         // The price for a page that is complete with its load event; the best of three, since a
