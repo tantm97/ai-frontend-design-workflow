@@ -411,7 +411,7 @@ mod tests {
         )
         .is_empty());
         assert_eq!(
-            of(2, json!([reopened("v2", &[SCREEN]), more])),
+            of(2, json!([reopened("v2", &[SCREEN]), more.clone()])),
             [SCREEN, HOME]
         );
         // Of the version before, and of a hand that wrote no list.
@@ -426,8 +426,8 @@ mod tests {
         let merged = json!([reopened("v2", &[SCREEN]), reopened("v2", &[HOME])]);
         assert_eq!(of(2, merged.clone()), [SCREEN, HOME]);
         assert_eq!(of(7, merged), [HOME], "no event fits: the last one");
-        let lost = json!([{ (field::EVENT): "widen", (field::CATCH_UP): [SCREEN] }]);
-        assert_eq!(of(2, lost), [SCREEN], "the reopening is not there");
+        let lost = json!([more]);
+        assert_eq!(of(2, lost), [HOME, SCREEN], "the reopening is not there");
         // A long draft.
         let mut long = vec![reopened("v2", &[SCREEN])];
         long.extend((0..30).map(|_| other(field::PHASE)));

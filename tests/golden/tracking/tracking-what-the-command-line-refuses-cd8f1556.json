@@ -86,7 +86,7 @@
     {
       "code": 1,
       "stdout": "",
-      "stderr": "Unknown option --ticket for \"dfw status\".\n  dfw status [--screens] [--json]               Phase, gates, design version, comments; --screens: every screen with its implementation status and links\n                                                (--json: for other tools, schemas/status.schema.json says which keys stay)\n\nRun \"dfw help\" for every command.\n",
+      "stderr": "Unknown option --ticket for \"dfw status\".\n  dfw status [--screens|--app <name>] [--json]   Phase, gates, design version, comments; --screens: every screen with its implementation status and links\n                                                (--app: the screens on the pages with \"app\": \"<name>\" in design/design.json)\n                                                (--json: for other tools, schemas/status.schema.json says which keys stay)\n\nRun \"dfw help\" for every command.\n",
       "files": {}
     }
   ]

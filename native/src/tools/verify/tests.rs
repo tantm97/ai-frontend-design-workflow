@@ -114,6 +114,7 @@ fn draw(job: &Job) -> ShotResult {
 fn ask(screens: &[&str]) -> Request {
     Request {
         screens: screens.iter().map(|id| id.to_string()).collect(),
+        whole_app: false,
         url: APP.into(),
         route: None,
     }
@@ -348,13 +349,16 @@ fn the_route_of_the_mark_comes_before_the_one_of_the_design() {
     };
     tracking::edit(&root, &ids, &mark).unwrap();
     let page = |request: &Request| run(&root, request, draw).unwrap()[0].page.clone();
-    assert_eq!(page(&ask(&[CART])), "http://localhost:3000/basket");
+    assert_eq!(
+        page(&ask(&[CART])).as_deref(),
+        Some("http://localhost:3000/basket")
+    );
     let route = Some("/other".into());
     let asked = Request {
         route,
         ..ask(&[CART])
     };
-    assert_eq!(page(&asked), "http://localhost:3000/other");
+    assert_eq!(page(&asked).as_deref(), Some("http://localhost:3000/other"));
     let row = &tracking::overview(&root).unwrap().rows[1];
     assert_eq!(row.route.as_deref(), Some(basket), "the mark keeps its");
 }
@@ -422,4 +426,51 @@ fn a_folder_that_leads_out_of_the_project_gets_no_image() {
     assert!(all[0].outcome.is_err());
     let diff = outside.join("verify/cart/mobile-diff.png");
     assert!(!diff.exists() && !root.join(rel::TRACKING).exists());
+}
+
+/// Of a whole app the screens without one page are reported and the others compared; the same
+/// screen by its name is refused.
+#[test]
+fn an_app_is_compared_without_the_screens_that_name_no_single_page() {
+    let root = project("verify-app");
+    set_cart(&root, key::ROUTE, "/cart/:id");
+    let whole = Request {
+        whole_app: true,
+        ..ask(&[CART, SCREEN])
+    };
+    let named = refused(&root, &ask(&[CART, SCREEN]));
+    let kept = root.join(image_of(CART, "mobile-app.png"));
+    write_atomic(&kept, "of a run with --route").unwrap();
+    let all = run(&root, &whole, |job| {
+        assert!(!job.url.contains(CART), "{}", job.url);
+        draw(job)
+    })
+    .unwrap();
+    let [cart, home] = &all[..] else {
+        panic!("{all:?}")
+    };
+    let why = cart.outcome.as_ref().unwrap_err();
+    assert!(named == *why && why.contains("has a placeholder"), "{why}");
+    assert_eq!((&cart.page, &cart.route), (&None, &None));
+    assert_eq!(cart.to_json()[tracking::field::ROUTE], Value::Null);
+    assert_eq!(
+        home.page.as_deref(),
+        Some(format!("{APP}/{SCREEN}").as_str())
+    );
+    assert_eq!(home.outcome.as_ref().unwrap().len(), 2);
+    let file = recorded(&root);
+    assert!(file.contains(SCREEN) && !file.contains(CART), "{file}");
+    assert!(
+        kept.is_file(),
+        "the images of the screen that was not compared"
+    );
+
+    // Nothing to open: neither a Studio nor a browser is needed to say so.
+    fs::remove_file(project_paths(&root).studio).unwrap();
+    let only = Request {
+        whole_app: true,
+        ..ask(&[CART])
+    };
+    let all = run(&root, &only, |_| panic!("a shot")).unwrap();
+    assert!(all.len() == 1 && all[0].outcome.is_err());
 }

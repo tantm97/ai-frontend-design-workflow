@@ -9,6 +9,8 @@ use crate::core::error::DfwError;
 use crate::core::paths::rel;
 pub use crate::core::util::listed;
 use crate::core::util::{out, to_json_pretty};
+use crate::design::pages::Apps;
+use crate::design::screen_files::Design;
 use crate::tools::tracking::{edit, field, standing, Check, Edit, Overview, Progress, Row};
 
 /// The flags of a link by key, each with the kind it stands for.
@@ -26,6 +28,30 @@ const NONE: &str = "none";
 /// The flags of the two forms, for the strict check of the command line.
 pub const FLAGS_OF_LINK: [&str; 5] = ["requirement", "ticket", "change", "json", "root"];
 pub const FLAGS_OF_MARK: [&str; 4] = ["status", "route", "json", "root"];
+
+/// The name given with `--app`; one of spaces is none.
+pub fn app_name(ctx: &Ctx) -> Result<Option<&str>, DfwError> {
+    match ctx.args.text(flag_key::APP).map(str::trim) {
+        Some("") => Err(DfwError::new(format!("--{} needs a value.", flag_key::APP))),
+        name => Ok(name),
+    }
+}
+
+/// The screens a command names: `--screens <id>[,<id>...]`, or those of the app of `--app <name>`.
+/// None when it names none; both at once are refused.
+pub fn named_screens(ctx: &Ctx) -> Result<Vec<String>, DfwError> {
+    let ids = ctx.args.text(flag_key::SCREENS);
+    let Some(app) = app_name(ctx)? else {
+        return Ok(listed(ids.unwrap_or_default()));
+    };
+    if ctx.args.get(flag_key::SCREENS).is_some() {
+        return Err(DfwError::new(
+            "--app stands for the screens of the app. Give --app or --screens, not both.",
+        ));
+    }
+    let design = Design::read(&ctx.root())?;
+    Ok(Apps::read(design.manifest())?.screens_of(app)?.to_vec())
+}
 
 /// A flag without a value that got one, and a flag given twice: the command line reader takes the
 /// word that follows, and the last one, without a sound.
@@ -160,8 +186,10 @@ pub fn report(all: &Overview, g4: bool) -> Vec<String> {
     let count = |p: Progress| all.rows.iter().filter(|r| r.progress == Some(p)).count();
     let stale = all.rows.iter().filter(|r| r.stale).count();
     let counts = Progress::ALL.map(|p| format!("{} {}", count(p), p.name()));
+    let of_app = all.app.as_ref();
+    let of_app = of_app.map_or(String::new(), |app| format!(" of {:?}", app.name));
     let mut lines = vec![format!(
-        "screens: {} ({}; {stale} with a changed design)",
+        "screens{of_app}: {} ({}; {stale} with a changed design)",
         all.rows.len(),
         counts.join(", ")
     )];
@@ -174,6 +202,13 @@ pub fn report(all: &Overview, g4: bool) -> Vec<String> {
     }
     if g4 && !all.rows.iter().all(Row::is_checked) {
         lines.push("G4 is approved, but not every screen is verified as it is now.".into());
+    }
+    let without = all.app.as_ref().map(|app| &app.without);
+    if let Some(without) = without.filter(|ids| !ids.is_empty()) {
+        lines.push(format!(
+            "on no page that names an app: {}",
+            without.join(", ")
+        ));
     }
     if !all.unknown.is_empty() {
         lines.push(format!(
