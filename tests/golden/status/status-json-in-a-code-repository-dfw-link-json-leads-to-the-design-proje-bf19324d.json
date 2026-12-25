@@ -22,7 +22,7 @@
     {
       "code": 1,
       "stdout": "",
-      "stderr": "dfw: no workflow is here. <root>/.dfw/link.json names the design project <tmp>/shop-design; this command does not follow it, so run it with --root.\n<root>/.dfw/link.json names the design project of this folder, so no other one starts here. Work there with --root, or delete the file first.\n",
+      "stderr": "<root>/.dfw/link.json names the design project of this folder, so no other one starts here. Work there with --root, or delete the file first.\n",
       "files": {}
     },
     {
@@ -43,7 +43,7 @@
     {
       "code": 1,
       "stdout": "",
-      "stderr": "Error: key must be a string at line 1 column 3\n",
+      "stderr": "<root>/.dfw/link.json cannot be read (key must be a string at line 1 column 3). It holds { \"schema\": 1, \"design\": \"<path to the design project>\" }, with the path relative to <root>. Mend the file, or name the project with --root.\n",
       "files": {}
     },
     {
