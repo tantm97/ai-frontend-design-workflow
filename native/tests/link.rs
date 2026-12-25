@@ -134,7 +134,7 @@ fn every_other_command_stays_and_names_the_project() {
 /// The root of a new project would be the git repository above the folder with the link.
 #[test]
 fn init_starts_no_second_project_above_a_link() {
-    let (top, _, _) = two_repositories("mono");
+    let (top, _, _) = two_repositories("above");
     let mono = top.join("mono");
     let web = mono.join("web");
     fs::create_dir_all(mono.join(rel::GIT)).unwrap();

@@ -10,11 +10,11 @@ use serde_json::{json, Map, Value};
 
 use super::over_mcp::refuse_while_locked;
 use super::word::{command, sub};
-use super::{flag_key, of_screens, tracking, Ctx, Handler};
+use super::{flag_key, of_screens, tracking, typed_flags, Ctx, Handler};
 use crate::browser::a11y::{a11y_check, A11yOptions};
 use crate::core::config::{
-    get_config_value, key as config_key, load_config, project_canvas, set_config_value, Canvas,
-    Scope,
+    check_config_value, get_config_value, key as config_key, load_config, project_canvas,
+    set_config_value, Canvas, Scope,
 };
 use crate::core::error::exit;
 use crate::core::error::DfwError;
@@ -43,6 +43,7 @@ use crate::review::status::{self, field as comment, Status};
 use crate::tools::check::{format_report, run_checks, CheckOptions};
 use crate::tools::handoff::{handoff_state, Handoff};
 use crate::tools::prune::{deleted_so_far, forget_deleted, not_chosen};
+use crate::tools::requirements::{self, Document};
 use crate::tools::tracking::{overview, overview_of, standing, Overview, Row};
 use crate::workflow::approved_tree::{approved_tree, ApprovedTree};
 use crate::workflow::committed::{commit_reminder, listed, History};
@@ -95,6 +96,35 @@ fn print_json(value: &Value) -> Result<i32, DfwError> {
     Ok(0)
 }
 
+/// The document `--from` names, as the config records it.
+fn requirements_named(ctx: &Ctx, root: &Path) -> Result<Option<String>, DfwError> {
+    let Some(file) = ctx.args.text(flag_key::FROM) else {
+        return Ok(None);
+    };
+    let typed = typed_flags(&ctx.argv);
+    if typed.iter().filter(|flag| **flag == flag_key::FROM).count() > 1 {
+        return Err(DfwError::new(
+            "--from is given twice. Give it one document; it can link to the others.",
+        ));
+    }
+    let file = requirements::recorded(root, Path::new(file))?;
+    let (key, value) = (config_key::REQUIREMENTS_FILE, file.as_str().into());
+    check_config_value(Scope::Project, root, key, value)?;
+    Ok(Some(file))
+}
+
+/// What a new `PRODUCT.md` or `DESIGN.md` says, with the document of requirements the project
+/// starts from.
+fn first_text(places: &Places, name: &str, requirements: Option<&str>) -> Result<String, DfwError> {
+    match requirements {
+        Some(file) if name == doc::PRODUCT => requirements::product_page(places, file),
+        Some(file) => {
+            requirements::design_page(places, &crate::assets::template_text(places, name)?, file)
+        }
+        None => crate::assets::template_text(places, name),
+    }
+}
+
 fn init(ctx: &Ctx) -> Result<i32, DfwError> {
     let a = &ctx.args;
     let root = ctx.project()?;
@@ -126,6 +156,7 @@ fn init(ctx: &Ctx) -> Result<i32, DfwError> {
             ))
         })?),
     };
+    let requirements = requirements_named(ctx, &root)?;
     let mut state = new_state(&mode, product)?;
     let mode = js::to_string(state.get(field::MODE));
     save_state(&root, &mut state)?;
@@ -141,6 +172,14 @@ fn init(ctx: &Ctx) -> Result<i32, DfwError> {
             canvas.name().into(),
         )?;
     }
+    if let Some(file) = &requirements {
+        set_config_value(
+            Scope::Project,
+            &root,
+            config_key::REQUIREMENTS_FILE,
+            file.as_str().into(),
+        )?;
+    }
     if !p.decisions.exists() {
         write_atomic_inside(&root, &p.decisions, "")?;
     }
@@ -152,11 +191,8 @@ fn init(ctx: &Ctx) -> Result<i32, DfwError> {
     for name in doc::ALL {
         let to = root.doc_path(name);
         if !to.exists() {
-            write_atomic_inside(
-                &root,
-                &to,
-                crate::assets::template_text(&root.places, name)?,
-            )?;
+            let text = first_text(&root.places, name, requirements.as_deref())?;
+            write_atomic_inside(&root, &to, text)?;
             created.push(root.places.doc(name));
         }
     }
@@ -186,8 +222,18 @@ fn init(ctx: &Ctx) -> Result<i32, DfwError> {
         format!("Created: {}\n", created.join(", "))
     };
     let canvas = canvas.map_or(String::new(), |c| format!("\n{CANVAS_LINE}{}", c.name()));
+    let requirements = match requirements::document(&root, &mut |_| ()) {
+        Some(document) if requirements.is_some() => format!("\n{}", requirements_line(&document)),
+        _ => String::new(),
+    };
+    let product = root.places.doc(doc::PRODUCT);
+    let stays = if requirements.is_empty() || created.contains(&product) {
+        String::new()
+    } else {
+        format!("\n{product} was there and stays as it is: name the document in it.")
+    };
     out(&format!(
-        "Initialized dfw ({mode}) in {}\n{created}{}{canvas}",
+        "Initialized dfw ({mode}) in {}\n{created}{}{canvas}{requirements}{stays}",
         root.display(),
         summarize(Some(&state))?
     ));
@@ -229,6 +275,54 @@ mod status_key {
     pub const WITHOUT_APP: &str = "screensWithoutApp";
     /// `{ design, docs }`, only when one of them is not the default.
     pub const PATHS: &str = "paths";
+    /// With `requirements.file` in the config: `{ file, found }`.
+    pub const REQUIREMENTS: &str = "requirements";
+    pub const FILE: &str = "file";
+    pub const FOUND: &str = "found";
+}
+
+/// What `next:` says in the discovery of a project that starts from a document of requirements.
+fn discovery_from(places: &Places, state: &Value, document: &Document) -> Option<String> {
+    let phase = state.get(field::PHASE).and_then(Value::as_str);
+    // Quoted: a name is data, also one that reads like a sentence.
+    let file = format!("{:?}", document.file);
+    if phase != Some("discovery") {
+        return None;
+    }
+    Some(if document.found {
+        let read = if document.outside {
+            format!("{file} is outside the project: read it when the user named it, else ask first; then")
+        } else {
+            format!("read {file},")
+        };
+        let (product, design) = (places.doc(doc::PRODUCT), places.doc(doc::DESIGN));
+        format!("{read} ask the user for what it does not say and finish discovery ({product} says where to find what, {design} has the rest), then \"dfw phase direction\"")
+    } else {
+        format!(
+            "ask the user where {file} is now, then \"dfw config set {} <file>\"",
+            config_key::REQUIREMENTS_FILE
+        )
+    })
+}
+
+/// The line of `dfw status` about the running Studio, `null` when it does not run.
+fn studio_line(studio: &Value) -> String {
+    let at = match studio {
+        Value::Null => "not running".to_string(),
+        _ => js::to_string(studio.get(record::URL)),
+    };
+    format!("studio: {at}")
+}
+
+/// The line of `dfw status` about the document.
+fn requirements_line(document: &Document) -> String {
+    let file = &document.file;
+    let note = match (document.found, document.outside) {
+        (false, _) => " (not found)",
+        (true, true) => " (outside the project)",
+        (true, false) => "",
+    };
+    format!("requirements: {file}{note}")
 }
 
 /// The keys of `dfw status --json` other tools may build on, from the state, whether the version
@@ -298,6 +392,17 @@ fn add_screens(all: &mut Map<String, Value>, screens: &Overview) {
     }
 }
 
+/// The keys of a project with other places than the default, or with a document of requirements.
+fn add_own_settings(all: &mut Map<String, Value>, places: &Places, document: Option<&Document>) {
+    if let Some(paths) = recorded_places(places) {
+        all.insert(status_key::PATHS.into(), paths);
+    }
+    if let Some(Document { file, found, .. }) = document {
+        let document = json!({ (status_key::FILE): file, (status_key::FOUND): found });
+        all.insert(status_key::REQUIREMENTS.into(), document);
+    }
+}
+
 /// Where the project has its design, when that is not the default, and what is wrong with it.
 fn places_lines(places: &Places, trouble: Option<&DfwError>) -> Vec<String> {
     let named = (!places.is_default()).then(|| {
@@ -346,7 +451,12 @@ fn status(ctx: &Ctx) -> Result<i32, DfwError> {
         None => None,
     };
     let canvas = project_canvas(&root, &mut |m| eprintln!("{m}"));
+    let document = requirements::document(&root, &mut |m| eprintln!("{m}"));
     let next = |state: &Value| -> Result<Option<String>, DfwError> {
+        let start = |d: &Document| discovery_from(&root.places, state, d);
+        if let Some(step) = document.as_ref().and_then(start) {
+            return Ok(Some(step));
+        }
         let gate = |g: &str| {
             let record = state.get(field::GATES).and_then(|gates| gates.get(g));
             js::truthy_value(record).is_some()
@@ -391,9 +501,7 @@ fn status(ctx: &Ctx) -> Result<i32, DfwError> {
             (status_key::CANVAS): canvas.name(),
         });
         all.extend(own.as_object().cloned().unwrap_or_default());
-        if let Some(paths) = recorded_places(&root.places) {
-            all.insert(status_key::PATHS.into(), paths);
-        }
+        add_own_settings(&mut all, &root.places, document.as_ref());
         if let Some(why) = &trouble {
             eprintln!("dfw status: {}", why.message());
         }
@@ -408,14 +516,7 @@ fn status(ctx: &Ctx) -> Result<i32, DfwError> {
         lines.push(format!(
             "comments: {active} active, {fixed} awaiting user verification, {resolved} resolved"
         ));
-        lines.push(format!(
-            "studio: {}",
-            if studio.is_null() {
-                "not running".to_string()
-            } else {
-                js::to_string(studio.get(record::URL))
-            }
-        ));
+        lines.push(studio_line(&studio));
         if !studio.is_null() {
             let yes = if is_listening(&root) { "yes" } else { "no" };
             lines.push(format!("listening: {yes}"));
@@ -425,6 +526,7 @@ fn status(ctx: &Ctx) -> Result<i32, DfwError> {
             "stack: {}",
             framework_name(&stack).unwrap_or("not set")
         ));
+        lines.extend(document.as_ref().map(requirements_line));
         if let Some(next) = next(state)? {
             lines.push(format!("next: {next}"));
         }
@@ -968,6 +1070,9 @@ fn config(ctx: &Ctx) -> Result<i32, DfwError> {
                 ));
             };
             let value = parse_value(value);
+            if key == config_key::REQUIREMENTS_FILE {
+                requirements::check_setting(scope, &value)?;
+            }
             let (file, notes) = if places::is_place(key) {
                 places::set_place(&root, key, &value, scope)?
             } else {
@@ -1100,7 +1205,7 @@ mod tests {
     use crate::core::fixture::{screen_page, SCREEN};
     use crate::core::git::tests::repository;
     use crate::core::test_dir::TestDir;
-    use crate::core::util::{parse_args, write_json};
+    use crate::core::util::{parse_args, test_dir, write_json};
 
     fn in_phase(phase: &str) -> Value {
         json!({ (field::PHASE): phase })
@@ -1291,5 +1396,60 @@ mod tests {
             )
         };
         assert_eq!(ds(Canvas::Penpot), ds(Canvas::Studio));
+    }
+
+    /// The project starts from the document: it is named, not copied, and stays as it was.
+    #[test]
+    fn a_workflow_starts_from_a_document() {
+        const TEXT: &str = "# Requirements\n\nThe clerk lends a laptop.\n";
+        let root = test_dir("init-from");
+        let document = root.join("prd.md");
+        fs::write(&document, TEXT).unwrap();
+        let started = |file: &Path| {
+            let (file, project) = (file.to_str().unwrap(), root.to_str().unwrap());
+            init(&typed(&[command::INIT, "--from", file, "--root", project]))
+        };
+        let refused = started(&root.join("none.md")).unwrap_err();
+        assert!(refused.message().starts_with("No file"));
+        let config = root.join(rel::DFW).join(file::CONFIG);
+        fs::create_dir_all(config.parent().unwrap()).unwrap();
+        fs::write(&config, "{ broken").unwrap();
+        assert!(started(&document).is_err());
+        assert!(!project_paths(&root).state.exists());
+        fs::remove_dir_all(root.join(rel::DFW)).unwrap();
+        let left = fs::read_dir(&*root).unwrap().count();
+        assert_eq!(left, 1, "a refused start leaves nothing");
+        assert_eq!(started(&document).unwrap(), 0);
+        assert_eq!(fs::read_to_string(&document).unwrap(), TEXT);
+        let read = |doc: &str| fs::read_to_string(root.join(doc)).unwrap();
+        let (product, design) = (read(rel::PRODUCT_DOC), read(rel::DESIGN_DOC));
+        assert!(product.contains("`prd.md`") && !product.contains("laptop"));
+        assert!(design.contains("## Inputs the requirements do not give"));
+        let found = requirements::document(&root, &mut |why| panic!("{why}")).unwrap();
+        assert_eq!(requirements_line(&found), "requirements: prd.md");
+        let step = |phase: &str| discovery_from(&Places::default(), &in_phase(phase), &found);
+        assert!(step("discovery").unwrap().starts_with("read \"prd.md\""));
+        assert_eq!(step("concepts"), None);
+    }
+
+    /// A config that is a link out of the project is refused before the state is written.
+    #[cfg(unix)]
+    #[test]
+    fn a_start_from_a_document_needs_a_config_of_the_project() {
+        let base = test_dir("init-from-link");
+        let root = base.join("app");
+        fs::create_dir_all(root.join(rel::DFW)).unwrap();
+        let (document, outside) = (root.join("prd.md"), base.join("elsewhere.json"));
+        fs::write(&document, "# Requirements\n").unwrap();
+        fs::write(&outside, "{}").unwrap();
+        std::os::unix::fs::symlink(&outside, root.join(rel::CONFIG)).unwrap();
+        let (file, project) = (document.to_str().unwrap(), root.to_str().unwrap());
+        let started = init(&typed(&[command::INIT, "--from", file, "--root", project]));
+        let why = started.unwrap_err();
+        assert!(why.message().contains("outside the project"), "{why:?}");
+        assert!(!project_paths(&project::at(root.as_path()).unwrap())
+            .state
+            .exists());
+        assert_eq!(fs::read_to_string(&outside).unwrap(), "{}");
     }
 }

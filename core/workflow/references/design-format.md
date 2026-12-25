@@ -3,7 +3,7 @@
 Figma-like model: **one design system, many pages, frames on a canvas.** Tokens and component masters live in the design system; screens are composed from component instances; changing a master updates every screen.
 
 ```
-PRODUCT.md                    product context (dfw template; read by Impeccable/Hallmark)
+PRODUCT.md                    product context (dfw template; read by Impeccable/Hallmark); after "dfw init --from <file>" it only names that document
 DESIGN.md                     design system document (dfw-owned)
 design/
   design.json                 manifest: pages, screens, variants, states, themes, breakpoints
