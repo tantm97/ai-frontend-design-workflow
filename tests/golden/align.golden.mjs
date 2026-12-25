@@ -247,7 +247,8 @@ describe('align: node 0.5.2 behaviour', { skip: skipReason() }, () => {
     for (const name of ['constructor', 'toString', '__proto__', 'hasOwnProperty']) {
       assert.equal(same(['mode', name]).code, 1);
       assert.equal(same(['approve', name, '--note', 'x']).code, 1);
-      assert.equal(same(['hook', name], { stdin: '{"block":"x"}' }).code, 1);
+      // No hook has this name: refused before stdin is read.
+      assert.equal(same(['hook', name], { stdin: '{"block":"x"}', unread: true }).code, 1);
       assert.equal(same(['init', '--mode', name], { state: null }).code, 1);
     }
     // A user's mistake: the message alone (a plain Error, with "Error: ", in Node 0.5.2).
