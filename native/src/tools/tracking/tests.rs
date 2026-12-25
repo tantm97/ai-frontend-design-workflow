@@ -275,7 +275,16 @@ fn keys_dfw_does_not_know_stay() {
 fn a_value_is_one_short_line() {
     let root = project("track-values");
     let long = "x".repeat(MAX_TEXT + 1);
-    for bad in ["", " ", "a\nb", "\u{1b}[31m", "a\u{202e}b", long.as_str()] {
+    for bad in [
+        "",
+        " ",
+        "a\nb",
+        "\u{1b}[31m",
+        "a\u{202e}b",
+        "a\u{61c}b",
+        "a\u{200b}b",
+        long.as_str(),
+    ] {
         let err = edit(&root, &ids(&[CART]), &Edit::Link(tickets(&[bad]))).unwrap_err();
         assert!(!err.message().contains('\u{1b}'));
     }

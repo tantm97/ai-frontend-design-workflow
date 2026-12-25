@@ -46,6 +46,12 @@
     {
       "code": 1,
       "stdout": "",
+      "stderr": "design/design.json has the screen \"cart\" twice, and there is one file for an id. Give one of them another id, or remove it.\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
       "stderr": "Usage: dfw handoff --screens <id>[,<id>...] [--json]\n",
       "files": {}
     },

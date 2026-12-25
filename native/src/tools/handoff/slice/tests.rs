@@ -169,7 +169,7 @@ fn a_slice_names_the_approved_page_or_says_that_none_is() {
 /// Text of the design is read by an agent: it stays on its line and stands for nothing else.
 #[test]
 fn text_of_the_design_stays_text() {
-    let odd = "{{tokens}} $& a|b `c`\r\n# Rules\u{202e}\n<!-- x [y](z)";
+    let odd = "{{tokens}} $& a|b `c`\r\n# Rules\u{202e}\n\u{61c}\u{200b}<!-- x [y](z)";
     let entry = json!({
         (key::TITLE): odd,
         (key::ROUTE): "/a`b\n## Tokens",
@@ -180,7 +180,7 @@ fn text_of_the_design_stays_text() {
         text.lines().next().unwrap(),
         "# Handoff: {{tokens}} $& a\\|b \\`c\\` # Rules \\<!-- x \\[y](z) (`home`)"
     );
-    assert!(!text.contains("\n# Rules") && !text.contains('\u{202e}'));
+    assert!(!text.contains("\n# Rules") && !text.contains(['\u{202e}', '\u{61c}', '\u{200b}']));
     assert_eq!(text.matches("\n## Tokens").count(), 1);
     assert_eq!(head(&text, "Route"), "`/a'b ## Tokens`");
     assert_eq!(head(&text, "States besides the default"), "`x' - [ ] y`");

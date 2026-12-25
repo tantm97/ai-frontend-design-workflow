@@ -639,15 +639,16 @@ fn must_be(at: &str, what: &str) -> DfwError {
     )
 }
 
-/// Text a terminal shows as it is: no control character, and none that turns the order round.
+/// Text a terminal shows as it is, with nothing in it that is not seen ([`is_unseen`]).
 fn plain(text: &str) -> bool {
     !text.contains(is_unseen)
 }
 
-/// A control character, or one that turns the order of the text round.
+/// A control character, a line break of Unicode, or one that turns the order of the text round or is
+/// not seen. The joiners U+200C and U+200D belong to words and emoji.
 pub fn is_unseen(c: char) -> bool {
     c.is_control()
-        || matches!(c, '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+        || matches!(c, '\u{ad}' | '\u{61c}' | '\u{200b}' | '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}')
 }
 
 /// Whether the file can hold a screen under this id.

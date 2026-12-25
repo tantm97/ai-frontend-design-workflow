@@ -95,8 +95,14 @@ pub fn write_slices(root: &Path, ids: &[String]) -> Result<Vec<Slice>, DfwError>
     Ok(slices)
 }
 
-/// The id is a file name, and no other screen of the design has the same one on any disk.
+/// The id is a file name, and no other screen of the design has the same one, on any disk.
 fn check_name(id: &str, design: &Design) -> Result<(), DfwError> {
+    if design.screens().filter(|(other, _)| *other == id).count() > 1 {
+        return Err(DfwError::new(format!(
+            "{} has the screen \"{id}\" twice, and there is one file for an id. Give one of them another id, or remove it.",
+            rel::MANIFEST
+        )));
+    }
     let same = |other: &&str| *other != id && other.eq_ignore_ascii_case(id);
     if let Some(other) = design.screens().map(|(other, _)| other).find(same) {
         return Err(DfwError::new(format!(

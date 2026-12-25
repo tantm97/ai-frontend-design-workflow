@@ -101,6 +101,7 @@ describe('handoff --screens', { skip: skipReason() }, () => {
       [CHECKOUT, project(two, append('design/design.json')), /design\/design\.json/],
       [CHECKOUT, project(two, without('design/approval.lock.json')), /The lock of design v1/],
       [['handoff', '--screens', 'cart'], project([screen('Cart'), screen('cart')]), /differ only in letter case/],
+      [['handoff', '--screens', 'cart'], project([screen('cart'), screen('cart')]), /has the screen "cart" twice/],
       [['handoff', '--screens'], project(two), /Usage: dfw handoff --screens/],
       [['handoff', '--screens='], project(two), /Usage: dfw handoff --screens/],
       [['handoff', 'v1', '--screens', 'cart'], project(two), /Unexpected word "v1"/],
