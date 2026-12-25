@@ -397,6 +397,104 @@ fn a_link_into_a_locked_design_is_refused_from_outside_its_project() {
     assert!(from_folder(&shared, &payload).stdout.contains(reply::DENY));
 }
 
+/// `link`, a link to the folder `to`; on Windows a junction, which needs no right of its own.
+fn link_folder(to: &Path, link: &Path) {
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(to, link).unwrap();
+    #[cfg(windows)]
+    {
+        let folder = link.parent().unwrap();
+        let mut cmd = home::command(r#"cmd"#, folder, folder, folder);
+        cmd.args([r#"/d"#, r#"/c"#, r#"mklink"#, r#"/J"#])
+            .args([link, to]);
+        assert!(run::run(cmd, "").status.success());
+    }
+}
+
+/// `design/` can be a link to another folder, of the project or not. What is there is the design,
+/// by the name of the link and by its own.
+#[test]
+fn a_locked_design_that_is_a_link_is_refused_by_both_names() {
+    let around = TestDir::new(r#"shell-gate-around"#);
+    for place in [r#"shop/packages/look"#, r#"look"#] {
+        let root = around.join(r#"shop"#);
+        fs::rename(locked_project(r#"look"#).as_path(), &root).unwrap();
+        let look = around.join(place);
+        fs::create_dir_all(look.parent().unwrap()).unwrap();
+        fs::rename(root.join(rel::DESIGN), &look).unwrap();
+        link_folder(&look, &root.join(rel::DESIGN));
+        fs::write(root.join(r#"x"#), "x").unwrap();
+        let write = |path: &str| {
+            let input = json!({ r#"file_path"#: path, r#"edits"#: [], r#"notebook_path"#: path });
+            [
+                tool::WRITE,
+                tool::EDIT,
+                tool::MULTI_EDIT,
+                tool::NOTEBOOK_EDIT,
+            ]
+            .map(|name| {
+                let call = json!({ r#"cwd"#: root, r#"tool_name"#: name, r#"tool_input"#: input });
+                from_folder(&root, &call).stdout
+            })
+        };
+        let real = match place.strip_prefix(r#"shop/"#) {
+            Some(inside) => inside.to_string(),
+            None => format!("../{place}"),
+        };
+        for name in [rel::DESIGN, &real] {
+            let page = rel::join(name, fixture::HTML_FILE);
+            for out in write(&page) {
+                assert!(out.contains(r#"approved and locked"#), "{page}: {out}");
+            }
+            for text in [
+                format!("echo x > {page}"),
+                format!("rm {page}"),
+                format!("sed -i s/a/b/ {page}"),
+                format!("cp x {name}/"),
+                format!("cp -r x {name}/screens/"),
+                format!("cd {name} && echo x > {}", fixture::HTML_FILE),
+                format!("rm -rf {name}/screens"),
+                format!("rm -rf {name}"),
+                format!("mv {name} old"),
+            ] {
+                let (out, _) = shell(&root, &text, None);
+                assert!(out.to_string().contains(reply::DENY), "{text}: {out}");
+            }
+            // The handoff notes stay open, as in a design that is no link.
+            for out in write(&rel::join(name, r#"handoff/v1.md"#)) {
+                assert_eq!(out, "", "{name}");
+            }
+        }
+        let holder = Path::new(&real)
+            .parent()
+            .unwrap()
+            .to_string_lossy()
+            .replace('\\', "/");
+        let (out, _) = shell(&root, &format!("rm -rf {holder}"), None);
+        assert!(out.to_string().contains(reply::DENY), "{holder}: {out}");
+        // A path the project leaves open by its real name does not open the design in it.
+        let config = root.join(rel::join(rel::DFW, file::CONFIG));
+        fs::write(&config, r#"{"gate":{"allow":["packages/**"]}}"#).unwrap();
+        for out in write(&rel::join(&real, fixture::HTML_FILE)) {
+            assert!(out.contains(r#"approved and locked"#), "{out}");
+        }
+        // The app beside it is not the design.
+        for path in [
+            r#"src/app.ts"#,
+            r#"packages/app/a.ts"#,
+            r#"../looks/a.html"#,
+        ] {
+            for out in write(path) {
+                assert_eq!(out, "", "{path}");
+            }
+        }
+        fs::remove_dir_all(&root).unwrap();
+        if look.exists() {
+            fs::remove_dir_all(&look).unwrap();
+        }
+    }
+}
+
 /// A shell call of a session in `cwd` that shows the user a question.
 fn asked(cwd: &Path, text: &str) -> Ran {
     let payload = json!({ r#"cwd"#: cwd, r#"permission_mode"#: r#"default"#, r#"tool_name"#: tool::alias::BASH, r#"tool_input"#: { r#"command"#: text } });

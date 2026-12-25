@@ -408,7 +408,7 @@ impl<'a> WriteGate<'a> {
     pub fn new(root: &'a Path, state: Option<&'a Value>, config: &Value) -> Self {
         let active = state
             .filter(|s| s.get(field::ACTIVE) != Some(&Value::Bool(false)))
-            .map(|s| (s, GateGlobs::new(config), Snapshots::of(root)));
+            .map(|s| (s, GateGlobs::new(config), Snapshots::of(root, config)));
         WriteGate {
             root,
             global: GlobalFiles::default(),
@@ -431,6 +431,57 @@ impl<'a> WriteGate<'a> {
     }
 }
 
+/// The design paths (`gate.designPaths`: `design/`, `DESIGN.md`, `PRODUCT.md`) that are links, with
+/// the real path of each: what is there is the design, whatever name a write gives it.
+struct Linked(Vec<(String, PathBuf)>);
+
+impl Linked {
+    /// Resolved once per call. A link to the project itself, or to a folder that holds it, is left
+    /// out: every file of the project would be design.
+    fn of(root: &Path, config: &Value) -> Self {
+        let Some(real_root) = real_path(root) else {
+            return Linked(Vec::new());
+        };
+        let place = |head: String| {
+            let real = real_path(&root.join(&head))?;
+            let own = matches!(
+                inside_real(&real_root.join(&head), &real),
+                Place::Inside { .. }
+            );
+            let holds_project = matches!(inside_real(&real, &real_root), Place::Inside { .. });
+            (!own && !holds_project).then_some((head, real))
+        };
+        Linked(
+            gate_design_paths(config)
+                .iter()
+                .filter_map(|g| glob_head(g))
+                .filter_map(place)
+                .collect(),
+        )
+    }
+
+    /// The name in the design of what is at `real`.
+    fn name(&self, real: &Path) -> Option<String> {
+        self.0
+            .iter()
+            .find_map(|(head, at)| match inside_real(at, real) {
+                Place::Inside { rel, .. } if rel.as_os_str().is_empty() => Some(head.clone()),
+                Place::Inside { rel, .. } => {
+                    Some(paths::rel::join(head, &to_posix(&rel.to_string_lossy())))
+                }
+                _ => None,
+            })
+    }
+
+    /// The design path that is at `real` or somewhere under it.
+    fn held(&self, real: &Path) -> Option<&str> {
+        self.0
+            .iter()
+            .find(|(_, at)| matches!(inside_real(real, at), Place::Inside { .. }))
+            .map(|(head, _)| head.as_str())
+    }
+}
+
 /// The folder the frozen snapshots really are in (what `design/approved` is, or links to inside
 /// the project), relative to the project and matched without case like the protected globs: on
 /// Linux a real path keeps the case it was written in, also on a volume that ignores case.
@@ -439,12 +490,13 @@ struct Snapshots {
     under: FoldedGlobs,
     /// The folder itself, or a folder that holds it.
     holding: FoldedGlobs,
+    linked: Linked,
 }
 
 impl Snapshots {
     /// Resolved once per call. Nothing when the folder is a link out of the project, or its real
     /// name holds a glob wildcard (the `gate.immutable` glob still applies).
-    fn of(root: &Path) -> Self {
+    fn of(root: &Path, config: &Value) -> Self {
         let folder: Vec<String> = match paths::inside(root, &root.join(paths::rel::APPROVED)) {
             Place::Inside { rel, .. } => Some(to_posix(&rel.to_string_lossy())),
             _ => None,
@@ -456,6 +508,7 @@ impl Snapshots {
         Snapshots {
             under: FoldedGlobs::new(&under),
             holding: FoldedGlobs::holding(&folder),
+            linked: Linked::of(root, config),
         }
     }
 }
@@ -471,7 +524,7 @@ fn decide_at(
 ) -> Decision {
     let written = relative(&resolve(root), &resolve(root.join(abs_file)));
     let spot = match place {
-        Place::Inside { rel, .. } => {
+        Place::Inside { rel, real } => {
             let rel = to_posix(&rel.to_string_lossy());
             // The frozen folder by its real name: what `design/approved` links to is frozen too.
             let in_approved = snapshots.under.first_match(&[&rel]).is_some();
@@ -481,14 +534,25 @@ fn decide_at(
                 // file reached through a link inside the project is refused by that name.
                 written: (written != ".." && !written.starts_with("../")).then_some(written),
                 in_approved,
+                design: snapshots.linked.name(&real),
                 resolved: true,
             }
         }
-        Place::Outside(_) => return Decision::allow(),
+        Place::Outside(real) => match snapshots.linked.name(&real) {
+            Some(rel) => Spot {
+                rel,
+                written: None,
+                in_approved: false,
+                design: None,
+                resolved: true,
+            },
+            None => return Decision::allow(),
+        },
         Place::Unresolved => Spot {
             rel: written,
             written: None,
             in_approved: false,
+            design: None,
             resolved: false,
         },
     };
@@ -504,14 +568,16 @@ struct Spot {
     written: Option<String>,
     /// The real path is under the real path of `design/approved/`.
     in_approved: bool,
+    /// Its name in the design, when `design/` (or another design path) is a link to where it is.
+    design: Option<String>,
     /// False for a path that could not be resolved: it is never "outside".
     resolved: bool,
 }
 
 /// The decision for a path relative to the project. `gate.immutable` is decided first, on the real
 /// and the written path, then `gate.allow` and the locked design on the real path only (so
-/// `design/code -> src` is no design file). Every other path is allowed: app code belongs to the
-/// project's own process.
+/// `design/code -> src` is no design file), and on its name in the design when `design/` itself is a
+/// link ([`Linked`]). Every other path is allowed: app code belongs to the project's own process.
 fn decide_rel(state: &Value, globs: &GateGlobs, spot: &Spot) -> Decision {
     let rel = spot.rel.as_str();
     // Outside the project; "..x.ts" is inside.
@@ -526,7 +592,9 @@ fn decide_rel(state: &Value, globs: &GateGlobs, spot: &Spot) -> Decision {
         .as_deref()
         .into_iter()
         .chain(std::iter::once(rel).filter(|r| Some(*r) != spot.written.as_deref()))
+        .chain(spot.design.as_deref())
         .collect();
+    let real: Vec<&str> = std::iter::once(rel).chain(spot.design.as_deref()).collect();
     // The reason comes from the path that matched.
     if let Some(hit) = globs.immutable.first_match(&names) {
         return immutable_refusal(hit);
@@ -534,14 +602,16 @@ fn decide_rel(state: &Value, globs: &GateGlobs, spot: &Spot) -> Decision {
     if spot.in_approved {
         return Decision::deny(Why::Frozen, message::frozen(shown));
     }
-    if globs.allowed(rel) {
+    // What a linked design path leads to is allowed by its name in the design only: `docs/**` does
+    // not open `design -> docs/look`.
+    if globs.allowed(spot.design.as_deref().unwrap_or(rel)) {
         return Decision::allow();
     }
     if state.get(field::MODE).and_then(Value::as_str) == Some("review-only") {
         return Decision::deny(Why::ReviewOnly, message::review_only());
     }
     // A locked design is refused under any case of its name.
-    let locked = design_lock(state).filter(|_| globs.design_any_case.first_match(&[rel]).is_some());
+    let locked = design_lock(state).filter(|_| globs.design_any_case.first_match(&real).is_some());
     if let Some(version) = locked {
         return Decision::deny(Why::Locked, message::locked(&version));
     }
@@ -823,7 +893,7 @@ pub fn shell_refusal(
     let globs = GateGlobs::new(config);
     let mut reals = RealPaths::default();
     let real_root = real_path(root);
-    let snapshots = Snapshots::of(root);
+    let snapshots = Snapshots::of(root, config);
     let decide =
         |place: &Place, abs: &Path| decide_at(root, &snapshots, state, &globs, place.clone(), abs);
     for (i, p) in &paths.paths {
@@ -849,6 +919,13 @@ pub fn shell_refusal(
             };
             // A folder written whole and a path's own entry are refused for holding the project.
             let whole = matches!(p.kind, Kind::Folder | Kind::Entry);
+            // The protected folders by where a linked design is.
+            let by_design = |real: &Path| {
+                let linked = &snapshots.linked;
+                let held = || linked.held(real).filter(|_| whole).map(String::from);
+                let name = linked.name(real).or_else(held)?;
+                globs.folder_refusal(state, &name)
+            };
             let judge = |place: &Place| -> Decision {
                 match (place, p.kind) {
                     (Place::Inside { rel, .. }, _) if whole && rel.as_os_str().is_empty() => {
@@ -868,12 +945,16 @@ pub fn shell_refusal(
                     // it lands outside.
                     // A name that cannot be resolved (a cycle of links) is decided by that name.
                     (Place::Outside(_) | Place::Unresolved, kind) if kind != Kind::File => {
-                        match by_written() {
+                        let by_real = || match place {
+                            Place::Outside(real) => by_design(real),
+                            _ => None,
+                        };
+                        match by_written().or_else(by_real) {
                             Some(refused) => refused,
                             None => decide(place, &p.abs),
                         }
                     }
-                    (Place::Inside { rel, .. }, kind) => {
+                    (Place::Inside { rel, real }, kind) => {
                         let rel = to_posix(&rel.to_string_lossy());
                         // A folder removed, moved or replaced whole that is, or holds, the real
                         // snapshot folder: `design/approved` may be a link (to `design/.snapshots`).
@@ -883,6 +964,7 @@ pub fn shell_refusal(
                         let folder = (kind != Kind::File)
                             .then(|| by_written().or_else(|| globs.folder_refusal(state, &rel)))
                             .flatten()
+                            .or_else(|| by_design(real).filter(|_| kind != Kind::File))
                             .or_else(|| {
                                 let name = if written_inside { &written } else { &rel };
                                 holds_snapshots
@@ -1128,6 +1210,7 @@ mod tests {
             rel: rel.to_string(),
             written: None,
             in_approved: false,
+            design: None,
             resolved: true,
         };
         decide_rel(s, &GateGlobs::new(config), &spot)
