@@ -1,0 +1,129 @@
+// The `dfw` a shell finds on PATH against the version the hooks run: the row of `dfw doctor` and the
+// line of the session-start hook. Nothing is recorded; every case has a temporary HOME.
+// Run: node --test tests/golden/path-dfw.golden.mjs
+import { describe, test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { REPO, MINIMAL_STATE, nativeBinary, skipReason } from './harness.mjs';
+import { writeFakes } from '../support/fake-hosts.mjs';
+
+const VERSION = JSON.parse(fs.readFileSync(path.join(REPO, 'core', 'manifest.json'), 'utf8')).version;
+const posix = process.platform === 'win32' ? 'links and sh scripts' : false;
+
+function write(file, text, mode = 0o644) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, text, { mode });
+}
+
+/**
+ * A home where Claude Code has dfw `plugin`, dfw's folder has the binaries `bins`, and
+ * `~/.local/bin/dfw` is a link to the binary `link`, or the sh script `script`.
+ */
+function withHome({ plugin = VERSION, bins = [plugin], link, script, name = 'home' }, use) {
+  const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dfw-path-')));
+  try {
+    const home = path.join(tmp, name);
+    const root = path.join(tmp, 'project');
+    const dir = path.join(home, '.claude/plugins/cache/market/dfw', plugin);
+    write(path.join(dir, '.claude-plugin/plugin.json'), JSON.stringify({ name: 'dfw', version: plugin }));
+    write(path.join(dir, 'dfw.json'), '{}');
+    write(
+      path.join(home, '.claude/plugins/installed_plugins.json'),
+      JSON.stringify({ version: 2, plugins: { 'dfw@market': [{ scope: 'user', installPath: dir, version: plugin }] } }),
+    );
+    for (const v of bins) write(path.join(home, 'dfw-home/bin', v, 'dfw'), 'binary', 0o755);
+    const onPath = path.join(home, '.local/bin/dfw');
+    fs.mkdirSync(path.dirname(onPath), { recursive: true });
+    if (link) fs.symlinkSync(path.join(home, 'dfw-home/bin', link, 'dfw'), onPath);
+    if (script) write(onPath, `#!/bin/sh\n${script}\n`, 0o755);
+    write(path.join(root, '.dfw/state.json'), JSON.stringify(MINIMAL_STATE));
+    const fakebin = path.join(tmp, 'fakebin');
+    writeFakes(fakebin);
+    const env = {
+      ...process.env,
+      HOME: home,
+      CLAUDE_CONFIG_DIR: path.join(home, '.claude'),
+      COPILOT_HOME: path.join(home, '.copilot'),
+      DFW_HOME: path.join(home, 'dfw-home'),
+      DFW_PROJECT_DIR: root,
+      DFW_PLUGIN_ROOT: path.join(REPO, 'core'),
+      DFW_TELEMETRY: 'off',
+      FAKE_LOG: path.join(tmp, 'calls'),
+      FAKE_LIST: '[]',
+      PATH: `${path.dirname(onPath)}:${fakebin}:/usr/bin:/bin`,
+    };
+    const dfw = (...args) => {
+      const r = spawnSync(nativeBinary(), args, { cwd: root, env, input: '{}', encoding: 'utf8', timeout: 60_000 });
+      if (r.error) throw r.error;
+      return r.stdout.split(home).join('<home>');
+    };
+    return use({ home, onPath, dfw, row: () => dfw('doctor').match(/^.*dfw on PATH - (.*)$/m)?.[1] });
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
+const row = (home) => withHome(home, (h) => h.row());
+const start = (home) =>
+  withHome(home, (h) => {
+    const context = JSON.parse(h.dfw('hook', 'session-start')).hookSpecificOutput.additionalContext;
+    return context.split('\n').filter((l) => l.startsWith('dfw on PATH: '));
+  });
+const FILE = '<home>/.local/bin/dfw';
+const differ = (is, wanted) =>
+  `${FILE} runs ${is}, the hooks run ${wanted}: commands typed in a shell run another version than the hooks and may record approvals in another form. To mend it: `;
+
+describe('the dfw on PATH against the hooks', { skip: skipReason() || posix }, () => {
+  test('an older link: both versions and the command that mends it', () => {
+    const older = { bins: ['0.1.0', VERSION], link: '0.1.0' };
+    const line = `${differ('0.1.0', VERSION)}ln -sf '<home>/dfw-home/bin/${VERSION}/dfw' '${FILE}'`;
+    assert.equal(row(older), line);
+    assert.deepEqual(start(older), [`dfw on PATH: ${line}`]);
+    assert.match(row({ plugin: '9.0.0', bins: ['0.1.0', '9.0.0'], link: '0.1.0' }), /the hooks run 9\.0\.0: /);
+  });
+
+  test('the command works in a home with a space, a quote, $ and a backtick', () => {
+    withHome({ bins: ['0.1.0', VERSION], link: '0.1.0', name: 'it\'s $HOME `id` "x"' }, (h) => {
+      const command = h.row().split('To mend it: ')[1].split('<home>').join(h.home.split("'").join("'\\''"));
+      assert.equal(spawnSync('/bin/sh', ['-c', command], { encoding: 'utf8' }).stderr, '');
+      assert.equal(fs.readlinkSync(h.onPath), path.join(h.home, 'dfw-home/bin', VERSION, 'dfw'));
+      assert.equal(h.row(), undefined);
+    });
+  });
+
+  test('a newer link: dfw install', () => {
+    assert.equal(row({ bins: [VERSION, '9.0.0'], link: '9.0.0' }), `${differ('9.0.0', VERSION)}dfw install`);
+  });
+
+  test('nothing to say when both run the same version', () => {
+    for (const same of [{ link: VERSION }, {}]) {
+      assert.equal(row(same), undefined);
+      assert.deepEqual(start(same), []);
+    }
+    // The plugin's binary is not there: its launcher runs the newest one, as the shell does.
+    assert.equal(row({ plugin: '9.0.0', bins: ['0.1.0', VERSION], link: VERSION }), undefined);
+    assert.deepEqual(start({ plugin: '9.0.0', bins: ['0.1.0', VERSION], link: VERSION }), []);
+  });
+
+  test('another program: doctor asks it, the hook does not start it', () => {
+    const ran = 'echo ran >> "$HOME/ran"';
+    assert.match(
+      row({ script: `${ran}; echo "dfw 0.4.0 (native)"` }),
+      / runs 0\.4\.0, .* To mend it: remove or replace <home>\/\.local\/bin\/dfw$/,
+    );
+    assert.equal(row({ script: 'echo "something else 0.4.0"' }), undefined);
+    withHome({ script: ran }, (h) => {
+      assert.doesNotMatch(h.dfw('hook', 'session-start'), /dfw on PATH/);
+      assert.ok(!fs.existsSync(path.join(h.home, 'ran')), 'not started');
+    });
+  });
+
+  test('a program that does not end costs doctor seconds, and gets a row', () => {
+    const before = Date.now();
+    assert.match(row({ script: 'sleep 30' }), /did not answer "dfw --version" in 5 seconds/);
+    assert.ok(Date.now() - before < 14_000);
+  });
+});

@@ -9,4 +9,5 @@ pub mod install;
 pub mod lighthouse;
 pub mod mcp;
 pub mod mcp_install;
+pub mod path_dfw;
 pub mod prune;

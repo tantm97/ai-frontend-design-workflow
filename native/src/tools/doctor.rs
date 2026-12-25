@@ -93,6 +93,7 @@ pub fn doctor_checks(root: &Path) -> Result<Vec<Check>, DfwError> {
         true,
         &global_dir().display().to_string(),
     );
+    check_path_dfw(&mut report, root);
     Ok(report.checks)
 }
 
@@ -123,6 +124,21 @@ mod installed {
 /// Claude Code's list of installed plugins.
 fn installed_plugins_file() -> PathBuf {
     claude_dir().join("plugins").join("installed_plugins.json")
+}
+
+/// The `dfw` on PATH, only when a command typed in a shell runs another version than the hooks.
+fn check_path_dfw(report: &mut Report, root: &Path) {
+    use crate::tools::path_dfw::{hook_versions, on_path, PathDfw, LABEL};
+    let wanted = hook_versions(root);
+    if wanted.is_empty() {
+        return;
+    }
+    let Some(found) = on_path().map(PathDfw::ask) else {
+        return;
+    };
+    if let Some(line) = wanted.iter().find_map(|v| found.differs_from(v)) {
+        report.add(LABEL, false, &line);
+    }
 }
 
 /// The running binary: its version and where it is.
