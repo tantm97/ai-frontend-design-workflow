@@ -1316,19 +1316,20 @@ mod tests {
         const OWN: &str = "own";
         const FILE: &str = "own/sub/a.md";
         const KEPT: &str = "kept.md";
+        const NEW: &str = "new";
         let root = test_dir("atomic-unlinked");
         let kept = root.join(KEPT);
         fs::write(&kept, KEPT).unwrap();
         let target = root.join(FILE);
         for _ in 0..2 {
-            write_atomic_unlinked(&root, OWN, FILE, "new").unwrap();
+            write_atomic_unlinked(&root, OWN, FILE, NEW).unwrap();
         }
         fs::remove_file(&target).unwrap();
         for (to, place) in [(kept.as_path(), FILE), (&root, "own/sub"), (&root, OWN)] {
             let place = root.join(place);
             let _ = fs::remove_dir_all(&place);
             std::os::unix::fs::symlink(to, &place).unwrap();
-            assert!(write_atomic_unlinked(&root, OWN, FILE, "new").is_err());
+            assert!(write_atomic_unlinked(&root, OWN, FILE, NEW).is_err());
             assert!(place.is_symlink());
             assert_eq!(fs::read_dir(&*root).unwrap().count(), 2, "{place:?}");
             assert_eq!(fs::read_to_string(&kept).unwrap(), KEPT);
@@ -1336,7 +1337,7 @@ mod tests {
         }
         // A link that comes after the check is replaced, and what it leads to stays.
         std::os::unix::fs::symlink(&kept, root.join(OWN)).unwrap();
-        exchange(&root.join(OWN), "new").unwrap();
+        exchange(&root.join(OWN), NEW).unwrap();
         assert!(!root.join(OWN).is_symlink());
         assert_eq!(fs::read_to_string(&kept).unwrap(), KEPT);
     }

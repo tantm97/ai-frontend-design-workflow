@@ -37,7 +37,7 @@ const REFUSAL: Refusal = Refusal {
 const NONE: &str = "none";
 const NOT_THERE: &str = "not in the design";
 /// The settings can have breakpoints, a person's own ones too: nobody approved them.
-const NO_SIZES: &str = "none are approved (design/design.json names none)";
+const NO_SIZES: &str = "none are approved (the design names none)";
 
 /// The file written for one screen.
 #[derive(Debug, Clone, PartialEq, Eq)]
