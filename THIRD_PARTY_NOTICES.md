@@ -94,10 +94,10 @@ Every crate of `native/Cargo.lock` (108), with the licence its own manifest decl
 | rustls-pki-types | 1.16.0 | MIT OR Apache-2.0 |  | all release targets |
 | rustls-webpki | 0.103.17 | ISC |  | all release targets |
 | rustversion | 1.0.23 | MIT OR Apache-2.0 |  | no release target (a test-only, build-time or other-platform crate) |
-| serde | 1.0.229 | MIT OR Apache-2.0 | yes | all release targets |
-| serde_core | 1.0.229 | MIT OR Apache-2.0 |  | all release targets |
-| serde_derive | 1.0.229 | MIT OR Apache-2.0 |  | all release targets |
-| serde_json | 1.0.154 | MIT OR Apache-2.0 | yes | all release targets |
+| serde | 1.0.230 | MIT OR Apache-2.0 | yes | all release targets |
+| serde_core | 1.0.230 | MIT OR Apache-2.0 |  | all release targets |
+| serde_derive | 1.0.230 | MIT OR Apache-2.0 |  | all release targets |
+| serde_json | 1.0.157 | MIT OR Apache-2.0 | yes | all release targets |
 | sha1 | 0.11.0 | MIT OR Apache-2.0 |  | all release targets |
 | sha2 | 0.11.1 | MIT OR Apache-2.0 | yes | all release targets |
 | shlex | 2.0.1 | MIT OR Apache-2.0 |  | no release target (a test-only, build-time or other-platform crate) |
