@@ -59,6 +59,31 @@ describe('handoff --screens', { skip: skipReason() }, () => {
     assert.deepEqual(JSON.parse(json.stdout).screens[0], { id: 'checkout', version: 'v1', file: `${FOLDER}/checkout.md` });
   });
 
+  test('--app: the screens of that app', () => {
+    const app = (root) => {
+      const file = path.join(root, 'design/design.json');
+      const pages = [
+        { id: 'shop', app: 'shop', screens: ['cart'] },
+        { id: 'admin', app: 'admin', screens: ['cart', 'checkout'] },
+      ];
+      fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, 'utf8')), pages }, null, 2));
+      lockDesign(root, 'v1');
+    };
+    const setup = project(two, app);
+    assert.deepEqual(Object.keys(same(['handoff', '--app', 'shop'], { state, setup }).files), [`${FOLDER}/cart.md`]);
+    const admin = same(['handoff', '--app', 'admin'], { state, setup });
+    assert.deepEqual(admin.files, same(BOTH, { state, setup }).files);
+    for (const [args, message] of [
+      [['--app', 'tv'], /Apps: "shop", "admin"\./],
+      [['--app', 'shop', '--screens', 'cart'], /not both/],
+      [['v1', '--app', 'shop'], /Unexpected word "v1"/],
+    ]) {
+      const r = same(['handoff', ...args], { state, setup });
+      assert.deepEqual([r.code, r.files], [1, {}], args.join(' '));
+      assert.match(r.stderr, message);
+    }
+  });
+
   test('written again: the same bytes, whatever the stack is; an edited one is replaced', () => {
     const stack = ['stack', 'set', '--json', '{"framework":{"name":"React"}}'];
     const again = same(BOTH, { state, setup: project(two, BOTH, stack) });

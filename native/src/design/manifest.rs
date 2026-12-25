@@ -48,6 +48,8 @@ pub mod key {
     pub const ARCHIVED: &str = "archived";
     /// The canvas page a screen names for itself.
     pub const PAGE: &str = "page";
+    /// The app of the product a page belongs to: a free text, for `--app`.
+    pub const APP: &str = "app";
     /// `true` on a screen the user reaches from outside the design (a deep link, a
     /// notification): no other screen has to link to it.
     pub const ENTRY: &str = "entry";

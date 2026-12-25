@@ -1,0 +1,59 @@
+{
+  "test": "status --json > the screens of one app, and those of none",
+  "results": [
+    {
+      "code": 0,
+      "stdout": "{\n  \"schema\": 1,\n  \"phase\": \"discovery\",\n  \"mode\": \"design\",\n  \"active\": true,\n  \"gates\": {\n    \"G1\": \"open\",\n    \"DS\": \"open\",\n    \"G2\": \"open\",\n    \"G4\": \"open\"\n  },\n  \"design\": {\n    \"version\": 1,\n    \"status\": \"draft\",\n    \"locked\": false,\n    \"approved\": null,\n    \"open\": []\n  },\n  \"next\": \"finish discovery (PRODUCT.md), then \\\"dfw phase direction\\\"\",\n  \"root\": \"<root>\",\n  \"state\": {\n    \"schema\": 2,\n    \"product\": \"Fixture\",\n    \"mode\": \"design\",\n    \"phase\": \"discovery\",\n    \"active\": true,\n    \"createdAt\": \"2026-01-02T03:04:05.678Z\",\n    \"updatedAt\": \"2026-01-02T03:04:05.678Z\",\n    \"design\": {\n      \"version\": 1,\n      \"status\": \"draft\",\n      \"locked\": false,\n      \"approved\": []\n    },\n    \"gates\": {\n      \"G1\": null,\n      \"DS\": null,\n      \"G2\": null,\n      \"G4\": null\n    },\n    \"waived\": {},\n    \"history\": [\n      {\n        \"at\": \"2026-01-02T03:04:05.678Z\",\n        \"event\": \"init\",\n        \"mode\": \"design\"\n      }\n    ]\n  },\n  \"approved\": null,\n  \"comments\": {\n    \"active\": 0,\n    \"fixed\": 0,\n    \"resolved\": 0\n  },\n  \"studio\": null,\n  \"stack\": null,\n  \"canvas\": \"studio\",\n  \"screens\": [\n    {\n      \"id\": \"login\",\n      \"status\": null,\n      \"version\": null,\n      \"at\": null,\n      \"stale\": false,\n      \"route\": null,\n      \"links\": {\n        \"requirements\": [],\n        \"tickets\": [],\n        \"changes\": []\n      },\n      \"check\": null\n    },\n    {\n      \"id\": \"users\",\n      \"status\": null,\n      \"version\": null,\n      \"at\": null,\n      \"stale\": false,\n      \"route\": null,\n      \"links\": {\n        \"requirements\": [],\n        \"tickets\": [],\n        \"changes\": []\n      },\n      \"check\": null\n    }\n  ],\n  \"screensNotInDesign\": [],\n  \"app\": \"admin\",\n  \"screensWithoutApp\": [\n    \"about\"\n  ]\n}\n",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\n  \"schema\": 1,\n  \"phase\": \"discovery\",\n  \"mode\": \"design\",\n  \"active\": true,\n  \"gates\": {\n    \"G1\": \"open\",\n    \"DS\": \"open\",\n    \"G2\": \"open\",\n    \"G4\": \"open\"\n  },\n  \"design\": {\n    \"version\": 1,\n    \"status\": \"draft\",\n    \"locked\": false,\n    \"approved\": null,\n    \"open\": []\n  },\n  \"next\": \"finish discovery (PRODUCT.md), then \\\"dfw phase direction\\\"\",\n  \"root\": \"<root>\",\n  \"state\": {\n    \"schema\": 2,\n    \"product\": \"Fixture\",\n    \"mode\": \"design\",\n    \"phase\": \"discovery\",\n    \"active\": true,\n    \"createdAt\": \"2026-01-02T03:04:05.678Z\",\n    \"updatedAt\": \"2026-01-02T03:04:05.678Z\",\n    \"design\": {\n      \"version\": 1,\n      \"status\": \"draft\",\n      \"locked\": false,\n      \"approved\": []\n    },\n    \"gates\": {\n      \"G1\": null,\n      \"DS\": null,\n      \"G2\": null,\n      \"G4\": null\n    },\n    \"waived\": {},\n    \"history\": [\n      {\n        \"at\": \"2026-01-02T03:04:05.678Z\",\n        \"event\": \"init\",\n        \"mode\": \"design\"\n      }\n    ]\n  },\n  \"approved\": null,\n  \"comments\": {\n    \"active\": 0,\n    \"fixed\": 0,\n    \"resolved\": 0\n  },\n  \"studio\": null,\n  \"stack\": null,\n  \"canvas\": \"studio\",\n  \"screens\": [\n    {\n      \"id\": \"login\",\n      \"status\": null,\n      \"version\": null,\n      \"at\": null,\n      \"stale\": false,\n      \"route\": null,\n      \"links\": {\n        \"requirements\": [],\n        \"tickets\": [],\n        \"changes\": []\n      },\n      \"check\": null\n    },\n    {\n      \"id\": \"users\",\n      \"status\": null,\n      \"version\": null,\n      \"at\": null,\n      \"stale\": false,\n      \"route\": null,\n      \"links\": {\n        \"requirements\": [],\n        \"tickets\": [],\n        \"changes\": []\n      },\n      \"check\": null\n    },\n    {\n      \"id\": \"home\",\n      \"status\": null,\n      \"version\": null,\n      \"at\": null,\n      \"stale\": false,\n      \"route\": null,\n      \"links\": {\n        \"requirements\": [],\n        \"tickets\": [],\n        \"changes\": []\n      },\n      \"check\": null\n    },\n    {\n      \"id\": \"about\",\n      \"status\": null,\n      \"version\": null,\n      \"at\": null,\n      \"stale\": false,\n      \"route\": null,\n      \"links\": {\n        \"requirements\": [],\n        \"tickets\": [],\n        \"changes\": []\n      },\n      \"check\": null\n    }\n  ],\n  \"screensNotInDesign\": []\n}\n",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "dfw: product=\"Fixture\" mode=design phase=discovery\ndesign: v1 draft\ngates: G1=open DS=open G2=open G4=open\ncomments: 0 active, 0 awaiting user verification, 0 resolved\nstudio: not running\ncanvas: studio\nstack: not set\nnext: finish discovery (PRODUCT.md), then \"dfw phase direction\"\nscreens of \"mobile\": 2 (0 in-progress, 0 implemented, 0 verified; 0 with a changed design)\n  login  not started\n  home   not started\non no page that names an app: about\n",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "No app \"Admin\" in the design. Apps: \"admin\", \"mobile\".\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "No app \"admin\" in the design. No page names an app; a page in design/design.json gets one with \"app\": \"<name>\".\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "Malformed design/design.json: \"pages.0.app\" must be the name of an app. Correct it in design/design.json and run the command again.\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "--app needs a value.\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "--app needs a value.\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "Unknown option --ap for \"dfw status\".\n  dfw status [--screens|--app <name>] [--json]   Phase, gates, design version, comments; --screens: every screen with its implementation status and links\n                                                (--app: the screens on the pages with \"app\": \"<name>\" in design/design.json)\n                                                (--json: for other tools, schemas/status.schema.json says which keys stay)\n\nRun \"dfw help\" for every command.\n",
+      "files": {}
+    }
+  ]
+}

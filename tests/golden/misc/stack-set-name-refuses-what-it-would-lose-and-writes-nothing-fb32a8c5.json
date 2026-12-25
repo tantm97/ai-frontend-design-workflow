@@ -1,0 +1,41 @@
+{
+  "test": "stack > set <name> refuses what it would lose, and writes nothing",
+  "results": [
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "The stack was not written: a name is one word. Put one with a space in quotes: dfw stack set \"Plain HTML CSS\"\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "The stack was not written: a name and --json do not go together.\nUsage: dfw stack detect [--write] | dfw stack set <name>|--json <json>|--file <f>\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "The stack was not written: a name and --file do not go together.\nUsage: dfw stack detect [--write] | dfw stack set <name>|--json <json>|--file <f>\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "The stack was not written: a name and --styling do not go together.\nUsage: dfw stack detect [--write] | dfw stack set <name>|--json <json>|--file <f>\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "The stack was not written: the name must be one line of text, for example dfw stack set Vue\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "The stack was not written: the name must be one line of text, for example dfw stack set Vue\n",
+      "files": {}
+    }
+  ]
+}
