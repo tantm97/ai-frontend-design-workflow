@@ -8,6 +8,7 @@ use std::path::{Component, Path, PathBuf, MAIN_SEPARATOR, MAIN_SEPARATOR_STR};
 
 use super::error::DfwError;
 
+pub mod allowed;
 pub mod layout;
 mod places;
 
@@ -835,7 +836,7 @@ mod tests {
 
     #[test]
     fn project_paths_has_the_node_fields() {
-        let p = project_paths(&Project::at("r").unwrap());
+        let p = project_paths(&Project::with("r", Places::default()));
         let dfw = Path::new("r").join(file::DFW);
         let design = Path::new("r").join(file::DESIGN);
         assert_eq!(p.state, dfw.join("state.json"));
@@ -849,7 +850,7 @@ mod tests {
     /// The paths of the design system and their project-relative spellings name one place.
     #[test]
     fn design_system_paths_match_their_relative_names() {
-        let root = Project::at("r").unwrap();
+        let root = Project::with("r", Places::default());
         let p = project_paths(&root);
         let pairs = [
             (&p.system, rel::SYSTEM),
@@ -890,7 +891,7 @@ mod tests {
 
     #[test]
     fn project_paths_match_their_relative_names() {
-        let root = Project::at("r").unwrap();
+        let root = Project::with("r", Places::default());
         let p = project_paths(&root);
         let pairs = [
             (&p.manifest, rel::MANIFEST),

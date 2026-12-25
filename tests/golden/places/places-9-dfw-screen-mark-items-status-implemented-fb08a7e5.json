@@ -1,0 +1,13 @@
+{
+  "test": "places > 9: dfw screen mark items --status implemented",
+  "results": [
+    {
+      "code": 0,
+      "stdout": "  items  implemented at v1\n",
+      "stderr": "",
+      "files": {
+        "ui/design/tracking.json": "{\n  \"schema\": 1,\n  \"screens\": {\n    \"items\": {\n      \"implementation\": {\n        \"status\": \"implemented\",\n        \"at\": \"2026-01-02T03:04:05.678Z\",\n        \"version\": \"v1\",\n        \"designHash\": \"c2b731463030a24991163083dd4f36e2a274170d18fa0a548b946ef3a82a9ce6\"\n      }\n    }\n  }\n}\n"
+      }
+    }
+  ]
+}

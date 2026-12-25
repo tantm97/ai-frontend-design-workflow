@@ -3,8 +3,10 @@
 
 use super::*;
 use crate::core::fixture::rel;
+use crate::core::fixture::HTML_FILE;
 use crate::core::fixture::{BUTTON_MASTER, ITEMS_PAGE, OUTSIDE_JSON};
 use crate::core::js;
+use crate::core::paths::in_design;
 use crate::core::paths::{Places, Project};
 use crate::design::tokens::dir_names;
 use crate::penpot::export::tests::{
@@ -489,6 +491,20 @@ fn source_line_skips_an_id_inside_a_comment() {
     // Not found: the file alone.
     let line = source_line(&root, Some(&json!(screen)), Some(&json!("y")));
     assert_eq!(line, json!(screen));
+}
+
+/// An export made before the design moved names its files as they were then.
+#[test]
+fn an_export_from_before_a_move_leads_to_the_files() {
+    let dir = crate::core::util::test_dir("penpot-moved");
+    let root = Project::with(&dir, Places::in_folder("ui/design"));
+    let page = in_design::screen(HTML_FILE);
+    std::fs::create_dir_all(root.design_path(file::SCREENS)).unwrap();
+    std::fs::write(root.design_path(&page), "<p data-dfw-id=\"x\">").unwrap();
+    let name = rel::design(&page);
+    let line = source_line(&root, Some(&json!(name)), Some(&json!("x")));
+    assert_eq!(line, json!(format!("{name}:1")));
+    assert_eq!(design_relative(&name), page);
 }
 
 #[test]

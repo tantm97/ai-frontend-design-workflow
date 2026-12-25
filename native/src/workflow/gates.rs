@@ -24,7 +24,7 @@ use super::state::{design_lock, field, OpenPart};
 /// The text of the gate's refusals and errors, named once (the golden tests record it).
 pub mod message {
     use crate::core::paths::{rel, Places};
-    use crate::core::state::{design_name, OpenPart};
+    use crate::core::state::{design_name, NotPlaces, OpenPart};
 
     /// A write to the gate's own state in `.dfw/`.
     pub fn gate_state(file: &str) -> String {
@@ -39,6 +39,18 @@ pub mod message {
     pub fn unreadable_config(reason: &str, files: &str) -> String {
         let reason = reason.replace(CONFIG_SET, "");
         format!("{reason} dfw decided without the settings in {files}, which it cannot read: tell the user, who repairs the file in an editor or with git.")
+    }
+
+    /// An approval whose places break the rules: the gate protects the default ones.
+    pub fn places_of_approval(broken: &NotPlaces) -> String {
+        format!(
+            "dfw: {}: the places of the approval {} cannot be used ({} {}); {}/ is protected instead. Take the file back from git.",
+            rel::STATE,
+            broken.version,
+            broken.key,
+            broken.why,
+            Places::default().folder()
+        )
     }
 
     /// What `dfw config set` says about a setting of the gate while the design is locked.
@@ -256,6 +268,7 @@ impl GateGlobs {
         };
         let immutable = gate_immutable(config);
         let design = design_globs(config, places);
+        let design_any_case = FoldedGlobs::new(&design);
         GateGlobs {
             places: places.clone(),
             immutable: FoldedGlobs::new(&immutable),
@@ -263,8 +276,8 @@ impl GateGlobs {
                 .iter()
                 .filter_map(|g| glob_to_regex(g).ok())
                 .collect(),
-            approved: FoldedGlobs::new(&approved_globs(places)),
-            design_any_case: FoldedGlobs::new(&design),
+            approved: design_any_case.only(&approved_globs(places)),
+            design_any_case,
             immutable_heads: heads(&immutable),
             design_heads: heads(&design),
         }
@@ -281,7 +294,7 @@ impl GateGlobs {
     /// command could put a link in its place and write through that.
     fn covered(&self, rel: &str) -> bool {
         let notes = |places: &Places| places.under(in_design::HANDOFF, rel);
-        self.approved.first_match(&[rel]).is_some() && !self.places.each().any(notes)
+        self.approved.first_match(&[rel]).is_some() && !notes(&self.places.own)
     }
 
     /// `rel` is in the part of a locked design that is open. Only the design's own places have one.
@@ -316,7 +329,14 @@ fn approved_globs(places: &Protected) -> Vec<String> {
         let folder = paths::rel::all_under(places.folder());
         std::iter::once(folder).chain(places.docs())
     };
-    places.each().flat_map(of).collect()
+    let mut globs: Vec<String> = Vec::new();
+    // Two places can share the folder of the documents.
+    for glob in places.each().flat_map(of) {
+        if !globs.contains(&glob) {
+            globs.push(glob);
+        }
+    }
+    globs
 }
 
 /// The globs of the design while it is locked: `gate.designPaths` can add to what an approval
@@ -427,9 +447,10 @@ impl RealPaths {
         let (up, exists) = self.folder(folder);
         let here = up?.join(name);
         // Nothing is in a folder that does not exist, so no link either. The name keeps the case
-        // it was written in (`shell_refusal` looks up the stored case for a refused target).
+        // it was written in (`shell_refusal` looks up the stored case for a refused target); one
+        // with accents is taken as the disk has it, which can be another form of the same letters.
         let link = exists && fs::symlink_metadata(&here).is_ok_and(|m| m.file_type().is_symlink());
-        if link {
+        if link || (exists && !is_ascii(name.as_ref())) {
             real_path(&here)
         } else {
             Some(here)
@@ -492,6 +513,11 @@ impl GlobalFiles {
         };
         refused.then(|| Decision::deny(Why::Global, message::global(&shown(abs))))
     }
+}
+
+/// Whether each letter of `p` has one form on every disk.
+fn is_ascii(p: &Path) -> bool {
+    p.as_os_str().as_encoded_bytes().is_ascii()
 }
 
 /// A path for a message: under the home as `~/...`.
@@ -1168,6 +1194,8 @@ pub fn shell_refusal(
     let mut reals = RealPaths::default();
     let real_root = real_path(root);
     let snapshots = Snapshots::of(root, config, places);
+    let mut folders = places.each().map(|places| Path::new(places.folder()));
+    let named_beyond_ascii = !folders.all(is_ascii);
     let decide =
         |place: &Place, abs: &Path| decide_at(root, &snapshots, state, &globs, place.clone(), abs);
     for (i, p) in &paths.paths {
@@ -1258,8 +1286,10 @@ pub fn shell_refusal(
             let mut decision = judge(&place);
             // A refused target that exists is decided again by its real path, in the letter case
             // stored on disk (macOS, Windows), as a file tool's path is: `design/Handoff` is the
-            // allowed `design/handoff` there. Only refusals pay for the lookup (PF3).
-            if !decision.allow {
+            // allowed `design/handoff` there. Only refusals pay for the lookup (PF3), and every
+            // target when the design's folder has a name the disk can take for one in other
+            // letters: `strasse` is `straße` on macOS.
+            if !decision.allow || named_beyond_ascii {
                 let stored = Some(&p.abs)
                     .filter(|abs| fs::symlink_metadata(abs).is_ok())
                     .and_then(|abs| real_path(abs));

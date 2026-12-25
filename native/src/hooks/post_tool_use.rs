@@ -13,6 +13,7 @@ use crate::core::config::{checks_max_findings, checks_on_edit, checks_timeout_ms
 use crate::core::error::DfwError;
 use crate::core::host::{HookInput, HookResult, Host};
 use crate::core::paths::{in_design, resolve, Places, Project};
+use crate::core::project;
 use crate::design::compose::build_system;
 use crate::design::tokens::build_tokens;
 use crate::tools::check::{extname, format_report, run_checks, CheckOptions, UI_EXT};
@@ -70,7 +71,7 @@ fn edited(input: &HookInput) -> Result<Option<Edited>, DfwError> {
     if checks_on_edit(&config, Some(&root))? == OnEdit::Off {
         return Ok(None);
     }
-    let root = Project::at(resolve(&root))?;
+    let root = project::at(resolve(&root))?;
     let targets: Vec<String> = files
         .iter()
         .map(|f| relative(&root, f))

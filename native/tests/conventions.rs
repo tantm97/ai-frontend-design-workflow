@@ -472,8 +472,9 @@ fn exit_codes_are_named() {
 
 /// The files that name the project layout, and so may spell it: `core::paths` and its
 /// `layout` and `places` modules.
-const LAYOUT_HOME: [&str; 3] = [
+const LAYOUT_HOME: [&str; 4] = [
     "src/core/paths.rs",
+    "src/core/paths/allowed.rs",
     "src/core/paths/layout.rs",
     "src/core/paths/places.rs",
 ];
@@ -612,6 +613,38 @@ fn only_places_make_a_path_of_a_design_name() {
     assert!(
         found.is_empty(),
         "a path of the design made without the project's places; use core::paths (Project::design, Project::design_path, Project::doc_path):\n{}",
+        found.join("\n")
+    );
+}
+
+/// The default places in product code are right by accident in every project that has them, and in
+/// every test: a place that forgets the project's own is seen nowhere else. Allowed: the plugin's
+/// own layer of the settings, an approval that records no places or broken ones (it is of an older
+/// dfw, or a merge damaged it), and a helper of the gate's tests.
+#[test]
+fn product_code_takes_the_places_of_the_project() {
+    let home = [
+        &LAYOUT_HOME[..],
+        &[
+            "src/core/config.rs",
+            "src/core/state.rs",
+            "src/core/test_dir.rs",
+            "src/workflow/gates.rs",
+            "src/workflow/guards.rs",
+        ],
+    ]
+    .concat();
+    let mut found = Vec::new();
+    for (rel, lines) in product_sources(&home) {
+        for (i, code) in lines.iter().enumerate() {
+            if code.contains("Places::default()") || code.contains("Protected::default()") {
+                found.push(format!("{rel}:{}: {}", i + 1, code.trim()));
+            }
+        }
+    }
+    assert!(
+        found.is_empty(),
+        "default places where the project's are meant (core::project::at, ctx.project()):\n{}",
         found.join("\n")
     );
 }

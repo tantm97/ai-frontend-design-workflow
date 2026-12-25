@@ -11,7 +11,8 @@ use serde_json::{json, Map, Value};
 
 use crate::core::error::DfwError;
 use crate::core::js;
-use crate::core::paths::{dfw_paths, rel};
+use crate::core::paths::{dfw_paths, rel, Project};
+use crate::core::project::has_other_places;
 use crate::core::util::{
     append_jsonl_inside, now_iso, read_json, require_regular, write_json_inside, ArgValue, Args,
 };
@@ -65,6 +66,9 @@ pub const GATES: [(&str, &str); 4] = [
 /// The version of the state's shape this dfw writes. An older one is converted when it is read
 /// ([`upgrade`]); a later one is refused.
 pub const SCHEMA: u64 = 2;
+/// The number of a state whose project has the design or the documents at other places: an older dfw
+/// would work on the default ones, so it has to refuse it.
+pub const SCHEMA_OF_PLACES: u64 = 3;
 
 /// A workflow mode: where it starts and which gates it waives.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -246,15 +250,15 @@ fn read_state(root: &Path) -> Result<Value, DfwError> {
     })
 }
 
-/// The refusal of a state with a schema later than [`SCHEMA`].
+/// The refusal of a state with a schema later than [`SCHEMA_OF_PLACES`].
 fn later_schema(state: &Value) -> Option<DfwError> {
     let schema = state.get(field::SCHEMA);
     let later = schema
         .and_then(Value::as_f64)
-        .is_some_and(|n| n > SCHEMA as f64);
+        .is_some_and(|n| n > SCHEMA_OF_PLACES as f64);
     later.then(|| {
         DfwError::new(format!(
-            "{} was written by a later dfw (schema {}; this dfw reads up to {SCHEMA}). Update the dfw plugin in your AI tool, then run \"dfw setup --binary\".",
+            "{} was written by a later dfw (schema {}; this dfw reads up to {SCHEMA_OF_PLACES}). Update the dfw plugin in your AI tool, then run \"dfw setup --binary\".",
             rel::STATE,
             js::to_string(schema)
         ))
@@ -439,7 +443,13 @@ pub fn require_checked_state(root: &Path) -> Result<Value, DfwError> {
 }
 
 /// `saveState(root, state)`: stamps `updatedAt` and writes `.dfw/state.json`.
-pub fn save_state(root: &Path, state: &mut Value) -> Result<(), DfwError> {
+pub fn save_state(root: &Project, state: &mut Value) -> Result<(), DfwError> {
+    let other = has_other_places(&root.places, state);
+    // A state of 0.6 keeps the number it was read with until it is converted.
+    if other || state.get(field::SCHEMA).and_then(Value::as_u64) == Some(SCHEMA_OF_PLACES) {
+        let number = if other { SCHEMA_OF_PLACES } else { SCHEMA };
+        set_field(state, field::SCHEMA, Some(number.into()))?;
+    }
     set_field(state, field::UPDATED_AT, Some(Value::String(now_iso())))?;
     write_json_inside(root, &dfw_paths(root).state, state)
 }
@@ -568,7 +578,7 @@ pub fn transition_blockers(state: &Value, to: Option<&str>) -> Result<Vec<String
 /// `setPhase(root, state, to, { force, reason })`. With `force` the phase is set whatever the
 /// blockers say (they are recorded); an unnamed phase then removes the field, as in Node.
 pub fn set_phase(
-    root: &Path,
+    root: &Project,
     state: &mut Value,
     to: Option<&str>,
     force: bool,
@@ -637,7 +647,7 @@ pub fn g4_can_be_approved(state: &Value) -> Result<(), DfwError> {
 /// `approveGate(root, state, gate, { note, extra })`: records the approval in the state, the
 /// history and the decision log. The caller has the user's word for it (rule 1 of AGENTS.md).
 pub fn approve_gate(
-    root: &Path,
+    root: &Project,
     state: &mut Value,
     gate: &str,
     note: Option<Value>,
@@ -685,7 +695,7 @@ pub fn approve_gate(
 /// `setMode(root, state, mode)`; `mode` is `None` when the command line named none. The change
 /// and its `reason` are recorded as a decision: a mode can waive gates.
 pub fn set_mode(
-    root: &Path,
+    root: &Project,
     state: &mut Value,
     mode: Option<&str>,
     reason: Option<Value>,
@@ -1414,10 +1424,10 @@ mod tests {
             }
         }
         let mut later = fresh(DESIGN);
-        later[field::SCHEMA] = 3.into();
+        later[field::SCHEMA] = (SCHEMA_OF_PLACES + 1).into();
         let err = upgrade(later).unwrap_err();
         assert!(
-            err.message().contains("written by a later dfw (schema 3;"),
+            err.message().contains("written by a later dfw (schema 4;"),
             "{err}"
         );
     }

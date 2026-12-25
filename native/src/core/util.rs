@@ -710,6 +710,13 @@ impl FoldedGlobs {
         })
     }
 
+    /// The ones of `globs` that are among these, not compiled again: a hook has a few
+    /// milliseconds, and most of them go into expressions.
+    pub fn only(&self, globs: &[String]) -> Self {
+        let among = self.0.iter().filter(|(source, _)| globs.contains(source));
+        FoldedGlobs(among.cloned().collect())
+    }
+
     fn compile<G: AsRef<str>>(sources: &[G], pattern: impl Fn(&str) -> String) -> Self {
         FoldedGlobs(
             sources
@@ -1104,6 +1111,17 @@ mod tests {
             FoldedGlobs::new(&Vec::<String>::new()).first_match(&[&frozen]),
             None
         );
+    }
+
+    /// The ones taken out match as before, and nothing of the others does.
+    #[test]
+    fn some_of_the_folded_globs() {
+        let design = all_under(rel::DESIGN);
+        let both = FoldedGlobs::new(&[design.clone(), rel::STATE.to_string()]);
+        let one = both.only(&[design, rel::CONFIG.to_string()]);
+        let screen = rel::screen(HTML_FILE).to_uppercase();
+        assert_eq!(one.first_match(&[&screen]), Some(screen.as_str()));
+        assert_eq!(one.first_match(&[rel::STATE, rel::CONFIG]), None);
     }
 
     /// A protected folder matches itself and every folder that holds it, under any case and by

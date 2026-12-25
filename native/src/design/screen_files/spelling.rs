@@ -2,6 +2,8 @@
 //! whether a letter with an accent is one character or a letter and its marks: macOS and the
 //! programs that write names do either.
 
+use crate::core::paths::allowed::is_mark;
+
 /// The marks of the tones, in the order of [`VOWELS`].
 const TONES: [char; 5] = ['\u{301}', '\u{300}', '\u{309}', '\u{303}', '\u{323}'];
 /// A vowel, the same in single characters without a tone, and it with each tone.
@@ -19,10 +21,6 @@ const VOWELS: [(&str, char, &str); 12] = [
     ("u\u{31b}", 'ư', "ứừửữự"),
     ("y", 'y', "ýỳỷỹỵ"),
 ];
-
-fn is_mark(c: char) -> bool {
-    matches!(c, '\u{300}'..='\u{36f}' | '\u{3099}' | '\u{309a}')
-}
 
 /// The name in small letters, each letter with an accent as the letter and its marks, the marks
 /// in one order. Whole for the letters of Vietnamese and what shares them.

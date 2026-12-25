@@ -13,6 +13,7 @@ use crate::core::error::DfwError;
 use crate::core::js;
 use crate::core::marketplace::scope;
 use crate::core::paths::{dfw_paths, rel, resolve, Project};
+use crate::core::project;
 use crate::core::util::{out, read_json, to_json_compact, to_json_pretty, ArgValue, Args};
 use crate::tools::binary::install_binary;
 use crate::tools::doctor::doctor_checks;
@@ -151,10 +152,14 @@ pub(super) fn debug_insp_path(ctx: &Ctx) -> Result<i32, DfwError> {
 
 /// `dfw doctor`: environment and installation checks (`cmdDoctor`), one line each.
 fn doctor(ctx: &Ctx) -> Result<i32, DfwError> {
-    let mut lines: Vec<String> = doctor_checks(&ctx.project()?)?
+    let (root, trouble) = project::whatever(ctx.root());
+    let mut lines: Vec<String> = doctor_checks(&root)?
         .iter()
         .map(|c| doctor_line(&c.name, c.ok, &c.detail))
         .collect();
+    if let Some(why) = trouble {
+        lines.push(doctor_line("places of the design", false, why.message()));
+    }
     lines.push(doctor_line(
         "telemetry",
         true,

@@ -183,6 +183,17 @@ design/                      design.json manifest (pages, sections, screens), to
 
 **What of `.dfw/` goes into git.** `dfw init` writes `.dfw/.gitignore` with the files that belong to one machine: the local config, records and logs of running servers, screenshots, checks, built pages, the undo journal, the layout cache and lock files. Commit the rest: the state, `config.json`, the decisions, the stack, the comments and `written.json` (it tells dfw which generated files you edited, also in a clone). A project that already has a `.dfw/.gitignore` keeps its own; these are the lines of today, to add by hand (and `git rm --cached <file>` for one that git already tracks): `config.local.json`, `studio.json`, `studio.log`, `review.json`, `review.log`, `presence.json`, `shots/`, `checks/`, `layout-cache.json`, `layout-cache.lock`, `build/`, `edits/`, `reviews/.lock`, `reviews/.listening.json`, `reviews/.delivered.json`, `penpot/.lock`, `penpot/.export.lock`, `*.tmp`. `history` in `state.json` holds the last 10 events and those dfw still needs, so that branches conflict less; the whole story is in `design/CHANGELOG.md` and `dfw decisions`.
 
+**The design in another folder.** `paths` in `.dfw/config.json` says where the design folder is, and where PRODUCT.md and DESIGN.md are:
+
+```
+dfw config set paths.design ui/design    any folder below the project; the default is design
+dfw config set paths.docs docs           . (the default), docs or .agents/context
+```
+
+The two documents stay together, in one of these three folders, because Impeccable looks for them nowhere else. Set the places before `dfw init`, or later while the design is a draft: move the files yourself (`git mv design ui/design`), then run the command; it moves nothing and refuses while the old folder still has the design, or while the Studio runs. A locked design does not move: `dfw reopen` first. An approval records where the design was, so the write gate protects that place even when a merge or a hand edit changes the config; the commands then stop and print the way back. Approved versions stay readable from their old place. Wherever this page says `design/`, read your folder.
+
+Everybody on such a project needs dfw 0.9.0 or later. An older dfw says that it is too old in every command, but **its hook does not protect the design at another place**. `.dfw/` itself always stays at the root of the project.
+
 **Code in another repository.** Put a `.dfw/link.json` in the code repository, with the path to the design project relative to the folder that holds `.dfw`, written with `/`:
 
 ```json

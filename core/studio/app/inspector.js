@@ -2,7 +2,7 @@
 // Inspector: the selected frame or element, its component, and the design tokens its styles use.
 // Spacing, component variant/size/props and text are editable here; colours and typography are
 // design-system decisions, so they get an "Ask" button that opens a comment instead.
-import { esc, own as ownKey } from './model.js';
+import { designFolder, esc, own as ownKey } from './model.js';
 import { $, S, currentPage, post } from './state.js';
 import { edit, goToMaster, layoutScopeOf } from './edits.js';
 import { openComposer } from './comments.js';
@@ -20,7 +20,7 @@ const spaceTokens = () =>
 
 function frameInfoHtml(/** @type {any} */ f) {
   if (f.system)
-    return `<div class="isec"><div class="ihead">${TEXT.label.designSystem}</div><p class="note">${TEXT.systemFrameHtml}</p></div>`;
+    return `<div class="isec"><div class="ihead">${TEXT.label.designSystem}</div><p class="note">${TEXT.systemFrameHtml(esc(designFolder(S.manifest)))}</p></div>`;
   const s = f.screen;
   const openStyle = 'display:inline-flex;align-items:center;text-decoration:none;color:inherit';
   const open = `<a class="btn" href="${esc(f.src)}" target="_blank" rel="noopener" style="${openStyle}">${TEXT.openInNewTab} ↗</a>`;
@@ -30,7 +30,7 @@ function frameInfoHtml(/** @type {any} */ f) {
     <dt>${TEXT.label.variant}</dt><dd>${esc(f.variant.label || f.variant.id)}</dd>
     <dt>${TEXT.label.breakpoint}</dt><dd>${esc(f.bp.label || f.bp.id)} · ${esc(f.bp.width)}×${esc(f.bp.height)}</dd>
     <dt>${TEXT.label.state}</dt><dd>${esc(f.state || TEXT.label.default)}</dd>
-    <dt>${TEXT.label.file}</dt><dd><code>design/${esc(f.file)}</code></dd>
+    <dt>${TEXT.label.file}</dt><dd><code>${esc(designFolder(S.manifest))}/${esc(f.file)}</code></dd>
   </dl><div class="btn-row">${open}</div></div>`;
 }
 

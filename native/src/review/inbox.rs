@@ -425,7 +425,7 @@ mod tests {
     use super::*;
     use crate::core::fixture::rel;
     use crate::core::fixture::SCREEN_PAGE;
-    use crate::core::paths::Project;
+    use crate::core::project;
     use crate::core::util::test_dir;
     use crate::review::comments::{add_comment, update_comment, Update};
     use crate::workflow::state::{new_state, save_state};
@@ -459,7 +459,7 @@ mod tests {
         let root = project("inbox-wait");
         const CONFIRM: &str = "slip.confirm";
         let writer = {
-            let root = Project::at(root.root()).unwrap();
+            let root = project::at(root.root()).unwrap();
             thread::spawn(move || {
                 thread::sleep(Duration::from_millis(100));
                 add_comment(&root, &json!({ "comment": "Make the confirm button bigger", "screen": "borrow", "target": { "dfwId": CONFIRM } })).unwrap();

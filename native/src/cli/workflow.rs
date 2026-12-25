@@ -4,7 +4,7 @@
 //! the rendered accessibility check).
 
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde_json::{json, Map, Value};
 
@@ -14,7 +14,7 @@ use super::{flag_key, of_screens, tracking, typed_flags, Ctx, Handler};
 use crate::browser::a11y::{a11y_check, A11yOptions};
 use crate::core::config::{
     check_config_value, get_config_value, key as config_key, load_config, project_canvas,
-    set_config_value, Canvas, Scope,
+    project_config_reads, set_config_value, Canvas, Scope,
 };
 use crate::core::error::exit;
 use crate::core::error::DfwError;
@@ -25,7 +25,8 @@ use crate::core::paths::{
     doc, file, in_design, machine_files, project_paths, rel, Places, Project, ProjectPaths,
 };
 use crate::core::process::{is_alive, Pid};
-use crate::core::state::{catching_up, screen_names};
+use crate::core::project;
+use crate::core::state::{catching_up, recorded_places, screen_names};
 use crate::core::util::{
     now_iso, out, parse_value, read_json, to_json_compact, to_json_pretty, write_atomic_inside,
     write_json_inside, Args,
@@ -61,6 +62,7 @@ use crate::workflow::lang::{language_status, set_language};
 use crate::workflow::lock::{approved_differences, check_snapshot_name, short_hash};
 use crate::workflow::names::word_kind;
 use crate::workflow::old_copies::advice;
+use crate::workflow::places;
 use crate::workflow::server::field as record;
 use crate::workflow::stack::{detect_stack, framework_name};
 use crate::workflow::state::{
@@ -114,11 +116,13 @@ fn requirements_named(ctx: &Ctx, root: &Path) -> Result<Option<String>, DfwError
 
 /// What a new `PRODUCT.md` or `DESIGN.md` says, with the document of requirements the project
 /// starts from.
-fn first_text(name: &str, requirements: Option<&str>) -> Result<String, DfwError> {
+fn first_text(places: &Places, name: &str, requirements: Option<&str>) -> Result<String, DfwError> {
     match requirements {
-        Some(file) if name == doc::PRODUCT => requirements::product_page(file),
-        Some(file) => requirements::design_page(&crate::assets::template_text(name)?, file),
-        None => crate::assets::template_text(name),
+        Some(file) if name == doc::PRODUCT => requirements::product_page(places, file),
+        Some(file) => {
+            requirements::design_page(places, &crate::assets::template_text(places, name)?, file)
+        }
+        None => crate::assets::template_text(places, name),
     }
 }
 
@@ -188,7 +192,7 @@ fn init(ctx: &Ctx) -> Result<i32, DfwError> {
     for name in doc::ALL {
         let to = root.doc_path(name);
         if !to.exists() {
-            let text = first_text(name, requirements.as_deref())?;
+            let text = first_text(&root.places, name, requirements.as_deref())?;
             write_atomic_inside(&root, &to, text)?;
             created.push(root.places.doc(name));
         }
@@ -270,6 +274,8 @@ mod status_key {
     pub const APP: &str = "app";
     /// With `--app`: the screens on no page that names an app.
     pub const WITHOUT_APP: &str = "screensWithoutApp";
+    /// `{ design, docs }`, only when one of them is not the default.
+    pub const PATHS: &str = "paths";
     /// With `requirements.file` in the config: `{ file, found }`.
     pub const REQUIREMENTS: &str = "requirements";
     pub const FILE: &str = "file";
@@ -393,9 +399,42 @@ fn add_screens(all: &mut Map<String, Value>, screens: &Overview) {
     }
 }
 
+/// The keys of a project with other places than the default, or with a document of requirements.
+fn add_own_settings(all: &mut Map<String, Value>, places: &Places, document: Option<&Document>) {
+    if let Some(paths) = recorded_places(places) {
+        all.insert(status_key::PATHS.into(), paths);
+    }
+    if let Some(Document { file, found, .. }) = document {
+        let document = json!({ (status_key::FILE): file, (status_key::FOUND): found });
+        all.insert(status_key::REQUIREMENTS.into(), document);
+    }
+}
+
+/// Where the project has its design, when that is not the default, and what is wrong with it.
+fn places_lines(places: &Places, trouble: Option<&DfwError>) -> Vec<String> {
+    let named = (!places.is_default()).then(|| {
+        format!(
+            "places: design in {}, {} in {}",
+            places.folder(),
+            doc::ALL.join(" and "),
+            places.docs_folder()
+        )
+    });
+    let trouble = trouble.map(|why| format!("places: {}", why.message()));
+    named.into_iter().chain(trouble).collect()
+}
+
+/// The project, and what is wrong with its places. A config file that cannot be read says nothing
+/// about them; the commands that need it name it.
+fn whatever_places(root: PathBuf) -> (Project, Option<DfwError>) {
+    let (root, trouble) = project::whatever(root);
+    let trouble = trouble.filter(|_| project_config_reads(&root));
+    (root, trouble)
+}
+
 fn status(ctx: &Ctx) -> Result<i32, DfwError> {
     let a = &ctx.args;
-    let root = ctx.design_project()?;
+    let (root, trouble) = whatever_places(ctx.design_root()?);
     let p = project_paths(&root);
     let state = load_state(&root)?;
     let as_json = a.truthy("json");
@@ -477,9 +516,9 @@ fn status(ctx: &Ctx) -> Result<i32, DfwError> {
             (status_key::CANVAS): canvas.name(),
         });
         all.extend(own.as_object().cloned().unwrap_or_default());
-        if let Some(Document { file, found, .. }) = &document {
-            let document = json!({ (status_key::FILE): file, (status_key::FOUND): found });
-            all.insert(status_key::REQUIREMENTS.into(), document);
+        add_own_settings(&mut all, &root.places, document.as_ref());
+        if let Some(why) = &trouble {
+            eprintln!("dfw status: {}", why.message());
         }
         if let Some(screens) = &screens {
             add_screens(&mut all, screens);
@@ -487,6 +526,7 @@ fn status(ctx: &Ctx) -> Result<i32, DfwError> {
         return print_json(&Value::Object(all));
     }
     let mut lines = vec![summarize(state.as_ref())?];
+    lines.extend(places_lines(&root.places, trouble.as_ref()));
     if let Some(state) = &state {
         lines.push(format!(
             "comments: {active} active, {fixed} awaiting user verification, {resolved} resolved"
@@ -993,7 +1033,7 @@ fn reopen(ctx: &Ctx) -> Result<i32, DfwError> {
 }
 
 fn pause_resume(ctx: &Ctx) -> Result<i32, DfwError> {
-    let root = ctx.project()?;
+    let (root, _) = project::whatever(ctx.root());
     let cmd = ctx.args.pos(0).unwrap_or_default();
     let resume = cmd == "resume";
     let reason = arg_raw(&ctx.args, "reason");
@@ -1058,7 +1098,7 @@ fn decide_cmd(ctx: &Ctx) -> Result<i32, DfwError> {
 }
 
 fn decisions(ctx: &Ctx) -> Result<i32, DfwError> {
-    let list = read_decisions(&ctx.project()?)?;
+    let list = read_decisions(&ctx.root())?;
     if ctx.args.truthy("json") {
         return print_json(&Value::Array(list));
     }
@@ -1068,7 +1108,7 @@ fn decisions(ctx: &Ctx) -> Result<i32, DfwError> {
 
 fn config(ctx: &Ctx) -> Result<i32, DfwError> {
     let a = &ctx.args;
-    let root = ctx.project()?;
+    let root = ctx.root();
     match a.pos(1) {
         Some(sub::GET) => {
             let value = match a.pos(2).filter(|k| !k.is_empty()) {
@@ -1097,8 +1137,13 @@ fn config(ctx: &Ctx) -> Result<i32, DfwError> {
             if key == config_key::REQUIREMENTS_FILE {
                 requirements::check_setting(scope, &value)?;
             }
-            let file = set_config_value(scope, &root, key, value)?;
+            let (file, notes) = if places::is_place(key) {
+                places::set_place(&root, key, &value, scope)?
+            } else {
+                (set_config_value(scope, &root, key, value)?, Vec::new())
+            };
             out(&format!("Set {key} in {}", file.display()));
+            notes.iter().for_each(|note| out(note));
             if let Some(version) = locked_by(&root).filter(|_| opens_nothing(key)) {
                 out(&gate_message::stays_locked(&version));
             }
@@ -1196,7 +1241,7 @@ fn files_in(folder: &Path) -> String {
 /// - `stack-detect <root>`: `JSON.stringify(detectStack(root))`.
 pub(super) fn debug_hot(ctx: &Ctx) -> Result<i32, DfwError> {
     let a = &ctx.args;
-    let root = Project::at(a.pos(3).unwrap_or_default())?;
+    let root = project::at(a.pos(3).unwrap_or_default())?;
     match a.pos(2) {
         Some("add-comments") => {
             let tag = a.pos(4).unwrap_or_default();
@@ -1567,7 +1612,7 @@ mod tests {
         let started = init(&typed(&[command::INIT, "--from", file, "--root", project]));
         let why = started.unwrap_err();
         assert!(why.message().contains("outside the project"), "{why:?}");
-        assert!(!project_paths(&Project::at(root.as_path()).unwrap())
+        assert!(!project_paths(&project::at(root.as_path()).unwrap())
             .state
             .exists());
         assert_eq!(fs::read_to_string(&outside).unwrap(), "{}");

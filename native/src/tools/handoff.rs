@@ -361,7 +361,7 @@ pub fn write_handoff(root: &Project, named: Option<&str>) -> Result<String, DfwE
     if file.exists() {
         return renew_stack(root, &file, &stack);
     }
-    let tpl = crate::assets::template_text("handoff.md")?;
+    let tpl = crate::assets::template_text(&root.places, "handoff.md")?;
 
     let screens = screen_rows(&root.places, &m)?;
     let stack_text = stack_line(&stack);

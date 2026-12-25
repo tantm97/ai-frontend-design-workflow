@@ -20,6 +20,7 @@ pub mod paths;
 pub mod platform;
 pub mod presence;
 pub mod process;
+pub mod project;
 pub mod state;
 pub mod test_dir;
 pub mod util;

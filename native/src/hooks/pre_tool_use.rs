@@ -155,13 +155,17 @@ pub fn pre_tool_use(input: &HookInput, host: &Host) -> Result<Option<HookResult>
         return Ok(Some(HookResult::Deny(refused.reason.unwrap_or_default())));
     }
     let (mut guards, trouble) = guards(&root_from(input)?, files.iter().map(PathBuf::as_path));
+    let mut own_places = None;
     let refused = first_refusal(&mut guards, trouble, |guard| {
         let settings = gate_settings(guard)?;
+        if guard.own {
+            own_places = Some(settings.places.own.clone());
+        }
         let gate = WriteGate::new(
             &guard.root,
             Some(&guard.gate.state),
             &settings.config,
-            &guard.protected(),
+            &settings.places,
         );
         let mut decided = files.iter().map(|f| gate.decide(f));
         let refused = decided.find(|decision| !decision.allow);
@@ -176,7 +180,7 @@ pub fn pre_tool_use(input: &HookInput, host: &Host) -> Result<Option<HookResult>
     }
     if let Some(own) = guards.iter().find(|guard| guard.own && guard.active()) {
         // Presence is a nicety: it never blocks an edit.
-        let project = Project::with(&own.root, own.protected().own);
+        let project = Project::with(&own.root, own_places.unwrap_or_default());
         let _ = note_presence(&project, &input.tool_input, &files[0]);
     }
     Ok(None)
@@ -215,7 +219,7 @@ pub fn too_late(input: &HookInput) -> Option<HookResult> {
 fn first_refusal(
     guards: &mut [Guard],
     mut trouble: Option<DfwError>,
-    judge: impl Fn(&Guard) -> Result<Option<String>, DfwError>,
+    mut judge: impl FnMut(&Guard) -> Result<Option<String>, DfwError>,
 ) -> Result<Option<String>, DfwError> {
     for guard in guards.iter() {
         match judge(guard) {
@@ -327,7 +331,7 @@ fn write_refusal(
             &guard.root,
             &guard.gate.state,
             &settings.config,
-            &guard.protected(),
+            &settings.places,
             reading,
             &paths,
             file_tools(host),

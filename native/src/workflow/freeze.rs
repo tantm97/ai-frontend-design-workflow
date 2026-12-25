@@ -5,12 +5,13 @@ use std::path::Path;
 
 use serde_json::{json, Map, Value};
 
+use crate::core::config::key;
 use crate::core::error::DfwError;
 use crate::core::git::Git;
 use crate::core::js;
 use crate::core::lock::{self, Lock as Alone};
 use crate::core::paths::{doc, file, in_design, project_paths, rel, Places, Project, Recorded};
-use crate::core::state::{catching_up, screen_names};
+use crate::core::state::{catching_up, recorded_places, screen_names};
 use crate::core::util::{design_files, design_links, now_iso, write_json_inside};
 
 use super::approved_tree::ignore_cache;
@@ -47,20 +48,46 @@ struct Taken {
     /// Relative to the project, as the disk spells it.
     place: String,
     name: String,
-    /// The name of the root document it is.
-    doc: Option<&'static str>,
+    /// Its path in the lock.
+    path: String,
+    /// Whether it is a root document.
+    is_doc: bool,
 }
 
-impl Taken {
-    /// Its path in the lock.
-    fn path(&self, places: &Places) -> String {
-        let folder = places.folder().chars().count() + 1;
-        match self.doc {
-            Some(name) => locked_doc(name),
-            // git may have the folder as `Design/`.
-            None => self.name.chars().skip(folder).collect(),
+/// git's name for a file of the design, as the design folder and the name below it.
+fn parted<'a>(places: &Places, name: &'a str) -> Option<(&'a str, &'a str)> {
+    let depth = places.folder().split('/').count();
+    let (end, _) = name.match_indices('/').nth(depth - 1)?;
+    Some((&name[..end], &name[end + 1..]))
+}
+
+/// The path in the lock of the design file git has as `name`. A folder git names in another way
+/// than the config, but for letter case (`Design/`), is refused: no search in the commits would
+/// find the approved version.
+fn path_in_lock(places: &Places, name: &str) -> Result<String, DfwError> {
+    let same = |own: &str| own.to_lowercase() == places.folder().to_lowercase();
+    match parted(places, name) {
+        Some((own, below)) if same(own) => Ok(below.to_string()),
+        other => {
+            let own = other.map_or(name, |(own, _)| own);
+            Err(DfwError::new(format!(
+                "The project names its design folder \"{}\", and git has it as \"{}\": the names look alike, but a commit could not be found by the first. Rename the folder to a name without special characters, set {}.{} to it with \"dfw config set\", and run the command again.",
+                escaped(places.folder()),
+                escaped(own),
+                key::PATHS,
+                key::PATHS_DESIGN
+            )))
         }
     }
+}
+
+/// A name with its characters outside ASCII as numbers: two names can look the same.
+fn escaped(name: &str) -> String {
+    let as_number = |c: char| match c.is_ascii() {
+        true => c.to_string(),
+        false => c.escape_unicode().to_string(),
+    };
+    name.chars().map(as_number).collect()
 }
 
 /// Refuse a design that is a link, or has one in it or for a document: the lock would not have what
@@ -114,7 +141,16 @@ fn taken_by_git(git: &Git, root: &Project) -> Result<Vec<Taken>, DfwError> {
                     .iter()
                     .find(|(doc, _)| *doc == place)
                     .map(|(_, doc)| *doc);
-                taken.push(Taken { place, name, doc });
+                let path = match doc {
+                    Some(name) => locked_doc(name),
+                    None => path_in_lock(&root.places, &name)?,
+                };
+                taken.push(Taken {
+                    place,
+                    name,
+                    path,
+                    is_doc: doc.is_some(),
+                });
             }
             None => left_out.push(place),
         }
@@ -142,12 +178,12 @@ fn measured(root: &Project) -> Result<Vec<LockedFile>, DfwError> {
     let mut design = Vec::new();
     let mut docs = Vec::new();
     for (file, blob) in taken.iter().zip(blobs) {
-        let list = match file.doc.is_some() {
+        let list = match file.is_doc {
             true => &mut docs,
             false => &mut design,
         };
         list.push(LockedFile {
-            path: file.path(&root.places),
+            path: file.path.clone(),
             sha256: content_hash(&fs::read(root.join(&file.place))?),
             blob: Some(blob),
         });
@@ -416,7 +452,7 @@ fn caught_up(changes: &Value, follow: &[OpenPart]) -> Vec<String> {
 
 /// Record an approval whose lock is written: the version, the lock on the design, and G2.
 fn record_approval(
-    root: &Path,
+    root: &Project,
     state: &mut Value,
     number: u64,
     hash: &str,
@@ -429,6 +465,7 @@ fn record_approval(
         (state_key::HASH, Some(hash.into())),
         (state_key::AT, Some(at.into())),
         (state_key::NOTE, note.clone()),
+        (state_key::PATHS, recorded_places(&root.places)),
     ]);
     let design = design_of(state)?;
     design.insert(state_key::VERSION.into(), number.into());
@@ -535,7 +572,7 @@ fn to_catch_up(screens: &[String]) -> String {
 /// Add `more` to the open part of a design, or open all of it, and to the screens that follow the
 /// app. The version stays.
 fn widen(
-    root: &Path,
+    root: &Project,
     state: &mut Value,
     reason: &Value,
     follow: &[String],
@@ -717,7 +754,7 @@ fn record_loss(root: &Path, loss: &Loss, reason: &Value) -> Result<(), DfwError>
 /// are cleared; a phase after the design goes back to `concepts`, but for a `part`. `loss`: git does not hold the
 /// version, and the user gave it up.
 fn reopen_design(
-    root: &Path,
+    root: &Project,
     state: &mut Value,
     reason: Option<Value>,
     follow: &[String],
@@ -836,6 +873,33 @@ mod tests {
             .unwrap_err()
             .message()
             .starts_with("No approval.lock.json in "));
+    }
+
+    /// git can have the folder in another letter case or, on macOS, in another Unicode form.
+    #[test]
+    fn a_file_has_its_name_below_the_folder_or_none() {
+        const PAGE: &str = "screens/a.html";
+        const ACCENTS: &str = "thi\u{1ebf}t/ui";
+        const APART: &str = "thie\u{302}\u{301}t/ui";
+        let path = |config: &str, git: &str| {
+            let name = format!("{git}/{PAGE}");
+            path_in_lock(&Places::in_folder(config), &name)
+        };
+        for (config, git) in [
+            (rel::DESIGN, "Design"),
+            (ACCENTS, ACCENTS),
+            (ACCENTS, "Thi\u{1ebe}t/UI"),
+        ] {
+            assert_eq!(path(config, git).unwrap(), PAGE, "{git}");
+        }
+        for (config, git) in [(APART, ACCENTS), (ACCENTS, APART)] {
+            let refused = path(config, git).unwrap_err();
+            let said = refused.message();
+            assert!(
+                said.contains("u{1ebf}") && said.contains("u{301}"),
+                "{said}"
+            );
+        }
     }
 
     /// A project in a repository, its design a page and a document.

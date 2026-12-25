@@ -12,6 +12,7 @@ pub mod lang;
 pub mod lock;
 pub mod names;
 pub mod old_copies;
+pub mod places;
 pub mod server;
 pub mod shell;
 mod short_history;

@@ -27,6 +27,7 @@ use crate::core::error::DfwError;
 use crate::core::link::{self, Nearest};
 use crate::core::paths::{find_project_root, rel, search_start, Project};
 use crate::core::platform::dfw_version;
+use crate::core::project;
 use crate::core::util::{out, Args};
 use word::{command, sub};
 
@@ -82,12 +83,17 @@ impl Ctx {
     /// [`Self::project`] for a command that only reads the design: from a code repository, the
     /// project its `.dfw/link.json` names, which is said on stderr.
     pub fn design_project(&self) -> Result<Project, DfwError> {
+        project::at(self.design_root()?)
+    }
+
+    /// The root of [`Self::design_project`].
+    pub fn design_root(&self) -> Result<PathBuf, DfwError> {
         let Some(folder) = self.linked() else {
-            return self.project();
+            return Ok(self.root());
         };
         let root = link::target(&folder)?;
         eprintln!("design project: {} (from {})", root.display(), rel::LINK);
-        Project::at(root)
+        Ok(root)
     }
 
     /// The folder with a link that is nearer than any state.
@@ -120,7 +126,7 @@ impl Ctx {
 
     /// The same with its places.
     pub fn project(&self) -> Result<Project, DfwError> {
-        Project::at(self.root())
+        project::at(self.root())
     }
 }
 
