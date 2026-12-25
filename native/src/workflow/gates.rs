@@ -1627,6 +1627,7 @@ mod tests {
         )
         .unwrap();
         let mut state = locked_design();
+        state[state_key::DESIGN]["status"] = json!("draft");
         state[state_key::DESIGN][state_key::OPEN] = OpenPart {
             screens: Vec::new(),
             shared: true,
