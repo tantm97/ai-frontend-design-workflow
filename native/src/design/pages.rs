@@ -6,12 +6,11 @@
 
 use crate::core::error::DfwError;
 use crate::core::js;
-use crate::core::paths::rel;
+use crate::core::paths::{in_design, Places, Project};
 use crate::design::compose::Library;
 use crate::design::links;
 use crate::design::manifest::{self, key, Manifest};
 use std::collections::HashMap;
-use std::path::Path;
 
 use serde_json::{json, Map, Value};
 
@@ -69,7 +68,7 @@ fn id_of(screen: &Value) -> Value {
 /// its first link ([`links::screen_links`]: the rules Present follows, components composed).
 /// `files` maps a design-relative file to its HTML. Returns `[{ from, to, label }]` (screen ids).
 pub fn screen_flows(
-    root: &Path,
+    root: &Project,
     lib: &Library,
     manifest: &Value,
     files: &HashMap<String, String>,
@@ -162,6 +161,8 @@ fn placed_pages(manifest: &Value) -> Vec<Page> {
 /// The apps the pages are labelled with ([`key::APP`]), each with the ids of its screens: placed as
 /// on the canvas, in the order of the manifest, without the screens nobody builds.
 pub struct Apps {
+    /// The manifest as the user finds it, for the messages.
+    manifest: String,
     /// In the order of the pages.
     apps: Vec<(String, Vec<String>)>,
     /// The screens on no page with a label.
@@ -170,7 +171,7 @@ pub struct Apps {
 
 impl Apps {
     /// A label that is no text, or blank, is an error: its screens would be missing without a word.
-    pub fn read(manifest: &Value) -> Result<Apps, DfwError> {
+    pub fn read(places: &Places, manifest: &Value) -> Result<Apps, DfwError> {
         let mut labels: Vec<(&Value, String)> = Vec::new();
         for (i, p) in manifest::items(manifest.get(key::PAGES)).iter().enumerate() {
             let (Some(id), Some(app)) = (p.get(key::ID), p.get(key::APP)) else {
@@ -178,11 +179,14 @@ impl Apps {
             };
             let name = app.as_str().map(str::trim).unwrap_or_default();
             if name.is_empty() {
-                return Err(manifest::malformed(&format!(
-                    "\"{}.{i}.{}\" must be the name of an app",
-                    key::PAGES,
-                    key::APP
-                )));
+                return Err(manifest::malformed(
+                    places,
+                    &format!(
+                        "\"{}.{i}.{}\" must be the name of an app",
+                        key::PAGES,
+                        key::APP
+                    ),
+                ));
             }
             labels.push((id, name.to_string()));
         }
@@ -214,6 +218,7 @@ impl Apps {
         let labelled = of(&|_| true);
         let all = built.iter().map(|id| js::to_string(Some(id)));
         Ok(Apps {
+            manifest: places.design(in_design::MANIFEST),
             apps,
             without: all.filter(|id| !labelled.contains(id)).collect(),
         })
@@ -226,7 +231,7 @@ impl Apps {
             if screens.is_empty() {
                 return Err(DfwError::new(format!(
                     "The app {name:?} has no screen: its pages in {} hold none that is built.",
-                    rel::MANIFEST
+                    self.manifest
                 )));
             }
             return Ok(screens);
@@ -239,7 +244,7 @@ impl Apps {
         let known = if known.is_empty() {
             format!(
                 "No page names an app; a page in {} gets one with \"{}\": \"<name>\"",
-                rel::MANIFEST,
+                self.manifest,
                 key::APP
             )
         } else {
@@ -410,6 +415,7 @@ fn page_list(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::fixture::rel;
     use crate::core::fixture::{screen_page, HTML_FILE};
     use crate::core::paths::file;
     use crate::core::util::test_dir;
@@ -446,7 +452,7 @@ mod tests {
                 { "id": "later", "app": "tv" },
             ],
         });
-        let apps = Apps::read(&manifest).unwrap();
+        let apps = Apps::read(&Places::default(), &manifest).unwrap();
         assert_eq!(apps.screens_of(ADMIN).unwrap(), [USER, LOGIN, USERS]);
         assert_eq!(apps.screens_of(&format!("{PHONE} ")).unwrap(), [LOGIN]);
         assert_eq!(apps.without, [ABOUT]);
@@ -455,14 +461,15 @@ mod tests {
         assert!(refused("Admin").ends_with(r#"Apps: "admin", "Phone app", "tv"."#));
         for bad in [json!(1), json!(null), json!("  "), json!([ADMIN])] {
             manifest[key::PAGES][3][key::APP] = bad;
-            let err = Apps::read(&manifest).err().unwrap();
+            let err = Apps::read(&Places::default(), &manifest).err().unwrap();
             assert!(
                 err.message().contains(r#""pages.3.app""#),
                 "{}",
                 err.message()
             );
         }
-        let none = Apps::read(&json!({ "screens": [{ "id": ABOUT }] })).unwrap();
+        let none =
+            Apps::read(&Places::default(), &json!({ "screens": [{ "id": ABOUT }] })).unwrap();
         assert_eq!(none.without, [ABOUT]);
         assert!(none
             .screens_of(ADMIN)

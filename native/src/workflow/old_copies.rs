@@ -2,7 +2,6 @@
 //! remove without losing anything. Newer versions are read from git. Nothing is deleted here.
 
 use std::fs;
-use std::path::Path;
 
 use serde_json::Value;
 
@@ -11,7 +10,7 @@ use super::lock::{own_lock, snapshot_dir};
 use super::state::{approved_versions, field as state_key};
 use crate::core::error::DfwError;
 use crate::core::js;
-use crate::core::paths::{is_content, project_paths, rel};
+use crate::core::paths::{in_design, is_content, project_paths, rel, Project};
 use crate::core::util::list_files;
 use crate::core::word::command;
 
@@ -31,7 +30,7 @@ fn last_approved(state: &Value) -> Option<(String, String)> {
     Some((text(state_key::VERSION), text(state_key::HASH)))
 }
 
-fn copies(root: &Path, state: &Value) -> Result<Copies, DfwError> {
+fn copies(root: &Project, state: &Value) -> Result<Copies, DfwError> {
     let p = project_paths(root);
     let mut found = Copies::default();
     if !p.approved.is_dir() {
@@ -51,7 +50,7 @@ fn copies(root: &Path, state: &Value) -> Result<Copies, DfwError> {
     }
     names.sort_by_key(|name| (name.len(), name.clone()));
     for name in names.iter().filter(|name| is_content(name)) {
-        let place = rel::approved(name);
+        let place = root.places.approved(name);
         let mut files = match snapshot_dir(&p, name) {
             Ok(dir) => list_files(&dir, &[])?,
             Err(_) => Vec::new(),
@@ -77,12 +76,12 @@ fn copies(root: &Path, state: &Value) -> Result<Copies, DfwError> {
 }
 
 /// The text of `dfw migrate`: the command that removes the copies, for the user to run.
-pub fn advice(root: &Path, state: &Value) -> Result<String, DfwError> {
+pub fn advice(root: &Project, state: &Value) -> Result<String, DfwError> {
     let Copies { go, stay } = copies(root, state)?;
     if go.is_empty() && stay.is_empty() {
         return Ok(format!(
             "Nothing to clean up: {}/ has no copies of dfw 0.6.",
-            rel::APPROVED
+            root.design(in_design::APPROVED)
         ));
     }
     let mut lines = Vec::new();

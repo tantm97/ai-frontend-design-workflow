@@ -190,7 +190,7 @@ fn a_payload_is_answered_while_stdin_stays_open() {
     let asked = |hook: &str, payload: &str| {
         let mut child = home::start(
             dfw_command(&root, &[command::HOOK, hook])
-                .env("CLAUDE_PROJECT_DIR", &*root)
+                .env("CLAUDE_PROJECT_DIR", root.root())
                 .stdin(Stdio::piped())
                 .stdout(Stdio::piped())
                 .stderr(Stdio::piped()),
@@ -244,7 +244,7 @@ fn waits_for_a_file(label: &str, locked: bool) {
     let input = json!({ "tool_name": tool::EDIT, "tool_input": { "file_path": path_str(&page), "old_string": "x" } });
     let mut child = home::start(
         dfw_command(&root, &[command::HOOK, hook_name::PRE_TOOL_USE])
-            .env("CLAUDE_PROJECT_DIR", &*root)
+            .env("CLAUDE_PROJECT_DIR", root.root())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped()),

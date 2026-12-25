@@ -4,7 +4,7 @@
 
 use std::collections::BTreeSet;
 
-use crate::core::paths::{file, rel};
+use crate::core::paths::{file, in_design};
 use crate::design::compose::attr;
 use crate::design::html::{attr_value, Tag, Token, Tokenizer};
 
@@ -115,8 +115,7 @@ impl Loads {
                 }
                 // A master that is gone: its file has its name, as `dfw build` expects it.
                 attr::MISSING_COMPONENT => {
-                    let master = rel::master(&value);
-                    let master = rel::inside(rel::DESIGN, &master).unwrap_or_default();
+                    let master = in_design::component(&file::master(&value));
                     self.names.push((format!("{FROM_TOP}{master}"), false));
                 }
                 name if name.ends_with(SRCSET) => {

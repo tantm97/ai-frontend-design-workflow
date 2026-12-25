@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use serde_json::Value;
 
 use crate::core::error::DfwError;
-use crate::core::paths::{file, is_there, real_path, resolve};
+use crate::core::paths::{file, is_there, real_path, resolve, Protected};
 use crate::workflow::gate_command::quoted;
 use crate::workflow::state::{design_lock, field, load_gate_state, GateState};
 
@@ -24,6 +24,11 @@ pub struct Guard {
 }
 
 impl Guard {
+    /// The places the gate protects.
+    pub fn protected(&self) -> Protected {
+        Protected::default()
+    }
+
     /// Whether the workflow is not paused.
     pub fn active(&self) -> bool {
         self.gate.state.get(field::ACTIVE) != Some(&Value::Bool(false))

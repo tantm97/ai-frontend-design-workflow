@@ -6,7 +6,7 @@ use serde_json::{json, Value};
 use super::word::{command, sub};
 use super::{flag_key, typed_flags, Ctx};
 use crate::core::error::DfwError;
-use crate::core::paths::rel;
+use crate::core::paths::{in_design, Places};
 use crate::core::util::{out, to_json_pretty};
 use crate::design::pages::Apps;
 use crate::design::screen_files::Design;
@@ -57,8 +57,10 @@ pub fn named_screens(ctx: &Ctx) -> Result<Vec<String>, DfwError> {
             "--app stands for the screens of the app. Give --app or --screens, not both.",
         ));
     }
-    let design = Design::read(&ctx.root())?;
-    Ok(Apps::read(design.manifest())?.screens_of(app)?.to_vec())
+    let root = ctx.project()?;
+    let design = Design::read(&root)?;
+    let apps = Apps::read(&root.places, design.manifest())?;
+    Ok(apps.screens_of(app)?.to_vec())
 }
 
 /// A flag without a value that got one, and a flag given twice: the command line reader takes the
@@ -95,7 +97,7 @@ pub fn run(ctx: &Ctx) -> Result<i32, DfwError> {
         Ok(_) => return Err(usage(word)),
         Err(err) => return Err(err),
     };
-    let rows = edit(&ctx.root(), &ids, &change)?;
+    let rows = edit(&ctx.project()?, &ids, &change)?;
     if ctx.args.truthy(flag_key::JSON) {
         let rows: Vec<Value> = rows.iter().map(Row::to_json).collect();
         out(&to_json_pretty(&json!({ (field::SCREENS): rows })));
@@ -190,7 +192,7 @@ fn table(rows: &[Row]) -> Vec<String> {
 }
 
 /// The lines `dfw status --screens` adds. `g4`: the app is approved.
-pub fn report(all: &Overview, g4: bool) -> Vec<String> {
+pub fn report(places: &Places, all: &Overview, g4: bool) -> Vec<String> {
     let count = |p: Progress| all.rows.iter().filter(|r| r.progress == Some(p)).count();
     let stale = all.rows.iter().filter(|r| r.stale).count();
     let counts = Progress::ALL.map(|p| format!("{} {}", count(p), p.name()));
@@ -221,8 +223,8 @@ pub fn report(all: &Overview, g4: bool) -> Vec<String> {
     if !all.unknown.is_empty() {
         lines.push(format!(
             "in {} but not in {}: {}",
-            rel::TRACKING,
-            rel::MANIFEST,
+            places.design(in_design::TRACKING),
+            places.design(in_design::MANIFEST),
             all.unknown.join(", ")
         ));
     }

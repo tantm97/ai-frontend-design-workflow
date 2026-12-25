@@ -10,7 +10,6 @@
 //! `boards`, `masters`, `source` (where a master change lands), `sentences`.
 
 use std::collections::HashMap;
-use std::path::Path;
 use std::sync::LazyLock;
 
 use regex::Regex;
@@ -22,7 +21,7 @@ use super::wire;
 
 use crate::core::error::DfwError;
 use crate::core::js;
-use crate::core::paths::rel;
+
 use crate::design::compose::{load_components, Library};
 
 /// The `type` of a change.

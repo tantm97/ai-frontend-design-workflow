@@ -1,21 +1,21 @@
-//! What dfw last wrote whole: `.dfw/written.json` maps a project-relative path
-//! (`design/tokens/tokens.json`) to the SHA-256 of the bytes dfw wrote there. A command that
-//! replaces such a file compares first: a file that no longer has that hash holds the user's
-//! edits, and the command refuses without `--force` (`design-files.md` D7). A path without a
+//! What dfw last wrote whole: `.dfw/written.json` maps the recorded name of a design file
+//! (`design/tokens/tokens.json`, [`Recorded`]) to the SHA-256 of the bytes dfw wrote there. A
+//! command that replaces such a file compares first: a file that no longer has that hash holds the
+//! user's edits, and the command refuses without `--force` (`design-files.md` D7). A path without a
 //! record (a project made before this record existed) is written as before, then recorded.
 //!
 //! [`Written::open`] holds the project's edit lock until the record is saved, so the compare,
 //! the write and the record run as one against the Studio's edits.
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use serde_json::{Map, Value};
 
 use super::edit::edit_lock;
 use crate::core::error::DfwError;
 use crate::core::lock::Lock;
-use crate::core::paths::rel;
+use crate::core::paths::{rel, Project, Recorded};
 use crate::core::util::{sha256, write_json_inside};
 
 /// The messages of the record, named once.
@@ -41,7 +41,7 @@ pub mod message {
 /// The record of one project, open under the edit lock.
 #[derive(Debug)]
 pub struct Written {
-    root: PathBuf,
+    root: Project,
     hashes: Map<String, Value>,
     changed: bool,
     _held: Lock,
@@ -58,7 +58,7 @@ fn hash_of(file: &Path) -> Result<Option<String>, DfwError> {
 
 impl Written {
     /// Take the edit lock and read the record (none yet is an empty record).
-    pub fn open(root: &Path) -> Result<Self, DfwError> {
+    pub fn open(root: &Project) -> Result<Self, DfwError> {
         let held = edit_lock(root)?;
         let file = root.join(rel::WRITTEN);
         let hashes = match fs::read_to_string(&file) {
@@ -71,20 +71,22 @@ impl Written {
             Err(e) => return Err(e.into()),
         };
         Ok(Written {
-            root: root.to_path_buf(),
+            root: root.clone(),
             hashes,
             changed: false,
             _held: held,
         })
     }
 
-    /// The hash recorded for `file`; a value that is not a string is refused.
+    /// The hash recorded for `file`, named below the design folder as every file here; a value
+    /// that is not a string is refused.
     fn recorded(&self, file: &str) -> Result<Option<&str>, DfwError> {
-        match self.hashes.get(file) {
+        match self.hashes.get(Recorded::design(file).as_str()) {
             None => Ok(None),
             Some(Value::String(hash)) => Ok(Some(hash)),
             Some(_) => Err(DfwError::new(message::malformed(&format!(
-                "the value of {file} is not a string"
+                "the value of {} is not a string",
+                Recorded::design(file).as_str()
             )))),
         }
     }
@@ -92,7 +94,7 @@ impl Written {
     /// The file is as dfw last wrote it, or missing: replacing it loses nothing. A file without
     /// a record is not known to be dfw's.
     pub fn is_ours(&self, file: &str) -> Result<bool, DfwError> {
-        let Some(hash) = hash_of(&self.root.join(file))? else {
+        let Some(hash) = hash_of(&self.root.design_path(file))? else {
             return Ok(true);
         };
         Ok(self.recorded(file)? == Some(hash.as_str()))
@@ -107,16 +109,19 @@ impl Written {
         let Some(recorded) = self.recorded(file)? else {
             return Ok(());
         };
-        match hash_of(&self.root.join(file))? {
-            Some(now) if now != recorded => Err(DfwError::new(message::edited(file))),
+        match hash_of(&self.root.design_path(file))? {
+            Some(now) if now != recorded => {
+                Err(DfwError::new(message::edited(&self.root.design(file))))
+            }
             _ => Ok(()),
         }
     }
 
     /// Record what is in `file` now (just written by dfw).
     pub fn record(&mut self, file: &str) -> Result<(), DfwError> {
-        if let Some(hash) = hash_of(&self.root.join(file))? {
-            self.hashes.insert(file.to_string(), Value::String(hash));
+        if let Some(hash) = hash_of(&self.root.design_path(file))? {
+            let name = Recorded::design(file).as_str().to_string();
+            self.hashes.insert(name, Value::String(hash));
             self.changed = true;
         }
         Ok(())
@@ -138,9 +143,12 @@ impl Written {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::fixture::rel;
+    use crate::core::paths::in_design;
     use crate::core::util::test_dir;
 
-    /// The file the tests write, as a command would.
+    /// The file the tests write, as a command would, by its name in the design and its path.
+    const NAME: &str = in_design::TOKENS_JSON;
     const FILE: &str = rel::TOKENS_JSON;
     const DFW_TEXT: &str = "{\"a\":1}\n";
     const USER_TEXT: &str = "{\"a\":2}\n";
@@ -156,10 +164,10 @@ mod tests {
     }
 
     /// dfw writes the file and records it.
-    fn dfw_writes(root: &Path) {
+    fn dfw_writes(root: &Project) {
         put(root, DFW_TEXT);
         let mut w = Written::open(root).unwrap();
-        w.record(FILE).unwrap();
+        w.record(NAME).unwrap();
         w.save().unwrap();
     }
 
@@ -168,8 +176,8 @@ mod tests {
         let root = project();
         put(&root, USER_TEXT);
         let w = Written::open(&root).unwrap();
-        assert!(w.check(FILE, false).is_ok());
-        assert!(!w.is_ours(FILE).unwrap());
+        assert!(w.check(NAME, false).is_ok());
+        assert!(!w.is_ours(NAME).unwrap());
         drop(w);
         assert!(
             !root.join(rel::WRITTEN).exists(),
@@ -185,18 +193,18 @@ mod tests {
             serde_json::from_str(&fs::read_to_string(root.join(rel::WRITTEN)).unwrap()).unwrap();
         assert_eq!(record[FILE], Value::String(sha256(DFW_TEXT)));
         let w = Written::open(&root).unwrap();
-        assert!(w.check(FILE, false).is_ok());
-        assert!(w.is_ours(FILE).unwrap());
+        assert!(w.check(NAME, false).is_ok());
+        assert!(w.is_ours(NAME).unwrap());
         drop(w);
         put(&root, USER_TEXT);
         let w = Written::open(&root).unwrap();
-        let refused = w.check(FILE, false).unwrap_err().to_string();
+        let refused = w.check(NAME, false).unwrap_err().to_string();
         assert!(
             refused.contains(FILE) && refused.contains("--force"),
             "{refused}"
         );
-        assert!(!w.is_ours(FILE).unwrap());
-        assert!(w.check(FILE, true).is_ok());
+        assert!(!w.is_ours(NAME).unwrap());
+        assert!(w.check(NAME, true).is_ok());
     }
 
     #[test]
@@ -205,8 +213,8 @@ mod tests {
         dfw_writes(&root);
         fs::remove_file(root.join(FILE)).unwrap();
         let w = Written::open(&root).unwrap();
-        assert!(w.check(FILE, false).is_ok());
-        assert!(w.is_ours(FILE).unwrap());
+        assert!(w.check(NAME, false).is_ok());
+        assert!(w.is_ours(NAME).unwrap());
     }
 
     #[test]
@@ -217,7 +225,7 @@ mod tests {
         for bad in ["[]", "{", &format!("{{\"{FILE}\": 1}}")] {
             fs::write(root.join(rel::WRITTEN), bad).unwrap();
             let err = Written::open(&root)
-                .and_then(|w| w.check(FILE, false))
+                .and_then(|w| w.check(NAME, false))
                 .unwrap_err()
                 .to_string();
             assert!(err.contains(rel::WRITTEN), "{bad}: {err}");

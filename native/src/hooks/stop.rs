@@ -16,6 +16,7 @@ use crate::core::config::{checks_layout_on_stop, load_config};
 use crate::core::error::DfwError;
 use crate::core::host::{HookInput, HookResult, Host};
 use crate::core::level::Level;
+use crate::core::paths::Project;
 use crate::design::layout_cache::{changed_screens, record_checked};
 use crate::review::inbox::{in_background, is_listening, WAIT_COMMAND};
 use crate::workflow::server::running_studio;
@@ -68,11 +69,11 @@ fn unheard(root: &Path, host: &Host) -> Result<Option<String>, DfwError> {
 /// The layout check of the screens changed since the last one, as the text of a block; `None`
 /// when it is off, cannot run, or finds nothing.
 fn layout_findings(root: &Path) -> Result<Option<String>, DfwError> {
-    if !checks_layout_on_stop(&load_config(Some(root))?, Some(root))?
-        || !browser_status().installed()
-    {
+    let config = load_config(Some(root))?;
+    if !checks_layout_on_stop(&config, Some(root))? || !browser_status().installed() {
         return Ok(None);
     }
+    let root = &Project::at(root)?;
     let ch = changed_screens(root)?;
     if ch.is_empty() {
         return Ok(None);
@@ -140,6 +141,7 @@ mod tests {
     use super::*;
     use crate::core::config::key;
     use crate::core::host::{event, get_host, input as payload, normalize_hook_input};
+    use crate::core::paths::dfw_paths;
     use crate::core::paths::project_paths;
     use crate::core::util::test_dir;
     use crate::workflow::server::field as record;
@@ -201,7 +203,7 @@ mod tests {
         let root = project("stop-listening", CONCEPTS);
         // A marker of a live process (this one), in the form an older dfw wrote.
         let marker = json!({ (crate::review::status::listening::PID): std::process::id() });
-        let reviews = project_paths(&root).reviews;
+        let reviews = dfw_paths(&root).reviews;
         std::fs::create_dir_all(&reviews).unwrap();
         std::fs::write(
             reviews.join(crate::core::paths::file::REVIEWS_LISTENING),
@@ -210,7 +212,7 @@ mod tests {
         .unwrap();
         assert!(stop_in(&root, false).is_none(), "a wait listens");
         let root = project("stop-no-studio", CONCEPTS);
-        std::fs::remove_file(project_paths(&root).studio).unwrap();
+        std::fs::remove_file(dfw_paths(&root).studio).unwrap();
         assert!(stop_in(&root, false).is_none(), "no Studio");
         let root = project("stop-other-phase", "verify");
         assert!(stop_in(&root, false).is_none(), "not a design phase");

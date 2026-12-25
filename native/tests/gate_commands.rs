@@ -133,7 +133,7 @@ fn a_gate_command_from_the_agents_shell_goes_to_the_user() {
 #[test]
 fn the_hosts_project_variable_does_not_move_the_commands_project() {
     let (top, web) = workspace(r#"variable"#);
-    let env = [(project_env::CLAUDE_PROJECT_DIR, &*top)];
+    let env = [(project_env::CLAUDE_PROJECT_DIR, top.root())];
     let shell = r#"dfw pause"#;
     let (decision, reason) = hook(&top, &web, shell, host_id::CLAUDE, &env).unwrap();
     assert_eq!(decision, reply::ASK, "{reason}");

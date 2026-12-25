@@ -30,7 +30,8 @@ use crate::core::js;
 use crate::core::js::regex::fixed_regex;
 use crate::core::lock::{self, Lock, LockTimes};
 use crate::core::paths::{
-    file, file_url, file_url_to_path, project_paths, rel, resolve, to_posix, SafeName,
+    dfw_paths, file, file_url, file_url_to_path, in_design, project_paths, rel, resolve, route,
+    to_posix, Places, Project, SafeName,
 };
 use crate::core::util::{
     get_path, now_iso, read_json, sha256, to_json_compact, write_json, write_json_inside,
@@ -53,7 +54,7 @@ const SNAPSHOT_PAGE: &str = include_str!("snapshot_page.js");
 
 /// `.dfw/penpot` of a project.
 pub(super) fn penpot_dir(root: &Path) -> PathBuf {
-    project_paths(root).penpot
+    dfw_paths(root).penpot
 }
 
 /* ------------------------------------------------------------------ normalising snapshots */
@@ -236,7 +237,7 @@ fn find_color_token(index: &[ColorToken], c: Option<&Value>, text_role: bool) ->
 struct Linker<'a> {
     colors: &'a [ColorToken],
     radii: &'a [(String, Value)],
-    project_root: Option<&'a Path>,
+    project_root: Option<&'a Project>,
 }
 
 impl Linker<'_> {
@@ -471,7 +472,7 @@ impl Linker<'_> {
                 if rel.starts_with("..") {
                     Value::Null
                 } else {
-                    format!("/design/{rel}").into()
+                    format!("{}{rel}", route::DESIGN).into()
                 }
             }
             _ if src.starts_with("http:") || src.starts_with("https:") => src.into(),
@@ -555,7 +556,7 @@ pub struct ExportInput<'a> {
     pub product: Value,
     pub design_version: String,
     /// The project, so images under `design/` get a Studio path.
-    pub project_root: Option<&'a Path>,
+    pub project_root: Option<&'a Project>,
     pub generated_at: String,
 }
 
@@ -573,9 +574,12 @@ pub fn build_export(input: &ExportInput) -> Value {
     };
     let mut components: Vec<(String, Value)> = Vec::new();
     let pages = pages_of_renders(&linker, input.renders, &mut components);
+    let places = input
+        .project_root
+        .map_or_else(Places::default, |root| root.places.clone());
     let token_file = input
         .tokens
-        .map(|t| dfw_to_penpot(Some(&t.base), &t.themes));
+        .map(|t| dfw_to_penpot(&places, Some(&t.base), &t.themes));
     let pages = Value::Array(pages);
     let id = export_id(&input.generated_at, &pages);
     json!({
@@ -811,14 +815,17 @@ fn screen_pages(manifest: &Value) -> Vec<(String, Value, Vec<String>)> {
 /// The renders an export needs: one job per screen variant and breakpoint, as
 /// `{ page, screen, variant, breakpoint, file }`.
 fn select_renders(
-    root: &Path,
+    root: &Project,
     page: Option<&str>,
     bp: Option<&str>,
 ) -> Result<(Value, Vec<Value>), DfwError> {
     let p = project_paths(root);
     let m = read_json(&p.manifest, Some(Value::Null))?;
     if !js::truthy(Some(&m)) {
-        return Err(DfwError::new(format!("{} not found.", rel::MANIFEST)));
+        return Err(DfwError::new(format!(
+            "{} not found.",
+            root.design(in_design::MANIFEST)
+        )));
     }
     let list = |v: Option<&Value>| -> Vec<Value> {
         v.and_then(Value::as_array).cloned().unwrap_or_default()
@@ -861,7 +868,7 @@ fn select_renders(
     if let (Some(page), true) = (page, pages.is_empty()) {
         return Err(DfwError::new(format!(
             "No page \"{page}\" in {}.",
-            rel::MANIFEST
+            root.design(in_design::MANIFEST)
         )));
     }
     let screens = list(m.get(key::SCREENS));
@@ -885,7 +892,7 @@ fn select_renders(
                         (wire::BREAKPOINT, Some(b.clone())),
                         (
                             wire::FILE,
-                            Some(rel::design(&js::to_string(v.get(key::FILE))).into()),
+                            Some(root.design(&js::to_string(v.get(key::FILE))).into()),
                         ),
                     ]));
                 }
@@ -906,7 +913,12 @@ pub struct ExportOptions {
     pub out: Option<String>,
 }
 
-fn snapshot(renderer: &Renderer, job: &Value, file: Option<&PathBuf>) -> Result<Value, DfwError> {
+fn snapshot(
+    places: &Places,
+    renderer: &Renderer,
+    job: &Value,
+    file: Option<&PathBuf>,
+) -> Result<Value, DfwError> {
     let size = |key: &str| {
         let n = js::to_number(job.get(wire::BREAKPOINT).and_then(|b| b.get(key)));
         if n.is_finite() && n >= 0.0 {
@@ -921,8 +933,8 @@ fn snapshot(renderer: &Renderer, job: &Value, file: Option<&PathBuf>) -> Result<
             DfwError::new(format!(
                 "Could not prepare {} for rendering. Check that the variant's \"file\" in {} names an HTML file under {}/.",
                 js::to_string(job.get(wire::FILE)),
-                rel::MANIFEST,
-                rel::DESIGN
+                places.design(in_design::MANIFEST),
+                places.folder()
             ))
         })?;
         page.goto(&file_url(file), 30_000)?;
@@ -937,7 +949,7 @@ fn snapshot(renderer: &Renderer, job: &Value, file: Option<&PathBuf>) -> Result<
 /// `exportPenpot`: render and write `.dfw/penpot/export.json`, a copy under `exports/<id>.json`
 /// and `tokens.penpot.json`. Returns the file and the document; a render that failed is in
 /// the document's `errors`.
-pub fn export_penpot(root: &Path, opts: &ExportOptions) -> Result<(PathBuf, Value), DfwError> {
+pub fn export_penpot(root: &Project, opts: &ExportOptions) -> Result<(PathBuf, Value), DfwError> {
     if !browser_status().installed() {
         return Err(DfwError::new(crate::browser::launch::needs_a_browser(
             "dfw penpot export",
@@ -951,7 +963,7 @@ pub fn export_penpot(root: &Path, opts: &ExportOptions) -> Result<(PathBuf, Valu
     if jobs.is_empty() {
         return Err(DfwError::new(format!(
             "No screens to export (check --page/--bp and {}).",
-            rel::MANIFEST
+            root.design(in_design::MANIFEST)
         )));
     }
     build_system(root)?;
@@ -978,7 +990,7 @@ pub fn export_penpot(root: &Path, opts: &ExportOptions) -> Result<(PathBuf, Valu
                 let Some(job) = jobs.get(i) else {
                     break;
                 };
-                let result = snapshot(&renderer, job, file_of(job));
+                let result = snapshot(&root.places, &renderer, job, file_of(job));
                 if let Ok(mut slots) = results.lock() {
                     slots[i] = Some(result);
                 }
@@ -1202,7 +1214,7 @@ pub fn export_structure(doc: &Value) -> Vec<String> {
 }
 
 /// `exportSummary`: what `dfw penpot export` prints.
-pub fn export_summary(doc: &Value, file: &Path, root: &Path) -> String {
+pub fn export_summary(doc: &Value, file: &Path, root: &Project) -> String {
     fn count(l: &Value) -> usize {
         1 + l
             .get(wire::CHILDREN)
@@ -1229,7 +1241,10 @@ pub fn export_summary(doc: &Value, file: &Path, root: &Path) -> String {
         if js::truthy(doc.get(wire::TOKENS)) {
             format!("Tokens for Penpot: {} (Tokens panel > Tools > Import, before building the boards, so colours link to tokens).", rel::PENPOT_TOKENS)
         } else {
-            format!("No {}: colours are not linked to tokens.", rel::TOKENS_JSON)
+            format!(
+                "No {}: colours are not linked to tokens.",
+                root.design(in_design::TOKENS_JSON)
+            )
         },
     ];
     for e in list(doc.get(wire::ERRORS)) {

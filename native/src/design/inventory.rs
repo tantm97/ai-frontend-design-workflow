@@ -16,7 +16,7 @@ use crate::assets::{self, Folder};
 use crate::core::error::DfwError;
 use crate::core::js;
 use crate::core::level::{finding, Level};
-use crate::core::paths::{file, project_paths, rel};
+use crate::core::paths::{file, in_design, project_paths, Project};
 use crate::core::util::write_json_inside;
 
 /// Rules that block the DS gate (escalated from SHOULD).
@@ -98,12 +98,12 @@ pub fn kit_components() -> Result<PathBuf, DfwError> {
 }
 
 /// `inventoryPath`: `design/system/inventory.json`.
-pub fn inventory_path(root: &Path) -> PathBuf {
+pub fn inventory_path(root: &Project) -> PathBuf {
     project_paths(root).inventory
 }
 
 /// `loadInventory`: the inventory, `None` when the file does not exist.
-pub fn load_inventory(root: &Path) -> Result<Option<Value>, DfwError> {
+pub fn load_inventory(root: &Project) -> Result<Option<Value>, DfwError> {
     let f = inventory_path(root);
     if !f.exists() {
         return Ok(None);
@@ -119,7 +119,7 @@ pub fn load_inventory(root: &Path) -> Result<Option<Value>, DfwError> {
 }
 
 /// `ensureInventory`: create the inventory skeleton if missing. Returns true when written.
-pub fn ensure_inventory(root: &Path) -> Result<bool, DfwError> {
+pub fn ensure_inventory(root: &Project) -> Result<bool, DfwError> {
     let f = inventory_path(root);
     if f.exists() {
         return Ok(false);
@@ -319,7 +319,7 @@ fn uses_in(text: &str, used: &mut BTreeSet<String>) {
 }
 
 /// Names used in screens and in other masters.
-fn usages(root: &Path) -> Result<BTreeSet<String>, DfwError> {
+fn usages(root: &Project) -> Result<BTreeSet<String>, DfwError> {
     fn scan(dir: &Path, used: &mut BTreeSet<String>) -> Result<(), DfwError> {
         for name in dir_names(dir)? {
             let abs = dir.join(&name);
@@ -342,8 +342,8 @@ fn usages(root: &Path) -> Result<BTreeSet<String>, DfwError> {
 /// - kit-copy (MUST): a master whose styles + template, or whose examples, are the kit's verbatim.
 /// - inventory-missing / inventory-orphan / inventory-unbuilt (SHOULD; MUST at the DS gate).
 /// - unused-master (SHOULD): once real screens exist, a master no screen or other master uses.
-pub fn inventory_findings(root: &Path) -> Result<Vec<Value>, DfwError> {
-    const INVENTORY: &str = rel::INVENTORY;
+pub fn inventory_findings(root: &Project) -> Result<Vec<Value>, DfwError> {
+    let inventory = &root.design(in_design::INVENTORY);
     let p = project_paths(root);
     let dir = &p.components;
     let mut findings = Vec::new();
@@ -355,7 +355,7 @@ pub fn inventory_findings(root: &Path) -> Result<Vec<Value>, DfwError> {
     let kit = kit_fingerprints()?;
     let mut names: Vec<(String, String)> = Vec::new();
     for f in &masters {
-        let rel = rel::component(f);
+        let rel = root.places.component(f);
         let text = js::read_text(&dir.join(f))?;
         for token in Tokenizer::new(&text) {
             let Token::Open(tag) = token else { continue };
@@ -386,7 +386,7 @@ pub fn inventory_findings(root: &Path) -> Result<Vec<Value>, DfwError> {
             add(
                 Level::Error,
                 "inventory-invalid",
-                INVENTORY,
+                inventory,
                 err.message().to_string(),
             );
             return Ok(findings);
@@ -400,7 +400,7 @@ pub fn inventory_findings(root: &Path) -> Result<Vec<Value>, DfwError> {
         .unwrap_or_default();
     if entries.is_empty() {
         if !masters.is_empty() {
-            add(Level::Warn, "inventory-missing", INVENTORY, format!("No component inventory. List every component this product needs in {INVENTORY} (name, purpose, usedBy, states) before designing masters, so the system holds only what the screens use."));
+            add(Level::Warn, "inventory-missing", inventory, format!("No component inventory. List every component this product needs in {inventory} (name, purpose, usedBy, states) before designing masters, so the system holds only what the screens use."));
         }
         return Ok(findings);
     }
@@ -411,7 +411,7 @@ pub fn inventory_findings(root: &Path) -> Result<Vec<Value>, DfwError> {
             None => add(
                 Level::Warn,
                 "inventory-invalid",
-                INVENTORY,
+                inventory,
                 "An inventory entry has no name.".to_string(),
             ),
             Some(name) => {
@@ -420,17 +420,17 @@ pub fn inventory_findings(root: &Path) -> Result<Vec<Value>, DfwError> {
                     .and_then(Value::as_array)
                     .is_some_and(|u| !u.is_empty());
                 if !js::truthy(c.get(key::PURPOSE)) || !used_by {
-                    add(Level::Warn, "inventory-invalid", INVENTORY, format!("Inventory entry \"{}\" needs a purpose and at least one usedBy page/screen: a component nobody needs does not belong in the system.", js::to_string(Some(name))));
+                    add(Level::Warn, "inventory-invalid", inventory, format!("Inventory entry \"{}\" needs a purpose and at least one usedBy page/screen: a component nobody needs does not belong in the system.", js::to_string(Some(name))));
                 }
                 if !built(name) {
                     add(
                         Level::Warn,
                         "inventory-unbuilt",
-                        INVENTORY,
+                        inventory,
                         format!(
                             "Inventory lists \"{}\" but there is no master for it in {}/.",
                             js::to_string(Some(name)),
-                            rel::COMPONENTS
+                            root.design(in_design::COMPONENTS)
                         ),
                     );
                 }
@@ -442,7 +442,7 @@ pub fn inventory_findings(root: &Path) -> Result<Vec<Value>, DfwError> {
             .iter()
             .any(|c| c.get(key::NAME).and_then(Value::as_str) == Some(name));
         if !listed {
-            add(Level::Warn, "inventory-orphan", rel, format!("Master \"{name}\" is not in {INVENTORY}. Add it with the screens that need it, or delete it."));
+            add(Level::Warn, "inventory-orphan", rel, format!("Master \"{name}\" is not in {inventory}. Add it with the screens that need it, or delete it."));
         }
     }
     // A malformed design.json is reported by lint (manifest-json).

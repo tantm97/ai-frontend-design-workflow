@@ -284,9 +284,9 @@ pub struct Spooled {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::fixture::rel;
     use crate::core::fixture::SCREEN_PAGE;
     use crate::core::host;
-    use crate::core::paths::rel;
 
     /// The question itself never leaves the machine: only that one was asked.
     #[test]

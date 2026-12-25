@@ -292,6 +292,7 @@ fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::fixture::rel;
 
     /// Gives its parts one read at a time and fails at a read after the last: a host that keeps
     /// stdin open would let the hook wait there.
@@ -312,7 +313,6 @@ mod tests {
     fn at_the_limit_only_a_locked_design_refuses() {
         use crate::core::fixture::APP_FILE;
         use crate::core::host::{id, reply, tool};
-        use crate::core::paths::rel;
         let ask = |root: &std::path::Path, name: &str| {
             let payload = json!({ "cwd": root, "tool_name": name, "tool_input": { "file_path": APP_FILE, "command": "touch a" } });
             let input = Arc::new(normalize_hook_input(&payload).unwrap());

@@ -3,7 +3,6 @@
 //! two branches one after the other, or left its markers.
 
 use std::fs;
-use std::path::Path;
 
 use serde_json::Value;
 
@@ -11,7 +10,7 @@ use super::lock::{field, own_lock, short_hash, Lock};
 use super::state::{approved_versions, field as state_key};
 use crate::core::error::DfwError;
 use crate::core::js;
-use crate::core::paths::{project_paths, rel};
+use crate::core::paths::{in_design, project_paths, Project};
 use crate::core::util::write_atomic_inside;
 
 /// The line that says dfw started the file.
@@ -26,8 +25,8 @@ const APPROVED: &str = "approved";
 pub const REOPEN_EVENT: &str = "reopen";
 
 /// The log as it is; `None` when there is none.
-fn read(root: &Path) -> Result<Option<String>, DfwError> {
-    let file = root.join(rel::CHANGELOG);
+fn read(root: &Project) -> Result<Option<String>, DfwError> {
+    let file = root.join(root.design(in_design::CHANGELOG));
     if !file.exists() {
         return Ok(None);
     }
@@ -39,11 +38,11 @@ fn is_ours(text: &str) -> bool {
 }
 
 /// Refuse a file of that name dfw did not start.
-pub fn refuse_foreign(root: &Path) -> Result<(), DfwError> {
+pub fn refuse_foreign(root: &Project) -> Result<(), DfwError> {
     match read(root)? {
         Some(text) if !is_ours(&text) => Err(DfwError::new(format!(
             "{0} is not the change log dfw writes. Rename your file and run the command again: dfw writes its own {0}.",
-            rel::CHANGELOG
+            root.design(in_design::CHANGELOG)
         ))),
         _ => Ok(()),
     }
@@ -54,7 +53,7 @@ fn heading(version: &str, word: &str, at: &str) -> String {
 }
 
 /// The versions the log has an approval of.
-pub fn approved_in(root: &Path) -> Result<Vec<String>, DfwError> {
+pub fn approved_in(root: &Project) -> Result<Vec<String>, DfwError> {
     let text = read(root)?.filter(|text| is_ours(text)).unwrap_or_default();
     Ok(text
         .lines()
@@ -142,12 +141,12 @@ fn reopening_entry(event: &Value) -> (String, Vec<String>) {
 }
 
 /// Add an entry at the end, unless the log has its heading.
-fn add(root: &Path, (heading, lines): (String, Vec<String>)) -> Result<(), DfwError> {
+fn add(root: &Project, (heading, lines): (String, Vec<String>)) -> Result<(), DfwError> {
     refuse_foreign(root)?;
     let mut text = match read(root)? {
         // The bytes that are there stay: they are read again, not taken from the text.
         Some(text) if text.lines().any(|line| line.trim_end() == heading) => return Ok(()),
-        Some(_) => fs::read(root.join(rel::CHANGELOG))?,
+        Some(_) => fs::read(root.join(root.design(in_design::CHANGELOG)))?,
         None => format!("{HEADER}\n{TITLE}\n").into_bytes(),
     };
     if !text.ends_with(b"\n") {
@@ -155,11 +154,11 @@ fn add(root: &Path, (heading, lines): (String, Vec<String>)) -> Result<(), DfwEr
     }
     let entry = format!("\n{heading}\n\n{}\n", lines.join("\n"));
     text.extend(entry.into_bytes());
-    write_atomic_inside(root, &root.join(rel::CHANGELOG), text)
+    write_atomic_inside(root, &root.join(root.design(in_design::CHANGELOG)), text)
 }
 
 /// Add the entry of the approval whose lock is beside the design.
-pub fn add_approval(root: &Path) -> Result<(), DfwError> {
+pub fn add_approval(root: &Project) -> Result<(), DfwError> {
     match own_lock(&project_paths(root))? {
         Some(lock) => add(root, approval_entry(&lock)),
         None => Ok(()),
@@ -167,7 +166,7 @@ pub fn add_approval(root: &Path) -> Result<(), DfwError> {
 }
 
 /// Add the entry of the last reopening in the state's history.
-pub fn add_reopening(root: &Path, state: &Value) -> Result<(), DfwError> {
+pub fn add_reopening(root: &Project, state: &Value) -> Result<(), DfwError> {
     match last_reopening(state) {
         Some(event) => add(root, reopening_entry(event)),
         None => Ok(()),
@@ -183,7 +182,7 @@ fn last_reopening(state: &Value) -> Option<&Value> {
 
 /// Add the entry an interruption left out: of the last approval, and of the reopening after it. A
 /// project of 0.6 has no lock beside its design and gets no entries for what it did before.
-pub fn catch_up(root: &Path, state: &Value) -> Result<(), DfwError> {
+pub fn catch_up(root: &Project, state: &Value) -> Result<(), DfwError> {
     let Some(lock) = own_lock(&project_paths(root))? else {
         return Ok(());
     };
@@ -207,8 +206,10 @@ pub fn catch_up(root: &Path, state: &Value) -> Result<(), DfwError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::fixture::rel;
     use crate::core::util::test_dir;
     use serde_json::json;
+    use std::path::Path;
 
     fn log(root: &Path) -> String {
         fs::read_to_string(root.join(rel::CHANGELOG)).unwrap()

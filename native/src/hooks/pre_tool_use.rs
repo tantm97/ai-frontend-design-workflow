@@ -12,7 +12,7 @@ use crate::core::error::DfwError;
 use crate::core::host::{file_tools, mode, tool, HookInput, HookResult, Host};
 use crate::core::js;
 use crate::core::paths::{
-    find_project_root, home_dir, is_content, project_dir_from_env, project_paths, resolve,
+    find_project_root, home_dir, is_content, project_dir_from_env, project_paths, resolve, Project,
     LONGEST_PATH,
 };
 use crate::core::presence::key as presence;
@@ -158,7 +158,12 @@ pub fn pre_tool_use(input: &HookInput, host: &Host) -> Result<Option<HookResult>
     let (mut guards, trouble) = guards(&root_from(input)?, files.iter().map(PathBuf::as_path));
     let refused = first_refusal(&mut guards, trouble, |guard| {
         let config = load_config(Some(&guard.root))?;
-        let gate = WriteGate::new(&guard.root, Some(&guard.gate.state), &config);
+        let gate = WriteGate::new(
+            &guard.root,
+            Some(&guard.gate.state),
+            &config,
+            &guard.protected(),
+        );
         let mut decided = files.iter().map(|f| gate.decide(f));
         let refused = decided.find(|decision| !decision.allow);
         Ok(refused.map(|decision| decision.reason.unwrap_or_default()))
@@ -172,7 +177,8 @@ pub fn pre_tool_use(input: &HookInput, host: &Host) -> Result<Option<HookResult>
     }
     if let Some(own) = guards.iter().find(|guard| guard.own && guard.active()) {
         // Presence is a nicety: it never blocks an edit.
-        let _ = note_presence(&own.root, &input.tool_input, &files[0]);
+        let project = Project::with(&own.root, own.protected().own);
+        let _ = note_presence(&project, &input.tool_input, &files[0]);
     }
     Ok(None)
 }
@@ -314,6 +320,7 @@ fn write_refusal(
             &guard.root,
             state,
             &config,
+            &guard.protected(),
             reading,
             &paths,
             file_tools(host),
@@ -347,7 +354,7 @@ fn write_refusal(
 /// Only for design files; the element is the `data-dfw-id` inside the text being replaced, or
 /// the nearest one before it. Returns the note written, `None` for a file that is not a design file.
 pub fn note_presence(
-    root: &Path,
+    root: &Project,
     tool_input: &Value,
     abs_file: &Path,
 ) -> Result<Option<Value>, DfwError> {
@@ -387,8 +394,9 @@ pub fn note_presence(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::fixture::rel;
     use crate::core::fixture::{APP_MODULE, DEMO_PAGE};
-    use crate::core::paths::{file, rel};
+    use crate::core::paths::file;
     use crate::core::util::test_dir;
     use crate::workflow::state::field;
     use crate::workflow::state::load_gate_state;

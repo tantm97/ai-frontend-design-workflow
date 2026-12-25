@@ -2,6 +2,7 @@
 //! `dfw tokens import --from penpot` and the text both print.
 
 use super::*;
+use crate::core::paths::{in_design, project_paths, Project};
 
 /// The tokens of a project: `tokens.json`, the themes by name, and the option themes left out.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -13,11 +14,14 @@ pub struct DfwTokens {
 
 /// `readDfwTokens`: `design/tokens/tokens.json` and the themes. `opt-*` themes (temporary
 /// preset comparisons) are left out unless asked.
-pub fn read_dfw_tokens(root: &Path, opt_themes: bool) -> Result<DfwTokens, DfwError> {
+pub fn read_dfw_tokens(root: &Project, opt_themes: bool) -> Result<DfwTokens, DfwError> {
     let p = project_paths(root);
     let base_file = &p.tokens_json;
     if !base_file.exists() {
-        return Err(DfwError::new(format!("{} not found.", rel::TOKENS_JSON)));
+        return Err(DfwError::new(format!(
+            "{} not found.",
+            root.design(in_design::TOKENS_JSON)
+        )));
     }
     let mut tokens = DfwTokens {
         base: js::read_json(base_file, None)?,
@@ -52,12 +56,12 @@ pub struct TokenExport {
 /// `exportPenpotTokens`: write the project's tokens as a Penpot token file (`out` is relative
 /// to the project; default `.dfw/penpot/tokens.penpot.json`).
 pub fn export_penpot_tokens(
-    root: &Path,
+    root: &Project,
     out: Option<&str>,
     opt_themes: bool,
 ) -> Result<TokenExport, DfwError> {
     let tokens = read_dfw_tokens(root, opt_themes)?;
-    let (json, mut report) = dfw_to_penpot(Some(&tokens.base), &tokens.themes);
+    let (json, mut report) = dfw_to_penpot(&root.places, Some(&tokens.base), &tokens.themes);
     report.skipped_themes = tokens.skipped;
     let file = match out.filter(|o| !o.is_empty()) {
         // A file the user named may be outside the project on purpose.
@@ -108,7 +112,7 @@ impl TokenImport {
 /// `importPenpotTokens`: import a Penpot token file into `design/tokens`. Refused while the
 /// design is frozen (G2) or the project is review-only, unless `dry_run`.
 pub fn import_penpot_tokens(
-    root: &Path,
+    root: &Project,
     file: &Path,
     state: Option<&Value>,
     dry_run: bool,
@@ -119,7 +123,7 @@ pub fn import_penpot_tokens(
         if let Some(open) = state.and_then(crate::workflow::state::OpenPart::of) {
             return Err(DfwError::new(format!(
                 "Token changes from Penpot are not applied (--dry-run shows them): {}",
-                open.refusal(&version)
+                open.refusal(&version, &root.places)
             )));
         }
         return Err(DfwError::new(format!(
