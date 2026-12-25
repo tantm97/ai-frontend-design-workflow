@@ -1363,6 +1363,7 @@ mod tests {
     use crate::core::host::normalize_hook_input;
     #[cfg(unix)]
     use crate::core::paths::real_path;
+    #[cfg(unix)]
     use crate::core::paths::Recorded;
     use crate::workflow::state::new_state;
     use serde_json::json;

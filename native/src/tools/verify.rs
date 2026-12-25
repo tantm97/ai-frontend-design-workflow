@@ -50,6 +50,9 @@ pub type Shooting<'a> = &'a dyn Fn(&[Job]) -> Result<Vec<ShotResult>, DfwError>;
 #[derive(Debug, Clone)]
 pub struct Request {
     pub screens: Vec<String>,
+    /// The screens are those of an app, which nobody named one by one: one without a page to
+    /// compare is reported beside the others, where a named one is refused.
+    pub whole_app: bool,
     /// The address the app starts at.
     pub url: String,
     /// The page of the only screen.
@@ -76,9 +79,10 @@ pub struct Compared {
     pub id: String,
     /// The approved version it was compared with.
     pub version: String,
-    /// The page of the app, without query and fragment.
-    pub page: String,
-    pub route: String,
+    /// The page of the app, without query and fragment. `None` when the screen names no single
+    /// page.
+    pub page: Option<String>,
+    pub route: Option<String>,
     /// The shots, or why this screen was not compared; nothing is recorded then.
     pub outcome: Result<Vec<Shot>, String>,
     /// What the screen has besides its default state and theme. It was not shot.
@@ -131,7 +135,8 @@ struct Plan {
     stamp: Stamp,
     /// The file of the approved variant, below `design/`.
     file: String,
-    page: Address,
+    /// The page, or why there is none to compare.
+    page: Result<Address, String>,
     /// Where its images go.
     folder: PathBuf,
     states: Vec<String>,
@@ -147,13 +152,21 @@ pub fn verify_screens(
 ) -> Result<Vec<Compared>, DfwError> {
     let plans = plans(root, request)?;
     let breakpoints = breakpoints(root)?;
-    let studio = running_studio(root)?.ok_or_else(|| {
-        DfwError::new("Start the Studio first (dfw studio start): it shows the approved design.")
-    })?;
-    let jobs: Vec<Job> = plans
-        .iter()
-        .flat_map(|plan| breakpoints.iter().map(move |at| (plan, at)))
-        .flat_map(|(plan, at)| {
+    let paged = || {
+        plans
+            .iter()
+            .filter_map(|plan| Some((plan, plan.page.as_ref().ok()?)))
+    };
+    let studio = running_studio(root)?;
+    if studio.is_none() && paged().next().is_some() {
+        return Err(DfwError::new(
+            "Start the Studio first (dfw studio start): it shows the approved design.",
+        ));
+    }
+    let studio = studio.unwrap_or_default();
+    let jobs: Vec<Job> = paged()
+        .flat_map(|paged| breakpoints.iter().map(move |at| (paged, at)))
+        .flat_map(|((plan, page), at)| {
             let design = format!(
                 "{}{}{}",
                 studio.trim_end_matches('/'),
@@ -162,26 +175,35 @@ pub fn verify_screens(
             );
             [
                 job(root, plan, at, field::DESIGN, design),
-                job(root, plan, at, field::APP, plan.page.url.clone()),
+                job(root, plan, at, field::APP, page.url.clone()),
             ]
         })
         .collect();
-    for plan in &plans {
+    // Those of a screen without a page are of a run with `--route`, and stay beside its comparison.
+    for (plan, _) in paged() {
         forget_images(root, plan, &breakpoints);
     }
-    let results = shoot(&jobs)?;
-    let per_screen = results.chunks(2 * breakpoints.len());
+    let results = if jobs.is_empty() {
+        Vec::new()
+    } else {
+        shoot(&jobs)?
+    };
+    let mut per_screen = results.chunks(2 * breakpoints.len());
     Ok(plans
         .iter()
-        .zip(per_screen)
-        .map(|(plan, results)| {
-            let outcome = compare(root, plan, &breakpoints, results)
-                .and_then(|shots| record(root, plan, &shots).map(|()| shots));
+        .map(|plan| {
+            let page = plan.page.as_ref();
+            let outcome = page.map_err(String::clone).and_then(|page| {
+                let results = per_screen.next().unwrap_or_default();
+                let shots = compare(root, plan, page, &breakpoints, results)?;
+                record(root, plan, page, &shots)?;
+                Ok(shots)
+            });
             Compared {
                 id: plan.id.clone(),
                 version: plan.stamp.version.clone(),
-                page: plan.page.shown.clone(),
-                route: plan.page.route.clone(),
+                page: page.ok().map(|page| page.shown.clone()),
+                route: page.ok().map(|page| page.route.clone()),
                 outcome,
                 states: plan.states.clone(),
                 themes: plan.themes.clone(),
@@ -221,14 +243,19 @@ fn plans(root: &Project, request: &Request) -> Result<Vec<Plan>, DfwError> {
         }
         let own = screen.value().get(key::ROUTE).and_then(Value::as_str);
         let route = request.route.as_ref().or_else(|| marked.get(&id));
-        let Some(route) = route.map(String::as_str).or(own) else {
-            return Err(DfwError::new(format!(
+        let page = match route.map(String::as_str).or(own) {
+            Some(route) => base.page(&id, route),
+            None => Err(DfwError::new(format!(
                 "The screen \"{id}\" has no route. Give the page to compare with --route <path>, one screen at a time."
-            )));
+            ))),
+        };
+        let page = match page {
+            Err(why) if !request.whole_app => return Err(why),
+            page => page.map_err(|why| why.message().to_string()),
         };
         let states = texts(screen.value().get(key::STATES));
         plans.push(Plan {
-            page: base.page(&id, route)?,
+            page,
             file: approved_file(&root.places, &id, *screen)?,
             folder: project_paths(root)
                 .shots
@@ -338,6 +365,7 @@ fn job(root: &Path, plan: &Plan, at: &Breakpoint, what: &str, url: String) -> Jo
 fn compare(
     root: &Path,
     plan: &Plan,
+    page: &Address,
     breakpoints: &[Breakpoint],
     results: &[ShotResult],
 ) -> Result<Vec<Shot>, String> {
@@ -354,7 +382,7 @@ fn compare(
                     result.error.as_deref().unwrap_or("no screenshot")
                 };
                 // The browser names the address it could not open, with its query.
-                let why = why.replace(&plan.page.url, &plan.page.shown);
+                let why = why.replace(&page.url, &page.shown);
                 let why = format!("{what}: {why}");
                 match failed.iter_mut().find(|(known, _)| *known == why) {
                     Some((_, at_all)) => at_all.push(&at.id),
@@ -399,10 +427,10 @@ fn compare(
 }
 
 /// Keep the comparison, unless the design of the screen is another one by now.
-fn record(root: &Project, plan: &Plan, shots: &[Shot]) -> Result<(), String> {
+fn record(root: &Project, plan: &Plan, page: &Address, shots: &[Shot]) -> Result<(), String> {
     let checked = Checked {
         stamp: plan.stamp.clone(),
-        route: plan.page.route.clone(),
+        route: page.route.clone(),
         differs: largest(shots),
     };
     match record_check(root, &plan.id, &checked) {

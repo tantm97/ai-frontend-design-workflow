@@ -4,13 +4,13 @@
     {
       "code": 1,
       "stdout": "",
-      "stderr": "Usage: dfw stack detect [--write] | dfw stack set --json <json>|--file <f>\n",
+      "stderr": "Usage: dfw stack detect [--write] | dfw stack set <name>|--json <json>|--file <f>\n",
       "files": {}
     },
     {
       "code": 1,
       "stdout": "",
-      "stderr": "Usage: dfw stack detect [--write] | dfw stack set --json <json>|--file <f>\n",
+      "stderr": "Usage: dfw stack detect [--write] | dfw stack set <name>|--json <json>|--file <f>\n",
       "files": {}
     },
     {

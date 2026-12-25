@@ -10,8 +10,8 @@ use serde_json::Value;
 
 use super::host_settings::{Dialect, Settings};
 use super::marketplace::{
-    folder_in, hooks_stopped, marketplaces_of, owner_of, turned_off, Owner, Why, ENABLED_PLUGINS,
-    PLUGIN,
+    folder_in, hooks_stopped, marketplaces_of, owner_of, source_of, turned_off, Owner, Source, Why,
+    ENABLED_PLUGINS, EXTRA_KNOWN_MARKETPLACES, PLUGIN,
 };
 use super::paths::env_nonempty;
 use super::util::MARKETPLACE_NAME;
@@ -19,7 +19,6 @@ use super::util::MARKETPLACE_NAME;
 /// The keys of Copilot's `settings.json` that name a local marketplace:
 /// `{ extraKnownMarketplaces: { <name>: { source: { source: "directory", path } } } }`.
 mod key {
-    pub const EXTRA_KNOWN_MARKETPLACES: &str = "extraKnownMarketplaces";
     /// Where a marketplace comes from; inside it, the kind of source (`directory`).
     pub const SOURCE: &str = "source";
     /// The folder of a `directory` source.
@@ -54,6 +53,15 @@ pub fn home() -> PathBuf {
 /// The user's settings of Copilot, when they are there.
 pub fn user_settings() -> Option<Settings> {
     Settings::read(&home().join(SETTINGS), Dialect::Relaxed)
+}
+
+/// Whether the user's settings name the marketplace `market`; settings that cannot be read do not
+/// deny it.
+pub fn is_known(market: &str) -> bool {
+    user_settings().is_some_and(|s| {
+        let known = s.value.get(EXTRA_KNOWN_MARKETPLACES);
+        s.broken.is_some() || known.and_then(|k| k.get(market)).is_some()
+    })
 }
 
 fn settings_in(home: &Path) -> Value {
@@ -103,7 +111,7 @@ fn installs_in(home: &Path, plugin: &str) -> Vec<Install> {
 /// Where Copilot keeps `plugin` of one marketplace.
 fn install_of(home: &Path, settings: &Value, plugin: &str, market: String) -> Install {
     let local = settings
-        .get(key::EXTRA_KNOWN_MARKETPLACES)
+        .get(EXTRA_KNOWN_MARKETPLACES)
         .and_then(|m| m.get(&market)?.get(key::SOURCE))
         .filter(|s| s.get(key::SOURCE).and_then(Value::as_str) == Some("directory"))
         .and_then(|s| s.get(key::PATH)?.as_str())
@@ -191,6 +199,41 @@ fn project_settings(folder: &Path) -> Vec<Settings> {
         .collect()
 }
 
+/// The source Copilot has `market` from, when its settings say so.
+pub fn source_in(home: &Path, market: &str) -> Option<Source> {
+    source_of(
+        settings_in(home)
+            .get(EXTRA_KNOWN_MARKETPLACES)?
+            .get(market)?,
+    )
+}
+
+/// The plugins Copilot has from `market`: those its settings turn on, and those it has a copy of.
+pub fn plugins_from(home: &Path, market: &str) -> Vec<String> {
+    let settings = settings_in(home);
+    let on = settings.get(ENABLED_PLUGINS).and_then(Value::as_object);
+    let mut names: Vec<String> = on
+        .into_iter()
+        .flatten()
+        .filter(|(_, on)| on.as_bool() == Some(true))
+        .filter_map(|(id, _)| id.split_once('@'))
+        .filter(|(_, m)| *m == market)
+        .map(|(name, _)| name.to_string())
+        .collect();
+    let copies = fs::read_dir(home.join(INSTALLED_PLUGINS).join(market));
+    names.extend(
+        copies
+            .into_iter()
+            .flatten()
+            .filter_map(Result::ok)
+            .filter(|e| e.path().is_dir())
+            .map(|e| e.file_name().to_string_lossy().into_owned()),
+    );
+    names.sort();
+    names.dedup();
+    names
+}
+
 /// Whether Copilot has a plugin `name` from anywhere but `market`: its bare name could then mean
 /// that one.
 pub fn has_elsewhere(name: &str, market: &str) -> bool {
@@ -238,7 +281,7 @@ mod tests {
         settings("{ broken");
         assert_eq!(root(), copied);
         let from = |source: Value| {
-            settings(&json!({ (key::EXTRA_KNOWN_MARKETPLACES): { (MARKETPLACE_NAME): { (key::SOURCE): source } } }).to_string());
+            settings(&json!({ (EXTRA_KNOWN_MARKETPLACES): { (MARKETPLACE_NAME): { (key::SOURCE): source } } }).to_string());
         };
         from(json!({ (key::SOURCE): "github", "repo": "x/y" }));
         assert_eq!(root(), copied);
