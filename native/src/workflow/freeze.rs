@@ -384,14 +384,16 @@ fn freeze_design(
 }
 
 /// The screens of `follow` of which a file is in the lock's `changes`: only these caught up with
-/// the app.
+/// the app. A file that `--prune` deleted says nothing about the app.
 fn caught_up(changes: &Value, follow: &[OpenPart]) -> Vec<String> {
     let kinds = [field::ADDED, field::CHANGED, field::REMOVED];
+    let pruned = changes.get(field::PRUNED).and_then(Value::as_array);
     let lists = kinds
         .iter()
         .filter_map(|kind| changes.get(kind)?.as_array());
     let files: Vec<String> = lists
         .flatten()
+        .filter(|path| pruned.is_none_or(|list| !list.contains(path)))
         .filter_map(|path| Some(rel::design(path.as_str()?)))
         .collect();
     let changed = follow
@@ -1046,6 +1048,18 @@ mod tests {
         again(&mut state, &[], None);
         assert_eq!(OpenPart::of(&state), None);
         assert_eq!(catching_up(&state), [SCREEN, OTHER]);
+    }
+
+    #[test]
+    fn a_pruned_variant_is_no_catching_up() {
+        const GONE: &str = "screens/home/b.html";
+        let looks = [part(&[SCREEN])];
+        let mut changes = json!({ (field::REMOVED): [GONE] });
+        assert_eq!(caught_up(&changes, &looks), [SCREEN]);
+        changes[field::PRUNED] = json!([GONE]);
+        assert!(caught_up(&changes, &looks).is_empty());
+        changes[field::CHANGED] = json!(["screens/home/a.html"]);
+        assert_eq!(caught_up(&changes, &looks), [SCREEN]);
     }
 
     /// The lock and the log name a screen that followed the app only when something of it changed,

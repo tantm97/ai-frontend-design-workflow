@@ -649,9 +649,6 @@ fn approve_g4(root: &Path, state: &Value) -> Result<Option<String>, DfwError> {
     }))
 }
 
-/// Gate G2: git can hold the design; every check, the rendered accessibility check with states included, must pass (or
-/// the user accepts the findings, which is recorded); no review comment may be left open; then
-/// the design is frozen.
 /// The hash of the manifest as it is, without the entries of the screens that are open.
 fn manifest_now(root: &Path, open: &OpenPart) -> Result<String, DfwError> {
     Ok(Design::read(root)?.manifest_without(&open.screens))
@@ -688,6 +685,9 @@ fn frozen_lines(frozen: Frozen) -> Vec<String> {
     lines
 }
 
+/// Gate G2: git can hold the design; every check, the rendered accessibility check with states included, must pass (or
+/// the user accepts the findings, which is recorded); no review comment may be left open; then
+/// the design is frozen.
 fn approve_g2(root: &Path, a: &Args, state: &mut Value, note: Value) -> Result<i32, DfwError> {
     require_git_takes_design(root)?;
     let prune = prunes(a);
