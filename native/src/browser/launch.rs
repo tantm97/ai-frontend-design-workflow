@@ -37,7 +37,7 @@ use serde_json::{json, Value};
 
 use super::cdp::{lock, method, Connection, Context, ContextOptions, Page};
 use crate::core::error::DfwError;
-use crate::core::paths::{canonicalize, env_nonempty, global_dir};
+use crate::core::paths::{env_nonempty, global_dir};
 use crate::core::platform::{system_libc, Libc};
 use crate::core::process;
 use crate::core::util::make_temp_dir;
@@ -367,11 +367,12 @@ impl Browser {
         }
         self.conn.close();
         socket = socket.or_else(|| socket_folder(&self.data_dir));
-        // Our own temporary profile directory (created by make_temp_dir below).
-        remove_dir(&self.data_dir);
+        // Before the profile: the watchdog finds it only by the link in there.
         if let Some(dir) = socket {
             remove_socket_folder(&dir);
         }
+        // Our own temporary profile directory (created by make_temp_dir below).
+        remove_dir(&self.data_dir);
         if let Some(guard) = lock(&self.guard).take() {
             guard.disarm();
         }
@@ -415,11 +416,12 @@ const SOCKET: &str = "SingletonSocket";
 #[cfg(unix)]
 const COOKIE: &str = "SingletonCookie";
 
-/// The folder Chrome made for its socket beside the profile (`com.google.Chrome.4dyjeT`): it stays
-/// when Chrome is ended before it cleaned up. Only the link in the profile names it, and only a
-/// folder of that form, in the same temporary folder and of the same user, is taken: the user's own
-/// Chrome has one there too. A browser ended after it made the folder and before it wrote the link
-/// (the start failed) leaves an empty folder that nothing tells apart, so that one stays.
+/// The folder Chrome made for its socket (`com.google.Chrome.4dyjeT`): it stays when Chrome is ended
+/// before it cleaned up. It lies in the temporary folder, on macOS in the system's whatever `TMPDIR`
+/// says, where the user's own Chrome has one too: so only the link in the profile dfw made names it,
+/// and only a folder of that form and of the same user is taken. A browser ended after it made the
+/// folder and before it wrote the link (the start failed) leaves an empty folder that nothing tells
+/// apart, so that one stays.
 #[cfg(unix)]
 fn socket_folder(profile: &Path) -> Option<PathBuf> {
     use std::os::unix::fs::MetadataExt;
@@ -430,10 +432,8 @@ fn socket_folder(profile: &Path) -> Option<PathBuf> {
         && random.len() == 6
         && random.bytes().all(|b| b.is_ascii_alphanumeric());
     let real = fs::symlink_metadata(dir).ok()?;
-    let ours = real.is_dir()
-        && real.uid() == fs::symlink_metadata(profile).ok()?.uid()
-        && canonicalize(dir.parent()?).ok()? == canonicalize(profile.parent()?).ok()?;
-    (target.ends_with(SOCKET) && form && ours).then(|| dir.to_path_buf())
+    let ours = real.is_dir() && real.uid() == fs::symlink_metadata(profile).ok()?.uid();
+    (target.is_absolute() && target.ends_with(SOCKET) && form && ours).then(|| dir.to_path_buf())
 }
 
 /// Chrome names its single instance in another way there.
@@ -485,7 +485,8 @@ while kill -KILL "-$1" 2>/dev/null && [ "$n" -lt 40 ]; do sleep 0.025; n=$((n+1)
 [ -n "$s" ] || s=$(readlink "$2/SingletonSocket")
 rm -rf "$2"
 d=${s%/SingletonSocket}
-[ "$d" != "$s" ] && [ -d "$d" ] && [ ! -L "$d" ] && [ -O "$d" ] && [ "${d%/*}" -ef "${2%/*}" ] || exit 0
+[ "$d" != "$s" ] && [ -d "$d" ] && [ ! -L "$d" ] && [ -O "$d" ] || exit 0
+case $d in [!/]*) exit 0;; esac
 case ${d##*/} in *[!.]*.*.[[:alnum:]][[:alnum:]][[:alnum:]][[:alnum:]][[:alnum:]][[:alnum:]]) ;; *) exit 0;; esac
 for f in "$d"/* "$d"/.[!.]* "$d"/..?*; do
   case ${f##*/} in SingletonSocket|SingletonCookie|'*'|'.[!.]*'|'..?*') ;; *) exit 0;; esac
@@ -597,10 +598,10 @@ pub fn launch_with(opts: &LaunchOptions) -> Result<Browser, DfwError> {
             process::end_rest_of_group(&proc);
             // It can have written the link in between.
             socket = socket.or_else(|| socket_folder(&data_dir));
-            remove_dir(&data_dir);
             if let Some(dir) = socket {
                 remove_socket_folder(&dir);
             }
+            remove_dir(&data_dir);
             if let Some(guard) = guard {
                 guard.disarm();
             }
@@ -1174,7 +1175,7 @@ exec sleep 300
         check(".org.chromium.Chromium.a1B2c3", None, true);
         check(NAME, Some("notes.txt"), false);
         check(NAME, Some(".hidden"), false);
-        check("other/com.google.Chrome.4dyjeT", None, false);
+        check("../com.google.Chrome.4dyjeT", None, true);
         check("notes", None, false);
         check("my.folder", None, false);
         check("com.google.Chrome.4dyj-T", None, false);
