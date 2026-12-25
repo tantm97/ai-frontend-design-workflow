@@ -1,5 +1,5 @@
 //! Workflow commands: init, status, mode, phase, approve, reopen, pause, resume, decide,
-//! decisions, config, lang, verify-snapshot.
+//! decisions, config, lang, verify-snapshot, migrate.
 //! Every branch runs here; `approve DS` and `approve G2` run their gate's checks first (G2 with
 //! the rendered accessibility check).
 
@@ -50,6 +50,7 @@ use crate::workflow::gate_command::{accepts_loss, prunes};
 use crate::workflow::lang::{language_status, set_language};
 use crate::workflow::lock::{approved_differences, short_hash};
 use crate::workflow::names::word_kind;
+use crate::workflow::old_copies::advice;
 use crate::workflow::server::field as record;
 use crate::workflow::stack::{detect_stack, framework_name};
 use crate::workflow::state::{
@@ -74,6 +75,7 @@ pub fn commands() -> Vec<(&'static str, Handler)> {
         (command::CONFIG, config as Handler),
         (command::LANG, lang as Handler),
         (command::VERIFY_SNAPSHOT, verify_snapshot_cmd as Handler),
+        (command::MIGRATE, migrate as Handler),
     ]
 }
 
@@ -775,6 +777,12 @@ fn verify_snapshot_cmd(ctx: &Ctx) -> Result<i32, DfwError> {
         lines.join("\n")
     ));
     Ok(exit::PROBLEMS)
+}
+
+fn migrate(ctx: &Ctx) -> Result<i32, DfwError> {
+    let root = ctx.root();
+    out(&advice(&root, &require_state(&root)?)?);
+    Ok(0)
 }
 
 /// The line that names the folder with the files of an approved version.

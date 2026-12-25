@@ -1,0 +1,23 @@
+{
+  "test": "history: the copies of 0.6 > what no commit has stays",
+  "results": [
+    {
+      "code": 0,
+      "stdout": "design/approved/v1 stays: the last commit does not have all of it as it is (for example design/approved/v1/design.json); commit it first.\n",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "design/approved/v1 stays: the last commit does not have all of it as it is (for example design/approved/v1/screens/items/a.html); commit it first.\n",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "design/approved/notes stays: it is no copy of an approved version.\n",
+      "stderr": "",
+      "files": {}
+    }
+  ]
+}

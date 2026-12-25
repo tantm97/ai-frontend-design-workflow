@@ -1062,3 +1062,47 @@ describe('history: an earlier version', { skip: skipReason() }, () => {
     ask(leaves, 'v1', 3, /is in no commit/);
   });
 });
+
+describe('history: the copies of 0.6', { skip: skipReason() }, () => {
+  const COPY = 'design/approved/v1';
+  const migrate = (...steps) => {
+    const r = same(['migrate'], { state, setup: (root) => steps.forEach((step) => step(root)) });
+    assert.equal(r.code, 0, r.stderr);
+    assert.deepEqual(r.files, {}, 'it only prints');
+    return r.stdout;
+  };
+  const copied = (version) => (root) => copyDesign(root, version);
+  /** v2 with a lock beside the design, as the first approval of this version leaves it. */
+  const locked = (root) => (edit(root), lockDesign(root, 'v2'));
+
+  test('no copies', () => assert.match(migrate(commitAll), /^Nothing to clean up/));
+
+  test('the copy with the only lock stays, an older one can go', () => {
+    assert.match(migrate(copied('v1'), commitAll), /^design\/approved\/v1 stays: it has the only lock/);
+    const both = migrate(copied('v1'), edit, copied('v2'), commitAll);
+    assert.match(both, /^ {2}git rm -r -q design\/approved\/v1 && git commit/m);
+    assert.match(both, /^design\/approved\/v2 stays: it has the only lock/m);
+  });
+
+  test('what no commit has stays', () => {
+    assert.match(migrate(commitAll, copied('v1'), locked), /^design\/approved\/v1 stays: the last commit does not have all of it/);
+    const changed = (root) => write(root, `${COPY}/screens/items/a.html`, 'x');
+    assert.match(migrate(copied('v1'), locked, commitAll, changed), /for example design\/approved\/v1\/screens\/items\/a\.html/);
+    const own = (root) => write(root, 'design/approved/notes/x.md', 'x');
+    assert.match(migrate(own, commitAll), /^design\/approved\/notes stays: it is no copy/);
+  });
+
+  test('after the command the version is still there', () => {
+    const removed = (root) => {
+      const said = dfw(root, 'migrate');
+      const [, folders] = said.match(/^ {2}git rm -r -q (.*) && git commit/m);
+      git(root, 'rm', '-r', '-q', ...folders.split(' '));
+      commitAll(root);
+      assert.ok(!fs.existsSync(path.join(root, COPY)));
+    };
+    const setup = (root) => [copied('v1'), locked, commitAll, removed].forEach((step) => step(root));
+    const r = same(['verify-snapshot', 'v1'], { state, setup });
+    assert.equal(r.code, 0, r.stderr);
+    assert.match(r.stdout, /^Design v1 is intact: commit/);
+  });
+});

@@ -23,7 +23,7 @@ design/
   assets/                     user-supplied brand assets (unaltered) and placeholders
   approval.lock.json          the approved version: every file with its sha256 (dfw writes it)
   CHANGELOG.md                an entry per approval and reopening (dfw writes it)
-  approved/vN/                copies made by dfw 0.6 and earlier (immutable); newer versions are in git
+  approved/vN/                copies made by dfw 0.6 and earlier (immutable); newer versions are in git; `dfw migrate` says which can go
   handoff/vN.md               design-to-implementation contract
 ```
 Put files themselves into `design/`, never symbolic links: `dfw approve G2` refuses a link, because the approval cannot cover what it leads to. Once `approval.lock.json` exists, everybody on the project uses dfw 0.7.0 or later: 0.6 reopens a design without looking whether the approved version is committed, and an uncommitted one can be lost.

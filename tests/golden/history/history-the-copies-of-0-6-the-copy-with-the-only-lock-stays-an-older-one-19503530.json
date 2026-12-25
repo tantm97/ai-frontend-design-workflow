@@ -1,0 +1,17 @@
+{
+  "test": "history: the copies of 0.6 > the copy with the only lock stays, an older one can go",
+  "results": [
+    {
+      "code": 0,
+      "stdout": "design/approved/v1 stays: it has the only lock of the version that was approved last; the next \"dfw approve G2\" writes a new one.\n",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "dfw 0.6 copied every approved version. git has these copies, and \"dfw verify-snapshot <version>\" reads them from its history, so the folders can go. dfw deletes nothing itself; to remove them, run:\n  git rm -r -q design/approved/v1 && git commit -m \"Remove the copies of approved designs\"\ndesign/approved/v2 stays: it has the only lock of the version that was approved last; the next \"dfw approve G2\" writes a new one.\n",
+      "stderr": "",
+      "files": {}
+    }
+  ]
+}

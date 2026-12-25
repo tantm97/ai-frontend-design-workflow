@@ -10,6 +10,7 @@ pub mod gates;
 pub mod lang;
 pub mod lock;
 pub mod names;
+pub mod old_copies;
 pub mod server;
 pub mod shell;
 pub mod stack;

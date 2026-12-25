@@ -271,6 +271,7 @@ mod tests {
             INSPECTOR,
             DIFF,
             VERIFY_SNAPSHOT,
+            MIGRATE,
             PENPOT,
             HANDOFF,
             COMMENTS,
@@ -289,7 +290,7 @@ mod tests {
         // Besides those: `__debug` (hidden; see cli/debug.rs) and `telemetry`.
         assert!(unique.contains(DEBUG) && !include_str!("help.txt").contains(DEBUG));
         assert!(unique.contains(TELEMETRY));
-        assert_eq!(names.len(), 47, "a command missing from the list above");
+        assert_eq!(names.len(), 48, "a command missing from the list above");
         for name in INTERNAL.iter().chain([MCP, INSTALL, UNINSTALL].iter()) {
             assert!(unique.contains(name));
         }
