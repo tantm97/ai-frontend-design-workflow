@@ -108,7 +108,7 @@ export function checkSteps({ platform = process.platform, stress = false, thread
       steps.push({
         name: `cargo test stress ${i}/${STRESS_RUNS}`,
         cmd: cargo,
-        args: ['test', '--bin', 'dfw', '--', `--test-threads=${many}`],
+        args: ['test', '--lib', '--', `--test-threads=${many}`],
         cwd: NATIVE,
       });
   }

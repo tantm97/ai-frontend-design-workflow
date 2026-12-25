@@ -14,11 +14,9 @@ use std::process::{Command, Stdio};
 
 use serde_json::{json, Value};
 
-#[path = "support/product.rs"]
-mod product;
+use dfw::testing::test_dir::TestDir;
+use dfw::testing::{fixture, host_id, layout, names, wire, word};
 use layout::{file, rel};
-use product::test_dir::TestDir;
-use product::{fixture, host_id, layout, names, wire, word};
 
 use wire::{patch, reply, tool};
 

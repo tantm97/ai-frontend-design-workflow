@@ -1,7 +1,6 @@
 //! The words of the command line, named once: the commands of the table, the words that follow
-//! a command, the flags as a user types them and the names of the hooks. It uses nothing else,
-//! so the binary tests include it too (`#[path = "../src/core/word.rs"] mod word;`) and build
-//! their command lines from it.
+//! a command, the flags as a user types them and the names of the hooks. The binary tests
+//! build their command lines from it too (`dfw::testing::word`).
 
 /// The commands of the table (`cli::commands`), by group.
 pub mod command {
@@ -101,7 +100,6 @@ pub mod sub {
 }
 
 /// The flags, as a user types them (the product reads them by key: `args.truthy("json")`).
-#[cfg(test)]
 pub mod flag {
     pub const HELP: &str = "--help";
     pub const VERSION: &str = "--version";

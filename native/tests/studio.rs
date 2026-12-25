@@ -12,11 +12,9 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
-#[path = "support/product.rs"]
-mod product;
+use dfw::testing::test_dir::TestDir;
+use dfw::testing::{fixture, layout, word};
 use layout::{file, rel};
-use product::test_dir::TestDir;
-use product::{fixture, layout, word};
 
 use fixture::{SCREEN, SCREEN_PAGE};
 

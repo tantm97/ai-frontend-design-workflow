@@ -6,6 +6,10 @@ description = "dfw: design-first frontend workflow CLI (native core)"
 license = "MIT"
 publish = false
 
+[lib]
+name = "dfw"
+path = "src/lib.rs"
+
 [[bin]]
 name = "dfw"
 path = "src/main.rs"
