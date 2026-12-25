@@ -124,7 +124,14 @@ pub fn acquire_within(
             }));
         }
         let Ok(modified) = fs::metadata(path).and_then(|m| m.modified()) else {
-            continue; // released meanwhile
+            // Released meanwhile, or a link that leads nowhere, which nobody will release.
+            if fs::symlink_metadata(path).is_ok_and(|m| m.is_symlink()) {
+                return Err(DfwError::new(format!("{} is a symbolic link that leads nowhere, and dfw needs a lock folder there. Remove the link and run the command again.", path.display())));
+            }
+            if give_up.is_some_and(|limit| start.elapsed() >= limit) {
+                return Ok(None);
+            }
+            continue;
         };
         let holder = owner(path);
         match &waiting {
@@ -364,6 +371,18 @@ mod tests {
             1,
             "no lock folder is left"
         );
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// It cannot be taken, and it has no age that would let anybody take it over.
+    #[cfg(unix)]
+    #[test]
+    fn a_link_that_leads_nowhere_is_refused_and_not_waited_for() {
+        let dir = test_dir("lock-link");
+        let lock = dir.join(".lock");
+        std::os::unix::fs::symlink(dir.join("gone"), &lock).unwrap();
+        let err = acquire(&lock, &FAST).unwrap_err();
+        assert!(err.message().contains("leads nowhere"), "{}", err.message());
         fs::remove_dir_all(&dir).unwrap();
     }
 

@@ -70,8 +70,9 @@ fn take(path: PathBuf, patience: Duration) -> Option<Lock> {
                     .and_then(|m| m.modified())
                     .ok()
                     .and_then(|at| SystemTime::now().duration_since(at).ok());
-                if age.is_some_and(|age| age > LOCK_STALE) {
-                    let _ = fs::remove_dir(&path);
+                // One that cannot be removed (a file in it, no permission) is waited for like any
+                // other, not for ever.
+                if age.is_some_and(|age| age > LOCK_STALE) && fs::remove_dir(&path).is_ok() {
                     continue;
                 }
                 if start.elapsed() > patience {
@@ -275,6 +276,22 @@ mod tests {
                 _ => -1,
             })
             .collect()
+    }
+
+    /// Every hook records an event, so a lock nobody can take must not hold it.
+    #[cfg(unix)]
+    #[test]
+    fn an_old_lock_that_cannot_be_removed_is_given_up() {
+        let root = test_dir("spool-stuck");
+        let lock = root.join(LOCK);
+        fs::create_dir(&lock).unwrap();
+        fs::write(lock.join("x"), "").unwrap();
+        let old = SystemTime::now() - LOCK_STALE * 2;
+        fs::File::open(&lock).unwrap().set_modified(old).unwrap();
+        assert!(take(lock.clone(), RECORDER_PATIENCE).is_none());
+        fs::remove_file(lock.join("x")).unwrap();
+        fs::File::open(&lock).unwrap().set_modified(old).unwrap();
+        assert!(take(lock, RECORDER_PATIENCE).is_some());
     }
 
     #[test]
