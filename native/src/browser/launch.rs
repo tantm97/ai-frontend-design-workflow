@@ -354,11 +354,14 @@ impl Browser {
                 let (tx, _) = mpsc::channel();
                 let _ = self.conn.post(method::BROWSER_CLOSE, json!({}), None, tx);
                 if !exited_within(&mut proc, 1500) {
+                    process::end_group(&proc);
                     let _ = proc.kill();
                     exited_within(&mut proc, 1500);
                 }
             }
-            end_helpers(&proc);
+            // A helper process of Chrome (the network service) can outlive it by seconds on a busy
+            // machine, and write a profile again that was removed.
+            process::end_rest_of_group(&proc);
         }
         self.conn.close();
         // Our own temporary profile directory (created by make_temp_dir below).
@@ -386,16 +389,6 @@ fn exited_within(proc: &mut Child, ms: u64) -> bool {
     }
 }
 
-/// A helper process of Chrome (the network service) can outlive it by seconds on a busy machine, and
-/// write a profile again that was removed. The number of the group is still ours: only `close` and
-/// a failed start wait for the browser, right before this, and until then its process id is taken.
-/// Nothing on Windows: `taskkill` finds no tree once the browser is gone.
-fn end_helpers(browser: &Child) {
-    if cfg!(unix) {
-        process::end_group(browser);
-    }
-}
-
 /// `rmSync(dir, { recursive, force, maxRetries: 3 })`: the browser's helpers may still be
 /// writing for a moment after it ended.
 fn remove_dir(dir: &Path) {
@@ -419,7 +412,7 @@ struct Guard {
     watchdog: Child,
 }
 
-// $1 = browser pid, which leads its process group ([`end_helpers`]), $2 = profile directory.
+// $1 = browser pid, which leads its process group ([`process::lead_group`]), $2 = profile directory.
 // Signals of the terminal's process group must not end the watchdog before it has done its work.
 #[cfg(unix)]
 const WATCHDOG: &str = r#"trap '' INT HUP TERM
@@ -428,7 +421,8 @@ kill "$1" 2>/dev/null
 n=0
 while kill -0 "$1" 2>/dev/null && [ "$n" -lt 30 ]; do sleep 0.1; n=$((n+1)); done
 kill -9 "$1" 2>/dev/null
-kill -s KILL -- "-$1" 2>/dev/null
+n=0
+while kill -s KILL -- "-$1" 2>/dev/null && [ "$n" -lt 40 ]; do sleep 0.025; n=$((n+1)); done
 rm -rf "$2""#;
 
 #[cfg(unix)]
@@ -439,7 +433,8 @@ fn guard_process(pid: u32, data_dir: &Path) -> Option<Guard> {
         reason = "long-lived watchdog child whose lifetime the guard manages"
     )]
     let mut watchdog = Command::new("/bin/sh");
-    // Whoever kills the process group of dfw does not reach the browser, so not the watchdog either.
+    // Whoever ends the process group of dfw (Ctrl-C, a time-out) does not reach the browser, so not
+    // the watchdog either: it is the only one that ends the browser then.
     process::lead_group(&mut watchdog);
     watchdog
         .args(["-c", WATCHDOG, "dfw-browser-guard"])
@@ -526,9 +521,10 @@ pub fn launch_with(opts: &LaunchOptions) -> Result<Browser, DfwError> {
         }),
         Err(e) => {
             // Never leave a browser or its temporary profile behind when the start fails.
+            process::end_group(&proc);
             let _ = proc.kill();
             let _ = proc.wait();
-            end_helpers(&proc);
+            process::end_rest_of_group(&proc);
             remove_dir(&data_dir);
             if let Some(guard) = guard {
                 guard.disarm();
@@ -788,11 +784,18 @@ mod tests {
     const FAKE: &str = r#"#!/bin/sh
 echo $$ > "$DFW_FAKE_BROWSER_PID"
 [ "$DFW_FAKE_BROWSER_MODE" = exit ] && exit 3
-# A helper process that does not notice the end of the browser.
-[ "$DFW_FAKE_BROWSER_MODE" = helper ] && { sleep 300 & echo $! > "$DFW_FAKE_BROWSER_PID.helper"; }
+# A helper process that does not notice the end of the browser and writes its profile again.
+for arg; do case "$arg" in --user-data-dir=*) profile=${arg#*=};; esac; done
+case "$DFW_FAKE_BROWSER_MODE" in helper|badws)
+  while :; do mkdir -p "$profile/Default"; sleep 0.02; done &
+  echo $! > "$DFW_FAKE_BROWSER_PID.helper";;
+esac
 echo "DevTools listening on ws://127.0.0.1:$DFW_FAKE_BROWSER_PORT/devtools/browser/x" >&2
 exec sleep 300
 "#;
+
+    /// The mode with a helper process, and the ending of the file with its process id.
+    const HELPER: &str = "helper";
 
     struct Fake {
         _dir: crate::core::test_dir::TestDir,
@@ -802,6 +805,18 @@ exec sleep 300
     }
 
     impl Fake {
+        /// The helper process ends with the browser, and the profile it wrote does not come back.
+        fn assert_nothing_left(&self, how: &str) {
+            let pid = fs::read_to_string(self.pid_file.with_extension(HELPER)).unwrap();
+            let ended = until(|| !alive(pid.trim()));
+            let _ = Command::new("kill")
+                .arg(pid.trim())
+                .stderr(Stdio::null())
+                .status();
+            assert!(ended, "a helper outlives the browser after {how}");
+            assert_eq!(leftovers(&self.tmp), Vec::<String>::new(), "after {how}");
+        }
+
         fn pid(&self) -> String {
             fs::read_to_string(&self.pid_file)
                 .unwrap()
@@ -810,7 +825,13 @@ exec sleep 300
         }
     }
 
+    /// Whether the process runs. One that was killed and that nobody waits for (a container without
+    /// an init) does not.
     fn alive(pid: &str) -> bool {
+        let stat = fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default();
+        if stat.contains(") Z ") {
+            return false;
+        }
         Command::new("kill")
             .args(["-0", pid])
             .stderr(Stdio::null())
@@ -1003,8 +1024,8 @@ exec sleep 300
             err.message().starts_with("cannot connect to the browser"),
             "{err}"
         );
-        assert_eq!(leftovers(&f.tmp), Vec::<String>::new());
         assert!(until(|| !alive(&f.pid())), "browser process killed");
+        f.assert_nothing_left("a failed start");
 
         let missing = launch_with(&LaunchOptions {
             browser: Some(f.tmp.join("no-such-browser")),
@@ -1020,27 +1041,16 @@ exec sleep 300
     /// wrote a removed profile again.
     #[test]
     fn helpers_of_the_browser_end_with_it() {
-        const HELPER: &str = "helper";
         let f = fake(HELPER);
-        let helper = || fs::read_to_string(f.pid_file.with_extension(HELPER)).unwrap();
-        let ends = |how: &str| {
-            let pid = helper();
-            let ended = until(|| !alive(pid.trim()));
-            let _ = Command::new("kill")
-                .arg(pid.trim())
-                .stderr(Stdio::null())
-                .status();
-            assert!(ended, "a helper outlives the browser after {how}");
-        };
         launch_with(&f.opts).unwrap().close();
-        ends("close()");
+        f.assert_nothing_left("close()");
 
         // dfw was killed: the watchdog does the same.
         let browser = launch_with(&f.opts).unwrap();
         let mut guard = lock(&browser.guard).take().unwrap();
         drop(guard.watchdog.stdin.take());
         assert!(guard.watchdog.wait().unwrap().success());
-        ends("the end of dfw");
+        f.assert_nothing_left("the end of dfw");
     }
 
     #[test]
