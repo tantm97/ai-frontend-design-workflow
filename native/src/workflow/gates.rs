@@ -39,11 +39,6 @@ pub mod message {
         format!("dfw gate: \"{file}\" records the approvals of the design; only dfw writes it: \"dfw approve G2\" when the user approves the design, \"dfw reopen --reason <why>\" when they want it changed.")
     }
 
-    /// A write to the links and marks of the screens.
-    pub fn tracking(file: &str) -> String {
-        format!("dfw gate: \"{file}\" holds the tickets and the implementation status of the screens; only dfw writes it: \"dfw screen link <id> --ticket <t>\", \"dfw screen mark <id> --status <status>\".")
-    }
-
     /// A write to the project's settings of the host CLI.
     pub fn host_settings(file: &str) -> String {
         format!("dfw gate: \"{file}\" can switch off the hooks that protect the approved design; the agent may not change it. If the user wants a setting changed, they edit the file themselves.")
@@ -141,7 +136,7 @@ pub enum Why {
     GateState,
     /// A frozen snapshot or another `gate.immutable` path.
     Frozen,
-    /// The lock or the log of the approvals, or the tracking file.
+    /// The lock or the log of the approvals.
     DesignRecord,
     /// The project's settings of the host CLI.
     HostSettings,
@@ -244,9 +239,7 @@ fn immutable_refusal(path: &str) -> Decision {
     let within = |dir: &str| lower == dir || paths::rel::under(dir, &lower);
     if within(paths::rel::DFW) {
         Decision::deny(Why::GateState, message::gate_state(path))
-    } else if lower == paths::rel::TRACKING {
-        Decision::deny(Why::DesignRecord, message::tracking(path))
-    } else if paths::rel::APPROVAL_RECORDS
+    } else if paths::rel::DESIGN_RECORDS
         .iter()
         .any(|r| r.to_lowercase() == lower)
     {
@@ -434,8 +427,40 @@ impl<'a> WriteGate<'a> {
         // By real path: a symlink, a case variant or an alias of the root (`/tmp` and
         // `/private/tmp`) names the file it reaches.
         let place = paths::inside(self.root, &self.root.join(abs_file));
-        decide_at(self.root, snapshots, state, globs, place, abs_file)
+        let tracking = is_tracking_file(self.root, &place, abs_file);
+        let decision = decide_at(self.root, snapshots, state, globs, place, abs_file);
+        // The lock is for the approved design, and the tracking file is no part of it. Every
+        // other refusal holds for it too.
+        if tracking && decision.why == Why::Locked {
+            return Decision::allow();
+        }
+        decision
     }
+}
+
+/// Whether a file tool writes `design/tracking.json` itself: under exactly this name, no link to
+/// it or in its place, no folder. The shell is not asked: one command can put a link there and
+/// write through it.
+fn is_tracking_file(root: &Path, place: &Place, abs_file: &Path) -> bool {
+    let Place::Inside { real, rel } = place else {
+        return false;
+    };
+    let written = relative(&resolve(root), &resolve(root.join(abs_file)));
+    written == paths::rel::TRACKING
+        && to_posix(&rel.to_string_lossy()) == written
+        && fs::symlink_metadata(real).map_or(true, |m| m.is_file() && !has_other_names(&m))
+}
+
+/// The file has another name as well (a hard link): a write under one name changes the other.
+#[cfg(unix)]
+fn has_other_names(file: &fs::Metadata) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    file.nlink() > 1
+}
+
+#[cfg(not(unix))]
+fn has_other_names(_: &fs::Metadata) -> bool {
+    false
 }
 
 /// The folder the frozen snapshots really are in (what `design/approved` is, or links to inside
@@ -1189,6 +1214,55 @@ mod tests {
         let written = decide_write(&root, Some(&reopened), &config, &root.join(&frozen));
         assert!(!written.allow);
         assert_eq!(written.why, Why::Frozen);
+    }
+
+    /// The tracking file is no part of the approved design: a file tool may write it while the
+    /// design is locked, under its own name and nothing else's.
+    #[test]
+    fn the_lock_leaves_out_the_tracking_file() {
+        let root = crate::core::util::test_dir("gate-tracking");
+        let place = root.join(rel::TRACKING);
+        fs::create_dir_all(place.parent().unwrap()).unwrap();
+        let s = locked_design();
+        let config = defaults();
+        let decide = |s: &Value, f: &str| decide_write(&root, Some(s), &config, &root.join(f));
+        let upper = rel::TRACKING.to_uppercase();
+        let below = rel::join(rel::TRACKING, HTML_FILE);
+        let beside = format!("{}.bak", rel::TRACKING);
+        assert!(decide(&s, rel::TRACKING).allow, "not there yet");
+        fs::write(&place, "{}").unwrap();
+        assert!(decide(&s, rel::TRACKING).allow);
+        for other in [&upper, &below, &beside, &rel::design(HTML_FILE)] {
+            assert_eq!(decide(&s, other).why, Why::Locked, "{other}");
+        }
+        let mut review = s.clone();
+        review["mode"] = REVIEW_ONLY.into();
+        assert_eq!(decide(&review, rel::TRACKING).why, Why::ReviewOnly);
+        let own = json!({ "gate": { "immutable": [rel::TRACKING] } });
+        assert_eq!(
+            decide_write(&root, Some(&s), &own, &place).why,
+            Why::Frozen,
+            "the project's own list"
+        );
+        fs::remove_file(&place).unwrap();
+        fs::create_dir(&place).unwrap();
+        assert_eq!(decide(&s, rel::TRACKING).why, Why::Locked, "a folder");
+        fs::remove_dir(&place).unwrap();
+        #[cfg(unix)]
+        {
+            let page = root.join(rel::design(HTML_FILE));
+            fs::write(&page, "x").unwrap();
+            fs::hard_link(&page, &place).unwrap();
+            assert_eq!(decide(&s, rel::TRACKING).why, Why::Locked, "a hard link");
+            fs::remove_file(&place).unwrap();
+            std::os::unix::fs::symlink(&page, &place).unwrap();
+            assert_eq!(decide(&s, rel::TRACKING).why, Why::Locked, "a link");
+            fs::remove_file(&place).unwrap();
+            fs::write(&place, "{}").unwrap();
+            let to_it = format!("{}.link", rel::TRACKING);
+            std::os::unix::fs::symlink(&place, root.join(&to_it)).unwrap();
+            assert_eq!(decide(&s, &to_it).why, Why::Locked, "a link to it");
+        }
     }
 
     /// CO-4: a symlink is decided by the file it reaches.

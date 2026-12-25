@@ -365,7 +365,7 @@ describe('hot: workflow commands', { skip: skipReason() }, () => {
     const ok = [
       [['approve', 'G1', '--note', 'Direction A'], {}],
       [['approve', 'g1', '--note=Direction "B"'], { state: st({ phase: 'direction' }) }],
-      [['approve', 'G4', '--note', 'Matches the design', '--accept-unverified'], { state: verify, setup: (root) => lockDesign(root, 'v1') }],
+      [['approve', 'G4', '--note', 'Matches the design'], { state: verify, setup: (root) => lockDesign(root, 'v1') }],
     ];
     for (const [args, opts] of ok) {
       const r = same(args, opts);
@@ -379,8 +379,8 @@ describe('hot: workflow commands', { skip: skipReason() }, () => {
       [['approve', 'XX', '--note', 'x'], {}],
       [['approve', '--note', 'x'], {}],
       [['approve', 'G4', '--note', 'x'], { state: FROZEN }],
-      // No lock: nothing says which design was approved, and no flag passes that.
-      [['approve', 'G4', '--note', 'x', '--accept-unverified'], { state: verify }],
+      // No lock: nothing says which design was approved, and so nothing to compare with.
+      [['approve', 'G4', '--note', 'x'], { state: verify }],
       // Forced to verify with a draft: there is no approved design to compare the app with.
       [['approve', 'G4', '--note', 'x'], { state: st({ phase: 'verify' }) }],
       [['approve', 'G1', '--note', 'x'], { state: null }],
@@ -528,9 +528,7 @@ describe('hot: workflow commands', { skip: skipReason() }, () => {
     assert.ok(log.findIndex((d) => d.topic === 'gate:G2') < log.indexOf(open));
     // A state without gates fails while the gate is recorded.
     const { gates: _gates, ...noGates } = FROZEN;
-    const g4 = runWith(nativeBinary(), [], ['approve', 'G4', '--note', 'ok', '--accept-unverified'], {
-      state: { ...noGates, phase: 'verify' },
-    });
+    const g4 = runWith(nativeBinary(), [], ['approve', 'G4', '--note', 'ok'], { state: { ...noGates, phase: 'verify' } });
     assert.equal(g4.code, 1);
     assert.deepEqual(g4.files, {});
   });
@@ -1257,12 +1255,33 @@ describe('hot: hooks', { skip: skipReason() }, () => {
     assert.equal(pre([], edit('design/design.json')[0], own).stdout, '');
   });
 
-  test('the tracking file is refused in every phase, a draft included', () => {
-    for (const state of [st({ phase: 'concepts' }), FROZEN]) {
-      const shell = json((root) => ({ cwd: root, tool_name: 'Bash', tool_input: { command: 'echo x > design/Tracking.json' } }));
-      for (const r of [pre([], edit('design/tracking.json')[0], { state }), pre([], shell, { state })])
-        assert.match(r.stdout, /only dfw writes it: .*dfw screen mark/);
-    }
+  test('the lock leaves out the tracking file, and nothing beside it in the same call', () => {
+    const T = 'design/tracking.json';
+    const LOCKED = /[Dd]esign v1 is approved and locked/;
+    const patch = (...files) => {
+      const body = ['*** Begin Patch', ...files.map((f) => `*** Update File: ${f}\n@@\n-a\n+b`), '*** End Patch'].join('\n');
+      return pre(
+        [],
+        json((root) => ({ cwd: root, tool_name: 'apply_patch', tool_input: { patch: body } })),
+        { state: FROZEN },
+      );
+    };
+    const shell = (command) =>
+      pre(
+        [],
+        json((root) => ({ cwd: root, tool_name: 'Bash', tool_input: { command } })),
+        { state: FROZEN },
+      );
+    assert.equal(pre([], edit(T)[0], { state: FROZEN }).stdout, '');
+    assert.equal(patch(T).stdout, '');
+    for (const files of [
+      [T, 'design/design.json'],
+      ['design/screens/items/a.html', T],
+    ])
+      assert.match(patch(...files).stdout, LOCKED);
+    assert.match(patch(T, 'design/approval.lock.json').stdout, /only dfw writes it/);
+    // One command can put a link there and write through it.
+    for (const command of [`echo x > ${T}`, `ln -sf design.json ${T} && echo x > ${T}`]) assert.match(shell(command).stdout, LOCKED);
   });
 
   test('pre-tool-use: allowed and denied paths, in every workflow state, for both hosts', () => {

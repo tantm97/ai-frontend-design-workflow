@@ -229,10 +229,8 @@ pub mod rel {
     pub const CHANGELOG: &str = "design/CHANGELOG.md";
     /// The links of the screens and where their implementation stands.
     pub const TRACKING: &str = "design/tracking.json";
-    /// The records of the approvals.
-    pub const APPROVAL_RECORDS: [&str; 2] = [APPROVAL_LOCK, CHANGELOG];
-    /// What dfw writes about the design, and nobody else.
-    pub const DESIGN_RECORDS: [&str; 3] = [APPROVAL_LOCK, CHANGELOG, TRACKING];
+    /// The records of the approvals: dfw writes them, nobody else.
+    pub const DESIGN_RECORDS: [&str; 2] = [APPROVAL_LOCK, CHANGELOG];
     /// The product brief at the project root.
     pub const PRODUCT_DOC: &str = "PRODUCT.md";
     /// The design notes at the project root.

@@ -35,8 +35,6 @@ pub mod field {
     pub const FINDINGS: &str = "findings";
     /// The checks that did not run when the user accepted freezing at G2.
     pub const UNVERIFIED: &str = "unverified";
-    /// The screens nobody compared with the design when the user accepted G4.
-    pub const SCREENS: &str = "screens";
     /// The ids of the review comments still open when the user accepted them at G2.
     pub const COMMENTS: &str = "comments";
     /// The preset option theme files still active when the user accepted them at DS.
@@ -101,8 +99,6 @@ pub enum Override {
     Findings,
     /// Configured checks that did not run at G2 (`--accept-unverified`).
     Unverified,
-    /// Screens nobody compared with the approved design at G4 (`--accept-unverified`).
-    Unchecked,
     /// Review comments not resolved or dismissed at G2 (`--accept-open-comments`).
     OpenComments,
     /// Preset option themes still active at DS (`--force`).
@@ -116,10 +112,9 @@ pub enum Override {
 impl Override {
     /// Every override.
     #[cfg(test)]
-    pub const ALL: [Override; 7] = [
+    pub const ALL: [Override; 6] = [
         Self::Findings,
         Self::Unverified,
-        Self::Unchecked,
         Self::OpenComments,
         Self::Options,
         Self::Blockers,
@@ -130,7 +125,7 @@ impl Override {
     pub const fn flag(self) -> &'static str {
         match self {
             Self::Findings => "accept-findings",
-            Self::Unverified | Self::Unchecked => "accept-unverified",
+            Self::Unverified => "accept-unverified",
             Self::OpenComments => "accept-open-comments",
             Self::Options | Self::Blockers => "force",
             Self::Lost => "accept-lost",
@@ -141,7 +136,7 @@ impl Override {
     const fn topic(self) -> &'static str {
         match self {
             Self::Findings => "accepted-findings",
-            Self::Unverified | Self::Unchecked => "accepted-unverified",
+            Self::Unverified => "accepted-unverified",
             Self::OpenComments => "accepted-open-comments",
             Self::Options => "accepted-options",
             Self::Blockers => "forced",
@@ -154,7 +149,6 @@ impl Override {
         match self {
             Self::Findings => field::FINDINGS,
             Self::Unverified => field::UNVERIFIED,
-            Self::Unchecked => field::SCREENS,
             Self::OpenComments => field::COMMENTS,
             Self::Options => field::OPTIONS,
             Self::Blockers => field::BLOCKERS,
@@ -164,10 +158,7 @@ impl Override {
 
     /// The sentence lists the items: names do, findings (objects) and blockers (sentences) do not.
     const fn lists_items(self) -> bool {
-        matches!(
-            self,
-            Self::Unverified | Self::Unchecked | Self::OpenComments | Self::Options
-        )
+        matches!(self, Self::Unverified | Self::OpenComments | Self::Options)
     }
 
     /// What the decision's sentence calls the items.
@@ -175,7 +166,6 @@ impl Override {
         match self {
             Self::Findings => "MUST finding(s)",
             Self::Unverified => "check(s) not run",
-            Self::Unchecked => "screen(s) not verified",
             Self::OpenComments => "open review comment(s)",
             Self::Options => "active preset option theme(s)",
             Self::Blockers => "phase blocker(s)",
@@ -425,7 +415,6 @@ mod tests {
         let typed = [
             (Override::Findings, flag::ACCEPT_FINDINGS),
             (Override::Unverified, flag::ACCEPT_UNVERIFIED),
-            (Override::Unchecked, flag::ACCEPT_UNVERIFIED),
             (Override::OpenComments, flag::ACCEPT_OPEN_COMMENTS),
             (Override::Options, flag::FORCE),
             (Override::Blockers, flag::FORCE),
@@ -521,13 +510,6 @@ mod tests {
                 vec![json!("impeccable"), json!("axe")],
                 2,
                 r#"{"at":"t","level":1,"topic":"gate:G2:accepted-unverified","decision":"Accepted 2 check(s) not run at G2: impeccable, axe.","flag":"--accept-unverified","count":2,"unverified":["impeccable","axe"],"note":"as is","by":"cli"}"#,
-            ),
-            (
-                Override::Unchecked,
-                Place::Gate("G4"),
-                vec![json!("cart")],
-                1,
-                r#"{"at":"t","level":1,"topic":"gate:G4:accepted-unverified","decision":"Accepted 1 screen(s) not verified at G4: cart.","flag":"--accept-unverified","count":1,"screens":["cart"],"note":"as is","by":"cli"}"#,
             ),
             (
                 Override::OpenComments,

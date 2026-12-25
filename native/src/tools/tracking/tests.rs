@@ -143,23 +143,29 @@ fn a_mark_needs_the_screen_as_it_was_approved() {
     mark(&root, &[SCREEN], Some(Progress::Verified)).unwrap();
 }
 
+/// The screens nobody compared with the design as it is.
+fn unchecked(root: &Path) -> Vec<String> {
+    let rows = overview(root).unwrap().rows.into_iter();
+    rows.filter(|r| !r.is_checked()).map(|r| r.id).collect()
+}
+
 #[test]
 fn a_mark_is_stale_when_its_own_design_changed() {
     let root = project("track-stale");
     approve(&root, FIRST);
     let both = [SCREEN, CART];
     mark(&root, &both, Some(Progress::Verified)).unwrap();
-    assert!(unchecked(&root).unwrap().is_empty());
+    assert!(unchecked(&root).is_empty());
     let master = root.join(rel::component(BUTTON_MASTER));
     let before = fs::read_to_string(&master).unwrap();
     fs::write(&master, before.replace("<button>", "<button class=\"x\">")).unwrap();
     approve(&root, "v2");
     let changed = "cart: verified at v1, and its design has changed since";
     assert_eq!(told(&root), ["home: verified at v1", changed]);
-    assert_eq!(unchecked(&root).unwrap().len(), 1);
+    assert_eq!(unchecked(&root), [CART]);
     mark(&root, &[CART], Some(Progress::Implemented)).unwrap();
     assert_eq!(told(&root)[1], "cart: implemented at v2");
-    assert_eq!(unchecked(&root).unwrap().len(), 1, "built is not compared");
+    assert_eq!(unchecked(&root), [CART], "built is not compared");
     // Another machine's line ends change nothing; a token changes every screen.
     write_page(&root, SCREEN, "<p>home</p>\r\n");
     approve(&root, "v3");

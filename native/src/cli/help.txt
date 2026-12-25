@@ -7,8 +7,7 @@ Workflow
   dfw phase <phase> [--force --reason <r>]      Move to a phase (discovery, direction, system, concepts, verify, audit, done; --force past gate blockers is recorded)
   dfw approve <G1|DS|G2|G4> --note <text>       Record the user's approval (DS = design system, G2 locks the design; needs git)
         [--accept-findings]                     DS and G2: approve despite MUST findings (recorded)
-        [--accept-unverified]                   G2: freeze although a configured check did not run (recorded)
-                                                G4: approve although screens are not marked verified (recorded)
+        [--accept-unverified]                   G2 only: freeze although a configured check did not run (recorded)
         [--accept-open-comments]                G2 only: freeze with review comments still open (only when the user says so; recorded)
         [--prune]                               G2 only: first delete the files that were not chosen (other variants of a screen with an approvedVariant,
                                                 "_" explorations), when the last commit has them and nothing kept links to them
@@ -34,7 +33,7 @@ Design system (built before any screen)
   dfw screen link|unlink <id>[,...] [--requirement <r>[,...]] [--ticket <t>[,...]] [--change <c>[,...]] [--json]
                                                 Say which requirements, tickets and changes a screen belongs to (design/tracking.json; also while the design is locked)
   dfw screen mark <id>[,...] --status in-progress|implemented|verified|none [--route <path>] [--json]
-                                                Say where the implementation of a screen stands; verified = compared with the approved design (G4 needs it for every screen)
+                                                Say where the implementation of a screen stands; verified = compared with the approved design (G4 names the screens that are not)
   dfw layout check [--screen a,b] [--bp ids] [--states] [--changed] [--no-stress] [--no-system] [--json]
                                                 Rendered check: overlap, clipping, overflow, anchors (with long lists), empty space, cross-screen consistency; --no-stress: no long-list variants; --no-system: not the Design System page
   dfw system audit [--json]                     Senior review: contrast, accent vs status hues, neutrals, type rhythm, rationale

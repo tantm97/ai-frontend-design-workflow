@@ -114,7 +114,7 @@ pub mod key {
     }
 }
 
-/// The default `gate.immutable`: the frozen snapshots, dfw's records of the design, every
+/// The default `gate.immutable`: the frozen snapshots, the records of the approvals, every
 /// [`rel::GATE_STATE`] file, and what the gate itself stands on, the host's settings and git's store.
 fn default_immutable() -> Vec<String> {
     let gate_state = rel::GATE_STATE.iter().map(|r| {
