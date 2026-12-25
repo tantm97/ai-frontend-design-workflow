@@ -1,6 +1,6 @@
 ---
 name: hallmark
-description: "Design skill for websites and landing pages that look designed, not generated, with the sloplint checker. Use when the user names Hallmark, or when the dfw workflow delegates a marketing/landing page (dfw passes DESIGN.md and brand inputs; use custom mode). Never on an existing design unless the user names Hallmark."
+description: "Design skill for websites and landing pages that look designed, not generated, with the sloplint checker. Use when the user names Hallmark, or when the dfw workflow delegates a marketing/landing page (dfw passes the path of DESIGN.md and brand inputs; use custom mode). Never on an existing design unless the user names Hallmark."
 argument-hint: "<prompt> | redesign <path> | audit <path>"
 version: 2.0.0
 metadata:

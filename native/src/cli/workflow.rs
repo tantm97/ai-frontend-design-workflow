@@ -297,6 +297,20 @@ fn add_screens(all: &mut Map<String, Value>, screens: &Overview) {
     }
 }
 
+/// Where the project has its design, when that is not the default, and what is wrong with it.
+fn places_lines(places: &Places, trouble: Option<&DfwError>) -> Vec<String> {
+    let named = (!places.is_default()).then(|| {
+        format!(
+            "places: design in {}, {} in {}",
+            places.folder(),
+            doc::ALL.join(" and "),
+            places.docs_folder()
+        )
+    });
+    let trouble = trouble.map(|why| format!("places: {}", why.message()));
+    named.into_iter().chain(trouble).collect()
+}
+
 fn status(ctx: &Ctx) -> Result<i32, DfwError> {
     let a = &ctx.args;
     let (root, trouble) = project::whatever(ctx.design_root()?);
@@ -388,17 +402,7 @@ fn status(ctx: &Ctx) -> Result<i32, DfwError> {
         return print_json(&Value::Object(all));
     }
     let mut lines = vec![summarize(state.as_ref())?];
-    if !root.places.is_default() {
-        lines.push(format!(
-            "places: design in {}, {} in {}",
-            root.places.folder(),
-            doc::ALL.join(" and "),
-            root.places.docs_folder()
-        ));
-    }
-    if let Some(why) = &trouble {
-        lines.push(format!("places: {}", why.message()));
-    }
+    lines.extend(places_lines(&root.places, trouble.as_ref()));
     if let Some(state) = &state {
         lines.push(format!(
             "comments: {active} active, {fixed} awaiting user verification, {resolved} resolved"

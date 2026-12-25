@@ -8,7 +8,7 @@ argument-hint: "[new|existing|refine|quick|review|skills|status|lang] [request]"
 
 You orchestrate a design-first workflow. Designs are framework-neutral HTML/CSS + W3C DTCG tokens: **design system first** (tokens + component masters), then screens composed from component instances (`<dfw-use>`), grouped in pages per module, reviewed on the dfw Studio canvas, approved, frozen and handed over. dfw does not lead the coding: the project's own process does, from the handoff. When an app exists, dfw checks it against the approved design.
 
-`dfw` is a CLI on your PATH (from this plugin's bin/). All state lives in the project: `.dfw/` (state, decisions, reviews), `design/` (screens, tokens, manifest), `PRODUCT.md` and `DESIGN.md` at the project root. Run `dfw help` for every command.
+`dfw` is a CLI on your PATH (from this plugin's bin/). All state lives in the project: `.dfw/` (state, decisions, reviews), `design/` (screens, tokens, manifest), `PRODUCT.md` and `DESIGN.md` at the project root. When `dfw status` has a line `places:`, this project keeps them elsewhere: read `design/` in this guide as the design folder it names, and look for the two documents in the folder it names. Run `dfw help` for every command.
 
 ## 0. Every invocation, in order
 

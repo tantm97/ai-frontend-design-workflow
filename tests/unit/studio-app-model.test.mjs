@@ -202,7 +202,7 @@ test('studio-app-model: esc escapes markup and quotes in any value, numbers and 
   assert.equal(esc(undefined), '');
 });
 
-test('the page names files below the project\'s design folder, and asks for them at the route', () => {
+test("the page names files below the project's design folder, and asks for them at the route", () => {
   assert.equal(designFolder(manifest), 'design');
   const moved = { ...manifest, designFolder: 'ui/design' };
   assert.equal(designFolder(moved), 'ui/design');

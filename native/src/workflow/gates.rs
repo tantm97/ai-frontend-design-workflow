@@ -268,6 +268,7 @@ impl GateGlobs {
         };
         let immutable = gate_immutable(config);
         let design = design_globs(config, places);
+        let design_any_case = FoldedGlobs::new(&design);
         GateGlobs {
             places: places.clone(),
             immutable: FoldedGlobs::new(&immutable),
@@ -275,8 +276,8 @@ impl GateGlobs {
                 .iter()
                 .filter_map(|g| glob_to_regex(g).ok())
                 .collect(),
-            approved: FoldedGlobs::new(&approved_globs(places)),
-            design_any_case: FoldedGlobs::new(&design),
+            approved: design_any_case.only(&approved_globs(places)),
+            design_any_case,
             immutable_heads: heads(&immutable),
             design_heads: heads(&design),
         }
