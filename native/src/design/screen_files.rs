@@ -48,7 +48,7 @@ impl ScreenFiles {
 }
 
 /// Tokens, themes, styles and the head: every screen has them.
-fn is_shared(path: &str) -> bool {
+pub fn is_shared(path: &str) -> bool {
     path == in_design::HEAD
         || [file::TOKENS, file::STYLES]
             .iter()
@@ -113,6 +113,11 @@ impl Design {
     /// The folder of the design.
     pub fn folder(&self) -> &Path {
         &self.folder
+    }
+
+    /// `design/design.json` as it was read.
+    pub fn manifest(&self) -> &Value {
+        &self.manifest
     }
 
     /// The screens of the manifest that have an id.

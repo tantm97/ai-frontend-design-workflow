@@ -1,0 +1,17 @@
+{
+  "test": "handoff --screens > an archived screen and an exploration are not handed over",
+  "results": [
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "The screen \"old\" is archived or an exploration (\"_\"), and nobody builds it. Nothing was written, and a file from before is of the design it names.\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "The screen \"_idea\" is archived or an exploration (\"_\"), and nobody builds it. Nothing was written, and a file from before is of the design it names.\n",
+      "files": {}
+    }
+  ]
+}

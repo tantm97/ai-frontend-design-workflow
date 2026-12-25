@@ -1,0 +1,53 @@
+{
+  "test": "handoff --screens > a link in the place of a folder or of the file is refused, also when it stays in the project",
+  "results": [
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "design/handoff is a symbolic link; dfw writes only a file of its own there. Remove the link, and run the command again.\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "design/handoff/screens is a symbolic link; dfw writes only a file of its own there. Remove the link, and run the command again.\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "design/handoff/screens is a symbolic link; dfw writes only a file of its own there. Remove the link, and run the command again.\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "design/handoff/screens/orders is a symbolic link; dfw writes only a file of its own there. Remove the link, and run the command again.\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "design/handoff/screens/orders is a symbolic link; dfw writes only a file of its own there. Remove the link, and run the command again.\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "design/handoff/screens/cart.md is a symbolic link; dfw writes only a file of its own there. Remove the link, and run the command again.\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "design/handoff/screens/cart.md is a symbolic link; dfw writes only a file of its own there. Remove the link, and run the command again.\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "design/handoff/screens/cart.md is a symbolic link; dfw writes only a file of its own there. Remove the link, and run the command again.\n",
+      "files": {}
+    }
+  ]
+}
