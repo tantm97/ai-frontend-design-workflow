@@ -169,11 +169,7 @@ fn run_child(
     stdin: Option<Vec<u8>>,
     timeout: Duration,
 ) -> RanBytes {
-    #[cfg(unix)]
-    {
-        use std::os::unix::process::CommandExt;
-        child.process_group(0);
-    }
+    lead_group(&mut child);
     child
         .stdin(match stdin {
             Some(_) => Stdio::piped(),
@@ -288,12 +284,31 @@ fn drain(pipe: Option<Box<dyn Read + Send>>) -> std::io::Result<Drained> {
     Ok((text, reader))
 }
 
-/// End a child that ran past its deadline and everything it started. On Unix the child leads
-/// its own process group ([`run_timed`] starts it so), and the group is signalled: the one place
-/// dfw sends a signal to a negative pid, a group it made itself (P10 is about pids read from
-/// files). On Windows `taskkill /T` ends the process tree.
+/// Start `child` as the leader of a process group of its own, for [`end_group`]. Nothing on Windows.
+pub fn lead_group(child: &mut Command) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        child.process_group(0);
+    }
+    #[cfg(not(unix))]
+    let _ = child;
+}
+
+/// End a child that ran past its deadline and everything it started.
 fn kill_tree(child: &mut Child) {
-    let pid = child.id();
+    end_group(child);
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+/// End everything `leader` started, also when it ended itself: a child started with
+/// [`lead_group`], whose group is signalled. The one place dfw sends a signal to a negative pid, a
+/// group it made itself (P10 is about pids read from files); the system gives the number to no
+/// other process while the group has members. On Windows `taskkill /T` ends the tree of a leader
+/// that still runs.
+pub fn end_group(leader: &Child) {
+    let pid = leader.id();
     let mut c = if cfg!(windows) {
         let mut c = Command::new("taskkill");
         c.args(["/T", "/F", "/PID", &pid.to_string()]);
@@ -308,8 +323,6 @@ fn kill_tree(child: &mut Child) {
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .status();
-    let _ = child.kill();
-    let _ = child.wait();
 }
 
 /// An argument for a cmd.exe command line. `always`: wrapped in quotes as it is (the

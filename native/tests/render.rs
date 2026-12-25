@@ -84,7 +84,7 @@ fn assert_no_browser_left(sandbox: &Path) {
     if cfg!(windows) {
         return;
     }
-    // Chrome's helper processes exit a moment after the browser: poll with a deadline (T12).
+    // A killed process is still listed for a moment: poll with a deadline (T12), red when one stays.
     let left = || {
         let out = Command::new("pgrep")
             .args(["-f", &tmp.display().to_string()])
@@ -92,7 +92,7 @@ fn assert_no_browser_left(sandbox: &Path) {
             .unwrap();
         String::from_utf8_lossy(&out.stdout).into_owned()
     };
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
     let mut pids = left();
     while !pids.is_empty() && std::time::Instant::now() < deadline {
         std::thread::sleep(std::time::Duration::from_millis(100));
