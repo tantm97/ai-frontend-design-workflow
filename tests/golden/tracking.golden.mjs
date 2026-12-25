@@ -187,7 +187,10 @@ describe('tracking', { skip: skipReason() }, () => {
     assert.doesNotMatch(same(G4, { state, setup: approved(VERIFIED) }).stdout, /Warning/);
     const damaged = same(G4, { state, setup: approved((root) => fs.writeFileSync(path.join(root, FILE), '{"schema": 1, "screens": []}')) });
     assert.equal(damaged.code, 0, damaged.stderr);
-    assert.match(damaged.stdout, /Warning: which screens are verified is not known\. .*design\/tracking\.json/);
+    assert.match(
+      damaged.stdout,
+      /Warning: which screens are verified is not known; G4 is approved all the same\. .*design\/tracking\.json/,
+    );
     assert.equal(damaged.files[FILE], undefined, 'dfw does not write over it');
   });
 });

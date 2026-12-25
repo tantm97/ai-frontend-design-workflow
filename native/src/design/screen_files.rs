@@ -195,6 +195,7 @@ impl Design {
                 absent: BTreeSet::new(),
             },
             open: Vec::new(),
+            folders: BTreeSet::new(),
         };
         let approved = screen.value().get(key::APPROVED_VARIANT);
         let is_approved =
@@ -209,12 +210,26 @@ impl Design {
             }
         }
         let mut read = BTreeSet::new();
-        while let Some(path) = reading.open.pop() {
-            if read.insert(path.clone()) {
-                reading.read(&path)?;
+        loop {
+            while let Some(path) = reading.open.pop() {
+                if read.insert(path.clone()) {
+                    reading.read(&path)?;
+                }
             }
+            // What a script names starts from the page it runs in: again when there are more pages.
+            let folders: BTreeSet<String> = read
+                .iter()
+                .filter(|path| is_page(path))
+                .map(|path| folder_of(path).to_string())
+                .collect();
+            if folders == reading.folders {
+                return Ok(reading.found);
+            }
+            reading.folders = folders;
+            read.retain(|path| !is_script(path));
+            let scripts = reading.found.files.iter().filter(|path| is_script(path));
+            reading.open = scripts.cloned().collect();
         }
-        Ok(reading.found)
     }
 }
 
@@ -241,6 +256,8 @@ struct Reading<'a> {
     found: ScreenFiles,
     /// Files that may load others and were not read yet.
     open: Vec<String>,
+    /// The folders of the pages read so far.
+    folders: BTreeSet<String>,
 }
 
 impl Reading<'_> {
@@ -266,14 +283,22 @@ impl Reading<'_> {
 
     /// Take what the file `path` loads.
     fn read(&mut self, path: &str) -> Result<(), DfwError> {
-        let ending = path.rsplit_once('.').map(|(_, ending)| ending);
-        let loads = match ending.unwrap_or_default().to_ascii_lowercase().as_str() {
-            "html" | "htm" => return self.page(path),
-            "svg" => Loads::of_page(&self.text(path)?),
-            "css" | "js" | "mjs" => Loads::of_text(&self.text(path)?),
-            _ => return Ok(()),
-        };
-        self.take(folder_of(path), loads);
+        if is_page(path) {
+            return self.page(path);
+        }
+        if has_ending(path, &["svg"]) {
+            let loads = Loads::of_page(&self.text(path)?);
+            self.take(folder_of(path), &loads);
+        } else if has_ending(path, &["css"]) {
+            let loads = Loads::of_text(&self.text(path)?);
+            self.take(folder_of(path), &loads);
+        } else if is_script(path) {
+            let loads = Loads::of_text(&self.text(path)?);
+            self.take(folder_of(path), &loads);
+            for folder in self.folders.clone() {
+                self.take(&folder, &loads);
+            }
+        }
         Ok(())
     }
 
@@ -305,17 +330,18 @@ impl Reading<'_> {
             self.found.files.insert(place.to_string());
             // Its styles are read as part of `design/system/components.css`; its scripts are in no
             // composed page, so what they name can start from the page or from the master.
-            self.take(file::SYSTEM, Loads::of_text(&master.styles));
+            self.take(file::SYSTEM, &Loads::of_text(&master.styles));
             let source = self.text(place)?.replace("{{base}}", FROM_TOP);
-            self.take(folder_of(place), Loads::of_scripts(&source));
-            self.take(folder_of(page), Loads::of_scripts(&source));
+            let scripts = Loads::of_scripts(&source);
+            self.take(folder_of(place), &scripts);
+            self.take(folder_of(page), &scripts);
         }
-        self.take(folder_of(page), Loads::of_page(&composed.html));
+        self.take(folder_of(page), &Loads::of_page(&composed.html));
         Ok(())
     }
 
     /// Take the files `loads` stands for, in a file of the folder `dir`.
-    fn take(&mut self, dir: &str, loads: Loads) {
+    fn take(&mut self, dir: &str, loads: &Loads) {
         let mut dirs = vec![dir.to_string()];
         for base in &loads.bases {
             let folder = base.rfind('/').map_or("", |end| &base[..=end]);
@@ -327,6 +353,20 @@ impl Reading<'_> {
             }
         }
     }
+}
+
+fn has_ending(path: &str, endings: &[&str]) -> bool {
+    let ending = path.rsplit_once('.').map(|(_, ending)| ending);
+    ending.is_some_and(|ending| endings.iter().any(|e| ending.eq_ignore_ascii_case(e)))
+}
+
+fn is_page(path: &str) -> bool {
+    has_ending(path, &["html", "htm"])
+}
+
+/// A script, or the data one reads.
+fn is_script(path: &str) -> bool {
+    has_ending(path, &["js", "mjs", "json"])
 }
 
 /// The folder of a file, relative to `design/`.
@@ -517,6 +557,13 @@ mod tests {
             r#"<base href="../../assets/"><img src="c.png">"#,
             r#"<base href="../../assets/x.html"><img src="c.png">"#,
             r#"<script>show("../../assets/c.png") // don't</script>"#,
+            r#"<script>e.innerHTML='<img src="../../assets/c.png">'</script>"#,
+            r#"<script>e.innerHTML="<img src=\"../../assets/c.png\">"</script>"#,
+            r#"<script>e.innerHTML=`<img src=../../assets/c.png>`</script>"#,
+            "<script>// all of icons/*.svg\ni.src=\"../../assets/c.png\"</script>",
+            r#"<script>s=s.replace(/"/g,"");i.src="../../assets/c.png"</script>"#,
+            r#"<div data-images='["..\/..\/assets\/c.png"]'></div>"#,
+            r#"<button onclick="i.src='../../assets/c.png'">x</button>"#,
         ] {
             assert_eq!(used(html), [PICTURE], "{html}");
         }
@@ -542,6 +589,18 @@ mod tests {
             let found = files(&root, SCREEN).files;
             assert!(found.contains(by) && found.contains(PICTURE), "{html}");
         }
+        // From a folder of its own a script names what lies there from the page it runs in, and so
+        // does the data it reads.
+        let data = place("f.json");
+        write(&root, &data, r#"{ "images": ["../../assets/c.png"] }"#);
+        write(&root, &script, r#"fetch("../../assets/f.json")"#);
+        write(
+            &root,
+            &page(SCREEN),
+            &format!(r#"<script src="../../{script}"></script>"#),
+        );
+        let found = files(&root, SCREEN).files;
+        assert!(found.contains(&data) && found.contains(PICTURE));
         let master = format!("{BUTTON}<script src=\"{{{{base}}}}assets/f.js\"></script>");
         write(&root, BUTTON_FILE, &master);
         write(&root, &page(SCREEN), r#"<dfw-use c="button"></dfw-use>"#);

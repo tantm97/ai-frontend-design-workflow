@@ -67,6 +67,11 @@ pub mod message {
         format!("dfw gate: {design} is approved and locked. Visual changes to an approved design need user approval: ask the user, then run \"dfw reopen --reason <why>\".")
     }
 
+    /// A shell command that writes the tracking file while the design is locked: a file tool may.
+    pub fn tracking_by_shell(file: &str, file_tools: &str) -> String {
+        format!("\"{file}\" holds the tickets and the implementation status of the screens, and the approved design stays as it is. Run \"dfw screen link <id> --ticket <t>\" or \"dfw screen mark <id> --status <status>\", or change the file with {file_tools}.")
+    }
+
     /// A write to a file in dfw's global folder that decides its behaviour.
     pub fn global(file: &str) -> String {
         format!("dfw gate: \"{file}\" decides dfw's behaviour for this user (dfw's global settings and installed binaries); the agent may not change it. If the user wants a setting changed, they run \"dfw config set <key> <value> --global\" themselves.")
@@ -958,10 +963,17 @@ pub fn shell_refusal(
                 decision.why,
                 Why::GateState | Why::Frozen | Why::DesignRecord | Why::Global | Why::HoldsProject
             );
+            // No reopening for a file the lock leaves out ([`is_tracking_file`]).
+            let tracking = decision.why == Why::Locked && word == paths::rel::TRACKING;
+            let reason = if tracking {
+                message::tracking_by_shell(&word, file_tools)
+            } else {
+                decision.reason.unwrap_or_default()
+            };
             return Some(message::shell(
                 &word,
                 &target.how,
-                decision.reason.as_deref().unwrap_or_default(),
+                &reason,
                 dfw_files,
                 assumed_dir.as_deref().map(|d| (d, file_tools)),
             ));

@@ -39,7 +39,7 @@
     },
     {
       "code": 0,
-      "stdout": "G4 approved: App checked against the design; deviations accepted.\ndfw: product=\"Fixture\" mode=design phase=verify\ndesign: v1 approved (locked), approved v1\ngates: G1=open DS=open G2=approved G4=approved\nWarning: which screens are verified is not known. Malformed design/tracking.json: \"screens\" must be an object. Correct it in design/tracking.json and run the command again.\n",
+      "stdout": "G4 approved: App checked against the design; deviations accepted.\ndfw: product=\"Fixture\" mode=design phase=verify\ndesign: v1 approved (locked), approved v1\ngates: G1=open DS=open G2=approved G4=approved\nWarning: which screens are verified is not known; G4 is approved all the same. Malformed design/tracking.json: \"screens\" must be an object. Correct it in design/tracking.json and run the command again.\n",
       "stderr": "",
       "files": {
         ".dfw/decisions.jsonl": "{\"at\":\"2026-01-02T03:04:05.678Z\",\"level\":1,\"topic\":\"gate:G4\",\"decision\":\"App checked against the design; deviations accepted - ok\",\"by\":\"cli\"}\n",
