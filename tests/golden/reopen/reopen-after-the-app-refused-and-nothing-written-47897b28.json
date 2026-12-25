@@ -1,0 +1,29 @@
+{
+  "test": "reopen > after the app: refused, and nothing written",
+  "results": [
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "--catch-up needs the screens whose design follows the app. Usage: dfw reopen --screens <id>[,<id>...] --catch-up [--shared] --reason <text>.\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "--catch-up needs the screens whose design follows the app. Usage: dfw reopen --screens <id>[,<id>...] --catch-up [--shared] --reason <text>.\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "--catch-up takes no value.\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "No screen \"crat\" in design/design.json. Screens: items, cart.\n",
+      "files": {}
+    }
+  ]
+}

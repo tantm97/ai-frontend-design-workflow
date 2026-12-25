@@ -9,12 +9,14 @@ use crate::core::error::DfwError;
 use crate::core::git::Git;
 use crate::core::js;
 use crate::core::lock::{self, Lock as Alone};
-use crate::core::paths::{doc, file, in_design, project_paths, rel, Places, Project};
+use crate::core::paths::{doc, file, in_design, project_paths, rel, Places, Project, Recorded};
+use crate::core::state::{catching_up, screen_names};
 use crate::core::util::{design_files, design_links, now_iso, write_json_inside};
 
 use super::approved_tree::ignore_cache;
 use super::changelog::{
-    add_approval, add_reopening, approved_in, catch_up, refuse_foreign, REOPEN_EVENT, WIDEN_EVENT,
+    add_approval, add_reopening, approved_in, catch_up, caught_up_in, refuse_foreign, REOPEN_EVENT,
+    WIDEN_EVENT,
 };
 use super::committed::{listed, standing, Loss, Standing};
 use super::decisions::{
@@ -238,6 +240,8 @@ pub struct Frozen {
     pub hash: String,
     /// What the user should know about its number.
     pub said: Option<String>,
+    /// The screens that followed the app and of which something changed.
+    pub caught_up: Vec<String>,
 }
 
 fn design_of(state: &mut Value) -> Result<&mut Map<String, Value>, DfwError> {
@@ -261,11 +265,13 @@ fn alone(root: &Path, state: &mut Value) -> Result<Alone, DfwError> {
 }
 
 /// [`freeze_design`] for `dfw approve G2`, one at a time. `prune` deletes files for this approval
-/// and gives their paths; it runs only when the design is still a draft.
+/// and gives their paths; it runs only when the design is still a draft. `follow`: the screens that
+/// follow the app, each with all it shows ([`caught_up`]).
 pub fn approve_design(
     root: &Project,
     state: &mut Value,
     note: Option<Value>,
+    follow: &[OpenPart],
     prune: impl FnOnce() -> Result<Vec<String>, DfwError>,
 ) -> Result<Frozen, DfwError> {
     ignore_cache(root)?;
@@ -273,7 +279,7 @@ pub fn approve_design(
     // An approval that stopped after the state was written is approved, without its entry.
     catch_up(root, state)?;
     drafted(root, state)?;
-    freeze_design(root, state, note, &prune()?)
+    freeze_design(root, state, note, follow, &prune()?)
 }
 
 /// The version number of the draft that is approved, or why the design cannot be.
@@ -310,6 +316,7 @@ fn freeze_design(
     root: &Project,
     state: &mut Value,
     note: Option<Value>,
+    follow: &[OpenPart],
     pruned: &[String],
 ) -> Result<Frozen, DfwError> {
     let p = project_paths(root);
@@ -330,6 +337,7 @@ fn freeze_design(
             record_approval(root, state, taken, &lock.hash, at, lock.note.clone())?;
             add_approval(root)?;
             return Ok(Frozen {
+                caught_up: caught_up_in(lock),
                 version: latest.clone(),
                 hash: lock.hash.clone(),
                 said: Some(format!("The approval of {latest} was made before and not recorded; it is recorded now.")),
@@ -340,6 +348,10 @@ fn freeze_design(
     let mut changes = changes(root, &files, &before)?;
     if !pruned.is_empty() {
         changes[field::PRUNED] = json!(pruned);
+    }
+    let caught_up = caught_up(&changes, follow);
+    if !caught_up.is_empty() {
+        changes[field::CAUGHT_UP] = json!(caught_up);
     }
     let hash = hash_of(&files);
     let number = drafted.max(taken + 1);
@@ -379,7 +391,27 @@ fn freeze_design(
         }),
         version,
         hash,
+        caught_up,
     })
+}
+
+/// The screens of `follow` of which a file is in the lock's `changes`: only these caught up with
+/// the app. A file that `--prune` deleted says nothing about the app.
+fn caught_up(changes: &Value, follow: &[OpenPart]) -> Vec<String> {
+    let kinds = [field::ADDED, field::CHANGED, field::REMOVED];
+    let pruned = changes.get(field::PRUNED).and_then(Value::as_array);
+    let lists = kinds
+        .iter()
+        .filter_map(|kind| changes.get(kind)?.as_array());
+    let files: Vec<Recorded> = lists
+        .flatten()
+        .filter(|path| pruned.is_none_or(|list| !list.contains(path)))
+        .filter_map(|path| Some(Recorded::design(path.as_str()?)))
+        .collect();
+    let changed = follow
+        .iter()
+        .filter(|look| files.iter().any(|file| look.holds(file)));
+    changed.flat_map(|look| look.screens.clone()).collect()
 }
 
 /// Record an approval whose lock is written: the version, the lock on the design, and G2.
@@ -448,6 +480,7 @@ pub fn reopen_approved(
     state: &mut Value,
     reason: Option<Value>,
     accept_lost: bool,
+    follow: &[String],
     part: impl FnOnce(&Value) -> Result<Option<OpenPart>, DfwError>,
 ) -> Result<(), DfwError> {
     let _held = alone(root, state)?;
@@ -456,7 +489,7 @@ pub fn reopen_approved(
         if accept_lost {
             return Err(DfwError::new("--accept-lost gives up an approved version, and this design is a draft already. Run the command without it."));
         }
-        return widen(root, state, &given_reason(reason)?, before, part);
+        return widen(root, state, &given_reason(reason)?, follow, before, part);
     }
     let reason = reopen_reason(state, reason)?;
     refuse_foreign(root)?;
@@ -478,6 +511,7 @@ pub fn reopen_approved(
         root,
         state,
         Some(reason.clone()),
+        follow,
         loss.as_ref(),
         part.as_ref(),
     )?;
@@ -487,17 +521,34 @@ pub fn reopen_approved(
     add_reopening(root, state)
 }
 
-/// Add `more` to the open part of a design, or open all of it. The version stays.
+/// What the decision log adds when the design of `screens` follows the app.
+fn to_catch_up(screens: &[String]) -> String {
+    match screens {
+        [] => String::new(),
+        _ => format!(
+            ", to catch up with the implementation: {}",
+            screen_names(screens)
+        ),
+    }
+}
+
+/// Add `more` to the open part of a design, or open all of it, and to the screens that follow the
+/// app. The version stays.
 fn widen(
     root: &Path,
     state: &mut Value,
     reason: &Value,
+    follow: &[String],
     before: OpenPart,
     more: Option<OpenPart>,
 ) -> Result<(), DfwError> {
     let version = js::to_string(design_of(state)?.get(state_key::VERSION));
     let part = more.map(|more| before.clone().with(more));
-    if part.as_ref() == Some(&before) {
+    let known = catching_up(state);
+    let mut follow = follow.to_vec();
+    follow.retain(|id| !known.contains(id));
+    let same = part.as_ref() == Some(&before);
+    if same && follow.is_empty() {
         return Ok(());
     }
     let opened = part
@@ -514,6 +565,7 @@ fn widen(
             (state_key::EVENT, Some(WIDEN_EVENT.into())),
             (state_key::TO, Some(opened.clone().into())),
             (state_key::REASON, Some(reason.clone())),
+            (state_key::CATCH_UP, named(&follow)),
         ]),
     )?;
     save_state(root, state)?;
@@ -521,11 +573,25 @@ fn widen(
         root,
         Change {
             topic: topic::REOPEN,
-            text: format!("Draft v{version} opened further, for {opened}"),
+            text: match same {
+                true => format!(
+                    "Draft v{version} is open for {opened}{}",
+                    to_catch_up(&follow)
+                ),
+                false => format!(
+                    "Draft v{version} opened further, for {opened}{}",
+                    to_catch_up(&follow)
+                ),
+            },
             reason: Some(reason),
             details: vec![(decision::VERSION, Some(format!("v{version}").into()))],
         },
     )
+}
+
+/// The screens for a history event, which has no key when there is none.
+fn named(screens: &[String]) -> Option<Value> {
+    (!screens.is_empty()).then(|| json!(screens))
 }
 
 /// Open the design: `part` of it, which leaves it locked, or all.
@@ -654,6 +720,7 @@ fn reopen_design(
     root: &Path,
     state: &mut Value,
     reason: Option<Value>,
+    follow: &[String],
     loss: Option<&Loss>,
     part: Option<&OpenPart>,
 ) -> Result<(), DfwError> {
@@ -697,6 +764,7 @@ fn reopen_design(
             (state_key::REASON, Some(reason.clone())),
             (state_key::SCREENS, part.map(|part| json!(part.screens))),
             (state_key::SHARED, part.map(|part| part.shared.into())),
+            (state_key::CATCH_UP, named(follow)),
             (state_key::LOST, loss.map(|loss| loss.why.as_str().into())),
             (state_key::HASH, loss.map(|loss| loss.hash.as_str().into())),
         ]),
@@ -708,7 +776,11 @@ fn reopen_design(
         Change {
             topic: topic::REOPEN,
             text: match part {
-                Some(part) => format!("Design {version} re-opened for {}", part.names()),
+                Some(part) => format!(
+                    "Design {version} re-opened for {}{}",
+                    part.names(),
+                    to_catch_up(follow)
+                ),
                 None => format!("Design {version} re-opened"),
             },
             reason: Some(&reason),
@@ -721,11 +793,12 @@ fn reopen_design(
 mod tests {
     use super::*;
     use crate::core::fixture::rel;
-    use crate::core::fixture::{SCREEN, SCREEN_PAGE};
+    use crate::core::fixture::{SCREEN, SCREEN_PAGE, SCREEN_PAGE_B};
     use crate::core::git::tests::repository;
     use crate::core::paths::Recorded;
     use crate::core::test_dir::TestDir;
     use crate::core::util::{read_json, sha256, test_dir, to_json_compact, write_json};
+    use crate::workflow::decisions::read_decisions;
     use crate::workflow::lock::{approved_differences, verify_snapshot};
     use crate::workflow::state::mode_name::DESIGN;
     use crate::workflow::state::new_state;
@@ -798,7 +871,7 @@ mod tests {
     /// Open the [`draft`] for its screen. No commit holds its approval, so that is given up.
     fn open_home(root: &Project, state: &mut Value) -> Result<(), DfwError> {
         let approved = OpenPart::of(state).is_none();
-        reopen_approved(root, state, Some("r".into()), approved, |_| {
+        reopen_approved(root, state, Some("r".into()), approved, &[], |_| {
             Ok(Some(part(&[SCREEN])))
         })
     }
@@ -808,7 +881,7 @@ mod tests {
         let (root, mut state) = draft(label);
         state[state_key::PHASE] = DONE.into();
         save_state(&root, &mut state).unwrap();
-        approve_design(&root, &mut state, None, || Ok(Vec::new())).unwrap();
+        approve_design(&root, &mut state, None, &[], || Ok(Vec::new())).unwrap();
         open_home(&root, &mut state).unwrap();
         (root, state)
     }
@@ -823,7 +896,9 @@ mod tests {
     fn a_version_from_the_state_is_a_whole_number() {
         let (root, mut state) = draft("freeze-escape");
         state[state_key::DESIGN][state_key::VERSION] = "1/../../../outside".into();
-        let err = freeze_design(&root, &mut state, None, &[]).err().unwrap();
+        let err = freeze_design(&root, &mut state, None, &[], &[])
+            .err()
+            .unwrap();
         assert!(
             err.message().contains("not a whole number"),
             "{}",
@@ -839,7 +914,7 @@ mod tests {
         const HASH_0_6: &str = "e01a967a2a329ce5f591e9f41b873bc03aa5e800e94f285e273ab4bcc26819d1";
         let (root, mut state) = draft("freeze-lock");
         fs::write(root.join(rel::design(crate::core::paths::OS_FILES[0])), "x").unwrap();
-        let frozen = freeze_design(&root, &mut state, Some("ok".into()), &[]).unwrap();
+        let frozen = freeze_design(&root, &mut state, Some("ok".into()), &[], &[]).unwrap();
         assert_eq!((frozen.version.as_str(), frozen.said), ("v1", None));
         assert_eq!(frozen.hash, HASH_0_6);
         assert!(!root.join(rel::APPROVED).exists());
@@ -858,7 +933,9 @@ mod tests {
         assert!(told(&root, &state).is_empty());
         fs::write(root.join(rel::screen(SCREEN_PAGE)), "<b>\n").unwrap();
         assert_eq!(told(&root, &state), [format!("modified: {page}")]);
-        let err = freeze_design(&root, &mut state, None, &[]).err().unwrap();
+        let err = freeze_design(&root, &mut state, None, &[], &[])
+            .err()
+            .unwrap();
         assert!(err.message().contains("already approved"));
     }
 
@@ -878,7 +955,7 @@ mod tests {
                                 pruned.fetch_add(1, Ordering::SeqCst);
                                 Ok(Vec::new())
                             };
-                            approve_design(root, &mut old, None, prune).is_ok()
+                            approve_design(root, &mut old, None, &[], prune).is_ok()
                         })
                         .unwrap()
                 })
@@ -892,8 +969,8 @@ mod tests {
         let mut state = load_state(&root).unwrap().unwrap();
         let mut old = state.clone();
         let why = || Some("r".into());
-        reopen_approved(&root, &mut state, why(), true, |_| Ok(None)).unwrap();
-        let err = reopen_approved(&root, &mut old, why(), true, |_| Ok(None)).unwrap_err();
+        reopen_approved(&root, &mut state, why(), true, &[], |_| Ok(None)).unwrap();
+        let err = reopen_approved(&root, &mut old, why(), true, &[], |_| Ok(None)).unwrap_err();
         assert!(err.message().contains("nothing to re-open"));
     }
 
@@ -902,13 +979,16 @@ mod tests {
     #[test]
     fn a_second_partial_reopening_at_the_same_moment_adds_to_the_first() {
         let (root, mut state) = draft("freeze-open-twice");
-        approve_design(&root, &mut state, None, || Ok(Vec::new())).unwrap();
+        approve_design(&root, &mut state, None, &[], || Ok(Vec::new())).unwrap();
         let mut old = state.clone();
         let why = || Some("r".into());
         let first = part(&[SCREEN]);
-        reopen_approved(&root, &mut state, why(), true, |_| Ok(Some(first.clone()))).unwrap();
+        reopen_approved(&root, &mut state, why(), true, &[], |_| {
+            Ok(Some(first.clone()))
+        })
+        .unwrap();
         let mut seen = None;
-        reopen_approved(&root, &mut old, why(), false, |now| {
+        reopen_approved(&root, &mut old, why(), false, &[], |now| {
             seen = OpenPart::of(now);
             Ok(Some(part(&[SCREEN, "two"])))
         })
@@ -921,7 +1001,7 @@ mod tests {
     #[test]
     fn a_partial_reopening_starts_from_the_approved_design() {
         let (root, mut state) = draft("freeze-open-start");
-        approve_design(&root, &mut state, None, || Ok(Vec::new())).unwrap();
+        approve_design(&root, &mut state, None, &[], || Ok(Vec::new())).unwrap();
         for path in [rel::PRODUCT_DOC, rel::MANIFEST] {
             let approved = fs::read(root.join(path)).unwrap();
             fs::write(root.join(path), "{ }").unwrap();
@@ -946,6 +1026,122 @@ mod tests {
         open_home(&root, &mut state).unwrap();
         assert_eq!(state, before);
         assert_eq!(on_disk(), written);
+    }
+
+    /// The screens that follow the app: recorded with the reopening or added later, once, and kept
+    /// when the whole design is opened.
+    #[test]
+    fn what_follows_the_app_is_recorded_once_and_kept() {
+        let (root, mut state) = opened("freeze-follow");
+        const OTHER: &str = "cart";
+        let ids = |list: &[&str]| -> Vec<String> { list.iter().map(|id| id.to_string()).collect() };
+        let again = |state: &mut Value, follow: &[&str], more: Option<OpenPart>| {
+            let why = Some("r".into());
+            reopen_approved(&root, state, why, false, &ids(follow), |_| Ok(more)).unwrap();
+        };
+        let decided = || {
+            let last = read_decisions(&root).unwrap().pop().unwrap();
+            last[decision::DECISION].as_str().unwrap().to_string()
+        };
+        assert!(catching_up(&state).is_empty());
+        assert!(!state.to_string().contains(state_key::CATCH_UP));
+        // Nothing more is opened: only the record is new.
+        let open = OpenPart::of(&state);
+        again(&mut state, &[SCREEN], Some(part(&[SCREEN])));
+        assert_eq!(catching_up(&state), [SCREEN]);
+        assert_eq!(OpenPart::of(&state), open);
+        let says =
+            format!("Draft v2 is open for {SCREEN}, to catch up with the implementation: {SCREEN}");
+        assert!(decided().starts_with(&says), "{}", decided());
+        let before = state.clone();
+        again(&mut state, &[SCREEN], Some(part(&[SCREEN])));
+        assert_eq!(state, before);
+        // More is opened, without the flag and with it.
+        again(&mut state, &[], Some(part(&[SCREEN, OTHER])));
+        assert_eq!(catching_up(&state), [SCREEN]);
+        assert!(!decided().contains("catch up"), "{}", decided());
+        again(&mut state, &[SCREEN, OTHER], Some(part(&[SCREEN, OTHER])));
+        assert_eq!(catching_up(&state), [SCREEN, OTHER]);
+        again(&mut state, &[], None);
+        assert_eq!(OpenPart::of(&state), None);
+        assert_eq!(catching_up(&state), [SCREEN, OTHER]);
+    }
+
+    #[test]
+    fn a_pruned_variant_is_no_catching_up() {
+        // As the lock writes it: without the folder of the design.
+        let page = |name: &str| rel::screen(name).split_once('/').unwrap().1.to_string();
+        let (gone, kept) = (page(SCREEN_PAGE_B), page(SCREEN_PAGE));
+        let mut look = part(&[SCREEN]);
+        look.files = [&gone, &kept].map(|file| Recorded::design(file)).to_vec();
+        let looks = [look];
+        let mut changes = json!({ (field::REMOVED): [gone] });
+        assert_eq!(caught_up(&changes, &looks), [SCREEN]);
+        changes[field::PRUNED] = json!([gone]);
+        assert!(caught_up(&changes, &looks).is_empty());
+        changes[field::CHANGED] = json!([kept]);
+        assert_eq!(caught_up(&changes, &looks), [SCREEN]);
+    }
+
+    /// The lock and the log name a screen that followed the app only when something of it changed,
+    /// the hash is the one of the files alone, and a stop does not lose the name.
+    #[test]
+    fn an_approval_names_the_screens_that_caught_up() {
+        let (root, mut state) = draft("freeze-caught-up");
+        let none = || Ok(Vec::new());
+        approve_design(&root, &mut state, None, &[], none).unwrap();
+        let ids = [SCREEN.to_string()];
+        let why = Some("r".into());
+        reopen_approved(&root, &mut state, why, true, &ids, |_| {
+            Ok(Some(part(&[SCREEN])))
+        })
+        .unwrap();
+        let log = || fs::read_to_string(root.join(rel::CHANGELOG)).unwrap();
+        let first = format!("The app was changed first; the design is to follow it for: {SCREEN}.");
+        assert!(log().contains(&first), "{}", log());
+        let decided = read_decisions(&root).unwrap();
+        assert!(decided
+            .iter()
+            .any(|entry| entry.to_string().contains(&format!(
+                "re-opened for {SCREEN}, to catch up with the implementation: {SCREEN}"
+            ))));
+        let looks = [part(&[SCREEN])];
+        const DOCUMENT: &str = "# Other";
+        let reopened = fs::read(root.join(rel::STATE)).unwrap();
+        let before = log();
+        let lock_now = || read_json(&root.join(rel::APPROVAL_LOCK), None).unwrap();
+        let first_lock = fs::read(root.join(rel::APPROVAL_LOCK)).unwrap();
+        // Only a document changed.
+        fs::write(root.join(rel::PRODUCT_DOC), DOCUMENT).unwrap();
+        let frozen = approve_design(&root, &mut state, None, &looks, none).unwrap();
+        assert!(frozen.caught_up.is_empty());
+        assert!(lock_now()[field::CHANGES].get(field::CAUGHT_UP).is_none());
+        assert!(!log().contains("Caught up"));
+        // The page changed.
+        let back = |state: &mut Value| {
+            fs::write(root.join(rel::STATE), &reopened).unwrap();
+            fs::write(root.join(rel::APPROVAL_LOCK), &first_lock).unwrap();
+            fs::write(root.join(rel::CHANGELOG), &before).unwrap();
+            *state = load_state(&root).unwrap().unwrap();
+        };
+        fs::write(root.join(rel::screen(SCREEN_PAGE)), "<b>\n").unwrap();
+        back(&mut state);
+        let plain = approve_design(&root, &mut state, None, &[], none).unwrap();
+        assert!(plain.caught_up.is_empty());
+        back(&mut state);
+        let frozen = approve_design(&root, &mut state, None, &looks, none).unwrap();
+        assert_eq!(frozen.caught_up, ids);
+        assert_eq!(frozen.hash, plain.hash);
+        assert_eq!(lock_now()[field::CHANGES][field::CAUGHT_UP], json!(ids));
+        let line = format!("Caught up with the implementation: {SCREEN}.");
+        assert_eq!(log().matches(&line).count(), 1);
+        assert!(catching_up(&state).is_empty());
+        // Stopped after the lock: the next run finishes it and says the same.
+        fs::write(root.join(rel::STATE), &reopened).unwrap();
+        fs::write(root.join(rel::CHANGELOG), &before).unwrap();
+        let again = approve_design(&root, &mut state, None, &[], none).unwrap();
+        assert_eq!(again.caught_up, ids);
+        assert_eq!(log().matches(&line).count(), 1);
     }
 
     /// The lock of the last approval lies beside the design all the time: it is no approval of
@@ -976,7 +1172,8 @@ mod tests {
         fs::write(root.join(rel::screen(SCREEN_PAGE)), "<b>\n").unwrap();
         let read = |path: &str| fs::read(root.join(path)).unwrap();
         let (draft, log) = (read(rel::STATE), read(rel::CHANGELOG));
-        let approve = |state: &mut Value| approve_design(&root, state, None, || Ok(Vec::new()));
+        let approve =
+            |state: &mut Value| approve_design(&root, state, None, &[], || Ok(Vec::new()));
         let before = state.clone();
         approve(&mut state).unwrap();
         let versions = ["v1", "v2"];
@@ -1004,21 +1201,21 @@ mod tests {
     #[test]
     fn a_reopen_starts_the_next_version_and_is_recorded() {
         let (root, mut state) = draft("freeze-reopen");
-        let log = || crate::workflow::decisions::read_decisions(&root).unwrap();
+        let log = || read_decisions(&root).unwrap();
         let refused = |state: &mut Value, reason: Option<Value>, says: &str| {
-            let err = reopen_design(&root, state, reason, None, None).unwrap_err();
+            let err = reopen_design(&root, state, reason, &[], None, None).unwrap_err();
             assert!(err.message().contains(says), "{}", err.message());
         };
         const REASON: &str = "why";
         const NO_REASON: &str = "needs --reason";
         refused(&mut state, None, NO_REASON);
         refused(&mut state, Some(REASON.into()), "nothing to re-open");
-        freeze_design(&root, &mut state, None, &[]).unwrap();
+        freeze_design(&root, &mut state, None, &[], &[]).unwrap();
         state[state_key::PHASE] = VERIFY.into();
         let before = log().len();
         refused(&mut state, None, NO_REASON);
         assert_eq!(log().len(), before, "a refused reopen records nothing");
-        reopen_design(&root, &mut state, Some(REASON.into()), None, None).unwrap();
+        reopen_design(&root, &mut state, Some(REASON.into()), &[], None, None).unwrap();
         let last = log().pop().unwrap();
         assert_eq!(last[decision::TOPIC], topic::REOPEN);
         assert_eq!(
@@ -1043,7 +1240,7 @@ mod tests {
         // The next approval says what changed since.
         fs::write(root.join(rel::DESIGN_DOC), "x").unwrap();
         fs::remove_file(root.join(rel::PRODUCT_DOC)).unwrap();
-        freeze_design(&root, &mut state, None, &[]).unwrap();
+        freeze_design(&root, &mut state, None, &[], &[]).unwrap();
         let lock = read_json(&root.join(rel::APPROVAL_LOCK), None).unwrap();
         assert_eq!(
             to_json_compact(&lock[field::CHANGES]),
@@ -1071,7 +1268,7 @@ mod tests {
         .unwrap();
         assert_eq!(highest_taken(&state), 4);
         // None of the locks is this design: it gets the next number.
-        let frozen = freeze_design(&root, &mut state, None, &[]).unwrap();
+        let frozen = freeze_design(&root, &mut state, None, &[], &[]).unwrap();
         assert_eq!(frozen.version, "v5");
         assert!(frozen.said.unwrap().contains("v4 is taken"));
     }

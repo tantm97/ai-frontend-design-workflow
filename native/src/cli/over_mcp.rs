@@ -160,6 +160,16 @@ mod tests {
                 "dfw reopen '--reason=$(touch x)' --shared --root /w/shop",
             ),
             (
+                vec![
+                    command::REOPEN,
+                    flag::SCREENS,
+                    "cart",
+                    "--catch-up",
+                    "--reason=x",
+                ],
+                "dfw reopen --screens cart --catch-up --reason=x --root /w/shop",
+            ),
+            (
                 vec![command::REOPEN],
                 "dfw reopen --reason \"<why>\" --root /w/shop",
             ),
