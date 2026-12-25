@@ -314,7 +314,8 @@ pub fn end_group(leader: &Child) {
         quiet(Command::new("taskkill").args(["/T", "/F", "/PID", &pid]));
     } else {
         // The `kill` of the shell: a small Linux image has no program of that name.
-        const KILL: &str = r#"kill -s KILL -- "-$1""#;
+        // Without `--`: busybox ends the group, but calls that an invalid number and returns 1.
+        const KILL: &str = r#"kill -KILL "-$1""#;
         quiet(Command::new(SHELL).args(["-c", KILL, "sh", &pid]));
     }
 }
@@ -325,7 +326,7 @@ pub fn end_group(leader: &Child) {
 /// tree once the leader is gone.
 pub fn end_rest_of_group(leader: &Child) {
     const KILL_ALL: &str = r#"n=0
-while kill -s KILL -- "-$1" && [ "$n" -lt 40 ]; do sleep 0.025; n=$((n+1)); done"#;
+while kill -KILL "-$1" && [ "$n" -lt 40 ]; do sleep 0.025; n=$((n+1)); done"#;
     if cfg!(unix) {
         let pid = leader.id().to_string();
         quiet(Command::new(SHELL).args(["-c", KILL_ALL, "sh", &pid]));

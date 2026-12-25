@@ -422,7 +422,7 @@ n=0
 while kill -0 "$1" 2>/dev/null && [ "$n" -lt 30 ]; do sleep 0.1; n=$((n+1)); done
 kill -9 "$1" 2>/dev/null
 n=0
-while kill -s KILL -- "-$1" 2>/dev/null && [ "$n" -lt 40 ]; do sleep 0.025; n=$((n+1)); done
+while kill -KILL "-$1" 2>/dev/null && [ "$n" -lt 40 ]; do sleep 0.025; n=$((n+1)); done
 rm -rf "$2""#;
 
 #[cfg(unix)]
