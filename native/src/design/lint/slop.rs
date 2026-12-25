@@ -5,7 +5,7 @@ use super::{rule, style_blocks, Add};
 use crate::core::js;
 use crate::core::js::regex::{blank_matches, js_re};
 use crate::core::level::Level;
-use crate::core::paths::rel;
+use crate::core::paths::{in_design, Places};
 use crate::design::color::hex_to_oklch;
 
 /// Colours AI-generated UIs default to. Exact values only: a brand that really uses one keeps
@@ -228,7 +228,7 @@ fn ellipses(text: &str) -> Vec<usize> {
 
 /// Generic-AI tells in an HTML file: default colours, emoji icons, filler copy, invented
 /// metrics, placeholder image hosts, CSS tells.
-pub(super) fn slop_html(text: &str, add: &mut Add) {
+pub(super) fn slop_html(places: &Places, text: &str, add: &mut Add) {
     for m in HEX6.find_iter(text) {
         if let Some(name) = ai_default_color(&m.as_str().to_ascii_lowercase()) {
             add(Level::Warn.as_str(), "ai-default-color", Some(m.start()), format!("{} is {name}, a colour AI-generated UIs default to. Use the palette (dfw palette build); keep it only if the brand requires it (dfw decide).", m.as_str()));
@@ -266,7 +266,7 @@ pub(super) fn slop_html(text: &str, add: &mut Add) {
         add(Level::Warn.as_str(), "invented-metric", Some(body + m.start()), format!("\"{}\" looks like an invented metric. Use a real figure from the brief, or a clearly labelled placeholder.", m.as_str()));
     }
     for m in PLACEHOLDER_IMG.find_iter(text) {
-        add(Level::Warn.as_str(), rule::PLACEHOLDER_IMAGE_HOST, Some(m.start()), format!("External placeholder image host \"{}\": fragile and obviously generic. Use a local asset in {}/ or a designed placeholder.", m.as_str(), rel::ASSETS));
+        add(Level::Warn.as_str(), rule::PLACEHOLDER_IMAGE_HOST, Some(m.start()), format!("External placeholder image host \"{}\": fragile and obviously generic. Use a local asset in {}/ or a designed placeholder.", m.as_str(), places.design(in_design::ASSETS)));
     }
 }
 

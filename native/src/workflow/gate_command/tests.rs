@@ -737,7 +737,7 @@ fn a_gate_command_in_a_part_that_is_not_read_is_denied() {
 fn a_state_that_cannot_be_read_is_a_refusal() {
     let dir = test_dir("gate-ask-broken");
     let (good, bad) = (project(&dir.join("good")), project(&dir.join("bad")));
-    fs::write(crate::core::paths::project_paths(&bad).state, r#"{ nope"#).unwrap();
+    fs::write(crate::core::paths::dfw_paths(&bad).state, r#"{ nope"#).unwrap();
     for (cwd, command) in [
         (&bad, r#"dfw pause"#),
         (&good, r#"cd ../bad; dfw pause"#),

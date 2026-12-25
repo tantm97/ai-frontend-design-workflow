@@ -7,7 +7,7 @@
 //! tested against a real server on the fixture project.
 
 use std::net::{TcpListener, TcpStream};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
@@ -25,7 +25,7 @@ use crate::assets::studio_file;
 use crate::core::config::{load_config, studio_port};
 use crate::core::error::DfwError;
 use crate::core::js;
-use crate::core::paths::project_paths;
+use crate::core::paths::{dfw_paths, Project};
 use crate::core::util::to_json_compact;
 use crate::design::compose::build_system;
 use crate::design::edit::{apply_edit, undo_edit};
@@ -78,7 +78,7 @@ mod key {
 
 /// A running Studio: the project, its config and the connected pages.
 pub struct Studio {
-    pub root: PathBuf,
+    pub root: Project,
     pub config: Value,
     pub port: u16,
     pub clients: Clients,
@@ -180,7 +180,7 @@ const JS: &str = "text/javascript; charset=utf-8";
 
 impl Studio {
     /// A Studio for `root` on `port` (`--port`, else the config's `studio.port`, else 4600).
-    pub fn new(root: PathBuf, port: Option<u16>) -> Result<Self, DfwError> {
+    pub fn new(root: Project, port: Option<u16>) -> Result<Self, DfwError> {
         let config = load_config(Some(&root))?;
         let port = port.unwrap_or_else(|| studio_port(&config));
         Ok(Studio {
@@ -225,7 +225,7 @@ impl Studio {
     pub fn route(&self, req: &Request) -> Result<Response, DfwError> {
         let p = req.path.as_str();
         let method = req.head.method();
-        let root = self.root.as_path();
+        let root = &self.root;
         // Readiness for `dfw studio start`: answers whatever state design/ is in.
         if p == paths::PING {
             return Ok(Response::ok(&ping_answer(root)));
@@ -276,7 +276,7 @@ impl Studio {
         }
         if let Some(rel) = p.strip_prefix(paths::SHOTS) {
             // Through `resolve_inside`: a symlink out of .dfw/shots is not served.
-            let Some(f) = api::safe_join(&project_paths(root).shots, rel)
+            let Some(f) = api::safe_join(&dfw_paths(root).shots, rel)
                 .filter(|f| f.to_string_lossy().ends_with(".png") && f.is_file())
             else {
                 return Ok(Response::not_found());
@@ -445,8 +445,8 @@ fn comment_id(path: &str) -> Option<&str> {
 
 /// `dfw __studio-server --root <dir> --port <n>`: build the component CSS, watch the project
 /// and serve until the process is stopped. Only returns on a listen error.
-pub fn serve(root: &Path, port: Option<u16>) -> Result<i32, DfwError> {
-    let studio = Arc::new(Studio::new(root.to_path_buf(), port)?);
+pub fn serve(root: &Project, port: Option<u16>) -> Result<i32, DfwError> {
+    let studio = Arc::new(Studio::new(root.clone(), port)?);
     if let Err(err) = build_system(root) {
         eprintln!("dfw studio: buildSystem: {}", err.message());
     }
@@ -484,14 +484,15 @@ pub fn serve(root: &Path, port: Option<u16>) -> Result<i32, DfwError> {
 mod tests {
     use super::*;
     use crate::core::config::{key as config_key, set_config_value, Canvas, Scope};
+    use crate::core::fixture::rel;
     use crate::core::fixture::{ITEMS_PAGE, REVIEW_SESSION};
     use crate::core::paths::file;
-    use crate::core::paths::rel;
     use crate::core::util::test_dir;
     use crate::review::comments::all_comments;
     use crate::studio::http::{header, status_line, END_OF_HEAD};
     use crate::studio::penpot_routes::route;
     use std::io::{Read, Write};
+    use std::path::PathBuf;
 
     /// The port [`Studio::foreign`] is asked about.
     const PORT: u16 = 4601;
@@ -602,7 +603,7 @@ mod tests {
     #[test]
     fn foreign_hosts_and_origins_are_refused() {
         let dir = test_dir("studio-foreign");
-        let s = Studio::new(dir.to_path_buf(), Some(PORT)).unwrap();
+        let s = Studio::new(Project::at(dir.root()).unwrap(), Some(PORT)).unwrap();
         let own = format!("{LOOPBACK}:{PORT}");
         let get = |host: &str| s.foreign(&head(method::GET, &[(header::HOST, host)]));
         assert_eq!(get(&own), None);
@@ -664,7 +665,7 @@ mod tests {
     fn start(root: &Path) -> (u16, Arc<Studio>) {
         let listener = TcpListener::bind((LOOPBACK, 0)).unwrap();
         let port = listener.local_addr().unwrap().port();
-        let studio = Arc::new(Studio::new(root.to_path_buf(), Some(port)).unwrap());
+        let studio = Arc::new(Studio::new(Project::at(root).unwrap(), Some(port)).unwrap());
         let s = Arc::clone(&studio);
         std::thread::spawn(move || {
             for stream in listener.incoming().flatten() {

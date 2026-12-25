@@ -9,7 +9,7 @@ use crate::core::error::DfwError;
 use crate::core::git::Git;
 use crate::core::js;
 use crate::core::lock::{self, Lock as Alone};
-use crate::core::paths::{file, project_paths, rel};
+use crate::core::paths::{doc, file, in_design, project_paths, rel, Places, Project, Recorded};
 use crate::core::state::{catching_up, screen_names};
 use crate::core::util::{design_files, design_links, now_iso, write_json_inside};
 
@@ -24,7 +24,7 @@ use super::decisions::{
 };
 use super::lock::{
     check_snapshot_name, content_hash, differences, field, hash_of, lock_named, lock_of,
-    locked_doc, own_lock, Difference, Found, Lock, LockedFile, ROOT_DOCS, SCHEMA,
+    locked_doc, own_lock, Difference, Found, Lock, LockedFile, SCHEMA,
 };
 use super::state::field as state_key;
 use super::state::phase::{CONCEPTS, DONE, VERIFY};
@@ -36,7 +36,7 @@ use super::state::{
 /// Refuse to approve a design that no commit could hold, before anything is checked or written:
 /// without git or a repository, with a file git does not take, with a name its line-based input
 /// cannot carry, or with two files for one place in the lock.
-pub fn require_git_takes_design(root: &Path) -> Result<(), DfwError> {
+pub fn require_git_takes_design(root: &Project) -> Result<(), DfwError> {
     refuse_foreign(root)?;
     taken_by_git(&Git::open(root)?, root).map(|_| ())
 }
@@ -46,28 +46,31 @@ struct Taken {
     /// Relative to the project, as the disk spells it.
     place: String,
     name: String,
+    /// The name of the root document it is.
+    doc: Option<&'static str>,
 }
 
 impl Taken {
     /// Its path in the lock.
-    fn path(&self) -> String {
-        match ROOT_DOCS.contains(&self.place.as_str()) {
-            true => locked_doc(&self.place),
+    fn path(&self, places: &Places) -> String {
+        let folder = places.folder().chars().count() + 1;
+        match self.doc {
+            Some(name) => locked_doc(name),
             // git may have the folder as `Design/`.
-            false => self.name.chars().skip(rel::DESIGN.len() + 1).collect(),
+            None => self.name.chars().skip(folder).collect(),
         }
     }
 }
 
 /// Refuse a design that is a link, or has one in it or for a document: the lock would not have what
 /// it leads to, and git keeps only where it leads.
-fn refuse_links(root: &Path) -> Result<(), DfwError> {
+fn refuse_links(root: &Project) -> Result<(), DfwError> {
     let is_link =
-        |doc: &&&str| fs::symlink_metadata(root.join(**doc)).is_ok_and(|m| m.is_symlink());
-    let places = [rel::DESIGN].iter().chain(&ROOT_DOCS);
-    let mut links: Vec<String> = places.filter(is_link).map(ToString::to_string).collect();
+        |place: &String| fs::symlink_metadata(root.join(place)).is_ok_and(|m| m.is_symlink());
+    let places = std::iter::once(root.places.folder().to_string()).chain(root.places.docs());
+    let mut links: Vec<String> = places.filter(is_link).collect();
     let inside = design_links(&project_paths(root).design)?;
-    links.extend(inside.iter().map(|link| rel::design(link)));
+    links.extend(inside.iter().map(|link| root.design(link)));
     if links.is_empty() {
         return Ok(());
     }
@@ -78,21 +81,22 @@ fn refuse_links(root: &Path) -> Result<(), DfwError> {
 }
 
 /// The files of the design with git's names, or the refusal of [`require_git_takes_design`].
-fn taken_by_git(git: &Git, root: &Path) -> Result<Vec<Taken>, DfwError> {
+fn taken_by_git(git: &Git, root: &Project) -> Result<Vec<Taken>, DfwError> {
     let p = project_paths(root);
     refuse_links(root)?;
     let mut files: Vec<String> = design_files(&p.design)?
         .iter()
-        .map(|f| rel::design(f))
+        .map(|f| root.design(f))
         .collect();
-    for doc in ROOT_DOCS.into_iter().filter(|doc| root.join(doc).exists()) {
-        let twin = rel::design(&format!("docs/{doc}"));
+    let docs = doc::ALL.map(|name| (root.places.doc(name), name));
+    for (doc, name) in docs.iter().filter(|(doc, _)| root.join(doc).exists()) {
+        let twin = root.design(&locked_doc(name));
         if files.contains(&twin) {
             return Err(DfwError::new(format!(
                 "{doc} and {twin} would have the same place in the approved version. Rename {twin} and run the command again."
             )));
         }
-        files.push(doc.to_string());
+        files.push(doc.clone());
     }
     if let Some(odd) = files.iter().find(|f| f.contains(char::is_control)) {
         return Err(DfwError::new(format!(
@@ -104,25 +108,32 @@ fn taken_by_git(git: &Git, root: &Path) -> Result<Vec<Taken>, DfwError> {
     let mut taken = Vec::new();
     for (place, name) in files.into_iter().zip(names) {
         match name {
-            Some(name) => taken.push(Taken { place, name }),
+            Some(name) => {
+                let doc = docs
+                    .iter()
+                    .find(|(doc, _)| *doc == place)
+                    .map(|(_, doc)| *doc);
+                taken.push(Taken { place, name, doc });
+            }
             None => left_out.push(place),
         }
     }
     // They need not exist yet, and they are no design content.
-    left_out.extend(git.ignored(&rel::DESIGN_RECORDS)?);
+    let records = in_design::RECORDS.map(|record| root.design(record));
+    left_out.extend(git.ignored(&records.each_ref().map(String::as_str))?);
     if left_out.is_empty() {
         return Ok(taken);
     }
     Err(DfwError::new(format!(
         "git does not take these files, so no commit could hold the approved version:\n{}\n\"git check-ignore -v <file>\" prints the rule that ignores a file: change it, or move the file out of {}/. A file it says nothing about is in another repository or behind a link: put the file itself there.",
         listed(&left_out),
-        rel::DESIGN
+        root.places.folder()
     )))
 }
 
 /// The files of an approval as its lock lists them: the design in sorted order, then the documents
 /// of the root.
-fn measured(root: &Path) -> Result<Vec<LockedFile>, DfwError> {
+fn measured(root: &Project) -> Result<Vec<LockedFile>, DfwError> {
     let git = Git::open(root)?;
     let taken = taken_by_git(&git, root)?;
     let names: Vec<String> = taken.iter().map(|f| f.name.clone()).collect();
@@ -130,12 +141,12 @@ fn measured(root: &Path) -> Result<Vec<LockedFile>, DfwError> {
     let mut design = Vec::new();
     let mut docs = Vec::new();
     for (file, blob) in taken.iter().zip(blobs) {
-        let list = match ROOT_DOCS.contains(&file.place.as_str()) {
+        let list = match file.doc.is_some() {
             true => &mut docs,
             false => &mut design,
         };
         list.push(LockedFile {
-            path: file.path(),
+            path: file.path(&root.places),
             sha256: content_hash(&fs::read(root.join(&file.place))?),
             blob: Some(blob),
         });
@@ -154,7 +165,7 @@ enum Before {
 }
 
 /// The lock's `changes`: the version approved before and what was added, changed and removed since.
-fn changes(root: &Path, files: &[LockedFile], before: &Before) -> Result<Value, DfwError> {
+fn changes(root: &Project, files: &[LockedFile], before: &Before) -> Result<Value, DfwError> {
     let lock = match before {
         Before::First => return Ok(json!({ (field::SINCE): null })),
         Before::Unknown(version) => return Ok(json!({ (field::SINCE): version })),
@@ -199,7 +210,7 @@ fn number_of(version: &str) -> Option<u64> {
 
 /// The highest version number an approval has: in the lock, in the change log, in the state, or in the name of a
 /// copy of 0.6 (a state that came back older does not know it); 0 when there is none.
-fn highest_taken(root: &Path, state: &Value) -> Result<u64, DfwError> {
+fn highest_taken(root: &Project, state: &Value) -> Result<u64, DfwError> {
     let p = project_paths(root);
     let mut versions = approved_in(root)?;
     versions.extend(own_lock(&p)?.map(|lock| lock.version));
@@ -256,7 +267,7 @@ fn alone(root: &Path, state: &mut Value) -> Result<Alone, DfwError> {
 /// and gives their paths; it runs only when the design is still a draft. `follow`: the screens that
 /// follow the app, each with all it shows ([`caught_up`]).
 pub fn approve_design(
-    root: &Path,
+    root: &Project,
     state: &mut Value,
     note: Option<Value>,
     follow: &[OpenPart],
@@ -271,11 +282,11 @@ pub fn approve_design(
 }
 
 /// The version number of the draft that is approved, or why the design cannot be.
-pub fn drafted(root: &Path, state: &mut Value) -> Result<u64, DfwError> {
+pub fn drafted(root: &Project, state: &mut Value) -> Result<u64, DfwError> {
     if !project_paths(root).manifest.exists() {
         return Err(DfwError::new(format!(
             "Cannot freeze: {} does not exist.",
-            rel::MANIFEST
+            root.design(in_design::MANIFEST)
         )));
     }
     let design = design_of(state)?;
@@ -301,7 +312,7 @@ pub fn drafted(root: &Path, state: &mut Value) -> Result<u64, DfwError> {
 /// approval then records it, or takes the next number when the design is another one by now. No
 /// number is ever given to two designs. `pruned`: the files that were deleted for this approval.
 fn freeze_design(
-    root: &Path,
+    root: &Project,
     state: &mut Value,
     note: Option<Value>,
     follow: &[OpenPart],
@@ -391,10 +402,10 @@ fn caught_up(changes: &Value, follow: &[OpenPart]) -> Vec<String> {
     let lists = kinds
         .iter()
         .filter_map(|kind| changes.get(kind)?.as_array());
-    let files: Vec<String> = lists
+    let files: Vec<Recorded> = lists
         .flatten()
         .filter(|path| pruned.is_none_or(|list| !list.contains(path)))
-        .filter_map(|path| Some(rel::design(path.as_str()?)))
+        .filter_map(|path| Some(Recorded::design(path.as_str()?)))
         .collect();
     let changed = follow
         .iter()
@@ -464,7 +475,7 @@ fn reopen_reason(state: &mut Value, reason: Option<Value>) -> Result<Value, DfwE
 /// the state as it is when nobody else changes it. A design that is open in part already is opened
 /// further, as the same version.
 pub fn reopen_approved(
-    root: &Path,
+    root: &Project,
     state: &mut Value,
     reason: Option<Value>,
     accept_lost: bool,
@@ -603,13 +614,13 @@ fn back_to_concepts(state: &mut Value) {
 }
 
 /// The files that are not as they were approved last.
-fn changed(root: &Path, state: &Value) -> Result<Vec<String>, DfwError> {
+fn changed(root: &Project, state: &Value) -> Result<Vec<String>, DfwError> {
     let last = approved_versions(state).and_then(Value::as_array);
     let last = last.and_then(|all| all.last()).unwrap_or(&Value::Null);
     let Found::Lock(lock) = lock_of(&project_paths(root), last)? else {
         return Err(DfwError::new(format!(
             "The lock of the last approval is missing, cannot be read or is of another design, so dfw cannot tell what changed outside the opened screens. \"git checkout -- {}\" brings the committed one back; \"dfw reopen --reason <why>\" opens the whole design.",
-            rel::APPROVAL_LOCK
+            root.design(in_design::APPROVAL_LOCK)
         )));
     };
     let found = differences(root, &lock)?;
@@ -618,9 +629,9 @@ fn changed(root: &Path, state: &Value) -> Result<Vec<String>, DfwError> {
 
 /// Opening a part starts from the approved design: what is not opened, and the manifest, whose
 /// other entries are compared from now on, must be as approved.
-fn refuse_unapproved_start(root: &Path, state: &Value, part: &OpenPart) -> Result<(), DfwError> {
+fn refuse_unapproved_start(root: &Project, state: &Value, part: &OpenPart) -> Result<(), DfwError> {
     let mut odd = changed(root, state)?;
-    odd.retain(|file| !part.holds(file) || file == rel::MANIFEST);
+    odd.retain(|file| !part.lets(&root.places, file) || file == &root.design(in_design::MANIFEST));
     if odd.is_empty() {
         return Ok(());
     }
@@ -633,7 +644,7 @@ fn refuse_unapproved_start(root: &Path, state: &Value, part: &OpenPart) -> Resul
 
 /// Whether the lock beside the design fits it: an approval of this draft wrote it, after all its
 /// checks, and stopped before it was recorded (or nothing changed since the last one).
-fn is_locked_already(root: &Path) -> Result<bool, DfwError> {
+fn is_locked_already(root: &Project) -> Result<bool, DfwError> {
     Ok(match own_lock(&project_paths(root))? {
         Some(lock) => differences(root, &lock)?.is_empty(),
         None => false,
@@ -643,7 +654,7 @@ fn is_locked_already(root: &Path) -> Result<bool, DfwError> {
 /// Refuse to approve a design that is open in part when something else changed too. `manifest` is
 /// the hash of the manifest as it is now, without the entries of the opened screens.
 pub fn refuse_outside_changes(
-    root: &Path,
+    root: &Project,
     state: &Value,
     manifest: impl FnOnce(&OpenPart) -> Result<String, DfwError>,
 ) -> Result<(), DfwError> {
@@ -654,7 +665,7 @@ pub fn refuse_outside_changes(
         return Ok(());
     }
     let mut odd = changed(root, state)?;
-    odd.retain(|file| !part.holds(file));
+    odd.retain(|file| !part.lets(&root.places, file));
     let mut ways = Vec::new();
     if !odd.is_empty() {
         ways.push("Put the files back (\"git checkout -- <file>\"), or, when the user wants the change, open more: \"dfw reopen --screens <id> --reason <why>\" for the files of a screen, \"--shared\" for tokens, styles, components and documents, neither for the whole design.".to_string());
@@ -662,12 +673,12 @@ pub fn refuse_outside_changes(
     if manifest(&part)? != part.manifest {
         odd.push(format!(
             "{} (outside the entries of {})",
-            rel::MANIFEST,
+            root.design(in_design::MANIFEST),
             part.screens.join(", ")
         ));
         ways.push(format!(
             "Put the other entries of {} back by hand, or, when the user wants that change, open the whole design: \"dfw reopen --reason <why>\".",
-            rel::MANIFEST
+            root.design(in_design::MANIFEST)
         ));
     }
     if odd.is_empty() {
@@ -780,8 +791,10 @@ fn reopen_design(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::fixture::rel;
     use crate::core::fixture::{SCREEN, SCREEN_PAGE, SCREEN_PAGE_B};
     use crate::core::git::tests::repository;
+    use crate::core::paths::Recorded;
     use crate::core::test_dir::TestDir;
     use crate::core::util::{read_json, sha256, test_dir, to_json_compact, write_json};
     use crate::workflow::decisions::read_decisions;
@@ -845,14 +858,17 @@ mod tests {
         OpenPart {
             screens: screens.iter().map(|id| id.to_string()).collect(),
             shared: false,
-            files: vec![rel::screen(SCREEN_PAGE), rel::MANIFEST.into()],
+            files: vec![
+                Recorded::read(&rel::screen(SCREEN_PAGE)),
+                Recorded::read(rel::MANIFEST),
+            ],
             folders: Vec::new(),
             manifest: AS_OPENED.into(),
         }
     }
 
     /// Open the [`draft`] for its screen. No commit holds its approval, so that is given up.
-    fn open_home(root: &Path, state: &mut Value) -> Result<(), DfwError> {
+    fn open_home(root: &Project, state: &mut Value) -> Result<(), DfwError> {
         let approved = OpenPart::of(state).is_none();
         reopen_approved(root, state, Some("r".into()), approved, &[], |_| {
             Ok(Some(part(&[SCREEN])))
@@ -869,7 +885,7 @@ mod tests {
         (root, state)
     }
 
-    fn told(root: &Path, state: &Value) -> Vec<String> {
+    fn told(root: &Project, state: &Value) -> Vec<String> {
         let found = approved_differences(root, state).unwrap().unwrap();
         found.iter().map(ToString::to_string).collect()
     }
@@ -1056,7 +1072,7 @@ mod tests {
         let page = |name: &str| rel::screen(name).split_once('/').unwrap().1.to_string();
         let (gone, kept) = (page(SCREEN_PAGE_B), page(SCREEN_PAGE));
         let mut look = part(&[SCREEN]);
-        look.files = [&gone, &kept].map(|file| rel::design(file)).to_vec();
+        look.files = [&gone, &kept].map(|file| Recorded::design(file)).to_vec();
         let looks = [look];
         let mut changes = json!({ (field::REMOVED): [gone] });
         assert_eq!(caught_up(&changes, &looks), [SCREEN]);

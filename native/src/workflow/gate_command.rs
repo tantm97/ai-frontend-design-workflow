@@ -338,7 +338,7 @@ pub enum Answer {
 
 /// A project with a workflow, and the folder the command's search for it starts in.
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct Project {
+struct Workplace {
     start: PathBuf,
     root: PathBuf,
 }
@@ -348,8 +348,8 @@ struct Project {
 enum Target {
     /// No project with a workflow: the command fails there by itself.
     NoWorkflow,
-    One(Project),
-    Several(Vec<Project>),
+    One(Workplace),
+    Several(Vec<Workplace>),
     /// The folder cannot be told from the text.
     Unreadable,
     /// The state of this project is there and cannot be read. It is no reason to let the call
@@ -462,7 +462,7 @@ fn target(call: &DfwCall, session: &Session) -> Target {
     let Some(starts) = starts(call, session) else {
         return Target::Unreadable;
     };
-    let mut found: Vec<Project> = Vec::new();
+    let mut found: Vec<Workplace> = Vec::new();
     for start in starts {
         let root = find_project_root(Some(&start));
         let state = load_state(&root);
@@ -473,7 +473,7 @@ fn target(call: &DfwCall, session: &Session) -> Target {
             Err(why) => return Target::Broken(root, why.message().into()),
         }
         if found.iter().all(|p| p.root != root) {
-            found.push(Project { start, root });
+            found.push(Workplace { start, root });
         }
     }
     match (found.pop(), found.is_empty()) {

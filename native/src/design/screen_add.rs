@@ -22,7 +22,9 @@ use serde_json::{json, Map, Value};
 use crate::core::error::DfwError;
 use crate::core::js;
 use crate::core::js::regex::fixed_regex;
-use crate::core::paths::{file, project_paths, rel, resolve_inside, ProjectPaths, SafeName};
+use crate::core::paths::{
+    file, in_design, project_paths, resolve_inside, Places, Project, ProjectPaths, SafeName,
+};
 use crate::core::state::{locked_for_command, open_part, OpenPart};
 use crate::core::util::{create_first_free, read_json, write_json_inside};
 use crate::design::compose::{attr, load_components, Library};
@@ -123,11 +125,11 @@ impl Added {
 }
 
 /// The refusal while the design is approved and locked.
-fn frozen(version: &str, open: Option<&OpenPart>) -> DfwError {
+fn frozen(places: &Places, version: &str, open: Option<&OpenPart>) -> DfwError {
     if let Some(open) = open {
         return DfwError::new(format!(
             "A new screen is outside the open part: {}",
-            open.refusal(version)
+            open.refusal(version, places)
         ));
     }
     DfwError::new(format!(
@@ -141,7 +143,7 @@ fn id_list(list: &[Value]) -> Vec<String> {
 }
 
 /// Add the screen `new` to the project at `root`.
-pub fn add_screen(root: &Path, new: &NewScreen) -> Result<Added, DfwError> {
+pub fn add_screen(root: &Project, new: &NewScreen) -> Result<Added, DfwError> {
     let Some(id) = SafeName::matching(&SCREEN_ID, &new.id) else {
         return Err(DfwError::new(format!(
             "Screen id \"{}\" is not valid: use lowercase letters, digits and dashes, starting with a letter or digit (for example order-review).",
@@ -155,11 +157,12 @@ pub fn add_screen(root: &Path, new: &NewScreen) -> Result<Added, DfwError> {
     if known.iter().any(|k| k == id.as_str()) {
         return Err(DfwError::new(format!(
             "Screen \"{id}\" already exists in {}. Pick another id, or change that screen.",
-            rel::MANIFEST
+            root.design(in_design::MANIFEST)
         )));
     }
-    let page_index = find_page(&m, &new.page)?;
+    let page_index = find_page(&root.places, &m, &new.page)?;
     let on_page = id_list(manifest::items_checked(
+        &root.places,
         m[key::PAGES][page_index].get(key::SCREENS),
         "\"screens\" of a page",
     )?);
@@ -176,16 +179,16 @@ pub fn add_screen(root: &Path, new: &NewScreen) -> Result<Added, DfwError> {
         if !known.contains(from) {
             return Err(DfwError::new(format!(
                 "--from names \"{from}\", which is no screen of {}.",
-                rel::MANIFEST
+                root.design(in_design::MANIFEST)
             )));
         }
     }
     let dir = p.screens.join(id.as_str());
-    let shown = rel::join(rel::SCREENS, &[id.as_str(), &page_file()].join("/"));
+    let shown = root.places.screen(&[id.as_str(), &page_file()].join("/"));
     if dir.join(page_file()).exists() {
         return Err(DfwError::new(format!(
             "{shown} already exists. Pick another id, or add that file to {} by hand.",
-            rel::MANIFEST
+            root.design(in_design::MANIFEST)
         )));
     }
     let (sibling, layout) =
@@ -195,7 +198,7 @@ pub fn add_screen(root: &Path, new: &NewScreen) -> Result<Added, DfwError> {
         &load_components(root)?,
         layout.as_ref().and_then(Value::as_str),
     );
-    let link_from = link_files(&m, &new.from);
+    let link_from = link_files(&root.places, &m, &new.from);
     let skeleton = skeleton(
         &crate::assets::template_text(TEMPLATE)?,
         id.as_str(),
@@ -238,19 +241,19 @@ pub fn add_screen(root: &Path, new: &NewScreen) -> Result<Added, DfwError> {
 /// (a paused workflow does not lock), missing, or of the wrong shape.
 fn open_manifest(p: &ProjectPaths) -> Result<Value, DfwError> {
     if let Some(version) = locked_for_command(&p.root)? {
-        return Err(frozen(&version, open_part(&p.root)?.as_ref()));
+        return Err(frozen(&p.places, &version, open_part(&p.root)?.as_ref()));
     }
     if !p.manifest.is_file() {
         return Err(DfwError::new(format!(
             "{} is missing. Run \"dfw init\" first, then add the screen.",
-            rel::MANIFEST
+            p.places.design(in_design::MANIFEST)
         )));
     }
     let m = read_json(&p.manifest, None)?;
     if !m.is_object() {
-        return Err(malformed("the file must hold a JSON object"));
+        return Err(malformed(&p.places, "the file must hold a JSON object"));
     }
-    Manifest(&m).shape_checked()?;
+    Manifest(&m).shape_checked(&p.places)?;
     Ok(m)
 }
 
@@ -323,14 +326,14 @@ fn names(ids: &[String]) -> String {
 }
 
 /// The index of the page `page` in `pages`, or an error that lists the pages.
-fn find_page(m: &Value, page: &str) -> Result<usize, DfwError> {
-    let pages = manifest::items_checked(m.get(key::PAGES), "\"pages\"")?;
+fn find_page(places: &Places, m: &Value, page: &str) -> Result<usize, DfwError> {
+    let pages = manifest::items_checked(places, m.get(key::PAGES), "\"pages\"")?;
     if let Some(i) = pages
         .iter()
         .position(|p| p.get(key::ID).and_then(Value::as_str) == Some(page))
     {
         if !pages[i].is_object() {
-            return Err(malformed("a page must be an object"));
+            return Err(malformed(places, "a page must be an object"));
         }
         return Ok(i);
     }
@@ -341,14 +344,14 @@ fn find_page(m: &Value, page: &str) -> Result<usize, DfwError> {
         .collect();
     Err(DfwError::new(format!(
         "Page \"{page}\" is not in \"pages\" of {} (pages: {}). Use one of them, or add the page (id, title, description) to {} first, after the user agreed to it.",
-        rel::MANIFEST,
+        places.design(in_design::MANIFEST),
         names(&ids),
-        rel::MANIFEST
+        places.design(in_design::MANIFEST)
     )))
 }
 
 /// The design files of the screens `from`, project-relative.
-fn link_files(m: &Value, from: &[String]) -> Vec<String> {
+fn link_files(places: &Places, m: &Value, from: &[String]) -> Vec<String> {
     let mut files = Vec::new();
     for s in Manifest(m)
         .screens()
@@ -359,7 +362,7 @@ fn link_files(m: &Value, from: &[String]) -> Vec<String> {
             .filter_map(|v| v.file())
             .filter(|f| !f.is_empty())
         {
-            files.push(rel::design(f));
+            files.push(places.design(f));
         }
     }
     files
@@ -644,6 +647,7 @@ fn skeleton(template: &str, id: &str, s: &Skeleton) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::fixture::rel;
     use crate::core::util::test_dir;
     use std::fs;
 
@@ -731,7 +735,7 @@ mod tests {
         }
     }
 
-    fn files(root: &Path) -> Vec<(String, Vec<u8>)> {
+    fn files(root: &Project) -> Vec<(String, Vec<u8>)> {
         let design = project_paths(root).design;
         let mut out: Vec<_> = crate::core::util::list_files(&design, &[])
             .unwrap()

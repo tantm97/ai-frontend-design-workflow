@@ -11,7 +11,7 @@ use crate::core::config::load_config;
 use crate::core::error::exit;
 use crate::core::error::DfwError;
 use crate::core::js;
-use crate::core::paths::{project_paths, resolve};
+use crate::core::paths::{dfw_paths, resolve, Project};
 use crate::core::process::{is_alive, Pid};
 use crate::core::util::{get_path, out, read_json, read_stdin, to_json_compact, to_json_pretty};
 use crate::design::compose::build_system;
@@ -52,7 +52,7 @@ fn flag_text(ctx: &Ctx, key: &str) -> Option<String> {
 }
 
 fn run(ctx: &Ctx) -> Result<i32, DfwError> {
-    let root = ctx.root();
+    let root = ctx.project()?;
     match ctx.args.pos(1) {
         Some(sub::EXPORT) => export(ctx, &root),
         Some(sub::IMPORT) => import(ctx, &root),
@@ -65,7 +65,7 @@ fn run(ctx: &Ctx) -> Result<i32, DfwError> {
 
 /// `dfw penpot export`: render the screens and write `.dfw/penpot/export.json`. Exit code 2
 /// when a render failed.
-fn export(ctx: &Ctx, root: &Path) -> Result<i32, DfwError> {
+fn export(ctx: &Ctx, root: &Project) -> Result<i32, DfwError> {
     let opts = ExportOptions {
         page: flag_text(ctx, "page"),
         bp: flag_text(ctx, "bp"),
@@ -87,7 +87,7 @@ fn export(ctx: &Ctx, root: &Path) -> Result<i32, DfwError> {
 }
 
 /// `dfw penpot import <changes.json>`: the designer's changes as feedback comments.
-fn import(ctx: &Ctx, root: &Path) -> Result<i32, DfwError> {
+fn import(ctx: &Ctx, root: &Project) -> Result<i32, DfwError> {
     let Some(file) = ctx.args.pos(2).filter(|f| !f.is_empty()) else {
         return Err(DfwError::new(
             "Usage: dfw penpot import <changes.json> [--dry-run] [--json]",
@@ -111,14 +111,14 @@ fn import(ctx: &Ctx, root: &Path) -> Result<i32, DfwError> {
     if ctx.args.truthy("json") {
         out(&to_json_pretty(&r.to_json()));
     } else {
-        out(&format_import_changes(&r, dry_run));
+        out(&format_import_changes(&root.places, &r, dry_run));
     }
     Ok(0)
 }
 
 /// `dfw penpot plugin`: the manifest URL to install in Penpot, and what the plugin does.
 fn plugin(root: &Path) -> Result<i32, DfwError> {
-    let info = read_json(&project_paths(root).studio, Some(Value::Null))?;
+    let info = read_json(&dfw_paths(root).studio, Some(Value::Null))?;
     let url = info
         .get(record::URL)
         .filter(|u| js::truthy(Some(u)) && Pid::of(info.get(record::PID)).is_some_and(is_alive))
@@ -160,7 +160,7 @@ The panel works only inside {origins}. Penpot on your own server: dfw config set
 
 /// `dfw tokens export --format penpot [--out <file>] [--opt-themes] [--json]`.
 pub(super) fn tokens_export(ctx: &Ctx) -> Result<i32, DfwError> {
-    let root = ctx.root();
+    let root = ctx.project()?;
     if let Some(format) = flag_text(ctx, "format").filter(|f| f != "penpot") {
         return Err(DfwError::new(format!(
             "Unknown --format \"{format}\" (supported: penpot)."
@@ -181,7 +181,7 @@ pub(super) fn tokens_export(ctx: &Ctx) -> Result<i32, DfwError> {
 
 /// `dfw tokens import <file|folder> [--from penpot] [--dry-run] [--prune] [--json]`.
 pub(super) fn tokens_import(ctx: &Ctx) -> Result<i32, DfwError> {
-    let root = ctx.root();
+    let root = ctx.project()?;
     let Some(file) = ctx.args.pos(2).filter(|f| !f.is_empty()) else {
         return Err(DfwError::new(
             "Usage: dfw tokens import <penpot-tokens.json|folder> [--from penpot] [--dry-run] [--prune]",
@@ -245,7 +245,7 @@ pub(super) fn debug_build_export(ctx: &Ctx) -> Result<i32, DfwError> {
 /// `__debug penpot-sync <root>`: a live payload as JSON on stdin,
 /// `JSON.stringify(syncThreads(root, payload, { state: loadState(root) }))` on stdout.
 pub(super) fn debug_sync(ctx: &Ctx) -> Result<i32, DfwError> {
-    let root = resolve(ctx.args.pos(2).unwrap_or_default());
+    let root = Project::at(resolve(ctx.args.pos(2).unwrap_or_default()))?;
     let payload: Value = serde_json::from_str(&read_stdin()?)?;
     let state = load_state(&root)?;
     out(&to_json_compact(&sync_threads(

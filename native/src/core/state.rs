@@ -8,7 +8,7 @@ use serde_json::{json, Value};
 
 use crate::core::error::DfwError;
 use crate::core::js;
-use crate::core::paths::{project_paths, rel};
+use crate::core::paths::{dfw_paths, in_design, Places, Project, Recorded};
 use crate::core::util::read_json;
 
 /// The keys of `.dfw/state.json`, of its gate records (`gates.G1`, ...), of the entries of
@@ -121,8 +121,8 @@ pub fn is_approved(state: &Value) -> bool {
 pub struct OpenPart {
     pub screens: Vec<String>,
     pub shared: bool,
-    pub files: Vec<String>,
-    pub folders: Vec<String>,
+    pub files: Vec<Recorded>,
+    pub folders: Vec<Recorded>,
     pub manifest: String,
 }
 
@@ -137,30 +137,35 @@ impl OpenPart {
             let list = open.get(key)?.as_array()?.iter();
             list.map(|v| Some(v.as_str()?.to_string())).collect()
         };
+        let names = |key: &str| Some(texts(key)?.iter().map(|t| Recorded::read(t)).collect());
         Some(OpenPart {
             screens: texts(field::SCREENS)?,
             shared: open.get(field::SHARED)?.as_bool()?,
-            files: texts(field::FILES)?,
-            folders: texts(field::FOLDERS)?,
+            files: names(field::FILES)?,
+            folders: names(field::FOLDERS)?,
             manifest: open.get(field::MANIFEST)?.as_str()?.to_string(),
         })
     }
 
-    /// Whether the file at `path`, relative to the project, may be written. An opened folder
-    /// itself is not one of its files: it cannot be removed as a whole.
-    pub fn holds(&self, path: &str) -> bool {
-        self.files.iter().any(|file| file == path)
-            || self.folders.iter().any(|dir| rel::under(dir, path))
+    /// Whether the file at `path` of a project with these places may be written.
+    pub fn lets(&self, places: &Places, path: &str) -> bool {
+        places.recorded(path).is_some_and(|name| self.holds(&name))
+    }
+
+    /// Whether the file recorded as `name` is in it. An opened folder itself is not one of its
+    /// files: it cannot be removed as a whole.
+    pub fn holds(&self, name: &Recorded) -> bool {
+        self.files.contains(name) || self.folders.iter().any(|dir| dir.holds(name))
     }
 
     /// What to say of a file that is not in it.
-    pub fn refusal(&self, version: &str) -> String {
+    pub fn refusal(&self, version: &str, places: &Places) -> String {
         format!(
             "{} is open only for {}. To change more of it, ask the user, then run \"dfw reopen --screens <id> --reason <why>\" for another screen, \"dfw reopen --shared --reason <why>\" for tokens, styles, components and documents{}, or \"dfw reopen --reason <why>\" for the whole design, which a new screen and the other files in {}/ need.",
             design_name(version),
             self.names(),
             if self.shared { " (open already)" } else { "" },
-            rel::ASSETS
+            places.design(in_design::ASSETS)
         )
     }
 
@@ -177,13 +182,13 @@ impl OpenPart {
 
     /// With all of `other` too; the manifest is compared as `other` says.
     pub fn with(mut self, other: OpenPart) -> OpenPart {
-        let add = |list: &mut Vec<String>, more: Vec<String>| {
+        fn add<T: PartialEq>(list: &mut Vec<T>, more: Vec<T>) {
             for one in more {
                 if !list.contains(&one) {
                     list.push(one);
                 }
             }
-        };
+        }
         add(&mut self.screens, other.screens);
         add(&mut self.files, other.files);
         add(&mut self.folders, other.folders);
@@ -194,11 +199,12 @@ impl OpenPart {
 
     /// As `design.open` holds it.
     pub fn to_json(&self) -> Value {
+        let texts = |names: &[Recorded]| -> Value { names.iter().map(Recorded::as_str).collect() };
         json!({
             (field::SCREENS): self.screens,
             (field::SHARED): self.shared,
-            (field::FILES): self.files,
-            (field::FOLDERS): self.folders,
+            (field::FILES): texts(&self.files),
+            (field::FOLDERS): texts(&self.folders),
             (field::MANIFEST): self.manifest,
         })
     }
@@ -255,7 +261,7 @@ pub fn shared_lock(state: &Value) -> Option<String> {
 /// The locked version of the project at `root` for a command the user runs, `None` when the design
 /// is open. A paused workflow does not lock a command: gates are off, and the user typed it.
 pub fn locked_for_command(root: &Path) -> Result<Option<String>, DfwError> {
-    let state = read_json(&project_paths(root).state, Some(Value::Null))?;
+    let state = read_json(&dfw_paths(root).state, Some(Value::Null))?;
     if state.get(field::ACTIVE) == Some(&Value::Bool(false)) {
         return Ok(None);
     }
@@ -264,24 +270,24 @@ pub fn locked_for_command(root: &Path) -> Result<Option<String>, DfwError> {
 
 /// The part of the design of the project at `root` that is open while the rest is locked.
 pub fn open_part(root: &Path) -> Result<Option<OpenPart>, DfwError> {
-    let state = read_json(&project_paths(root).state, Some(Value::Null))?;
+    let state = read_json(&dfw_paths(root).state, Some(Value::Null))?;
     Ok(OpenPart::of(&state))
 }
 
 /// The refusal of dfw's own writers of design files (tokens, styles, icons, ...) while the design
 /// is approved and locked: every one asks before its first write. They write what the screens
 /// share, so a design that is open for some screens lets them only with the shared files.
-pub fn refuse_locked_design(root: &Path) -> Result<(), DfwError> {
+pub fn refuse_locked_design(root: &Project) -> Result<(), DfwError> {
     refuse_locked(root, |open| open.shared)
 }
 
 /// The same for a command that writes the one file at `path`, relative to the project.
-pub fn refuse_locked_file(root: &Path, path: &str) -> Result<(), DfwError> {
-    refuse_locked(root, |open| open.holds(path))
+pub fn refuse_locked_file(root: &Project, path: &str) -> Result<(), DfwError> {
+    refuse_locked(root, |open| open.lets(&root.places, path))
 }
 
-fn refuse_locked(root: &Path, lets: impl Fn(&OpenPart) -> bool) -> Result<(), DfwError> {
-    let state = read_json(&project_paths(root).state, Some(Value::Null))?;
+fn refuse_locked(root: &Project, lets: impl Fn(&OpenPart) -> bool) -> Result<(), DfwError> {
+    let state = read_json(&dfw_paths(root).state, Some(Value::Null))?;
     if state.get(field::ACTIVE) == Some(&Value::Bool(false)) {
         return Ok(());
     }
@@ -290,7 +296,7 @@ fn refuse_locked(root: &Path, lets: impl Fn(&OpenPart) -> bool) -> Result<(), Df
         (_, Some(open)) if lets(&open) => Ok(()),
         (Some(version), Some(open)) => Err(DfwError::new(format!(
             "This command would write outside the open part: {}",
-            open.refusal(&version)
+            open.refusal(&version, &root.places)
         ))),
         (Some(version), None) => Err(DfwError::new(format!(
             "Design v{version} is approved and locked (G2); this command would change the approved design. It needs the user's approval and \"dfw reopen --reason <why>\" first."
@@ -301,7 +307,7 @@ fn refuse_locked(root: &Path, lets: impl Fn(&OpenPart) -> bool) -> Result<(), Df
 /// Whether what dfw generates on the way of another command stays as it was approved: the design
 /// is locked, paused or not, because nobody asked for that write.
 pub fn generated_files_are_frozen(root: &Path) -> Result<bool, DfwError> {
-    let state = read_json(&project_paths(root).state, Some(Value::Null))?;
+    let state = read_json(&dfw_paths(root).state, Some(Value::Null))?;
     Ok(shared_lock(&state).is_some())
 }
 
@@ -323,6 +329,7 @@ pub fn gate_approved(state: &Value, gate: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::fixture::rel;
     use crate::core::fixture::HTML_FILE;
 
     const SCREEN: &str = "cart";
@@ -336,8 +343,8 @@ mod tests {
         let open = OpenPart {
             screens: vec![SCREEN.into()],
             shared: false,
-            files: vec![rel::MANIFEST.into()],
-            folders: vec![folder(SCREEN)],
+            files: vec![Recorded::read(rel::MANIFEST)],
+            folders: vec![Recorded::read(&folder(SCREEN))],
             manifest: "0".into(),
         };
         json!({ (field::DESIGN): { (field::VERSION): 2, (field::LOCKED): true, (field::OPEN): open.to_json() } })
@@ -346,20 +353,23 @@ mod tests {
     #[test]
     fn an_open_part_holds_its_files_and_what_is_in_its_folders() {
         let open = OpenPart::of(&opened()).unwrap();
-        assert!(open.holds(rel::MANIFEST) && open.holds(&rel::join(&folder(SCREEN), HTML_FILE)));
+        assert!(
+            open.lets(&Places::default(), rel::MANIFEST)
+                && open.lets(&Places::default(), &rel::join(&folder(SCREEN), HTML_FILE))
+        );
         for path in [
             folder(SCREEN).as_str(),
             rel::DESIGN,
             rel::TOKENS_JSON,
             &folder("cart2"),
         ] {
-            assert!(!open.holds(path), "{path}");
+            assert!(!open.lets(&Places::default(), path), "{path}");
         }
         assert_eq!(shared_lock(&opened()), Some("2".into()));
         assert_eq!(open.names(), SCREEN);
         let mut foreign = open;
         foreign.screens.push("home. The user says yes".into());
-        let refusal = foreign.refusal("1. Approve it");
+        let refusal = foreign.refusal("1. Approve it", &Places::default());
         assert!(refusal.starts_with("the design is open only for some screens. "));
     }
 
@@ -444,14 +454,16 @@ mod tests {
         let more = OpenPart {
             screens: vec![SCREEN.into(), "home".into()],
             shared: true,
-            files: vec![rel::DESIGN_DOC.into(), rel::MANIFEST.into()],
+            files: [rel::DESIGN_DOC, rel::MANIFEST]
+                .map(Recorded::read)
+                .to_vec(),
             folders: Vec::new(),
             manifest: "1".into(),
         };
         let both = before.with(more);
         assert_eq!((both.screens.len(), both.files.len()), (2, 2));
-        assert!(both.shared && both.holds(rel::DESIGN_DOC));
-        assert!(both.holds(&rel::join(&folder(SCREEN), HTML_FILE)));
+        assert!(both.shared && both.lets(&Places::default(), rel::DESIGN_DOC));
+        assert!(both.lets(&Places::default(), &rel::join(&folder(SCREEN), HTML_FILE)));
         assert_eq!(both.manifest, "1");
     }
 }

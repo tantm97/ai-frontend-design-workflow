@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::core::fixture::ITEMS_PAGE;
-use crate::core::paths::rel;
+use crate::core::paths::{project_paths, Project};
 use crate::core::util::list_files;
 use crate::core::util::{iso_from_millis, to_json_compact};
 use crate::penpot::export::tests::{draft, fixture_export_at, project, with_export};
@@ -32,7 +32,7 @@ fn thread(seq: u32, messages: &[&str], resolved: bool) -> Value {
 }
 
 fn sync(
-    root: &Path,
+    root: &Project,
     file_id: &str,
     export_id: &Value,
     threads: Vec<Value>,
@@ -299,7 +299,7 @@ fn seen_working_on_it_is_posted_once_also_after_a_later_reply() {
 fn boards_are_behind_once_a_design_file_changes_after_the_export() {
     let (root, export) = live_project("penpot-live-stale");
     assert!(!export_stale(&root).unwrap());
-    let screen = root.join(rel::screen(ITEMS_PAGE));
+    let screen = root.join(root.places.screen(ITEMS_PAGE));
     let future = SystemTime::now() + Duration::from_secs(60);
     fs::File::options()
         .write(true)
@@ -316,7 +316,7 @@ fn boards_are_behind_once_a_design_file_changes_after_the_export() {
 #[test]
 fn the_sync_answer_names_the_latest_export_and_the_quiet_time() {
     let (root, export) = live_project("penpot-live-quiet");
-    let screen = root.join(rel::screen(ITEMS_PAGE));
+    let screen = root.join(root.places.screen(ITEMS_PAGE));
     let set_time = |at: SystemTime| {
         for f in list_files(&project_paths(&root).design, &[]).unwrap() {
             fs::File::options()

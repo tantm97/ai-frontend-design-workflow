@@ -222,7 +222,8 @@ pub fn manifest() -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::paths::{file, in_design, rel};
+    use crate::core::fixture::rel;
+    use crate::core::paths::{file, in_design};
 
     #[test]
     fn the_browser_files_are_embedded() {

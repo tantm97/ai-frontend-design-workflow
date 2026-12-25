@@ -4,7 +4,7 @@
 use super::word::{command, sub};
 use super::{flag_key, tracking, Ctx, Handler};
 use crate::core::error::DfwError;
-use crate::core::paths::rel;
+use crate::core::paths::{in_design, Places};
 use crate::core::util::{out, to_json_pretty};
 use crate::design::screen_add::{add_screen, Added, NewScreen};
 
@@ -57,7 +57,7 @@ fn add(ctx: &Ctx) -> Result<i32, DfwError> {
         })
         .unwrap_or_default();
     let added = add_screen(
-        &ctx.root(),
+        &ctx.project()?,
         &NewScreen {
             id: id.to_string(),
             page,
@@ -70,13 +70,13 @@ fn add(ctx: &Ctx) -> Result<i32, DfwError> {
     if ctx.args.truthy(flag_key::JSON) {
         out(&to_json_pretty(&added.to_json()));
     } else {
-        out(&report(&added));
+        out(&report(&ctx.project()?.places, &added));
     }
     Ok(0)
 }
 
 /// What the command did and what the agent does next, as text.
-fn report(a: &Added) -> String {
+fn report(places: &Places, a: &Added) -> String {
     let place = match &a.after {
         Some(after) => format!("after \"{after}\""),
         None => "at the end".to_string(),
@@ -86,7 +86,10 @@ fn report(a: &Added) -> String {
             "Added screen \"{}\" to page \"{}\", {place}.",
             a.screen, a.page
         ),
-        format!("  {}: screen entry and the page's screens", rel::MANIFEST),
+        format!(
+            "  {}: screen entry and the page's screens",
+            places.design(in_design::MANIFEST)
+        ),
     ];
     lines.push(match &a.shell_from {
         Some(sibling) => format!("  {}: skeleton, framed as \"{sibling}\"", a.file),

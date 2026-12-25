@@ -32,7 +32,7 @@ use super::wire;
 use crate::core::error::DfwError;
 use crate::core::js;
 use crate::core::js::regex::fixed_regex;
-use crate::core::paths::{file, rel, SafeName};
+use crate::core::paths::{file, rel, Places, Project, SafeName};
 use crate::core::state::OpenPart;
 use crate::core::util::{
     create_unique, now_iso, read_json, sha256, to_json_compact, to_json_pretty, write_json_inside,
@@ -236,8 +236,8 @@ fn source_line(root: &Path, file: Option<&Value>, id: Option<&Value>) -> Value {
 }
 
 /// `value.replace(/^design\//, '')`.
-fn design_relative(file: &str) -> &str {
-    rel::inside(rel::DESIGN, file).unwrap_or(file)
+fn design_relative<'a>(places: &Places, file: &'a str) -> &'a str {
+    places.below(file).unwrap_or(file)
 }
 
 /// `bbox` of a comment target: only a box of four numbers, rounded.
@@ -326,7 +326,7 @@ fn group_key(c: &Value) -> String {
 }
 
 /// The feedback input for changes on one element of a screen board.
-fn screen_comment(root: &Path, cs: &[Value], gate_note: &str) -> Value {
+fn screen_comment(root: &Project, cs: &[Value], gate_note: &str) -> Value {
     let c0 = &cs[0];
     let anchor = js::truthy_value(c0.get(wire::ANCHOR));
     let header = if is_comment(c0) {
@@ -363,7 +363,7 @@ fn screen_comment(root: &Path, cs: &[Value], gate_note: &str) -> Value {
         (
             status::field::FILE,
             Some(file.map_or(Value::Null, |f| {
-                design_relative(&js::to_string(Some(f))).into()
+                design_relative(&root.places, &js::to_string(Some(f))).into()
             })),
         ),
         (status::field::PROVIDER, Some(comment::PROVIDER.into())),
@@ -392,14 +392,19 @@ fn screen_comment(root: &Path, cs: &[Value], gate_note: &str) -> Value {
 
 /// `componentComment`: the feedback input for changes on one element of a component master (or
 /// a Penpot comment on a main component).
-fn component_comment(root: &Path, cs: &[Value], lib: Option<&Library>, gate_note: &str) -> Value {
+fn component_comment(
+    root: &Project,
+    cs: &[Value],
+    lib: Option<&Library>,
+    gate_note: &str,
+) -> Value {
     let c0 = &cs[0];
     let null = Value::Null;
     let comp = c0.get(field::COMPONENT).unwrap_or(&null);
     let part = |key: &str| js::to_string(comp.get(key));
     let location = |c: &Value| {
         master_source(root, c, lib).unwrap_or_else(|| MasterSource {
-            file: rel::master(&part(wire::NAME)),
+            file: root.places.master(&part(wire::NAME)),
             source: None,
         })
     };
@@ -451,7 +456,10 @@ fn component_comment(root: &Path, cs: &[Value], lib: Option<&Library>, gate_note
         (wire::SCREEN, Some(Value::Null)),
         (wire::VARIANT, Some(Value::Null)),
         (wire::BREAKPOINT, Some(Value::Null)),
-        (status::field::FILE, Some(design_relative(&loc.file).into())),
+        (
+            status::field::FILE,
+            Some(design_relative(&root.places, &loc.file).into()),
+        ),
         (status::field::PROVIDER, Some(comment::PROVIDER.into())),
         (
             comment::TARGET,
@@ -517,7 +525,7 @@ fn load_baseline(dir: &Path, export_id: Option<&SafeName>) -> Result<Value, DfwE
 /// The token diff of a change file: the plugin's sets written as a Penpot token file and
 /// compared with `design/tokens` (a dry run; never applied here).
 fn token_diff(
-    root: &Path,
+    root: &Project,
     dir: &Path,
     doc: &Value,
     dry_run: bool,
@@ -586,7 +594,7 @@ fn ledger_has(ledger: &[Value], fingerprint: &str) -> bool {
 /// ledger, thread links and the token diff file; never edits `design/`. The steps run in the
 /// order files are written in (comments, ledger, threads, archive).
 pub fn import_changes(
-    root: &Path,
+    root: &Project,
     changes: &mut Value,
     opts: ImportOptions,
 ) -> Result<ChangeImport, DfwError> {
@@ -597,7 +605,7 @@ pub fn import_changes(
 
 fn import_locked(
     held: &threads::Held,
-    root: &Path,
+    root: &Project,
     changes: &mut Value,
     opts: ImportOptions,
 ) -> Result<ChangeImport, DfwError> {
@@ -607,7 +615,7 @@ fn import_locked(
     let groups = group_changes(&result.changes);
     let ledger_file = dir.join(file::PENPOT_IMPORTED);
     let mut ledger = read_ledger(&ledger_file)?;
-    let gate_note = gate_note(&opts, result.frozen);
+    let gate_note = gate_note(&root.places, &opts, result.frozen);
     let mut threads = read_json(&threads_file(root), Some(json!({})))?;
     let (mut pending, linked) = plan_comments(
         root,
@@ -662,7 +670,7 @@ fn import_locked(
 /// Compare the change file with the export it names (else the latest one): the changes, the
 /// warnings and whether the design is frozen.
 fn compare_with_export(
-    root: &Path,
+    root: &Project,
     dir: &Path,
     changes: &mut Value,
     opts: &ImportOptions,
@@ -701,7 +709,7 @@ fn compare_with_export(
 /// Token diff (dry run against design/tokens; never applied here). A diff that fails is a
 /// warning; a malformed token list in the change file is an error.
 fn add_token_diff(
-    root: &Path,
+    root: &Project,
     dir: &Path,
     changes: &Value,
     opts: &ImportOptions,
@@ -759,13 +767,13 @@ fn read_ledger(ledger_file: &Path) -> Result<Vec<Value>, DfwError> {
 }
 
 /// The note every comment carries while the design, or a part of it, is frozen.
-fn gate_note(opts: &ImportOptions, frozen: bool) -> String {
+fn gate_note(places: &Places, opts: &ImportOptions, frozen: bool) -> String {
     let design = opts.state.and_then(|s| s.get(wire::state::DESIGN));
     if let Some(open) = opts.state.and_then(OpenPart::of) {
         let version = js::to_string(design.and_then(|d| d.get(wire::state::VERSION)));
         format!(
             "\n(Discuss with the user before applying this outside the open part: {})",
-            open.refusal(&version)
+            open.refusal(&version, places)
         )
     } else if frozen {
         format!(
@@ -781,7 +789,7 @@ fn gate_note(opts: &ImportOptions, frozen: bool) -> String {
 /// already linked to a dfw comment. Groups already imported, and resolved threads, are
 /// counted in `skipped`.
 fn plan_comments(
-    root: &Path,
+    root: &Project,
     changes: &Value,
     groups: &[(String, Vec<Value>)],
     ledger: &[Value],
@@ -857,7 +865,7 @@ fn token_comment(result: &ChangeImport, gate_note: &str) -> Option<Pending> {
 
 /// Write the pending comments, each with its fingerprint in the ledger and its thread link.
 fn write_comments(
-    root: &Path,
+    root: &Project,
     pending: &[Pending],
     ledger: &mut Vec<Value>,
     threads: &mut Value,
@@ -912,7 +920,7 @@ fn archive_changes(root: &Path, dir: &Path, changes: &Value) -> Result<(), DfwEr
 }
 
 /// `formatImportChanges`: what `dfw penpot import` prints.
-pub fn format_import_changes(r: &ChangeImport, dry_run: bool) -> String {
+pub fn format_import_changes(places: &Places, r: &ChangeImport, dry_run: bool) -> String {
     let mut by: Vec<(String, usize)> = Vec::new();
     for c in &r.changes {
         let ty = js::to_string(c.get(field::TYPE));
@@ -1022,7 +1030,7 @@ pub fn format_import_changes(r: &ChangeImport, dry_run: bool) -> String {
     } else {
         format!(
             "Comments are in the review loop (dfw comments list); nothing in {}/ was changed.",
-            rel::DESIGN
+            places.folder()
         )
     });
     lines.join("\n")

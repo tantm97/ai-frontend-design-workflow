@@ -21,7 +21,7 @@ use serde_json::Value;
 
 use crate::core::error::DfwError;
 use crate::core::js;
-use crate::core::paths::{file, in_design, percent_decoded, project_paths, rel};
+use crate::core::paths::{file, in_design, percent_decoded, project_paths, rel, Project};
 use crate::core::util::{design_files, read_json, sha256, to_json_compact};
 use crate::design::compose::{
     compose_html, design_base_for, load_components, ComposeOptions, Library,
@@ -32,7 +32,7 @@ use loads::Loads;
 use spelling::{can_be_one, folded, is_sure};
 
 /// How the Studio's address of a design file starts.
-const FROM_TOP: &str = "/design/";
+const FROM_TOP: &str = crate::core::paths::route::DESIGN;
 
 /// The files of one screen, relative to `design/`.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
@@ -61,7 +61,7 @@ pub fn is_shared(path: &str) -> bool {
 
 /// A design, read once for all its screens.
 pub struct Design {
-    root: PathBuf,
+    project: Project,
     folder: PathBuf,
     manifest: Value,
     lib: Library,
@@ -78,18 +78,18 @@ pub struct Design {
 impl Design {
     /// # Errors
     /// When the project has no `design/design.json`, or it has the wrong shape.
-    pub fn read(root: &Path) -> Result<Design, DfwError> {
+    pub fn read(root: &Project) -> Result<Design, DfwError> {
         let p = project_paths(root);
         let manifest = read_json(&p.manifest, Some(Value::Null))?;
         if manifest.is_null() {
             return Err(DfwError::new(format!(
                 "No {} here, so there is no screen. Run \"dfw init\" first.",
-                rel::MANIFEST
+                root.design(in_design::MANIFEST)
             )));
         }
-        Manifest(&manifest).shape_checked()?;
+        Manifest(&manifest).shape_checked(&root.places)?;
         let mut design = Design {
-            root: root.to_path_buf(),
+            project: root.clone(),
             lib: load_components(root)?,
             folder: p.design,
             manifest,
@@ -325,19 +325,23 @@ impl Reading<'_> {
     fn page(&mut self, page: &str) -> Result<(), DfwError> {
         let design = self.design;
         let html = js::read_text(&design.folder.join(page))?;
-        let base = design_base_for(&rel::design(page));
+        let base = design_base_for(&design.project.places, &design.project.design(page));
         let options = ComposeOptions {
             lib: Some(&design.lib),
             design_base: Some(&base),
             prop_values: false,
         };
-        let composed = compose_html(&design.root, &html, options)?;
+        let composed = compose_html(&design.project, &html, options)?;
         let used = composed.instances.iter().map(|i| i.component.as_deref());
         for name in used.flatten().collect::<BTreeSet<_>>() {
             let Some(master) = design.lib.get(Some(name)) else {
                 continue;
             };
-            let place = rel::inside(rel::DESIGN, &master.file).unwrap_or_default();
+            let place = design
+                .project
+                .places
+                .below(&master.file)
+                .unwrap_or_default();
             if place.is_empty() {
                 continue;
             }
@@ -417,10 +421,12 @@ fn place(dir: &str, written: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::fixture::rel;
     use crate::core::fixture::{
         screen_page, variant_page, BUTTON_MASTER, DARK_THEME, HTML_FILE_B, LOGO_MASTER,
         OTHER_HTML_FILE, SCREEN,
     };
+    use crate::core::paths::Places;
     use crate::core::test_dir::TestDir;
     use crate::core::util::{test_dir, write_json};
     use serde_json::json;
@@ -493,7 +499,7 @@ mod tests {
         root
     }
 
-    fn files(root: &Path, id: &str) -> ScreenFiles {
+    fn files(root: &Project, id: &str) -> ScreenFiles {
         let design = Design::read(root).unwrap();
         let screen = design.screens().find(|(known, _)| *known == id).unwrap().1;
         design.files_of(screen).unwrap()
@@ -705,15 +711,18 @@ mod tests {
         let ids = [SCREEN.to_string()];
         let open = |shared| Design::read(&root).unwrap().opening(&ids, shared).unwrap();
         let Opening { part, masters } = open(false);
-        assert!(part.holds(&rel::design(&page(SCREEN))) && part.holds(&rel::design(PICTURE)));
-        assert!(part.holds(rel::MANIFEST));
+        assert!(
+            part.lets(&Places::default(), &rel::design(&page(SCREEN)))
+                && part.lets(&Places::default(), &rel::design(PICTURE))
+        );
+        assert!(part.lets(&Places::default(), rel::MANIFEST));
         for path in [
             OTHER_PICTURE,
             CARD_FILE,
             in_design::TOKENS_JSON,
             &page(CART),
         ] {
-            assert!(!part.holds(&rel::design(path)), "{path}");
+            assert!(!part.lets(&Places::default(), &rel::design(path)), "{path}");
         }
         let users = |file: &str| {
             let place = rel::design(file);
@@ -727,7 +736,7 @@ mod tests {
         let (folder, _) = place.rsplit_once('/').unwrap();
         let beside = rel::join(folder, HTML_FILE_B);
         let new = rel::join(folder, OTHER_HTML_FILE);
-        assert!(part.holds(&rel::design(&new)));
+        assert!(part.lets(&Places::default(), &rel::design(&new)));
         write(&root, &beside, r#"<img src="../../assets/d.png">"#);
         let place = root.join(rel::MANIFEST);
         let mut manifest = read_json(&place, None).unwrap();
@@ -738,15 +747,23 @@ mod tests {
         }
         write_json(&place, &manifest).unwrap();
         let part = open(false).part;
-        assert!(part.holds(&rel::design(&page(SCREEN))) && part.folders.is_empty());
-        assert!(!part.holds(&rel::design(&beside)) && !part.holds(&rel::design(&new)));
+        assert!(
+            part.lets(&Places::default(), &rel::design(&page(SCREEN))) && part.folders.is_empty()
+        );
+        assert!(
+            !part.lets(&Places::default(), &rel::design(&beside))
+                && !part.lets(&Places::default(), &rel::design(&new))
+        );
         let shared = open(true).part;
         assert!(
-            !shared.holds(&rel::design(OTHER_PICTURE)),
+            !shared.lets(&Places::default(), &rel::design(OTHER_PICTURE)),
             "a picture the other screen may show"
         );
-        assert!(shared.holds(&rel::design(CARD_FILE)) && shared.holds(rel::DESIGN_DOC));
-        assert!(!shared.holds(&rel::design(&page(CART))));
+        assert!(
+            shared.lets(&Places::default(), &rel::design(CARD_FILE))
+                && shared.lets(&Places::default(), rel::DESIGN_DOC)
+        );
+        assert!(!shared.lets(&Places::default(), &rel::design(&page(CART))));
     }
 
     /// Its page, its folder, a master, the master inside it and the tokens; nothing of another
@@ -757,7 +774,7 @@ mod tests {
         let ids = [SCREEN.to_string(), "gone".to_string()];
         let looks = Design::read(&root).unwrap().looks(&ids).unwrap();
         assert_eq!(looks.len(), 1, "a screen that is gone shows nothing");
-        let shows = |path: &str| looks[0].holds(&rel::design(path));
+        let shows = |path: &str| looks[0].lets(&Places::default(), &rel::design(path));
         for path in [
             &page(SCREEN),
             CARD_FILE,
@@ -769,7 +786,7 @@ mod tests {
         for path in [&page(CART), OTHER_PICTURE, in_design::COMPONENTS_CSS] {
             assert!(!shows(path), "{path}");
         }
-        assert!(!looks[0].holds(rel::MANIFEST));
+        assert!(!looks[0].lets(&Places::default(), rel::MANIFEST));
         let place = page(SCREEN);
         let (folder, _) = place.rsplit_once('/').unwrap();
         assert!(shows(&rel::join(folder, OTHER_HTML_FILE)), "a new variant");

@@ -15,7 +15,7 @@ use serde_json::{json, Map, Value};
 use crate::core::error::DfwError;
 use crate::core::js;
 use crate::core::lock;
-use crate::core::paths::{file, project_paths, rel};
+use crate::core::paths::{file, in_design, project_paths, rel, Places, Project};
 use crate::core::state::{approved_versions, design_lock, OpenPart};
 use crate::core::util::{now_iso, read_json, write_json_inside, RESERVED_KEYS};
 use crate::design::malformed;
@@ -188,16 +188,16 @@ pub struct OfApp {
 }
 
 /// Read the design and the tracking file of the project `root`; nothing is written.
-pub fn overview(root: &Path) -> Result<Overview, DfwError> {
+pub fn overview(root: &Project) -> Result<Overview, DfwError> {
     overview_of(root, None)
 }
 
 /// [`overview`] of the screens of the app `app`, or of all of them.
-pub fn overview_of(root: &Path, app: Option<&str>) -> Result<Overview, DfwError> {
+pub fn overview_of(root: &Project, app: Option<&str>) -> Result<Overview, DfwError> {
     let design = Design::read(root)?;
     let (of_app, app) = match app {
         Some(name) => {
-            let apps = Apps::read(design.manifest())?;
+            let apps = Apps::read(&root.places, design.manifest())?;
             let screens = apps.screens_of(name)?.to_vec();
             let name = name.trim().to_string();
             let without = apps.without;
@@ -240,7 +240,7 @@ pub fn standing(row: &Row) -> String {
 }
 
 /// The routes of the marks, by screen.
-pub fn routes(root: &Path) -> Result<BTreeMap<String, String>, DfwError> {
+pub fn routes(root: &Project) -> Result<BTreeMap<String, String>, DfwError> {
     let route = |entry: &Value| {
         let mark = entry.get(field::IMPLEMENTATION)?;
         Some(mark.get(field::ROUTE)?.as_str()?.to_string())
@@ -254,7 +254,7 @@ pub fn routes(root: &Path) -> Result<BTreeMap<String, String>, DfwError> {
 /// Keep the comparison of the screen `id` in place of the one before; its links and its mark
 /// stay. `false` when the design of the screen is no longer the one it was compared with, and
 /// nothing is written then.
-pub fn record_check(root: &Path, id: &str, checked: &Checked) -> Result<bool, DfwError> {
+pub fn record_check(root: &Project, id: &str, checked: &Checked) -> Result<bool, DfwError> {
     ignore_cache(root)?;
     let _held = hold(root)?;
     let mut tracked = read(root)?;
@@ -262,7 +262,7 @@ pub fn record_check(root: &Path, id: &str, checked: &Checked) -> Result<bool, Df
     let ids = [id.to_string()];
     let now = approved_screens(root, &design, &ids, &MARK);
     if !can_be_key(id) {
-        return Err(no_key(id));
+        return Err(no_key(&root.places, id));
     }
     if now.is_ok_and(|now| now.get(id) == Some(&checked.stamp)) {
         let check = json!({
@@ -273,7 +273,7 @@ pub fn record_check(root: &Path, id: &str, checked: &Checked) -> Result<bool, Df
             (field::DIFFERS): checked.differs,
         });
         // What `read` refuses is never written: the file would be of no use from then on.
-        checked_shape(&check, field::CHECK).map_err(|_| {
+        checked_shape(&root.places, &check, field::CHECK).map_err(|_| {
             DfwError::new("the comparison holds a text that cannot be kept (a control or an invisible character)")
         })?;
         let entry = tracked.entry(ids[0].clone()).or_insert_with(|| json!({}));
@@ -293,7 +293,7 @@ fn hold(root: &Path) -> Result<lock::Lock, DfwError> {
 }
 
 /// Change the screens `ids`, all of them or none, and give them as they are then.
-pub fn edit(root: &Path, ids: &[String], edit: &Edit) -> Result<Vec<Row>, DfwError> {
+pub fn edit(root: &Project, ids: &[String], edit: &Edit) -> Result<Vec<Row>, DfwError> {
     check_values(edit)?;
     ignore_cache(root)?;
     let _held = hold(root)?;
@@ -304,14 +304,14 @@ pub fn edit(root: &Path, ids: &[String], edit: &Edit) -> Result<Vec<Row>, DfwErr
     let clears = matches!(edit, Edit::Unlink(_) | Edit::Mark { progress: None, .. });
     let bad = |id: &&String| screens.contains_key(id.as_str()) && !can_be_key(id);
     if let Some(id) = ids.iter().find(bad) {
-        return Err(no_key(id));
+        return Err(no_key(&root.places, id));
     }
     let known = |id: &String| {
         !RESERVED_KEYS.contains(&id.as_str())
             && (screens.contains_key(id.as_str()) || (clears && before.contains_key(id)))
     };
     if let Some(id) = ids.iter().find(|id| !known(id)) {
-        return Err(no_screen(&design, id));
+        return Err(no_screen(&root.places, &design, id));
     }
     let mut hashes = Hashes::new(&design);
     let stamps = match edit {
@@ -342,18 +342,18 @@ pub fn edit(root: &Path, ids: &[String], edit: &Edit) -> Result<Vec<Row>, DfwErr
     Ok(rows)
 }
 
-fn no_key(id: &str) -> DfwError {
+fn no_key(places: &Places, id: &str) -> DfwError {
     DfwError::new(format!(
         "The screen {id:?} cannot be tracked under this id. Give it a plain one in {} (small letters, digits, \"-\").",
-        rel::MANIFEST
+        places.design(in_design::MANIFEST)
     ))
 }
 
-fn no_screen(design: &Design, id: &str) -> DfwError {
+fn no_screen(places: &Places, design: &Design, id: &str) -> DfwError {
     let names: Vec<&str> = design.screens().map(|(id, _)| id).collect();
     DfwError::new(format!(
         "No screen \"{id}\" in {}. Screens: {}.",
-        rel::MANIFEST,
+        places.design(in_design::MANIFEST),
         names.join(", ")
     ))
 }
@@ -385,14 +385,14 @@ const MARK: Refusal = Refusal {
 /// The stamps of the screens `ids`, which are all in the design and as they were approved; else
 /// the refusal that names each one that is not, with the files.
 pub fn approved_screens(
-    root: &Path,
+    root: &Project,
     design: &Design,
     ids: &[String],
     refusal: &Refusal,
 ) -> Result<BTreeMap<String, Stamp>, DfwError> {
     let known: BTreeSet<&str> = design.screens().map(|(id, _)| id).collect();
     if let Some(id) = ids.iter().find(|id| !known.contains(id.as_str())) {
-        return Err(no_screen(design, id));
+        return Err(no_screen(&root.places, design, id));
     }
     stamps(root, &mut Hashes::new(design), ids, refusal)
 }
@@ -400,7 +400,7 @@ pub fn approved_screens(
 /// [`approved_screens`] with the hashes the caller has; a screen the design does not have is
 /// passed over.
 fn stamps(
-    root: &Path,
+    root: &Project,
     hashes: &mut Hashes,
     ids: &[String],
     refusal: &Refusal,
@@ -420,7 +420,7 @@ fn stamps(
     let Found::Lock(lock) = lock_of(&project_paths(root), last)? else {
         return Err(DfwError::new(format!(
             "The lock of design {version} is missing, cannot be read or is of another design, so dfw cannot tell what was approved. \"dfw verify-snapshot\" says what is wrong; \"git checkout -- {}\" brings the committed one back.",
-            rel::APPROVAL_LOCK
+            root.design(in_design::APPROVAL_LOCK)
         )));
     };
     let changed = differences(root, &lock)?;
@@ -671,7 +671,7 @@ impl<'a> Hashes<'a> {
 /* ------------------------------------------------------------------ the file */
 
 /// The screens of the file by id; none when there is no file.
-fn read(root: &Path) -> Result<BTreeMap<String, Value>, DfwError> {
+fn read(root: &Project) -> Result<BTreeMap<String, Value>, DfwError> {
     let unread = |why: String, merged: bool| {
         let way = if merged {
             "It holds one block per screen: keep the blocks of both sides. When both changed the same screen, make one block of the two with the links of both, and mark the screen again."
@@ -680,10 +680,10 @@ fn read(root: &Path) -> Result<BTreeMap<String, Value>, DfwError> {
         };
         DfwError::new(format!(
             "{} cannot be read, and dfw does not write over it: {why}. {way}",
-            rel::TRACKING
+            root.design(in_design::TRACKING)
         ))
     };
-    let place = root.join(rel::TRACKING);
+    let place = root.join(root.design(in_design::TRACKING));
     // Reading a pipe or a device, also through a link, can last for ever.
     if fs::metadata(&place).is_ok_and(|found| !found.is_file()) {
         return Err(unread("it is not a file".into(), false));
@@ -703,35 +703,36 @@ fn read(root: &Path) -> Result<BTreeMap<String, Value>, DfwError> {
     if let Some(later) = schema.filter(|number| *number > SCHEMA) {
         return Err(DfwError::new(format!(
             "{} was written by a newer dfw (schema {later}; this dfw reads {SCHEMA}). Update the dfw plugin in your AI tool, then run \"dfw setup --binary\".",
-            rel::TRACKING
+            root.design(in_design::TRACKING)
         )));
     }
     if schema != Some(SCHEMA) {
         let what = format!("\"{}\" must be {SCHEMA}", field::SCHEMA);
-        return Err(malformed(rel::TRACKING, &what));
+        return Err(malformed(&root.design(in_design::TRACKING), &what));
     }
-    let screens = object(&doc, "", field::SCREENS)?;
+    let screens = object(&root.places, &doc, "", field::SCREENS)?;
     for (id, entry) in screens {
         let at = format!("{}.{id}", field::SCREENS);
         if !entry.is_object() || !plain(id) {
-            return Err(must_be(&at, "an object, under a plain name"));
+            return Err(must_be(&root.places, &at, "an object, under a plain name"));
         }
         for kind in LINKS {
-            let links = object(entry, &at, field::LINKS)?;
+            let links = object(&root.places, entry, &at, field::LINKS)?;
             let list = links.get(kind).map_or(Some(true), |list| {
                 Some(list.as_array()?.iter().all(is_plain_text))
             });
             if list != Some(true) {
                 return Err(must_be(
+                    &root.places,
                     &format!("{at}.{}.{kind}", field::LINKS),
                     "a list of texts",
                 ));
             }
         }
         if let Some(check) = entry.get(field::CHECK) {
-            checked_shape(check, &format!("{at}.{}", field::CHECK))?;
+            checked_shape(&root.places, check, &format!("{at}.{}", field::CHECK))?;
         }
-        let mark = object(entry, &at, field::IMPLEMENTATION)?;
+        let mark = object(&root.places, entry, &at, field::IMPLEMENTATION)?;
         let at = format!("{at}.{}", field::IMPLEMENTATION);
         if mark.is_empty() {
             continue;
@@ -740,6 +741,7 @@ fn read(root: &Path) -> Result<BTreeMap<String, Value>, DfwError> {
         let Some(progress) = progress.and_then(Progress::parse) else {
             let names = Progress::ALL.map(Progress::name).join(", ");
             return Err(must_be(
+                &root.places,
                 &format!("{at}.{}", field::STATUS),
                 &format!("one of {names}"),
             ));
@@ -748,7 +750,7 @@ fn read(root: &Path) -> Result<BTreeMap<String, Value>, DfwError> {
             let needed =
                 progress.needs_approval() && [field::VERSION, field::DESIGN_HASH].contains(&key);
             if !mark.get(key).map_or(!needed, is_plain_text) {
-                return Err(must_be(&format!("{at}.{key}"), "a text"));
+                return Err(must_be(&root.places, &format!("{at}.{key}"), "a text"));
             }
         }
     }
@@ -759,39 +761,44 @@ fn read(root: &Path) -> Result<BTreeMap<String, Value>, DfwError> {
 }
 
 /// Refuse a comparison (`check`, at `at`) that is not as [`record_check`] writes it.
-fn checked_shape(check: &Value, at: &str) -> Result<(), DfwError> {
+fn checked_shape(places: &Places, check: &Value, at: &str) -> Result<(), DfwError> {
     if !check.is_object() {
-        return Err(must_be(at, "an object"));
+        return Err(must_be(places, at, "an object"));
     }
     for key in [field::VERSION, field::AT, field::DESIGN_HASH, field::ROUTE] {
         if !check.get(key).is_some_and(is_plain_text) {
-            return Err(must_be(&format!("{at}.{key}"), "a text"));
+            return Err(must_be(places, &format!("{at}.{key}"), "a text"));
         }
     }
     let share = check.get(field::DIFFERS).and_then(Value::as_f64);
     if !share.is_some_and(|share| (0.0..=1.0).contains(&share)) {
         let at = format!("{at}.{}", field::DIFFERS);
-        return Err(must_be(&at, "a number from 0 to 1"));
+        return Err(must_be(places, &at, "a number from 0 to 1"));
     }
     Ok(())
 }
 
 /// The object at `key` of `value`; an empty one when it is not there.
-fn object<'v>(value: &'v Value, at: &str, key: &str) -> Result<&'v Map<String, Value>, DfwError> {
+fn object<'v>(
+    places: &Places,
+    value: &'v Value,
+    at: &str,
+    key: &str,
+) -> Result<&'v Map<String, Value>, DfwError> {
     static NONE: LazyLock<Map<String, Value>> = LazyLock::new(Map::new);
     match value.get(key) {
         None => Ok(&NONE),
         Some(Value::Object(map)) => Ok(map),
         Some(_) => {
             let at = [at, key].join(".");
-            Err(must_be(at.trim_start_matches('.'), "an object"))
+            Err(must_be(places, at.trim_start_matches('.'), "an object"))
         }
     }
 }
 
-fn must_be(at: &str, what: &str) -> DfwError {
+fn must_be(places: &Places, at: &str, what: &str) -> DfwError {
     malformed(
-        rel::TRACKING,
+        &places.design(in_design::TRACKING),
         &format!("\"{}\" must be {what}", at.escape_debug()),
     )
 }
@@ -837,8 +844,8 @@ fn check_values(edit: &Edit) -> Result<(), DfwError> {
 }
 
 /// Write the file: screens by name, one value per line, so changes of two screens merge.
-fn write(root: &Path, screens: &BTreeMap<String, Value>) -> Result<(), DfwError> {
-    let file = root.join(rel::TRACKING);
+fn write(root: &Project, screens: &BTreeMap<String, Value>) -> Result<(), DfwError> {
+    let file = root.join(root.design(in_design::TRACKING));
     let mut doc = match read_json(&file, Some(Value::Null))? {
         Value::Object(doc) => doc,
         _ => Map::new(),

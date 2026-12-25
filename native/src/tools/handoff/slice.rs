@@ -12,7 +12,7 @@ use serde_json::{json, Value};
 use super::sizes;
 use crate::core::error::DfwError;
 use crate::core::js;
-use crate::core::paths::{file, in_design, rel};
+use crate::core::paths::{file, in_design, rel, Places, Project};
 use crate::core::util::{ensure_unlinked, write_atomic_unlinked};
 use crate::design::manifest::{blueprint, file_name_of, items, key, Manifest, Screen, Variant};
 use crate::design::screen_files::{is_shared, Design};
@@ -61,7 +61,7 @@ impl Slice {
 
 /// Write the files of the screens `ids`. A refusal comes before the first one is written; a disk that
 /// fails at a later one leaves those before it.
-pub fn write_slices(root: &Path, ids: &[String]) -> Result<Vec<Slice>, DfwError> {
+pub fn write_slices(root: &Project, ids: &[String]) -> Result<Vec<Slice>, DfwError> {
     let design = Design::read(root)?;
     let stamps = approved_screens(root, &design, ids, &REFUSAL)?;
     let state = require_state(root)?;
@@ -78,11 +78,11 @@ pub fn write_slices(root: &Path, ids: &[String]) -> Result<Vec<Slice>, DfwError>
                 REFUSAL.end
             )));
         }
-        check_name(id, &design)?;
+        check_name(&root.places, id, &design)?;
         // Its parts are plain names, so the id is the path.
-        let path = format!("{}/{id}.md", rel::HANDOFF_SCREENS);
-        ensure_unlinked(root, rel::HANDOFF, &path)?;
-        texts.push(text_of(&design, id, screen, last)?);
+        let path = format!("{}/{id}.md", root.design(in_design::HANDOFF_SCREENS));
+        ensure_unlinked(root, &root.design(in_design::HANDOFF), &path)?;
+        texts.push(text_of(&root.places, &design, id, screen, last)?);
         slices.push(Slice {
             id: id.to_string(),
             version: stamp.version.clone(),
@@ -90,31 +90,32 @@ pub fn write_slices(root: &Path, ids: &[String]) -> Result<Vec<Slice>, DfwError>
         });
     }
     for (slice, text) in slices.iter().zip(texts) {
-        write_atomic_unlinked(root, rel::HANDOFF, &slice.file, text)?;
+        write_atomic_unlinked(root, &root.design(in_design::HANDOFF), &slice.file, text)?;
     }
     Ok(slices)
 }
 
 /// The id is a file name, and no other screen of the design has the same one, on any disk.
-fn check_name(id: &str, design: &Design) -> Result<(), DfwError> {
+fn check_name(places: &Places, id: &str, design: &Design) -> Result<(), DfwError> {
     if design.screens().filter(|(other, _)| *other == id).count() > 1 {
         return Err(DfwError::new(format!(
             "{} has the screen \"{id}\" twice, and there is one file for an id. Give one of them another id, or remove it.",
-            rel::MANIFEST
+            places.design(in_design::MANIFEST)
         )));
     }
     let same = |other: &&str| *other != id && other.eq_ignore_ascii_case(id);
     if let Some(other) = design.screens().map(|(other, _)| other).find(same) {
         return Err(DfwError::new(format!(
             "The screens \"{id}\" and \"{other}\" differ only in letter case, and many disks have one file for both. Give one of them another id in {}.",
-            rel::MANIFEST
+            places.design(in_design::MANIFEST)
         )));
     }
-    file_name_of(id).map(|_| ())
+    file_name_of(places, id).map(|_| ())
 }
 
 /// The file for one screen; `approval` is the entry of the approved version.
 fn text_of(
+    places: &Places,
     design: &Design,
     id: &str,
     screen: Screen,
@@ -137,7 +138,7 @@ fn text_of(
     let used = own.iter().filter(|f| !pages.contains(f.as_str()));
     let (components, others): (Vec<&String>, Vec<&String>) =
         used.partition(|f| rel::under(&masters, f));
-    let of_design = |files: &[&String]| listed(files.iter().map(|f| rel::design(f)));
+    let of_design = |files: &[&String]| listed(files.iter().map(|f| places.design(f)));
 
     let sizes = js::truthy_value(m.get(key::BREAKPOINTS))
         .map(|list| sizes(Some(list)))
@@ -154,7 +155,7 @@ fn text_of(
         ("version", line(&of_approval(field::VERSION))),
         ("hash", line(short_hash(&of_approval(field::HASH)))),
         ("approvedAt", line(&of_approval(field::AT))),
-        ("pages", pages_line(screen)),
+        ("pages", pages_line(places, screen)),
         ("goal", or_not(written(plan, blueprint::GOAL))),
         (
             "primaryAction",
@@ -166,7 +167,7 @@ fn text_of(
         ),
         (
             "states",
-            words(screen.declared_states_checked(Manifest(m))?),
+            words(screen.declared_states_checked(places, Manifest(m))?),
         ),
         (
             "breakpoints",
@@ -182,10 +183,12 @@ fn text_of(
 }
 
 /// The approved page, or every page and that none is approved.
-fn pages_line(screen: Screen) -> String {
+fn pages_line(places: &Places, screen: Screen) -> String {
     let id_of = |v: Variant| v.value().get(key::ID).cloned();
     let shown = |v: Variant| {
-        let page = v.file().map_or(NOT_THERE.to_string(), rel::design);
+        let page = v
+            .file()
+            .map_or(NOT_THERE.to_string(), |page| places.design(page));
         let id = js::to_string(id_of(v).as_ref());
         format!("{} (variant {})", code(&page), code(&id))
     };

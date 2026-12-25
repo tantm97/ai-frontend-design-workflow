@@ -14,7 +14,7 @@ use crate::core::config::key::breakpoint;
 use crate::core::config::load_config;
 use crate::core::error::DfwError;
 use crate::core::js;
-use crate::core::paths::{in_design, project_paths, rel};
+use crate::core::paths::{in_design, project_paths, rel, Places, Project};
 use crate::core::util::{get_path, list_files, read_json, write_atomic_inside};
 use crate::design::manifest::key;
 use crate::review::comments::all_comments;
@@ -103,7 +103,7 @@ fn or_text(lines: Vec<String>, fallback: &str) -> String {
 }
 
 /// The table rows of the screens: each with its approved, else recommended, else first variant.
-fn screen_rows(m: &Value) -> Result<Vec<String>, DfwError> {
+fn screen_rows(places: &Places, m: &Value) -> Result<Vec<String>, DfwError> {
     let mut screens = Vec::new();
     for s in items(m.get(key::SCREENS), "m.screens")? {
         let variants = s
@@ -112,7 +112,7 @@ fn screen_rows(m: &Value) -> Result<Vec<String>, DfwError> {
             .ok_or_else(|| {
                 DfwError::new(format!(
                     "{}: screen \"{}\" has no \"variants\" list. The design was approved like that: run \"dfw reopen --reason <why>\" and repair the file.",
-                    rel::MANIFEST,
+                    places.design(in_design::MANIFEST),
                     js::to_string(s.get(key::ID))
                 ))
             })?;
@@ -131,7 +131,7 @@ fn screen_rows(m: &Value) -> Result<Vec<String>, DfwError> {
             js::to_string(s.get(key::ID)),
             text_or(s.get(key::TITLE), ""),
             js::to_string(chosen.and_then(|c| c.get(key::ID))),
-            rel::DESIGN,
+            places.folder(),
             js::to_string(chosen.and_then(|c| c.get(key::FILE))),
             text_or(s.get(key::ROUTE), "TBD"),
         ));
@@ -212,7 +212,7 @@ pub enum Handoff {
 }
 
 /// Where the handoff of the approval `appr` stands with the recorded `stack`.
-pub fn handoff_state(root: &Path, appr: &Value, stack: &Value) -> Result<Handoff, DfwError> {
+pub fn handoff_state(root: &Project, appr: &Value, stack: &Value) -> Result<Handoff, DfwError> {
     let p = project_paths(root);
     let version = js::to_string(appr.get(field::VERSION));
     let file = p.handoff.join(format!("{version}.md"));
@@ -245,7 +245,7 @@ fn renew_stack(root: &Path, file: &Path, stack: &Value) -> Result<String, DfwErr
 }
 
 /// Refuse a design that is not the approved one any more.
-fn refuse_changed(root: &Path, state: &Value, version: &str) -> Result<(), DfwError> {
+fn refuse_changed(root: &Project, state: &Value, version: &str) -> Result<(), DfwError> {
     let found = approved_differences(root, state)?.unwrap_or_default();
     if found.is_empty() {
         return Ok(());
@@ -260,7 +260,7 @@ fn refuse_changed(root: &Path, state: &Value, version: &str) -> Result<(), DfwEr
 /// The folder, laid out like a project, that has the design approved as `appr`; `current` when that
 /// is the design folder's own version.
 fn tree_of(
-    root: &Path,
+    root: &Project,
     state: &Value,
     history: &History,
     appr: &Value,
@@ -312,7 +312,7 @@ fn draft_note(state: &Value, draft: bool, version: &str) -> String {
 /// `cmdHandoff(root)`: write the `design/handoff/<version>.md` skeleton of the approved version
 /// `named` (the last one without a name) and return the lines to print. One that is there gets its
 /// stack line renewed.
-pub fn write_handoff(root: &Path, named: Option<&str>) -> Result<String, DfwError> {
+pub fn write_handoff(root: &Project, named: Option<&str>) -> Result<String, DfwError> {
     let p = project_paths(root);
     let state = require_state(root)?;
     let approved = approved_versions(&state).and_then(Value::as_array);
@@ -331,7 +331,7 @@ pub fn write_handoff(root: &Path, named: Option<&str>) -> Result<String, DfwErro
         DfwError::new(format!(
             "{}: a design.approved entry has version \"{version}\", not a snapshot name (v1, v2, ...). Restore the file from version control, or set that version to the folder under {}/, and run the command again.",
             rel::STATE,
-            rel::APPROVED
+            root.design(in_design::APPROVED)
         ))
     })?;
     let tree = tree_of(
@@ -341,11 +341,11 @@ pub fn write_handoff(root: &Path, named: Option<&str>) -> Result<String, DfwErro
         &appr,
         current.as_ref() == Some(&appr),
     )?;
-    let of_version = project_paths(&tree);
+    let of_version = project_paths(&Project::with(&tree, root.places.clone()));
     let m = read_json(&of_version.manifest, Some(json!({})))?;
     let stack = read_json(&p.stack, Some(Value::Null))?;
     let tokens = custom_properties(&of_version.design.join(in_design::TOKENS_CSS))?;
-    let comps: Vec<String> = list_files(&tree.join(rel::COMPONENTS), &[])?
+    let comps: Vec<String> = list_files(&tree.join(root.design(in_design::COMPONENTS)), &[])?
         .into_iter()
         .filter(|f| f.ends_with(".html"))
         .collect();
@@ -363,17 +363,17 @@ pub fn write_handoff(root: &Path, named: Option<&str>) -> Result<String, DfwErro
     }
     let tpl = crate::assets::template_text("handoff.md")?;
 
-    let screens = screen_rows(&m)?;
+    let screens = screen_rows(&root.places, &m)?;
     let stack_text = stack_line(&stack);
     let breakpoints = breakpoints(root, &m)?;
     let components = comps
         .iter()
-        .map(|c| format!("- `{}/{c}`", rel::COMPONENTS))
+        .map(|c| format!("- `{}/{c}`", root.design(in_design::COMPONENTS)))
         .collect();
     let tokens_text = if tokens > 0 {
         format!(
             "{tokens} CSS custom properties in `{}/{}` (source: `{}`, W3C DTCG).",
-            rel::DESIGN,
+            root.places.folder(),
             in_design::TOKENS_CSS,
             in_design::TOKENS_JSON
         )
