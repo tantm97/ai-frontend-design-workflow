@@ -70,7 +70,7 @@ Design workspace
                                                 Compare screens of the running app with the approved design at every breakpoint (Studio running): share that differs, three
                                                 images each, kept in design/tracking.json. Marks nothing: look, then dfw screen mark. --route: the page of one screen
                                                 --app: every screen of that app; one whose route names no single page is reported, not compared
-                                                exit 2: a page was not seen (another address, 404, one plain colour). It waits for the page to load, not for data that comes later
+                                                exit 2: a page was not seen (another address, 404, one plain colour). It waits until the page is quiet, 10 s at most, and says so when it was not
   dfw verify-snapshot [<version>]               Check an approved design (the last one without a version) and print the folder with its files; exit 2: the
                                                 design was changed; exit 3: an earlier version that git cannot give back
   dfw migrate                                   For a project of dfw 0.6: print the git command that removes the old copies in design/approved/ (deletes nothing)

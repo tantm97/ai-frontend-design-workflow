@@ -290,6 +290,11 @@ fn verify_report(all: &[Compared]) -> Vec<String> {
                 shot.breakpoint,
                 percent(shot.differs)
             ));
+            if let Some(busy) = &shot.busy {
+                lines.push(format!(
+                    "    NOT SETTLED: the app was {busy}, so the image may show an unfinished page and the share says little"
+                ));
+            }
             for file in [&shot.design, &shot.app, &shot.diff] {
                 lines.push(format!("    {file}"));
             }

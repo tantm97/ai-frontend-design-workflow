@@ -44,6 +44,11 @@ pub mod method {
     pub const FETCH_FAIL_REQUEST: &str = "Fetch.failRequest";
     pub const FETCH_FULFILL_REQUEST: &str = "Fetch.fulfillRequest";
     pub const FETCH_REQUEST_PAUSED: &str = "Fetch.requestPaused";
+    pub const NETWORK_ENABLE: &str = "Network.enable";
+    pub const NETWORK_LOADING_FAILED: &str = "Network.loadingFailed";
+    pub const NETWORK_LOADING_FINISHED: &str = "Network.loadingFinished";
+    pub const NETWORK_REQUEST_WILL_BE_SENT: &str = "Network.requestWillBeSent";
+    pub const NETWORK_RESPONSE_RECEIVED: &str = "Network.responseReceived";
     pub const PAGE_CAPTURE_SCREENSHOT: &str = "Page.captureScreenshot";
     pub const PAGE_ENABLE: &str = "Page.enable";
     pub const PAGE_GET_LAYOUT_METRICS: &str = "Page.getLayoutMetrics";
@@ -136,6 +141,14 @@ pub mod key {
     /// The headers of a fulfilled request: `[{ name, value }]`.
     pub const RESPONSE_HEADERS: &str = "responseHeaders";
     pub const NAME: &str = "name";
+
+    /* ----------------------------------------------------------------------- network */
+
+    /// What a request is for (`Script`, `Fetch`, `EventSource`, ...).
+    pub const TYPE: &str = "type";
+    /// The answer to a request: `{ mimeType }`.
+    pub const RESPONSE: &str = "response";
+    pub const MIME_TYPE: &str = "mimeType";
 }
 
 /// The record of a cached font next to its bytes (`<sha1>.json`).
@@ -691,6 +704,11 @@ impl Page {
     /// `page.send(method, params)`: a command in this page's session.
     pub fn send(&self, method: &str, params: Value) -> Result<Value, DfwError> {
         self.conn.send(method, params, Some(&self.session_id))
+    }
+
+    /// Deliver the events of this page to `tx` until the guard is dropped.
+    pub fn listen(&self, tx: Sender<Incoming>) -> ListenerGuard {
+        self.conn.listen(&self.session_id, tx)
     }
 
     /// `setViewportSize({ width, height })`.

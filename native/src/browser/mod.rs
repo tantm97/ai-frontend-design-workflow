@@ -8,4 +8,5 @@ pub mod launch;
 pub mod layout_check;
 pub mod pixeldiff;
 pub mod screenshot;
+pub mod settle;
 pub mod shoot;

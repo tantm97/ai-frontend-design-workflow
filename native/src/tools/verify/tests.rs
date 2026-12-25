@@ -81,6 +81,7 @@ fn picture(job: &Job, dark: u32) -> ShotResult {
         out: job.out.clone(),
         ok: true,
         error: None,
+        busy: None,
     }
 }
 
@@ -89,6 +90,7 @@ fn failure(job: &Job, why: &str) -> ShotResult {
         out: job.out.clone(),
         ok: false,
         error: Some(why.to_string()),
+        busy: None,
     }
 }
 
@@ -473,4 +475,25 @@ fn an_app_is_compared_without_the_screens_that_name_no_single_page() {
     };
     let all = run(&root, &only, |_| panic!("a shot")).unwrap();
     assert!(all.len() == 1 && all[0].outcome.is_err());
+}
+
+/// A page that never comes to rest is compared, and its result says so; the others keep their
+/// shape.
+#[test]
+fn a_page_that_was_still_loading_says_so() {
+    const BUSY: &str = "still loading after 10 s (1 request)";
+    let root = project("verify-busy");
+    let all = run(&root, &ask(&[SCREEN]), |job| {
+        assert_eq!(job.settles.is_some(), is_app(job), "{}", job.url);
+        let busy = (is_app(job) && job.width == 4).then(|| BUSY.to_string());
+        ShotResult { busy, ..draw(job) }
+    })
+    .unwrap();
+    let shots = all[0].outcome.as_ref().unwrap();
+    assert_eq!(shots[0].busy.as_deref(), Some(BUSY));
+    assert_eq!(shots[1].busy, None);
+    let told = all[0].to_json();
+    assert_eq!(told[field::BREAKPOINTS][0][field::STILL_BUSY], BUSY);
+    let quiet = told[field::BREAKPOINTS][1].as_object().unwrap();
+    assert!(!quiet.contains_key(field::STILL_BUSY));
 }

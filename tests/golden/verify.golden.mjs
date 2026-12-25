@@ -148,6 +148,12 @@ describe('verify', { skip: skipReason() }, () => {
         if (at === '/hash') return send(200, '<script>location.hash = "#/login?next=secret"</script>sign in');
         if (at === '/anchor') return send(200, '<script>location.hash = "top"</script>a page');
         if (at === '/blank') return send(200, '');
+        // Pages that load after their load event, as an app with import() for its routes does.
+        if (at === '/late' || at === '/polls')
+          return send(200, '<body>Loading<script type="module">import("/route.js" + location.search);' +
+            (at === '/polls' ? 'setInterval(() => fetch("/same"), 100)' : 'new EventSource("/events")') + '</script>');
+        if (at === '/route.js') return setTimeout(() => send(200, 'document.body.style = "background:#000;color:#fff"; document.body.innerHTML = "x<br>".repeat(300);', { 'content-type': 'text/javascript' }), 400);
+        if (at === '/events') return res.writeHead(200, { 'content-type': 'text/event-stream' }), res.write(': open\\n\\n');
         send(404, 'nothing here');
       });
       const other = http.createServer((req, res) => res.end('another app'));
@@ -193,6 +199,18 @@ describe('verify', { skip: skipReason() }, () => {
       const other = compare('/other');
       assert.equal(other.code, 0, other.stdout + other.stderr);
       assert.ok(JSON.parse(other.files[FILE]).screens.items.check.differs > 0.5);
+
+      // The placeholder of a route that is still loading is not what is compared.
+      const late = compare('/late', '--json');
+      const [loaded] = JSON.parse(late.stdout).screens;
+      assert.ok(loaded.differs > 0.5, late.stdout);
+      assert.ok(
+        loaded.breakpoints.every((shot) => !('stillBusy' in shot)),
+        late.stdout,
+      );
+      const polls = compare('/polls');
+      assert.equal(polls.code, 0, polls.stdout + polls.stderr);
+      assert.match(polls.stdout, /NOT SETTLED: the app was still (loading|changing) after 10 s/);
 
       for (const [page, why] of [
         ['/gone', /answered 404/],
