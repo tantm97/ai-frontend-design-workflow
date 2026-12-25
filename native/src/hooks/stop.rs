@@ -1,5 +1,6 @@
 //! Ports `stop` of `core/lib/hooks.mjs`: before the agent stops, (1) deliver comments the user
-//! posted meanwhile; (2) re-render every screen whose file, masters or tokens changed and block
+//! posted meanwhile; (2) unless the design is as it was approved, re-render every screen whose
+//! file, masters or tokens changed and block
 //! once on layout MUST findings, so edits never leave the design broken; (3) while the Studio is
 //! open in a design phase and nothing listens for its comments, block once so the agent starts
 //! `dfw comments wait` in the background. Fails open.
@@ -19,6 +20,7 @@ use crate::core::level::Level;
 use crate::core::paths::Project;
 use crate::design::layout_cache::{changed_screens, record_checked};
 use crate::review::inbox::{in_background, is_listening, WAIT_COMMAND};
+use crate::workflow::lock::approved_differences;
 use crate::workflow::server::running_studio;
 use crate::workflow::state::{field, load_state};
 
@@ -44,7 +46,7 @@ pub fn stop(input: &HookInput, host: &Host) -> Result<Option<HookResult>, DfwErr
     if state.get(field::ACTIVE) == Some(&Value::Bool(false)) || !designing {
         return Ok(None);
     }
-    let text: Vec<String> = [layout_findings(&root)?, unheard(&root, host)?]
+    let text: Vec<String> = [layout_findings(&root, &state)?, unheard(&root, host)?]
         .into_iter()
         .flatten()
         .collect();
@@ -66,16 +68,24 @@ fn unheard(root: &Path, host: &Host) -> Result<Option<String>, DfwError> {
     )))
 }
 
+/// Whether the current version of the design is approved and its files are the ones of its lock.
+/// What cannot be compared is not.
+fn is_as_approved(root: &Project, state: &Value) -> bool {
+    matches!(approved_differences(root, state), Ok(Some(found)) if found.is_empty())
+}
+
 /// The layout check of the screens changed since the last one, as the text of a block; `None`
-/// when it is off, cannot run, or finds nothing.
-fn layout_findings(root: &Path) -> Result<Option<String>, DfwError> {
+/// when it is off, cannot run, finds nothing, or the design is as it was approved.
+fn layout_findings(root: &Path, state: &Value) -> Result<Option<String>, DfwError> {
     let config = load_config(Some(root))?;
     if !checks_layout_on_stop(&config, Some(root))? || !browser_status().installed() {
         return Ok(None);
     }
     let root = &Project::at(root)?;
     let ch = changed_screens(root)?;
-    if ch.is_empty() {
+    // Nobody may edit an approved design, so there is nothing to ask. The phase does not say it:
+    // it stays `concepts` after G2. Nothing is recorded: once open again, the design is checked.
+    if ch.is_empty() || is_as_approved(root, state) {
         return Ok(None);
     }
     let opts = LayoutOptions {
@@ -140,10 +150,13 @@ fn layout_findings(root: &Path) -> Result<Option<String>, DfwError> {
 mod tests {
     use super::*;
     use crate::core::config::key;
+    use crate::core::fixture::rel;
+    use crate::core::git::tests::repository;
     use crate::core::host::{event, get_host, input as payload, normalize_hook_input};
     use crate::core::paths::dfw_paths;
     use crate::core::paths::project_paths;
     use crate::core::util::test_dir;
+    use crate::workflow::freeze::approve_design;
     use crate::workflow::server::field as record;
     use crate::workflow::state::{new_state, save_state};
     use serde_json::json;
@@ -216,5 +229,27 @@ mod tests {
         assert!(stop_in(&root, false).is_none(), "no Studio");
         let root = project("stop-other-phase", "verify");
         assert!(stop_in(&root, false).is_none(), "not a design phase");
+    }
+
+    /// The one state in which the layout check has nothing to ask: approved, and as the lock has it.
+    #[test]
+    fn only_an_approved_design_that_did_not_change_is_left_alone() {
+        let root = repository("stop-approved");
+        let manifest = root.join(rel::MANIFEST);
+        std::fs::create_dir_all(manifest.parent().unwrap()).unwrap();
+        std::fs::write(&manifest, "{}").unwrap();
+        let mut state = new_state("design", "".into()).unwrap();
+        state[field::PHASE] = json!(CONCEPTS);
+        save_state(&root, &mut state).unwrap();
+        assert!(!is_as_approved(&root, &state), "a draft");
+        let draft = state.clone();
+        approve_design(&root, &mut state, None, || Ok(Vec::new())).unwrap();
+        assert!(is_as_approved(&root, &state));
+        assert!(!is_as_approved(&root, &draft), "open again");
+        std::fs::write(&manifest, "{ }").unwrap();
+        assert!(!is_as_approved(&root, &state), "changed past the lock");
+        std::fs::write(&manifest, "{}").unwrap();
+        std::fs::remove_file(root.join(rel::APPROVAL_LOCK)).unwrap();
+        assert!(!is_as_approved(&root, &state), "nothing to compare with");
     }
 }

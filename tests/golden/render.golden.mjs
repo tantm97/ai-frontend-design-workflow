@@ -16,7 +16,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
-import { REPO, NOW, MINIMAL_STATE, nativeBinary, skipReason, assertSame, run, runWith, suite, expected } from './harness.mjs';
+import { REPO, NOW, MINIMAL_STATE, nativeBinary, skipReason, assertSame, run, runWith, suite, expected, lockDesign } from './harness.mjs';
 
 const test = suite('render');
 
@@ -341,6 +341,36 @@ describe('render: hook stop', { skip: skipReason() }, () => {
       );
     },
   );
+
+  test('an approved design is left alone until something of it changes', { skip: CHROME }, () => {
+    const page = 'design/screens/items/a.html';
+    const wide = (root) =>
+      fs.appendFileSync(path.join(root, page), '<div data-dfw-id="items.wide" style="width:2400px;height:40px">Too wide</div>\n');
+    const asked = (setup) => {
+      const r = hook([], { setup }, true);
+      return [r.stdout.includes('(h-overflow) items/a'), '.dfw/layout-cache.json' in r.files];
+    };
+    const approved = (root) => {
+      wide(root);
+      lockDesign(root, 'v1');
+    };
+    // No screen was ever checked here: a fresh clone, or G2 in the phase concepts.
+    assert.deepEqual(asked(approved), [false, false]);
+    const changed = (root) => {
+      approved(root);
+      fs.appendFileSync(path.join(root, page), '<!-- past the lock -->\n');
+    };
+    assert.deepEqual(asked(changed), [true, true], 'changed past the lock');
+    const opened = (state) => (root) => {
+      approved(root);
+      const file = path.join(root, '.dfw/state.json');
+      const now = JSON.parse(fs.readFileSync(file, 'utf8'));
+      write(root, '.dfw/state.json', { ...now, design: { ...now.design, version: 2, status: 'draft', ...state } });
+    };
+    assert.deepEqual(asked(opened({ locked: false })), [true, true], 'all of it is open again');
+    const open = { screens: ['items'], shared: false, files: [page], folders: [], manifest: '' };
+    assert.deepEqual(asked(opened({ open })), [true, true], 'open for one screen');
+  });
 
   // On a machine with Chrome in /Applications (or a browser in /usr/bin) no variable hides it:
   // DFW_BROWSER at a missing path only skips the first of three lookups. The case runs where
