@@ -765,6 +765,38 @@ mod tests {
         (root, state)
     }
 
+    /// The manifest of the open [`part`]s, as the hash of what lies outside their entries.
+    const AS_OPENED: &str = "as opened";
+
+    /// The part of the [`draft`] that is open for `screens`: its page and the manifest.
+    fn part(screens: &[&str]) -> OpenPart {
+        OpenPart {
+            screens: screens.iter().map(|id| id.to_string()).collect(),
+            shared: false,
+            files: vec![rel::screen(SCREEN_PAGE), rel::MANIFEST.into()],
+            folders: Vec::new(),
+            manifest: AS_OPENED.into(),
+        }
+    }
+
+    /// Open the [`draft`] for its screen. No commit holds its approval, so that is given up.
+    fn open_home(root: &Path, state: &mut Value) -> Result<(), DfwError> {
+        let approved = OpenPart::of(state).is_none();
+        reopen_approved(root, state, Some("r".into()), approved, |_| {
+            Ok(Some(part(&[SCREEN])))
+        })
+    }
+
+    /// The [`draft`], approved in the last phase and then open for its screen.
+    fn opened(label: &str) -> (TestDir, Value) {
+        let (root, mut state) = draft(label);
+        state[state_key::PHASE] = DONE.into();
+        save_state(&root, &mut state).unwrap();
+        approve_design(&root, &mut state, None, || Ok(Vec::new())).unwrap();
+        open_home(&root, &mut state).unwrap();
+        (root, state)
+    }
+
     fn told(root: &Path, state: &Value) -> Vec<String> {
         let found = approved_differences(root, state).unwrap().unwrap();
         found.iter().map(ToString::to_string).collect()
@@ -856,13 +888,6 @@ mod tests {
         let (root, mut state) = draft("freeze-open-twice");
         approve_design(&root, &mut state, None, || Ok(Vec::new())).unwrap();
         let mut old = state.clone();
-        let part = |screens: &[&str]| OpenPart {
-            screens: screens.iter().map(|id| id.to_string()).collect(),
-            shared: false,
-            files: Vec::new(),
-            folders: Vec::new(),
-            manifest: String::new(),
-        };
         let why = || Some("r".into());
         let first = part(&[SCREEN]);
         reopen_approved(&root, &mut state, why(), true, |_| Ok(Some(first.clone()))).unwrap();
@@ -874,6 +899,90 @@ mod tests {
         .unwrap();
         assert_eq!(seen, Some(first));
         assert_eq!(OpenPart::of(&old).unwrap().screens.len(), 2);
+    }
+
+    /// What is not opened, and the manifest, must be as approved before a part is opened.
+    #[test]
+    fn a_partial_reopening_starts_from_the_approved_design() {
+        let (root, mut state) = draft("freeze-open-start");
+        approve_design(&root, &mut state, None, || Ok(Vec::new())).unwrap();
+        for path in [rel::PRODUCT_DOC, rel::MANIFEST] {
+            let approved = fs::read(root.join(path)).unwrap();
+            fs::write(root.join(path), "{ }").unwrap();
+            let err = open_home(&root, &mut state).unwrap_err();
+            let says = err.message();
+            assert!(says.contains("not as they were approved"), "{says}");
+            assert!(says.contains(path), "{says}");
+            fs::write(root.join(path), approved).unwrap();
+        }
+        // The page that is opened may be another one already.
+        fs::write(root.join(rel::screen(SCREEN_PAGE)), "<b>\n").unwrap();
+        open_home(&root, &mut state).unwrap();
+        assert_eq!(OpenPart::of(&state), Some(part(&[SCREEN])));
+    }
+
+    #[test]
+    fn a_partial_reopening_keeps_the_phase_and_the_same_again_records_nothing() {
+        let (root, mut state) = opened("freeze-open-again");
+        assert_eq!(state[state_key::PHASE], DONE);
+        let on_disk = || fs::read(root.join(rel::STATE)).unwrap();
+        let (before, written) = (state.clone(), on_disk());
+        open_home(&root, &mut state).unwrap();
+        assert_eq!(state, before);
+        assert_eq!(on_disk(), written);
+    }
+
+    /// The lock of the last approval lies beside the design all the time: it is no approval of
+    /// this draft.
+    #[test]
+    fn a_change_outside_the_open_part_is_refused() {
+        let (root, state) = opened("freeze-open-outside");
+        let asked = |now: &str| refuse_outside_changes(&root, &state, |_| Ok(now.into()));
+        fs::write(root.join(rel::screen(SCREEN_PAGE)), "<b>\n").unwrap();
+        asked(AS_OPENED).unwrap();
+        let err = asked("another").unwrap_err();
+        let entries = format!("{} (outside the entries of {SCREEN})", rel::MANIFEST);
+        assert!(err.message().contains(&entries), "{}", err.message());
+        fs::write(root.join(rel::PRODUCT_DOC), "# Other").unwrap();
+        let err = asked(AS_OPENED).unwrap_err();
+        assert!(
+            err.message().contains(rel::PRODUCT_DOC),
+            "{}",
+            err.message()
+        );
+    }
+
+    /// An approval writes the lock, the state and the log; the next one finishes what a stop
+    /// after the first or the second of them left out.
+    #[test]
+    fn a_stopped_approval_of_an_open_part_is_finished() {
+        let (root, mut state) = opened("freeze-open-stopped");
+        fs::write(root.join(rel::screen(SCREEN_PAGE)), "<b>\n").unwrap();
+        let read = |path: &str| fs::read(root.join(path)).unwrap();
+        let (draft, log) = (read(rel::STATE), read(rel::CHANGELOG));
+        let approve = |state: &mut Value| approve_design(&root, state, None, || Ok(Vec::new()));
+        let before = state.clone();
+        approve(&mut state).unwrap();
+        let versions = ["v1", "v2"];
+        assert_eq!(approved_in(&root).unwrap(), versions);
+
+        fs::write(root.join(rel::STATE), draft).unwrap();
+        fs::write(root.join(rel::CHANGELOG), &log).unwrap();
+        refuse_outside_changes(&root, &before, |_| Ok("another".into())).unwrap();
+        let frozen = approve(&mut state).unwrap();
+        assert_eq!(frozen.version, versions[1]);
+        assert!(frozen.said.unwrap().contains("recorded now"));
+        assert_eq!(state[state_key::DESIGN].get(state_key::OPEN), None);
+        assert_eq!(approved_in(&root).unwrap(), versions);
+
+        fs::write(root.join(rel::CHANGELOG), &log).unwrap();
+        let err = approve(&mut state).err().unwrap();
+        assert!(
+            err.message().contains("already approved"),
+            "{}",
+            err.message()
+        );
+        assert_eq!(approved_in(&root).unwrap(), versions);
     }
 
     #[test]
