@@ -8,6 +8,7 @@ use std::path::Path;
 
 use serde_json::{json, Map, Value};
 
+use super::over_mcp::refuse_while_locked;
 use super::word::{command, sub};
 use super::{flag_key, of_screens, tracking, Ctx, Handler};
 use crate::browser::a11y::{a11y_check, A11yOptions};
@@ -50,6 +51,7 @@ use crate::workflow::freeze::{
     Frozen,
 };
 use crate::workflow::gate_command::{accepts_loss, prunes};
+use crate::workflow::gates::message as gate_message;
 use crate::workflow::lang::{language_status, set_language};
 use crate::workflow::lock::{approved_differences, check_snapshot_name, short_hash};
 use crate::workflow::names::word_kind;
@@ -58,9 +60,9 @@ use crate::workflow::server::field as record;
 use crate::workflow::stack::{detect_stack, framework_name};
 use crate::workflow::state::{
     approve_gate, approved_versions, arg_raw, arg_truthy, current_approval, design_lock, field,
-    g4_can_be_approved, gate, gate_title, gate_words, load_state, mode_name, new_state,
-    push_history, refuse_removed, require_checked_state, require_state, save_state, set_field,
-    set_mode, set_phase, summarize, OpenPart, MODES, PHASES,
+    g4_can_be_approved, gate, gate_title, gate_words, load_gate_state, load_state, mode_name,
+    new_state, push_history, refuse_removed, require_checked_state, require_state, save_state,
+    set_field, set_mode, set_phase, summarize, OpenPart, MODES, PHASES,
 };
 
 /// The commands of this group.
@@ -812,6 +814,7 @@ fn opening(ctx: &Ctx, root: &Project, state: &Value) -> Result<Option<Opening>, 
 fn reopen(ctx: &Ctx) -> Result<i32, DfwError> {
     let root = ctx.project()?;
     let mut state = require_checked_state(&root)?;
+    refuse_while_locked(&ctx.argv, &root, &state)?;
     let reason = arg_raw(&ctx.args, "reason");
     let lost = accepts_loss(&ctx.args);
     let mut opened = None;
@@ -841,6 +844,9 @@ fn pause_resume(ctx: &Ctx) -> Result<i32, DfwError> {
     let resume = cmd == "resume";
     let reason = arg_raw(&ctx.args, "reason");
     let mut state = require_state(&root)?;
+    if !resume {
+        refuse_while_locked(&ctx.argv, &root, &state)?;
+    }
     set_field(&mut state, field::ACTIVE, Some(resume.into()))?;
     push_history(
         &mut state,
@@ -935,12 +941,31 @@ fn config(ctx: &Ctx) -> Result<i32, DfwError> {
             };
             let file = set_config_value(scope, &root, key, parse_value(value))?;
             out(&format!("Set {key} in {}", file.display()));
+            if let Some(version) = locked_by(&root).filter(|_| opens_nothing(key)) {
+                out(&gate_message::stays_locked(&version));
+            }
             Ok(0)
         }
         _ => Err(DfwError::new(
             "Usage: dfw config get [key] | set <key> <value> [--global|--project|--local]",
         )),
     }
+}
+
+/// The version of the design that is locked in the project. A state that cannot be read is no
+/// reason to refuse a setting, nor to say anything of the design.
+fn locked_by(root: &Path) -> Option<String> {
+    design_lock(&load_gate_state(root).ok()??.state)
+}
+
+/// Whether `key` is a setting that decides which files the gate guards, or holds one.
+fn opens_nothing(key: &str) -> bool {
+    let mut parts = key.split('.');
+    parts.next() == Some(config_key::GATE)
+        && matches!(
+            parts.next(),
+            None | Some(config_key::ALLOW | config_key::DESIGN_PATHS)
+        )
 }
 
 fn lang(ctx: &Ctx) -> Result<i32, DfwError> {

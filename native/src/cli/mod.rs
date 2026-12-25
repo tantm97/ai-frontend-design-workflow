@@ -10,6 +10,7 @@ mod edit;
 #[cfg(test)]
 mod help_check;
 mod hook;
+mod over_mcp;
 mod penpot;
 mod screen;
 mod studio;
