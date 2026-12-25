@@ -4,7 +4,7 @@
 use serde_json::{json, Value};
 
 use super::word::{self, command};
-use super::{Ctx, Handler};
+use super::{flag_key, tracking, Ctx, Handler};
 use crate::browser::download::install_browser;
 use crate::core::config::{set_config_value, Scope};
 use crate::core::error::DfwError;
@@ -168,6 +168,7 @@ fn doctor_line(name: &str, good: bool, detail: &str) -> String {
 /* ---------------------------------------------------------------- mcp, stack, handoff */
 
 use crate::core::util::write_json_inside;
+use crate::tools::handoff::slice::{write_slices, Slice};
 use crate::tools::handoff::{handoff_state, write_handoff, Handoff};
 use crate::tools::mcp::serve_mcp;
 use crate::tools::mcp_install::{mcp_install, which_tool};
@@ -254,8 +255,33 @@ fn stack(ctx: &Ctx) -> Result<i32, DfwError> {
     Ok(0)
 }
 
-/// `dfw handoff [<version>]` (`cmdHandoff`).
+fn handoff_of_screens(ctx: &Ctx) -> Result<i32, DfwError> {
+    tracking::check_flags(ctx, &[flag_key::JSON])?;
+    let ids = tracking::listed(ctx.args.text(flag_key::SCREENS).unwrap_or_default());
+    if ids.is_empty() {
+        return Err(DfwError::new(
+            "Usage: dfw handoff --screens <id>[,<id>...] [--json]",
+        ));
+    }
+    let slices = write_slices(&ctx.root(), &ids)?;
+    if ctx.args.truthy(flag_key::JSON) {
+        let slices: Vec<Value> = slices.iter().map(Slice::to_json).collect();
+        out(&to_json_pretty(&json!({ (flag_key::SCREENS): slices })));
+    } else {
+        let lines: Vec<String> = slices
+            .iter()
+            .map(|s| format!("Wrote {} (design {}).", s.file, s.version))
+            .collect();
+        out(&lines.join("\n"));
+    }
+    Ok(0)
+}
+
+/// `dfw handoff [<version>]` (`cmdHandoff`), `dfw handoff --screens <id>[,<id>...] [--json]`.
 fn handoff(ctx: &Ctx) -> Result<i32, DfwError> {
+    if ctx.args.get(flag_key::SCREENS).is_some() {
+        return handoff_of_screens(ctx);
+    }
     let named = ctx.args.pos(1).filter(|v| !v.is_empty());
     out(&write_handoff(&ctx.root(), named)?);
     Ok(0)

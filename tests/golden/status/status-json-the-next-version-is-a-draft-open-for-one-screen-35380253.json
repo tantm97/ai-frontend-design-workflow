@@ -1,0 +1,11 @@
+{
+  "test": "status --json > the next version is a draft, open for one screen",
+  "results": [
+    {
+      "code": 0,
+      "stdout": "{\n  \"schema\": 1,\n  \"phase\": \"concepts\",\n  \"mode\": \"design\",\n  \"active\": true,\n  \"gates\": {\n    \"G1\": \"open\",\n    \"DS\": \"open\",\n    \"G2\": \"open\",\n    \"G4\": \"open\"\n  },\n  \"design\": {\n    \"version\": 4,\n    \"status\": \"draft\",\n    \"locked\": true,\n    \"approved\": \"v3\",\n    \"open\": [\n      \"checkout\"\n    ]\n  },\n  \"next\": \"review in the studio: write its link in your reply (\\\"dfw studio start\\\" prints it) and start \\\"dfw comments wait --timeout 3600\\\" in the background; when the user approves: \\\"dfw approve G2 --note ...\\\"\",\n  \"root\": \"<root>\",\n  \"state\": {\n    \"schema\": 2,\n    \"product\": \"Fixture\",\n    \"mode\": \"design\",\n    \"phase\": \"concepts\",\n    \"active\": true,\n    \"createdAt\": \"2026-01-02T03:04:05.678Z\",\n    \"updatedAt\": \"2026-01-02T03:04:05.678Z\",\n    \"design\": {\n      \"version\": 4,\n      \"status\": \"draft\",\n      \"locked\": true,\n      \"approved\": [\n        {\n          \"version\": \"v1\",\n          \"hash\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\n          \"at\": \"2026-01-02T03:04:05.678Z\"\n        },\n        {\n          \"version\": \"v3\",\n          \"hash\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\n          \"at\": \"2026-01-02T03:04:05.678Z\"\n        }\n      ],\n      \"open\": {\n        \"screens\": [\n          \"checkout\"\n        ],\n        \"shared\": false,\n        \"files\": [],\n        \"folders\": [],\n        \"manifest\": \"x\"\n      }\n    },\n    \"gates\": {\n      \"G1\": null,\n      \"DS\": null,\n      \"G2\": {\n        \"approvedAt\": \"2026-01-02T03:04:05.678Z\",\n        \"note\": \"ok\"\n      },\n      \"G4\": null\n    },\n    \"waived\": {},\n    \"history\": [\n      {\n        \"at\": \"2026-01-02T03:04:05.678Z\",\n        \"event\": \"init\",\n        \"mode\": \"design\"\n      }\n    ]\n  },\n  \"approved\": null,\n  \"comments\": {\n    \"active\": 0,\n    \"fixed\": 0,\n    \"resolved\": 0\n  },\n  \"studio\": null,\n  \"stack\": null,\n  \"canvas\": \"studio\"\n}\n",
+      "stderr": "",
+      "files": {}
+    }
+  ]
+}

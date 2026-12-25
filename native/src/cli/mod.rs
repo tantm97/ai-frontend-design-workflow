@@ -175,6 +175,9 @@ fn strict_form(args: &Args) -> Option<(&'static [&'static str], usize)> {
         (command::STATUS, _) if args.get(flag_key::SCREENS).is_some() => {
             (&["screens", "json", "root"], 0)
         }
+        (command::HANDOFF, _) if args.get(flag_key::SCREENS).is_some() => {
+            (&["screens", "json", "root"], 0)
+        }
         _ => return None,
     };
     Some(form)
