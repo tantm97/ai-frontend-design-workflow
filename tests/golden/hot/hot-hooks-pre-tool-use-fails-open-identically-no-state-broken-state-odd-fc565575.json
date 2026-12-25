@@ -837,11 +837,9 @@
     },
     {
       "code": 0,
-      "stdout": "",
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"dfw gate: design v1 is approved and locked. Visual changes to an approved design need user approval: ask the user, then run \\\"dfw reopen --reason <why>\\\".\"}}",
       "stderr": "",
-      "files": {
-        ".dfw/presence.json": "{\n  \"file\": \"notes/a.md\",\n  \"dfwId\": null,\n  \"at\": \"2026-01-02T03:04:05.678Z\"\n}\n"
-      }
+      "files": {}
     },
     {
       "code": 0,

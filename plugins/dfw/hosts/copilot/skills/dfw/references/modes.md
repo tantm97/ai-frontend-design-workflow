@@ -21,7 +21,7 @@ Switching mode later, when the user asked for it: `dfw mode <mode> --reason "<wh
 
 | `dfw status` shows | The request | Do |
 |---|---|---|
-| design `approved (locked)`, any mode except `review-only` | changes the design | Say the approved design must be reopened and ask the user. After a yes: `dfw reopen --screens <id> --reason "<request>"` for a change to known screens, `dfw reopen --reason "<request>"` for a new screen or a new look. The mode stays. |
+| design `approved (locked)`, any mode except `review-only` | changes the design | Say the approved design must be reopened and ask the user. After a yes: `dfw reopen --screens <id> --reason "<request>"` for a change to known screens, `dfw reopen --reason "<request>"` for a new screen or a new look. Through dfw's MCP tool the user runs it: give them the command from the refusal. The mode stays. |
 | design `draft` | fits the current mode | Keep working. Work that starts in another phase: `dfw phase <phase>` first (one more component after DS: `dfw phase system`, then `dfw phase concepts`). |
 | design `approved (locked)`, any mode except `review-only` | compare a running app with the design, the design stays | `dfw phase verify` (`references/phase-verify.md`). The G4 on record is the earlier round's: the user accepts this round, `dfw approve G4 --note "<this round>"`, then `dfw phase done`. |
 

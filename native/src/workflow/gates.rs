@@ -28,7 +28,23 @@ pub mod message {
 
     /// A write to the gate's own state in `.dfw/`.
     pub fn gate_state(file: &str) -> String {
-        format!("dfw gate: \"{file}\" holds dfw's gates, approvals, decisions, settings or review comments; only dfw commands change it. Run the dfw command for the change (dfw approve, dfw reopen, dfw decide, dfw config set, dfw stack set, dfw comments ...); approvals, re-opening and gate settings need the user's word first.")
+        format!("dfw gate: \"{file}\" holds dfw's gates, approvals, decisions, settings or review comments; only dfw commands change it. Run the dfw command for the change (dfw approve, dfw reopen, dfw decide, {CONFIG_SET}dfw stack set, dfw comments ...); approvals, re-opening and gate settings need the user's word first.")
+    }
+
+    /// The command for the settings in [`gate_state`]'s list.
+    const CONFIG_SET: &str = "dfw config set, ";
+
+    /// `reason` when the config files `files` could not be read: who repairs them, and not the
+    /// command that cannot write them either.
+    pub fn unreadable_config(reason: &str, files: &str) -> String {
+        let reason = reason.replace(CONFIG_SET, "");
+        format!("{reason} dfw decided without the settings in {files}, which it cannot read: tell the user, who repairs the file in an editor or with git.")
+    }
+
+    /// What `dfw config set` says about a setting of the gate while the design is locked.
+    pub fn stays_locked(version: &str) -> String {
+        let design = design_name(version);
+        format!("This does not open the locked design: {design} stays locked until the user runs \"dfw reopen --reason <why>\".")
     }
 
     /// A write to a frozen snapshot (or another immutable path).
@@ -220,7 +236,10 @@ pub struct GateGlobs {
     /// `gate.immutable`, without case.
     immutable: FoldedGlobs,
     allow: Vec<Regex>,
-    /// `gate.designPaths` without case: a locked design under any case of its name.
+    /// What an approval covers, whatever the settings say, with the notes [`Self::covered`] leaves
+    /// out. Without case.
+    approved: FoldedGlobs,
+    /// These and `gate.designPaths` without case: a locked design under any case of its name.
     design_any_case: FoldedGlobs,
     /// The literal folder or file before the first wildcard of each `gate.immutable` glob, and of
     /// each design path, matched without case as the folder itself or one that holds it: a folder
@@ -236,7 +255,7 @@ impl GateGlobs {
             FoldedGlobs::holding(&heads)
         };
         let immutable = gate_immutable(config);
-        let design = gate_design_paths(config);
+        let design = design_globs(config, places);
         GateGlobs {
             places: places.clone(),
             immutable: FoldedGlobs::new(&immutable),
@@ -244,6 +263,7 @@ impl GateGlobs {
                 .iter()
                 .filter_map(|g| glob_to_regex(g).ok())
                 .collect(),
+            approved: FoldedGlobs::new(&approved_globs(places)),
             design_any_case: FoldedGlobs::new(&design),
             immutable_heads: heads(&immutable),
             design_heads: heads(&design),
@@ -253,6 +273,15 @@ impl GateGlobs {
     /// `rel` is a path `gate.allow` lets through.
     fn allowed(&self, rel: &str) -> bool {
         self.allow.iter().any(|re| re.is_match(rel))
+    }
+
+    /// `rel` is a file an approval covers: the design folder without the handoff notes, and the
+    /// two documents. The settings cannot open it while the design is locked. `tracking.json` is
+    /// in no approval, but counts here: a file tool may write it (`is_tracking_file`), a shell
+    /// command could put a link in its place and write through that.
+    fn covered(&self, rel: &str) -> bool {
+        let notes = |places: &Places| places.under(in_design::HANDOFF, rel);
+        self.approved.first_match(&[rel]).is_some() && !self.places.each().any(notes)
     }
 
     /// `rel` is in the part of a locked design that is open. Only the design's own places have one.
@@ -279,6 +308,28 @@ impl GateGlobs {
             Decision::deny(Why::Locked, message)
         })
     }
+}
+
+/// The globs of what an approval covers in `places`.
+fn approved_globs(places: &Protected) -> Vec<String> {
+    let of = |places: &Places| {
+        let folder = paths::rel::all_under(places.folder());
+        std::iter::once(folder).chain(places.docs())
+    };
+    places.each().flat_map(of).collect()
+}
+
+/// The globs of the design while it is locked: `gate.designPaths` can add to what an approval
+/// covers, and takes nothing away.
+fn design_globs(config: &Value, places: &Protected) -> Vec<String> {
+    let mut globs = approved_globs(places);
+    // Each one is resolved on the disk, in every call of the hook ([`Linked`]).
+    for glob in gate_design_paths(config) {
+        if !globs.contains(&glob) {
+            globs.push(glob);
+        }
+    }
+    globs
 }
 
 /// The refusal for a path `gate.immutable` matched, by what the path is.
@@ -562,14 +613,14 @@ fn has_other_names(_: &fs::Metadata) -> bool {
     false
 }
 
-/// The design paths (`gate.designPaths`: `design/`, `DESIGN.md`, `PRODUCT.md`) that are links, with
+/// The design paths (`design/`, `DESIGN.md`, `PRODUCT.md`, `gate.designPaths`) that are links, with
 /// the real path of each: what is there is the design, whatever name a write gives it.
 struct Linked(Vec<(String, PathBuf)>);
 
 impl Linked {
     /// Resolved once per call. A link to the project itself, or to a folder that holds it, is left
     /// out: every file of the project would be design.
-    fn of(root: &Path, config: &Value) -> Self {
+    fn of(root: &Path, config: &Value, places: &Protected) -> Self {
         let Some(real_root) = real_path(root) else {
             return Linked(Vec::new());
         };
@@ -583,7 +634,7 @@ impl Linked {
             (!own && !holds_project).then_some((head, real))
         };
         Linked(
-            gate_design_paths(config)
+            design_globs(config, places)
                 .iter()
                 .filter_map(|g| glob_head(g))
                 .filter_map(place)
@@ -641,7 +692,7 @@ impl Snapshots {
         Snapshots {
             under: FoldedGlobs::new(&under),
             holding: FoldedGlobs::holding(&folder),
-            linked: Linked::of(root, config),
+            linked: Linked::of(root, config, places),
         }
     }
 }
@@ -710,7 +761,7 @@ struct Spot {
 /// The decision for a path relative to the project. `gate.immutable` is decided first, on the real
 /// and the written path, then `gate.allow` and the locked design on the real path only (so
 /// `design/code -> src` is no design file), and on its name in the design when `design/` itself is a
-/// link ([`Linked`]). Every other path is allowed: app code belongs to the project's own process.
+/// link ([`Linked`]). `gate.allow` opens nothing that an approval covers while the design is locked. Every other path is allowed: app code belongs to the project's own process.
 fn decide_rel(state: &Value, globs: &GateGlobs, spot: &Spot) -> Decision {
     let rel = spot.rel.as_str();
     // Outside the project; "..x.ts" is inside.
@@ -737,14 +788,16 @@ fn decide_rel(state: &Value, globs: &GateGlobs, spot: &Spot) -> Decision {
     }
     // What a linked design path leads to is allowed by its name in the design only: `docs/**` does
     // not open `design -> docs/look`.
-    if globs.allowed(spot.design.as_deref().unwrap_or(rel)) {
+    let version = design_lock(state);
+    let covered = version.is_some() && real.iter().any(|name| globs.covered(name));
+    if !covered && globs.allowed(spot.design.as_deref().unwrap_or(rel)) {
         return Decision::allow();
     }
     if state.get(field::MODE).and_then(Value::as_str) == Some("review-only") {
         return Decision::deny(Why::ReviewOnly, message::review_only());
     }
     // A locked design is refused under any case of its name.
-    let locked = design_lock(state).filter(|_| globs.design_any_case.first_match(&real).is_some());
+    let locked = version.filter(|_| globs.design_any_case.first_match(&real).is_some());
     // The open part names the files as the design does. A file that is two of them, one a link to
     // the other, is open only when both are.
     let is_design = |name: &&&str| globs.design_any_case.first_match(&[**name]).is_some();
@@ -1433,6 +1486,9 @@ mod tests {
         s
     }
 
+    /// The key of the gate's settings in the config.
+    const GATE: &str = "gate";
+
     /// Every path of the project but `.dfw/` is refused in this mode.
     fn reviewing() -> Value {
         new_state(REVIEW_ONLY, "".into()).unwrap()
@@ -1448,6 +1504,81 @@ mod tests {
             resolved: true,
         };
         decide_rel(s, &GateGlobs::new(config, &Protected::default()), &spot)
+    }
+
+    /// The settings that opened a locked design in 0.8.0, in each form they were tried in.
+    fn weak_settings() -> Vec<Value> {
+        let mut out = Vec::new();
+        for gate in [
+            json!({ "designPaths": [] }),
+            json!({ "designPaths": ["docs/**"] }),
+            json!({ "designPaths": 5 }),
+            json!({ "allow": [rel::all_under(rel::DESIGN)] }),
+            json!({ "allow": ["**"] }),
+            json!({ "designPaths": [], "allow": ["**"] }),
+        ] {
+            let mut config = defaults();
+            for (key, value) in gate.as_object().unwrap() {
+                config[GATE][key] = value.clone();
+            }
+            out.push(config);
+        }
+        for gate in [json!(5), json!(null), json!({ "designPaths": [] })] {
+            let mut config = defaults();
+            config[GATE] = gate;
+            out.push(config);
+        }
+        out
+    }
+
+    /// What an approval covers is locked whatever the settings say, for a file, a folder and a
+    /// shell command, and under any letter case; what it leaves out stays open.
+    #[test]
+    fn no_setting_opens_a_locked_design() {
+        let page = rel::screen(SCREEN_PAGE);
+        let upper = page.to_uppercase();
+        let notes = rel::design(&rel::join(in_design::HANDOFF, HANDOFF_NOTE));
+        let root = shell_project("gate-weak-settings");
+        for config in weak_settings() {
+            for path in [&page, &upper, rel::DESIGN_DOC, rel::PRODUCT_DOC] {
+                let decision = decide_text(&locked_design(), &config, path);
+                assert_eq!(decision.why, Why::Locked, "{path}: {config}");
+                assert!(decide_text(&draft(), &config, path).allow, "{path}");
+            }
+            assert!(decide_text(&locked_design(), &config, APP_COMPONENT).allow);
+            let folder = GateGlobs::new(&config, &Protected::default());
+            let refused = folder.folder_refusal(&locked_design(), rel::DESIGN);
+            assert!(refused.is_some(), "{config}");
+            let cmd = format!("echo x > {page}");
+            let reading = crate::workflow::shell::read(&cmd, HOME);
+            let paths = ShellPaths::new(&root, &reading);
+            let places = Protected::default();
+            let locked = locked_design();
+            let refused = shell_refusal(&root, &locked, &config, &places, &reading, &paths, TOOLS);
+            assert!(refused.is_some(), "{config}");
+        }
+        assert!(decide_text(&locked_design(), &defaults(), &notes).allow);
+        let mut config = defaults();
+        config[GATE] = json!({ "allow": ["docs/**"], "designPaths": ["ui/**"] });
+        assert!(decide_text(&locked_design(), &config, "docs/a.md").allow);
+        assert!(!decide_text(&locked_design(), &config, "ui/a.html").allow);
+    }
+
+    /// A design folder that is a link is the design at both of its names.
+    #[cfg(unix)]
+    #[test]
+    fn no_setting_opens_a_locked_design_that_is_a_link() {
+        const LOOK: &str = "look";
+        let root = crate::core::util::test_dir("gate-weak-link");
+        fs::create_dir_all(root.join(LOOK)).unwrap();
+        std::os::unix::fs::symlink(LOOK, root.join(rel::DESIGN)).unwrap();
+        for config in weak_settings() {
+            for path in [rel::design(HTML_FILE), rel::join(LOOK, HTML_FILE)] {
+                let decision =
+                    decide_write(&root, Some(&locked_design()), &config, &root.join(&path));
+                assert_eq!(decision.why, Why::Locked, "{path}: {config}");
+            }
+        }
     }
 
     /// The open part of the state names files by their recorded names, which the default folder's
@@ -2842,10 +2973,7 @@ EOF"#,
     fn a_folder_is_written_whole_only_when_everything_under_it_is_allowed() {
         let root = shell_project("shell-allow-under");
         let mut config = defaults();
-        config["gate"]["allow"]
-            .as_array_mut()
-            .unwrap()
-            .push(r#"design/screens/legacy/**"#.into());
+        config[GATE] = json!({ "allow": ["ui/legacy/**"], "designPaths": ["ui/**"] });
         let check = |cmd: &str| {
             let reading = crate::workflow::shell::read(cmd, HOME);
             let paths = ShellPaths::new(&root, &reading);
@@ -2859,15 +2987,11 @@ EOF"#,
                 TOOLS,
             )
         };
-        for cmd in [
-            r#"rm -rf design/screens"#,
-            r#"mv design/screens /tmp/x"#,
-            r#"git checkout -- design/screens"#,
-        ] {
+        for cmd in [r#"rm -rf ui"#, r#"mv ui /tmp/x"#, r#"git checkout -- ui"#] {
             assert!(check(cmd).is_some(), "{cmd}");
         }
-        assert_eq!(check(r#"mkdir -p design"#), None);
-        assert_eq!(check(r#"touch design/screens/legacy/a.html"#), None);
+        assert_eq!(check(r#"mkdir -p ui"#), None);
+        assert_eq!(check(r#"touch ui/legacy/a.html"#), None);
     }
 
     /// A recursive copy into a folder writes `<folder>/<name>`, not the folder.
