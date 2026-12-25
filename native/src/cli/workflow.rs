@@ -9,7 +9,7 @@ use std::path::Path;
 use serde_json::{json, Map, Value};
 
 use super::word::{command, sub};
-use super::{flag_key, tracking, Ctx, Handler};
+use super::{flag_key, of_screens, tracking, Ctx, Handler};
 use crate::browser::a11y::{a11y_check, A11yOptions};
 use crate::core::config::{
     get_config_value, key as config_key, load_config, project_canvas, set_config_value, Canvas,
@@ -38,7 +38,7 @@ use crate::review::status::{self, field as comment, Status};
 use crate::tools::check::{format_report, run_checks, CheckOptions};
 use crate::tools::handoff::{handoff_state, Handoff};
 use crate::tools::prune::{deleted_so_far, forget_deleted, not_chosen};
-use crate::tools::tracking::{overview, standing, Row};
+use crate::tools::tracking::{overview, overview_of, standing, Overview, Row};
 use crate::workflow::approved_tree::{approved_tree, ApprovedTree};
 use crate::workflow::committed::{commit_reminder, listed, History};
 use crate::workflow::decisions::{
@@ -216,6 +216,10 @@ mod status_key {
     pub const SCREENS: &str = "screens";
     /// With `--screens`: the tracked screens the design does not have.
     pub const NOT_IN_DESIGN: &str = "screensNotInDesign";
+    /// With `--app`: the app the screens are of.
+    pub const APP: &str = "app";
+    /// With `--app`: the screens on no page that names an app.
+    pub const WITHOUT_APP: &str = "screensWithoutApp";
 }
 
 /// The keys of `dfw status --json` other tools may build on, from the state, whether the version
@@ -273,15 +277,27 @@ fn live_studio(p: &ProjectPaths) -> Result<Value, DfwError> {
     Ok(if lives { studio } else { Value::Null })
 }
 
+/// The keys `--screens` and `--app` add.
+fn add_screens(all: &mut Map<String, Value>, screens: &Overview) {
+    let rows = screens.rows.iter().map(Row::to_json).collect();
+    all.insert(status_key::SCREENS.into(), Value::Array(rows));
+    let unknown = json!(screens.unknown);
+    all.insert(status_key::NOT_IN_DESIGN.into(), unknown);
+    if let Some(app) = &screens.app {
+        all.insert(status_key::APP.into(), json!(app.name));
+        all.insert(status_key::WITHOUT_APP.into(), json!(app.without));
+    }
+}
+
 fn status(ctx: &Ctx) -> Result<i32, DfwError> {
     let a = &ctx.args;
     let root = ctx.project()?;
     let p = project_paths(&root);
     let state = load_state(&root)?;
     let as_json = a.truthy("json");
-    let screens = if a.get(flag_key::SCREENS).is_some() {
+    let screens = if of_screens(a) {
         tracking::check_flags(ctx, &[flag_key::SCREENS, flag_key::JSON])?;
-        Some(overview(&root)?)
+        Some(overview_of(&root, tracking::app_name(ctx)?)?)
     } else {
         None
     };
@@ -353,10 +369,7 @@ fn status(ctx: &Ctx) -> Result<i32, DfwError> {
         });
         all.extend(own.as_object().cloned().unwrap_or_default());
         if let Some(screens) = &screens {
-            let rows = screens.rows.iter().map(Row::to_json).collect();
-            all.insert(status_key::SCREENS.into(), Value::Array(rows));
-            let unknown = json!(screens.unknown);
-            all.insert(status_key::NOT_IN_DESIGN.into(), unknown);
+            add_screens(&mut all, screens);
         }
         return print_json(&Value::Object(all));
     }

@@ -4,31 +4,31 @@
     {
       "code": 1,
       "stdout": "",
-      "stderr": "Usage: dfw verify --screens <id>[,<id>...] --url <address the app starts at> [--route <path>] [--json]\nIt compares screens of the running app with the approved design. \"dfw verify-snapshot\" checks the files of an approved version, \"dfw phase verify\" moves to the phase.\n",
+      "stderr": "Usage: dfw verify --screens <id>[,<id>...]|--app <name> --url <address the app starts at> [--route <path>] [--json]\nIt compares screens of the running app with the approved design. \"dfw verify-snapshot\" checks the files of an approved version, \"dfw phase verify\" moves to the phase.\n",
       "files": {}
     },
     {
       "code": 1,
       "stdout": "",
-      "stderr": "Usage: dfw verify --screens <id>[,<id>...] --url <address the app starts at> [--route <path>] [--json]\nIt compares screens of the running app with the approved design. \"dfw verify-snapshot\" checks the files of an approved version, \"dfw phase verify\" moves to the phase.\n",
+      "stderr": "Usage: dfw verify --screens <id>[,<id>...]|--app <name> --url <address the app starts at> [--route <path>] [--json]\nIt compares screens of the running app with the approved design. \"dfw verify-snapshot\" checks the files of an approved version, \"dfw phase verify\" moves to the phase.\n",
       "files": {}
     },
     {
       "code": 1,
       "stdout": "",
-      "stderr": "Usage: dfw verify --screens <id>[,<id>...] --url <address the app starts at> [--route <path>] [--json]\nIt compares screens of the running app with the approved design. \"dfw verify-snapshot\" checks the files of an approved version, \"dfw phase verify\" moves to the phase.\n",
+      "stderr": "Usage: dfw verify --screens <id>[,<id>...]|--app <name> --url <address the app starts at> [--route <path>] [--json]\nIt compares screens of the running app with the approved design. \"dfw verify-snapshot\" checks the files of an approved version, \"dfw phase verify\" moves to the phase.\n",
       "files": {}
     },
     {
       "code": 1,
       "stdout": "",
-      "stderr": "Unexpected word \"v1\" for \"dfw verify\".\n  dfw verify --screens <id>[,...] --url <app> [--route <path>] [--json]\n                                                Compare screens of the running app with the approved design at every breakpoint (Studio running): share that differs, three\n                                                images each, kept in design/tracking.json. Marks nothing: look, then dfw screen mark. --route: the page of one screen\n                                                exit 2: a page was not seen (another address, 404, one plain colour). It waits for the page to load, not for data that comes later\n\nRun \"dfw help\" for every command.\n",
+      "stderr": "Unexpected word \"v1\" for \"dfw verify\".\n  dfw verify --screens <id>[,...]|--app <name> --url <address> [--route <path>] [--json]\n                                                Compare screens of the running app with the approved design at every breakpoint (Studio running): share that differs, three\n                                                images each, kept in design/tracking.json. Marks nothing: look, then dfw screen mark. --route: the page of one screen\n                                                --app: every screen of that app; one whose route names no single page is reported, not compared\n                                                exit 2: a page was not seen (another address, 404, one plain colour). It waits for the page to load, not for data that comes later\n\nRun \"dfw help\" for every command.\n",
       "files": {}
     },
     {
       "code": 1,
       "stdout": "",
-      "stderr": "Unknown option --bp for \"dfw verify\".\n  dfw verify --screens <id>[,...] --url <app> [--route <path>] [--json]\n                                                Compare screens of the running app with the approved design at every breakpoint (Studio running): share that differs, three\n                                                images each, kept in design/tracking.json. Marks nothing: look, then dfw screen mark. --route: the page of one screen\n                                                exit 2: a page was not seen (another address, 404, one plain colour). It waits for the page to load, not for data that comes later\n\nRun \"dfw help\" for every command.\n",
+      "stderr": "Unknown option --bp for \"dfw verify\".\n  dfw verify --screens <id>[,...]|--app <name> --url <address> [--route <path>] [--json]\n                                                Compare screens of the running app with the approved design at every breakpoint (Studio running): share that differs, three\n                                                images each, kept in design/tracking.json. Marks nothing: look, then dfw screen mark. --route: the page of one screen\n                                                --app: every screen of that app; one whose route names no single page is reported, not compared\n                                                exit 2: a page was not seen (another address, 404, one plain colour). It waits for the page to load, not for data that comes later\n\nRun \"dfw help\" for every command.\n",
       "files": {}
     },
     {

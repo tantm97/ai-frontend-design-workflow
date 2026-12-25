@@ -14,7 +14,7 @@
       "stdout": "",
       "files": {},
       "extra": {
-        "calls": "claude --version\nclaude plugin uninstall dfw@dfw-marketplace --scope local\nclaude plugin uninstall frontend-design@dfw-marketplace --scope local\nclaude plugin uninstall ux-research@dfw-marketplace --scope local\nclaude plugin uninstall ui-ux-pro-max@dfw-marketplace --scope local\nclaude plugin uninstall impeccable@dfw-marketplace --scope local\nclaude plugin uninstall emil-design-eng@dfw-marketplace --scope local\nclaude plugin uninstall hallmark@dfw-marketplace --scope local\nclaude plugin uninstall taste-reference@dfw-marketplace --scope local\nclaude plugin marketplace remove dfw-marketplace\n"
+        "calls": "claude --version\nclaude plugin uninstall dfw@dfw-marketplace --scope local\nclaude plugin uninstall frontend-design@dfw-marketplace --scope local\nclaude plugin uninstall ux-research@dfw-marketplace --scope local\nclaude plugin uninstall ui-ux-pro-max@dfw-marketplace --scope local\nclaude plugin uninstall impeccable@dfw-marketplace --scope local\nclaude plugin uninstall emil-design-eng@dfw-marketplace --scope local\nclaude plugin uninstall hallmark@dfw-marketplace --scope local\nclaude plugin uninstall taste-reference@dfw-marketplace --scope local\nclaude plugin marketplace remove dfw-marketplace --scope local\n"
       }
     }
   ]
