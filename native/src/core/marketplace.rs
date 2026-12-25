@@ -39,6 +39,21 @@ pub mod installed {
     pub const INSTALL_PATH: &str = "installPath";
 }
 
+/// The scopes Claude Code installs a plugin for.
+pub mod scope {
+    pub const USER: &str = "user";
+    /// One folder, for everybody who works in it, or for this user alone.
+    pub const PROJECT: &str = "project";
+    pub const LOCAL: &str = "local";
+    /// By an organization; no command of the user removes it.
+    pub const MANAGED: &str = "managed";
+    /// Those a user can name.
+    pub const OF_A_USER: [&str; 3] = [USER, PROJECT, LOCAL];
+}
+
+/// The settings key, in Claude Code and in Copilot, of the marketplaces a user added.
+pub const EXTRA_KNOWN_MARKETPLACES: &str = "extraKnownMarketplaces";
+
 /// The keys read from a plugin manifest and from a marketplace file.
 mod manifest {
     pub const NAME: &str = "name";
@@ -49,6 +64,9 @@ mod manifest {
     /// The folder of a marketplace added from one.
     pub const PATH: &str = "path";
 }
+
+/// The kind of a source that is a folder.
+const DIRECTORY: &str = "directory";
 
 /// Whether a `--source` is written as a path, as the hosts tell a folder from `owner/repo`.
 pub fn is_path(source: &str) -> bool {
@@ -148,15 +166,124 @@ pub fn installed_plugins_file(claude: &Path) -> PathBuf {
     claude.join("plugins").join("installed_plugins.json")
 }
 
+fn known_marketplaces_file(claude: &Path) -> PathBuf {
+    claude.join("plugins").join("known_marketplaces.json")
+}
+
+/// Whether Claude Code has `market` registered; a file that cannot be read does not deny it.
+pub fn is_known(claude: &Path, market: &str) -> bool {
+    Settings::read(&known_marketplaces_file(claude), Dialect::Json)
+        .is_some_and(|known| known.broken.is_some() || known.value.get(market).is_some())
+}
+
+/// Where a host has a marketplace from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Source {
+    /// The folder, `owner/repo` or address.
+    pub place: String,
+    pub is_folder: bool,
+    /// The branch or tag it is pinned to.
+    pub pin: Option<String>,
+    /// The commit it is pinned to.
+    pub sha: Option<String>,
+}
+
+impl Source {
+    /// As it is written after `marketplace add`.
+    pub fn written(&self) -> String {
+        match self.pin.as_ref().or(self.sha.as_ref()) {
+            Some(pin) => format!("{}#{pin}", self.place),
+            None => self.place.clone(),
+        }
+    }
+}
+
+/// The source in an entry `{ source: { source: "directory" | "github" | ..., path | repo | url, ref,
+/// sha } }`, which both hosts write.
+pub fn source_of(entry: &Value) -> Option<Source> {
+    let source = entry.get(manifest::SOURCE)?;
+    let text = |key: &str| source.get(key).and_then(Value::as_str);
+    let is_folder = text(manifest::SOURCE) == Some(DIRECTORY);
+    // The path of a repository is the marketplace's place inside it.
+    let keys = if is_folder {
+        [manifest::PATH, "repo", "url"]
+    } else {
+        ["repo", "url", manifest::PATH]
+    };
+    let place = keys.into_iter().find_map(text)?;
+    Some(Source {
+        place: place.to_string(),
+        is_folder,
+        pin: text("ref").map(str::to_string),
+        sha: text("sha").map(str::to_string),
+    })
+}
+
+/// The source Claude Code has `market` from, when its file says so.
+pub fn marketplace_source(claude: &Path, market: &str) -> Option<Source> {
+    source_of(read_loose(&known_marketplaces_file(claude)).get(market)?)
+}
+
+/// A plugin Claude Code has installed from one marketplace, for one scope and folder.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Used {
+    pub name: String,
+    pub scope: String,
+    /// The folder of a `project` or `local` install.
+    pub project: Option<PathBuf>,
+}
+
+impl Used {
+    pub fn counts(&self, reach: Reach) -> bool {
+        counts(&self.scope, self.project.as_deref(), reach)
+    }
+}
+
+/// Everything Claude Code has installed from `market`, in every scope and for every folder: what
+/// it loses when the marketplace goes. An error says that the list cannot be read or understood.
+pub fn plugins_from(claude: &Path, market: &str) -> Result<Vec<Used>, String> {
+    let Some(list) = Settings::read(&installed_plugins_file(claude), Dialect::Json) else {
+        return Ok(Vec::new());
+    };
+    if let Some(why) = list.unreadable() {
+        return Err(why);
+    }
+    let odd = || {
+        format!(
+            "{} cannot be read (not a list dfw knows)",
+            list.file.display()
+        )
+    };
+    let plugins = list
+        .value
+        .get(installed::PLUGINS)
+        .and_then(Value::as_object);
+    let mut used = Vec::new();
+    for (id, entries) in plugins.ok_or_else(odd)? {
+        let Some((name, _)) = split_id(id).filter(|(_, m)| *m == market) else {
+            continue;
+        };
+        for entry in entries.as_array().ok_or_else(odd)? {
+            let text = |key: &str| entry.get(key).and_then(Value::as_str);
+            used.push(Used {
+                name: name.to_string(),
+                scope: text(installed::SCOPE).unwrap_or(scope::USER).to_string(),
+                project: text(installed::PROJECT_PATH).map(PathBuf::from),
+            });
+        }
+    }
+    Ok(used)
+}
+
 /// One install Claude Code has recorded.
 #[derive(Debug, Clone)]
 pub struct Install {
     pub market: String,
     pub owner: Owner,
     /// `user`, `project`, `local` (or `managed`).
-    scope: String,
+    pub scope: String,
     /// The folder of a `project` or `local` install.
-    project: Option<PathBuf>,
+    pub project: Option<PathBuf>,
     /// Where its files should be.
     dir: Option<PathBuf>,
 }
@@ -172,17 +299,19 @@ pub enum Reach<'a> {
 
 impl Install {
     pub fn counts(&self, reach: Reach) -> bool {
-        let of = |folder: &Path| {
-            !matches!(self.scope.as_str(), "project" | "local")
-                || self
-                    .project
-                    .as_deref()
-                    .is_some_and(|p| same_place(p, folder))
-        };
-        match reach {
-            Reach::Here(folder) => of(folder),
-            Reach::Scope(scope, folder) => self.scope == scope && of(folder),
-        }
+        counts(&self.scope, self.project.as_deref(), reach)
+    }
+}
+
+/// Whether an install for `scope`, and for the folder `project`, is one of `reach`.
+fn counts(scope: &str, project: Option<&Path>, reach: Reach) -> bool {
+    let of = |folder: &Path| {
+        !matches!(scope, scope::PROJECT | scope::LOCAL)
+            || project.is_some_and(|p| same_place(p, folder))
+    };
+    match reach {
+        Reach::Here(folder) => of(folder),
+        Reach::Scope(asked, folder) => scope == asked && of(folder),
     }
 }
 
@@ -207,7 +336,7 @@ pub fn claude_installs(claude: &Path, plugin: &str) -> Vec<Install> {
             found.push(Install {
                 owner: owner_of(plugin, &market, dir.as_deref()),
                 market: market.clone(),
-                scope: text(installed::SCOPE).unwrap_or("user").to_string(),
+                scope: text(installed::SCOPE).unwrap_or(scope::USER).to_string(),
                 project: text(installed::PROJECT_PATH).map(PathBuf::from),
                 dir,
             });
@@ -219,9 +348,9 @@ pub fn claude_installs(claude: &Path, plugin: &str) -> Vec<Install> {
 /// The plugin's folder in a marketplace that Claude Code reads in place (one added from a folder):
 /// it loads from there also when the cached copy is gone.
 fn in_place(claude: &Path, market: &str, plugin: &str) -> Option<PathBuf> {
-    let known = read_loose(&claude.join("plugins").join("known_marketplaces.json"));
+    let known = read_loose(&known_marketplaces_file(claude));
     let source = known.get(market)?.get(manifest::SOURCE)?;
-    if source.get(manifest::SOURCE)?.as_str()? != "directory" {
+    if source.get(manifest::SOURCE)?.as_str()? != DIRECTORY {
         return None;
     }
     folder_in(Path::new(source.get(manifest::PATH)?.as_str()?), plugin)
@@ -313,17 +442,22 @@ pub fn turned_off(id: &str, file: &Path) -> String {
     )
 }
 
-/// Claude Code's settings for a session in `folder`, the strongest first: local, project, user.
-fn settings_of(claude: &Path, folder: &Path) -> Vec<Settings> {
+/// Claude Code's settings files for a session in `folder`, there or not, the strongest first.
+pub fn settings_files(claude: &Path, folder: &Path) -> [(&'static str, PathBuf); 3] {
     let own = folder.join(".claude");
     [
-        own.join("settings.local.json"),
-        own.join("settings.json"),
-        claude.join("settings.json"),
+        (scope::LOCAL, own.join("settings.local.json")),
+        (scope::PROJECT, own.join("settings.json")),
+        (scope::USER, claude.join("settings.json")),
     ]
-    .iter()
-    .filter_map(|f| Settings::read(f, Dialect::Json))
-    .collect()
+}
+
+/// Claude Code's settings for a session in `folder`, the strongest first: local, project, user.
+fn settings_of(claude: &Path, folder: &Path) -> Vec<Settings> {
+    settings_files(claude, folder)
+        .iter()
+        .filter_map(|(_, file)| Settings::read(file, Dialect::Json))
+        .collect()
 }
 
 /// The files of Claude Code's managed settings, there or not. The macOS profiles are not JSON, so one
@@ -591,6 +725,48 @@ mod tests {
             "", ".", "..", "-x", "_direct", "a/b", r"a\b", "a@b", "a b", "é",
         ] {
             assert!(!is_name(bad), "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_marketplace_is_used_from_every_scope_and_folder() {
+        let home = Home::new("market-used");
+        assert_eq!(plugins_from(&home.claude, ACME), Ok(vec![]), "no list");
+        let gone = home.tmp.join("gone");
+        let mut two = home.entry(PROJECT, &gone, &gone);
+        let managed = json!({ (installed::SCOPE): scope::MANAGED });
+        two.as_array_mut().unwrap().push(managed);
+        home.list(&json!({
+            (format!("{HALLMARK}@{ACME}")): two,
+            (format!("{PLUGIN}@{ACME}")): [],
+            (format!("{PLUGIN}@{TOOLS}")): home.entry(USER, &home.here, &gone),
+        }));
+        let used = |scope: &str, project: Option<&Path>| Used {
+            name: HALLMARK.to_string(),
+            scope: scope.to_string(),
+            project: project.map(Path::to_path_buf),
+        };
+        assert_eq!(
+            plugins_from(&home.claude, ACME),
+            Ok(vec![used(PROJECT, Some(&gone)), used(scope::MANAGED, None)])
+        );
+        // Nothing is not the same as not known.
+        let flat = r#"{"plugins":{"x@acme":{}}}"#;
+        for odd in ["", "{}", "[]", "{", r#"{"plugins":[]}"#, flat] {
+            fs::write(installed_plugins_file(&home.claude), odd).unwrap();
+            let why = plugins_from(&home.claude, ACME).unwrap_err();
+            assert!(why.contains("cannot be read"), "{odd}: {why}");
+        }
+    }
+
+    #[test]
+    fn a_marketplace_is_known_when_its_file_says_so_or_cannot_be_read() {
+        let home = Home::new("market-known");
+        let file = known_marketplaces_file(&home.claude);
+        assert!(!is_known(&home.claude, ACME), "no file");
+        for (text, known) in [("{}", false), (r#"{"acme":{}}"#, true), ("{", true)] {
+            fs::write(&file, text).unwrap();
+            assert_eq!(is_known(&home.claude, ACME), known, "{text}");
         }
     }
 

@@ -2,7 +2,8 @@ dfw - design-first workflow CLI
 
 Workflow
   dfw init [--mode <mode>] [--product <name>] [--canvas studio|penpot]   Start the workflow; review in the Studio (default) or Penpot
-  dfw status [--screens] [--json]               Phase, gates, design version, comments; --screens: every screen with its implementation status and links
+  dfw status [--screens|--app <name>] [--json]   Phase, gates, design version, comments; --screens: every screen with its implementation status and links
+                                                (--app: the screens on the pages with "app": "<name>" in design/design.json)
                                                 (--json: for other tools, schemas/status.schema.json says which keys stay)
   dfw mode <mode> --reason <text>               Change workflow mode (design, existing-project, ui-refinement, quick-change, review-only)
   dfw phase <phase> [--force --reason <r>]      Move to a phase (discovery, direction, system, concepts, verify, audit, done; --force past gate blockers is recorded)
@@ -65,15 +66,16 @@ Design workspace
         [--selector <css>] [--viewport]
                                                 Screenshots in one browser run (your Chrome/Edge, headless); --url <u> --out <file> for any URL; --selector: one element; --viewport: the visible part only, not the whole page
   dfw diff <a.png|dirA> <b.png|dirB> [--out] [--threshold 0.1] [--json]   Pixel diff (pixelmatch): % changed + a diff image (red = changed)
-  dfw verify --screens <id>[,...] --url <app> [--route <path>] [--json]
+  dfw verify --screens <id>[,...]|--app <name> --url <address> [--route <path>] [--json]
                                                 Compare screens of the running app with the approved design at every breakpoint (Studio running): share that differs, three
                                                 images each, kept in design/tracking.json. Marks nothing: look, then dfw screen mark. --route: the page of one screen
+                                                --app: every screen of that app; one whose route names no single page is reported, not compared
                                                 exit 2: a page was not seen (another address, 404, one plain colour). It waits for the page to load, not for data that comes later
   dfw verify-snapshot [<version>]               Check an approved design (the last one without a version) and print the folder with its files; exit 2: the
                                                 design was changed; exit 3: an earlier version that git cannot give back
   dfw migrate                                   For a project of dfw 0.6: print the git command that removes the old copies in design/approved/ (deletes nothing)
   dfw handoff [<version>]                       Generate design/handoff/v<N>.md skeleton of an approved version (the last one without a version)
-  dfw handoff --screens <id>[,...] [--json]     Write design/handoff/screens/<id>.md again: what a ticket needs of a screen, only as it was approved
+  dfw handoff --screens <id>[,...]|--app <name> [--json]   Write design/handoff/screens/<id>.md again: what a ticket needs of a screen, only as it was approved
                                                 status, handoff and verify in a code repository: .dfw/link.json {"schema": 1, "design": "../<design project>"} leads to the design
 
 Feedback (contract: schemas/feedback.schema.json)
@@ -97,7 +99,8 @@ Penpot (optional bridge; dfw's HTML + tokens stay the source of truth; local onl
 
 Stack and settings
   dfw stack detect [--write]                    Inspect the existing stack (.dfw/stack.json draft)
-  dfw stack set --json '<stack>' | --file <stack.json>   Record the stack for the handoff (changes no gate)
+  dfw stack set <name>                          Record the framework, e.g. Vue: the handoff names it and its guide (changes no gate)
+  dfw stack set --json '<stack>' | --file <stack.json>   The same with styling, libraries and dependencies
                                                 <stack>: {"framework":{"name":"Vue"},"styling":[{"name":"Tailwind CSS"}],"uiLibraries":[]}
   dfw lang status|set <code> [--session <id>]   Communication language for this session
   dfw config get <key> | set <key> <value> [--global|--project|--local]
@@ -109,7 +112,8 @@ Stack and settings
   dfw setup --marketplace-repo <path>           Where the dfw-marketplace repository is (maintaining the vendored skills)
   dfw install [--host auto|claude|copilot|all] [--scope user|project|local] [--source <path|owner/repo>] [--marketplace <name>] [--no-runtime] [--quiet]
                                                 Register dfw + its skills with Claude Code and/or GitHub Copilot (auto = every one installed); from the marketplace dfw came from, or --marketplace
-  dfw uninstall [--host ...] [--scope ...] [--marketplace <name>] [--quiet]   Remove them (project files stay)
+  dfw uninstall [--host ...] [--scope user|project|local] [--marketplace <name>] [--quiet]
+                                                Remove them (project files stay). --scope project or local: only this folder's, in Claude Code only
   dfw hook <name> [--host claude|copilot]       Hook entry point (stdin JSON from the host)
   dfw mcp                                       MCP server on stdio (for tools without a dfw plugin)
   dfw mcp install|uninstall <opencode|codex|cursor|all> [--print]   Add/remove dfw in that tool's MCP config

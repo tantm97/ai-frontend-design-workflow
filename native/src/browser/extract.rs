@@ -300,6 +300,7 @@ pub fn extract_tokens_to_file(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
     use crate::core::fixture::rel;
 
     /// The JavaScript that runs in the page is one self-contained function.

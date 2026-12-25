@@ -10,6 +10,11 @@ use std::time::Duration;
 
 use serde_json::Value;
 
+mod source;
+mod stays;
+use source::{Asked, Plan};
+use stays::Registration;
+
 use super::binary::{self, remove_node_binaries, RELEASE_REPO};
 use crate::browser::a11y::{axe_status, install_axe, AxeStatus};
 use crate::browser::download::install_browser;
@@ -20,7 +25,7 @@ use crate::core::host::{self, get_host, supported_hosts, Host, Status, HOSTS};
 use crate::core::host_settings::{Dialect, Settings};
 use crate::core::marketplace::{
     claude_installs, installed_plugins_file, is_dfw, is_name, is_path, name_of_folder,
-    own_marketplaces, Owner, Reach,
+    own_marketplaces, scope as scopes, Owner, Reach,
 };
 use crate::core::paths::{claude_dir, file, plugin_root, rel, resolve, Places};
 use crate::core::process::{find_executable, plan_for, run_timed, Ran, Spawn};
@@ -129,6 +134,13 @@ pub mod market {
     pub const READD: &str = "readd";
 }
 
+/// A source without what may differ in the same one.
+fn norm(source: &str) -> String {
+    let v = source.strip_prefix("https://github.com/").unwrap_or(source);
+    let v = v.strip_suffix(".git").unwrap_or(v);
+    v.trim_end_matches(['/', '\\']).to_string()
+}
+
 /// `marketplaceAction(listOut, source, name)`: what to do with the marketplace in Claude Code,
 /// from "claude plugin marketplace list --json": "add" (not registered), "update" (registered
 /// from this source), "readd" (registered from another source, e.g. GitHub while --source is a
@@ -149,11 +161,6 @@ pub fn marketplace_action(list_out: &str, source: &str, name: &str) -> &'static 
         .find(|m| m.get(listing::NAME).and_then(Value::as_str) == Some(name));
     let Some(cur) = cur else {
         return market::ADD;
-    };
-    let norm = |v: &str| {
-        let v = v.strip_prefix("https://github.com/").unwrap_or(v);
-        let v = v.strip_suffix(".git").unwrap_or(v);
-        v.trim_end_matches(['/', '\\']).to_string()
     };
     let known: Vec<String> = ["repo", "path", "url", "directory"]
         .iter()
@@ -577,14 +584,42 @@ fn use_other_marketplace(
     }
 }
 
-/// Registers or updates dfw's own marketplace in Claude Code.
-fn use_own_marketplace(run: &Runner, scope: &str, source: &str) -> Result<(), DfwError> {
-    step(&format!("Claude Code: marketplace {MARKET} from {source}"));
+/// Registers or updates dfw's own marketplace in Claude Code, as `plan` says; without one, as the
+/// list of the host says.
+fn use_own_marketplace(run: &Runner, asked: &Asked, plan: &Plan) -> Result<(), DfwError> {
+    let (scope, source) = (asked.scope, asked.source.unwrap_or(RELEASE_REPO));
+    let from = match plan {
+        Plan::Keep(old) => stays::shown(&old.written()),
+        _ => source.to_string(),
+    };
+    step(&format!("Claude Code: marketplace {MARKET} from {from}"));
     let mut list = run.run("claude", &["plugin", "marketplace", "list", "--json"], true)?;
     if list.status != Some(0) {
         list = run.run("claude", &["plugin", "marketplace", "list"], true)?;
     }
-    let action = marketplace_action(&list.stdout, source, MARKET);
+    let listed = marketplace_action(&list.stdout, source, MARKET);
+    let action = match plan {
+        Plan::Change(change) => {
+            change.warn();
+            market::READD
+        }
+        Plan::Same | Plan::Keep(_) => market::UPDATE,
+        // Nobody asked for another source, or something else would be uninstalled with it.
+        Plan::Unknown if listed == market::READD && asked.source.is_none() => market::UPDATE,
+        Plan::Unknown if listed == market::READD => {
+            source::nobody_else(asked)?;
+            listed
+        }
+        Plan::Unknown => listed,
+    };
+    let no_json = serde_json::from_str::<Value>(&list.stdout).is_err();
+    if matches!(plan, Plan::Unknown)
+        && asked.source.is_some()
+        && action == market::UPDATE
+        && no_json
+    {
+        out(&warn(&source::cannot_tell("Claude Code", asked)));
+    }
     if action == market::UPDATE {
         run.run(
             "claude",
@@ -662,45 +697,63 @@ fn is_old_dfw(path: &str) -> bool {
     path.split(['/', '\\']).rfind(|p| !p.is_empty()) == Some(OLD_FOLDER) || is_dfw(Path::new(path))
 }
 
+/// Installs dfw and its skills in Claude Code, from a marketplace it knows; returns what the user
+/// does next.
+fn install_in_claude(
+    run: &Runner,
+    asked: &Asked,
+    market: &str,
+    needed: &[String],
+) -> Result<&'static str, DfwError> {
+    let (scope, plugins) = (asked.scope, asked.plugins);
+    step(&format!(
+        "Claude Code plugins ({scope} scope): {}",
+        plugins.join(", ")
+    ));
+    // dfw declares the skills as dependencies; installing each explicitly keeps older
+    // Claude Code versions working. `plugin install` leaves an installed plugin at its
+    // version, so `plugin update` follows it (both exit 0 when nothing changes).
+    for p in plugins {
+        let plugin = format!("{p}@{market}");
+        let may_fail = p != "dfw" && !needed.contains(p);
+        run.run(
+            "claude",
+            &["plugin", "install", &plugin, "--scope", scope],
+            may_fail,
+        )?;
+        run.run(
+            "claude",
+            &["plugin", "update", &plugin, "--scope", scope],
+            may_fail,
+        )?;
+    }
+    Ok("Restart Claude Code (or run /reload-plugins), open a project and type /dfw.")
+}
+
 /// `installInHost`: register the marketplace and install dfw + its skills in one host.
 /// Returns what the user does next.
 fn install_in_host(
     h: &Host,
     run: &Runner,
-    scope: &str,
-    source: Option<&str>,
+    asked: &Asked,
     market: &str,
-    plugins: &[String],
+    plan: &Plan,
 ) -> Result<&'static str, DfwError> {
+    let (scope, source, plugins) = (asked.scope, asked.source, asked.plugins);
     // dfw's own marketplace comes from its release repository unless --source says otherwise.
     let own_source = source.unwrap_or(RELEASE_REPO);
     if h.id == host::id::CLAUDE {
+        if let Plan::Change(change) = plan {
+            return use_own_marketplace(run, asked, plan)
+                .and_then(|()| install_in_claude(run, asked, market, &change.installed))
+                .map_err(|why| change.take_back(run, asked, &why));
+        }
         if market == MARKET {
-            use_own_marketplace(run, scope, own_source)?;
+            use_own_marketplace(run, asked, plan)?;
         } else {
             use_other_marketplace(h, run, scope, source, market)?;
         }
-        step(&format!(
-            "Claude Code plugins ({scope} scope): {}",
-            plugins.join(", ")
-        ));
-        // dfw declares the skills as dependencies; installing each explicitly keeps older
-        // Claude Code versions working. `plugin install` leaves an installed plugin at its
-        // version, so `plugin update` follows it (both exit 0 when nothing changes).
-        for p in plugins {
-            let plugin = format!("{p}@{market}");
-            run.run(
-                "claude",
-                &["plugin", "install", &plugin, "--scope", scope],
-                p != "dfw",
-            )?;
-            run.run(
-                "claude",
-                &["plugin", "update", &plugin, "--scope", scope],
-                p != "dfw",
-            )?;
-        }
-        return Ok("Restart Claude Code (or run /reload-plugins), open a project and type /dfw.");
+        return install_in_claude(run, asked, market, &[]);
     }
     if h.id == host::id::COPILOT {
         let replaced;
@@ -709,30 +762,38 @@ fn install_in_host(
             use_other_marketplace(h, run, scope, source, market)?;
             replaced = remove_old_copilot(run)?;
         } else {
-            step(&format!(
-                "GitHub Copilot: marketplace {MARKET} from {own_source}"
-            ));
+            let from = match plan {
+                Plan::Keep(old) => stays::shown(&old.written()),
+                _ => own_source.to_string(),
+            };
+            step(&format!("GitHub Copilot: marketplace {MARKET} from {from}"));
             replaced = remove_old_copilot(run)?;
             // An explicit --source replaces a marketplace registered from somewhere else ("add"
             // alone would fail and keep it).
-            if own_source != RELEASE_REPO {
+            if matches!(plan, Plan::Change(_))
+                || (source.is_some_and(|s| s != RELEASE_REPO) && !matches!(plan, Plan::Same))
+            {
                 run.run(
                     "copilot",
                     &["plugin", "marketplace", "remove", MARKET],
                     true,
                 )?;
             }
-            // Already added -> update below.
-            run.run(
-                "copilot",
-                &["plugin", "marketplace", "add", own_source],
-                true,
-            )?;
+            // Already added -> update below. One that stays is not added: a host may take that as a move.
+            let mut refusal = None;
+            if !matches!(plan, Plan::Same | Plan::Keep(_)) {
+                let args = ["plugin", "marketplace", "add", own_source];
+                let ran = run.run("copilot", &args, true)?;
+                refusal = (ran.status != Some(0)).then(|| host_words(&ran));
+            }
             run.run(
                 "copilot",
                 &["plugin", "marketplace", "update", MARKET],
                 true,
             )?;
+            if matches!(plan, Plan::Change(_)) || source.is_some() {
+                source::after_copilot(h, run, asked, plan, refusal)?;
+            }
         }
         step(&format!("GitHub Copilot plugins: {}", plugins.join(", ")));
         for p in plugins {
@@ -825,24 +886,44 @@ pub fn install(opts: &InstallOptions) -> Result<(), DfwError> {
     let names: Vec<&str> = hosts.iter().map(|h| h.name).collect();
     step(&format!("Hosts: {} · dfw binary", names.join(", ")));
     let plugins = plugin_list()?;
-    let mut next = Vec::new();
+    let here = env::current_dir().unwrap_or_default();
+    let wanted = Asked {
+        source: opts.source.as_deref(),
+        scope: &opts.scope,
+        here: &here,
+        plugins: &plugins,
+    };
+    let market_of = |h: &Host| match (&asked, &opts.source) {
+        (Some(name), _) => name.clone(),
+        (None, Some(_)) => MARKET.to_string(),
+        (None, None) => host_marketplace(h, &opts.scope),
+    };
+    // Every host is looked at before the first one is changed.
+    let (mut plans, mut refused) = (Vec::new(), Vec::new());
     for h in hosts {
-        let market = match (&asked, &opts.source) {
-            (Some(name), _) => name.clone(),
-            (None, Some(_)) => MARKET.to_string(),
-            (None, None) => {
-                say_not_ours(h, &opts.scope);
-                host_marketplace(h, &opts.scope)
-            }
+        let market = market_of(h);
+        let plan = if market == MARKET {
+            source::look(h, &wanted)
+        } else {
+            Ok(Plan::Unknown)
         };
-        next.push(install_in_host(
-            h,
-            &run,
-            &opts.scope,
-            opts.source.as_deref(),
-            &market,
-            &plugins,
-        )?);
+        match plan {
+            Ok(plan) => plans.push((h, market, plan)),
+            Err(why) => refused.push(why.to_string()),
+        }
+    }
+    if !refused.is_empty() {
+        return Err(DfwError::new(refused.join("\n")));
+    }
+    let mut next = Vec::new();
+    for (h, market, plan) in &plans {
+        if asked.is_none() && opts.source.is_none() {
+            say_not_ours(h, &opts.scope);
+        }
+        next.push(install_in_host(h, &run, &wanted, market, plan)?);
+        if let Plan::Keep(old) = plan {
+            out(&warn(&source::kept_line(h, old)));
+        }
     }
     let me = self_command()?;
     if opts.runtime {
@@ -893,7 +974,8 @@ pub fn install(opts: &InstallOptions) -> Result<(), DfwError> {
 
 /// `uninstall({ host, scope, quiet })`: remove dfw and its skills from the hosts. From another
 /// marketplace than dfw's own only what is provably dfw's is removed, and it stays registered: the
-/// user may have other plugins from it.
+/// user may have other plugins from it. dfw's own goes when nothing comes from it any more. For
+/// `project` and `local` only Claude Code is touched: Copilot has no scopes.
 pub fn uninstall(
     host: &str,
     scope: &str,
@@ -901,8 +983,10 @@ pub fn uninstall(
     quiet: bool,
 ) -> Result<(), DfwError> {
     let run = Runner { quiet };
+    let host = stays::host_for(host, scope)?;
     let asked = marketplace.map(named_marketplace).transpose()?;
     let hosts = resolve_hosts(host)?;
+    let here = env::current_dir().unwrap_or_default();
     hosts.iter().try_for_each(|h| plugins_known(h))?;
     let plugins = plugin_list()?;
     // `refused`: hosts where nothing of dfw was there; `failed`: where something of it is left.
@@ -916,7 +1000,6 @@ pub fn uninstall(
             None if own.is_empty() => left_over(h, &plugins, scope),
             None => host_marketplace(h, scope),
         };
-        let here = env::current_dir().unwrap_or_default();
         // One of its skills is enough: dfw goes first, so an uninstall that stopped leaves those.
         let provable = plugins.iter().any(|p| {
             held(h, p, Some(Reach::Scope(scope, &here)))
@@ -939,18 +1022,46 @@ pub fn uninstall(
             ));
             continue;
         }
-        if let (0, Some(why)) = (done.removed, done.refusal) {
-            refused.push(format!("{} removed nothing: {why}", h.name));
-            continue;
+        let mut rest = if h.id == host::id::CLAUDE {
+            stays::other_dfw(&claude_dir(), Reach::Scope(scope, &here))
+        } else {
+            Vec::new()
+        };
+        if let Some(why) = done.registration.stays() {
+            rest.push(format!("{}: {why}", h.name));
+        }
+        match done.refusal {
+            Some(_) if done.removed == 0 && done.registration.is_removed() => {
+                out(&ok(&format!(
+                    "{}: removed the registration of {MARKET}{}, no plugin was left.",
+                    h.name,
+                    done.registration.only_in(scope)
+                )));
+            }
+            Some(why) if done.removed == 0 => {
+                rest.insert(0, format!("{} removed nothing: {why}", h.name));
+                refused.push(rest.join("\n"));
+                continue;
+            }
+            _ => out(&ok(&format!(
+                "{}: removed dfw and its skills{}.",
+                h.name,
+                stays::from_where(scope, &here)
+            ))),
         }
         removed = true;
-        out(&ok(&format!("{}: removed dfw and its skills.", h.name)));
         for left in own.iter().filter(|m| **m != market) {
             out(&warn(&format!(
-                "{}: dfw from {left} is still installed (dfw uninstall --host {} --marketplace {left}).",
-                h.name, h.id
+                "{}: dfw from {left} is still installed (dfw uninstall --host {}{} --marketplace {left}).",
+                h.name,
+                h.id,
+                stays::options(scope, MARKET)
             )));
         }
+        rest.iter().for_each(|line| out(&warn(line)));
+    }
+    if removed && scope != scopes::USER {
+        stays::copilot_line().iter().for_each(|l| out(&warn(l)));
     }
     if !failed.is_empty() || !removed {
         failed.extend(refused);
@@ -985,6 +1096,27 @@ struct Uninstalled {
     left: Vec<String>,
     /// Its words about a plugin it does not have.
     refusal: Option<String>,
+    registration: Registration,
+}
+
+/// Removes the registration of dfw-marketplace, in Claude Code only when no plugin comes from it any
+/// more: every one of them would go along. For `project` and `local` that scope's only.
+fn unregister(
+    h: &Host,
+    run: &Runner,
+    scope: &str,
+    plugins: &[String],
+) -> Result<Registration, DfwError> {
+    if h.id == host::id::CLAUDE {
+        if let Some(why) = stays::needed(&claude_dir(), plugins) {
+            return Ok(Registration::Kept(why));
+        }
+    }
+    let was_there = stays::is_registered(h);
+    let ran = run.run(h.cli.unwrap_or_default(), &stays::removal(scope), true)?;
+    let refusal = (ran.status != Some(0)).then(|| host_words(&ran));
+    let is_there = stays::is_registered(h);
+    Ok(Registration::after(scope, was_there, is_there, refusal))
 }
 
 /// Whether `h` still records `plugin` from `market`. A plugin of Copilot that its settings do not
@@ -1005,7 +1137,7 @@ fn is_recorded(h: &Host, plugin: &str, market: &str, scope: &str) -> bool {
 fn host_words(ran: &Ran) -> String {
     let lines = ran.stderr.lines().chain(ran.stdout.lines());
     let first = lines.map(str::trim).find(|l| !l.is_empty());
-    first.unwrap_or("the call failed").to_string()
+    stays::shown(first.unwrap_or("the call failed"))
 }
 
 fn uninstall_from(
@@ -1059,7 +1191,7 @@ fn uninstall_from(
     }
     // It stays when something is left: removing it could take that along, or stop the next try.
     if market == MARKET && done.left.is_empty() {
-        run.run(cli, &["plugin", "marketplace", "remove", MARKET], true)?;
+        done.registration = unregister(h, run, scope, plugins)?;
     }
     Ok(done)
 }

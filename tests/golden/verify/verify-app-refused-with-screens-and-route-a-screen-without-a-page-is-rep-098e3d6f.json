@@ -1,0 +1,41 @@
+{
+  "test": "verify > --app: refused with --screens and --route; a screen without a page is reported",
+  "results": [
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "--app stands for the screens of the app. Give --app or --screens, not both.\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "--route is the page of one screen: give it with --screens <id>, not with --app.\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "Usage: dfw verify --screens <id>[,<id>...]|--app <name> --url <address the app starts at> [--route <path>] [--json]\nIt compares screens of the running app with the approved design. \"dfw verify-snapshot\" checks the files of an approved version, \"dfw phase verify\" moves to the phase.\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "No app \"shop\" in the design. Apps: \"admin\".\n",
+      "files": {}
+    },
+    {
+      "code": 2,
+      "stdout": "items: NOT COMPARED: The route \"/items/:id\" of the screen \"items\" has a placeholder. Give the page to compare with --route <path>, one screen at a time.\n",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 2,
+      "stdout": "{\n  \"screens\": [\n    {\n      \"id\": \"items\",\n      \"version\": \"v1\",\n      \"route\": null,\n      \"differs\": null,\n      \"breakpoints\": [],\n      \"notCompared\": {\n        \"states\": [],\n        \"themes\": []\n      },\n      \"error\": \"The route \\\"/items/:id\\\" of the screen \\\"items\\\" has a placeholder. Give the page to compare with --route <path>, one screen at a time.\"\n    }\n  ]\n}\n",
+      "stderr": "",
+      "files": {}
+    }
+  ]
+}

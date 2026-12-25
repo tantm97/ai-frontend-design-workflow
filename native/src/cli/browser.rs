@@ -5,7 +5,7 @@ use std::path::Path;
 
 use serde_json::{json, Value};
 
-use super::tracking::{check_flags, listed, percent};
+use super::tracking::{check_flags, named_screens, percent};
 use super::word::{command, sub};
 use super::{flag_key, Ctx, Handler};
 use crate::browser::a11y::{a11y_check, A11yOptions};
@@ -222,27 +222,36 @@ fn diff(ctx: &Ctx) -> Result<i32, DfwError> {
     Ok(0)
 }
 
-const VERIFY_USAGE: &str = "Usage: dfw verify --screens <id>[,<id>...] --url <address the app starts at> [--route <path>] [--json]\nIt compares screens of the running app with the approved design. \"dfw verify-snapshot\" checks the files of an approved version, \"dfw phase verify\" moves to the phase.";
+const VERIFY_USAGE: &str = "Usage: dfw verify --screens <id>[,<id>...]|--app <name> --url <address the app starts at> [--route <path>] [--json]\nIt compares screens of the running app with the approved design. \"dfw verify-snapshot\" checks the files of an approved version, \"dfw phase verify\" moves to the phase.";
 
 /// The flags of `dfw verify`, for the strict check of the command line.
-pub const FLAGS_OF_VERIFY: [&str; 5] = ["screens", "url", "route", "json", "root"];
+pub const FLAGS_OF_VERIFY: [&str; 6] = ["screens", "app", "url", "route", "json", "root"];
 
 /// `dfw verify`: screens of the app against the approved design (`tools::verify`).
 fn verify(ctx: &Ctx) -> Result<i32, DfwError> {
     check_flags(ctx, &[flag_key::JSON])?;
     let a = &ctx.args;
-    let screens = listed(a.text("screens").unwrap_or_default());
-    let (false, Some(url)) = (screens.is_empty(), flag(a, "url")) else {
+    let Some(url) = flag(a, "url") else {
         return Err(DfwError::new(VERIFY_USAGE));
     };
+    let whole_app = a.get(flag_key::APP).is_some();
+    if whole_app && a.text("route").is_some() {
+        return Err(DfwError::new(
+            "--route is the page of one screen: give it with --screens <id>, not with --app.",
+        ));
+    }
+    let root = ctx.design_project()?;
+    let screens = named_screens(ctx, &root)?;
+    if screens.is_empty() {
+        return Err(DfwError::new(VERIFY_USAGE));
+    }
     let request = Request {
         screens,
+        whole_app,
         url,
         route: a.text("route").map(|route| route.trim().to_string()),
     };
-    let all = verify_screens(&ctx.design_project()?, &request, &|jobs| {
-        screenshot(jobs, CONCURRENCY)
-    })?;
+    let all = verify_screens(&root, &request, &|jobs| screenshot(jobs, CONCURRENCY))?;
     if a.truthy(flag_key::JSON) {
         let all: Vec<Value> = all.iter().map(Compared::to_json).collect();
         out(&to_json_pretty(&json!({ (tracking_key::SCREENS): all })));
@@ -260,7 +269,12 @@ fn verify(ctx: &Ctx) -> Result<i32, DfwError> {
 fn verify_report(all: &[Compared]) -> Vec<String> {
     let mut lines = Vec::new();
     for screen in all {
-        let (id, page) = (&screen.id, &screen.page);
+        let id = &screen.id;
+        let Some(page) = &screen.page else {
+            let why = screen.outcome.as_ref().err().map_or("", String::as_str);
+            lines.push(format!("{id}: NOT COMPARED: {why}"));
+            continue;
+        };
         let shots = match &screen.outcome {
             Ok(shots) => shots,
             Err(why) => {

@@ -103,6 +103,7 @@ fn handoff_and_verify_go_to_the_design_project() {
     for args in [
         &[command::HANDOFF][..],
         &[command::HANDOFF, flag::SCREENS, SCREEN],
+        &[command::HANDOFF, "--app", "shop"],
         &[command::VERIFY, flag::SCREENS, SCREEN, flag::URL, url],
     ] {
         let own = dfw(&top, &design, args);

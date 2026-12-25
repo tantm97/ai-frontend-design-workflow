@@ -275,6 +275,11 @@
           "title": {
             "type": "string"
           },
+          "app": {
+            "type": "string",
+            "pattern": "\\S",
+            "description": "The app of the product the page's screens belong to, for --app of dfw status, handoff and verify."
+          },
           "screens": {
             "type": "array",
             "items": {
