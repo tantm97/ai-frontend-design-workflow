@@ -169,11 +169,7 @@ fn run_child(
     stdin: Option<Vec<u8>>,
     timeout: Duration,
 ) -> RanBytes {
-    #[cfg(unix)]
-    {
-        use std::os::unix::process::CommandExt;
-        child.process_group(0);
-    }
+    lead_group(&mut child);
     child
         .stdin(match stdin {
             Some(_) => Stdio::piped(),
@@ -288,28 +284,63 @@ fn drain(pipe: Option<Box<dyn Read + Send>>) -> std::io::Result<Drained> {
     Ok((text, reader))
 }
 
-/// End a child that ran past its deadline and everything it started. On Unix the child leads
-/// its own process group ([`run_timed`] starts it so), and the group is signalled: the one place
-/// dfw sends a signal to a negative pid, a group it made itself (P10 is about pids read from
-/// files). On Windows `taskkill /T` ends the process tree.
+/// Start `child` as the leader of a process group of its own, for [`end_group`]. Nothing on Windows.
+pub fn lead_group(child: &mut Command) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        child.process_group(0);
+    }
+    #[cfg(not(unix))]
+    let _ = child;
+}
+
+/// End a child that ran past its deadline and everything it started.
 fn kill_tree(child: &mut Child) {
-    let pid = child.id();
-    let mut c = if cfg!(windows) {
-        let mut c = Command::new("taskkill");
-        c.args(["/T", "/F", "/PID", &pid.to_string()]);
-        c
+    end_group(child);
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+/// End everything `leader` started, also when it ended itself: a child started with
+/// [`lead_group`], whose group is signalled. The one place dfw sends a signal to a negative pid, a
+/// group it made itself (P10 is about pids read from files). The system gives the number to no
+/// other process while the leader was not waited for or the group has members; after that some
+/// milliseconds are left in which all pids would have to be used once. On Windows `taskkill /T`
+/// ends the tree of a leader that still runs.
+pub fn end_group(leader: &Child) {
+    let pid = leader.id().to_string();
+    if cfg!(windows) {
+        quiet(Command::new("taskkill").args(["/T", "/F", "/PID", &pid]));
     } else {
-        let mut c = Command::new("kill");
-        c.args(["-KILL", "--", &format!("-{pid}")]);
-        c
-    };
-    let _ = c
+        // The `kill` of the shell: a small Linux image has no program of that name.
+        // Without `--`: busybox ends the group, but calls that an invalid number and returns 1.
+        const KILL: &str = r#"kill -KILL "-$1""#;
+        quiet(Command::new(SHELL).args(["-c", KILL, "sh", &pid]));
+    }
+}
+
+/// [`end_group`] of a leader that was waited for, until its group has no member. Once is not enough:
+/// a process that is just being started can miss the signal. At most about a second: in a
+/// container without an init the ended ones stay listed. Nothing on Windows: `taskkill` finds no
+/// tree once the leader is gone.
+pub fn end_rest_of_group(leader: &Child) {
+    const KILL_ALL: &str = r#"n=0
+while kill -KILL "-$1" && [ "$n" -lt 40 ]; do sleep 0.025; n=$((n+1)); done"#;
+    if cfg!(unix) {
+        let pid = leader.id().to_string();
+        quiet(Command::new(SHELL).args(["-c", KILL_ALL, "sh", &pid]));
+    }
+}
+
+const SHELL: &str = "/bin/sh";
+
+fn quiet(command: &mut Command) {
+    let _ = command
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .status();
-    let _ = child.kill();
-    let _ = child.wait();
 }
 
 /// An argument for a cmd.exe command line. `always`: wrapped in quotes as it is (the
