@@ -107,7 +107,8 @@ pub struct Session {
 }
 
 fn read_session(file: &Path) -> Result<Value, DfwError> {
-    read_json(file, None)
+    let text = fs::read_to_string(file).map_err(|err| DfwError::at(file, &err))?;
+    serde_json::from_str(&text).map_err(|err| broken(file, &format!("no valid JSON ({err})")))
 }
 
 /// `currentSession(root)`: the open session, if there is one. Only reads.
@@ -233,10 +234,15 @@ fn comments_of<'a>(file: &Path, session: &'a Value) -> Result<&'a Vec<Value>, Df
         .ok_or_else(|| not_a_list(file, "\"comments\""))
 }
 
-/// A review session file whose list is something else: name the file, the field and the fix.
+/// A review session file whose list is something else.
 fn not_a_list(file: &Path, what: &str) -> DfwError {
+    broken(file, &format!("{what} is not a list"))
+}
+
+/// A review session file dfw cannot use: name the file, what is wrong and the fix.
+fn broken(file: &Path, why: &str) -> DfwError {
     DfwError::new(format!(
-        "{}: {what} is not a list. Fix that review session file (or move it out of {}/) and run the command again.",
+        "{}: {why}. Fix that review session file (or move it out of {}/) and run the command again.",
         shown(file),
         rel::REVIEWS
     ))
@@ -1107,6 +1113,19 @@ mod tests {
         assert_eq!(
             err.report(),
             format!("{}: \"comments\" is not a list. Fix that review session file (or move it out of {}/) and run the command again.", rel::join(rel::REVIEWS, REVIEW_SESSION), rel::REVIEWS)
+        );
+        // Cut off while it was written: the words of the parser name no file.
+        fs::write(root.join(rel::join(rel::REVIEWS, REVIEW_SESSION)), "{").unwrap();
+        let err = all_comments(&root).unwrap_err();
+        assert_eq!(err.exit_code(), 1);
+        let said = err.report();
+        let named = format!(
+            "{}: no valid JSON (",
+            rel::join(rel::REVIEWS, REVIEW_SESSION)
+        );
+        assert!(
+            said.starts_with(&named) && said.contains("Fix that review session file"),
+            "{said}"
         );
         fs::write(
             root.join(rel::join(rel::REVIEWS, REVIEW_SESSION)),
