@@ -20,6 +20,7 @@ use serde_json::{json, Map, Value};
 
 use crate::core::error::DfwError;
 use crate::core::js;
+use crate::core::util::{ensure_inside, write_atomic};
 
 /// Default `threshold` of "dfw diff": the largest OKLab HyAB distance still counted as equal.
 pub const THRESHOLD: f64 = 0.1;
@@ -46,6 +47,9 @@ pub struct Pair {
     pub a: PathBuf,
     pub b: PathBuf,
     pub out: Option<PathBuf>,
+    /// The project `out` belongs to: then the image is never written through a link that leaves
+    /// it. `None` for files the user named (`dfw diff`).
+    pub inside: Option<PathBuf>,
 }
 
 /// What differs between the two images of a pair.
@@ -142,8 +146,12 @@ fn decode(bytes: &[u8]) -> Option<Image> {
 }
 
 /// Write 8-bit RGBA as a PNG (folders are created).
-fn encode(file: &Path, w: u32, h: u32, rgba: &[u8]) -> Result<(), String> {
+fn encode(file: &Path, inside: Option<&Path>, w: u32, h: u32, rgba: &[u8]) -> Result<(), String> {
     let write = || -> Result<(), Box<dyn std::error::Error>> {
+        if let Some(root) = inside {
+            // Before a folder is made.
+            ensure_inside(root, file).map_err(|e| e.message().to_string())?;
+        }
         if let Some(dir) = file.parent() {
             fs::create_dir_all(dir)?;
         }
@@ -157,7 +165,7 @@ fn encode(file: &Path, w: u32, h: u32, rgba: &[u8]) -> Result<(), String> {
             writer.write_image_data(rgba)?;
             writer.finish()?;
         }
-        crate::core::util::write_atomic(file, &png_bytes).map_err(|e| e.message().to_string())?;
+        write_atomic(file, &png_bytes).map_err(|e| e.message().to_string())?;
         Ok(())
     };
     write().map_err(|e| format!("{}: {e}", file.display()))
@@ -207,7 +215,7 @@ fn diff_pair(pair: &Pair, threshold: f64, tables: &Tables) -> Result<Diff, Strin
         &da, &db, &mut out, w as usize, h as usize, threshold, tables,
     );
     if let Some(file) = &pair.out {
-        encode(file, w, h, &out)?;
+        encode(file, pair.inside.as_deref(), w, h, &out)?;
     }
     let size = |i: &Image| format!("{}x{}", i.w, i.h);
     Ok(Diff {
@@ -231,6 +239,7 @@ pub fn diff_pairs(a: &Path, b: &Path, out: Option<&Path>) -> Result<Vec<Pair>, D
                 a: a.join(&name),
                 b: b.join(&name),
                 out: Some(out_dir.join(&name)),
+                inside: None,
             })
             .collect();
         if pairs.is_empty() {
@@ -262,6 +271,7 @@ pub fn diff_pairs(a: &Path, b: &Path, out: Option<&Path>) -> Result<Vec<Pair>, D
         a: a.to_path_buf(),
         b: b.to_path_buf(),
         out: Some(out.map_or_else(default_out, Path::to_path_buf)),
+        inside: None,
     }])
 }
 
@@ -562,7 +572,7 @@ mod tests {
     }
 
     fn write(file: &Path, w: u32, h: u32, rgba: &[u8]) {
-        encode(file, w, h, rgba).unwrap();
+        encode(file, None, w, h, rgba).unwrap();
     }
 
     /// diff: identical screenshots are 0%, a changed one is not (needs Chrome)
@@ -598,6 +608,7 @@ mod tests {
             a: dir.join(FIRST),
             b: dir.join(b),
             out: out.map(|o| dir.join(o)),
+            inside: None,
         };
         let results = diff_images(&[pair(SAME, None), pair(CHANGED, Some(DIFF))], THRESHOLD);
         let same = results[0].outcome.as_ref().unwrap();
@@ -636,6 +647,7 @@ mod tests {
                 a: dir.join(SMALL),
                 b: dir.join(BIG),
                 out: Some(dir.join(OUT)),
+                inside: None,
             }],
             THRESHOLD,
         );
@@ -679,6 +691,7 @@ mod tests {
                 a: dir.join(BROKEN),
                 b: dir.join(BIG),
                 out: None,
+                inside: None,
             }],
             THRESHOLD,
         );
@@ -773,7 +786,8 @@ mod tests {
             [Pair {
                 a: a.join(ONE),
                 b: b.join(ONE),
-                out: Some(b.join("_diff").join(ONE))
+                out: Some(b.join("_diff").join(ONE)),
+                inside: None,
             }]
         );
         let out = dir.join("o");

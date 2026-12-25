@@ -753,6 +753,7 @@ fn spawn_shots(root: PathBuf, origin: String) -> Option<Sender<Shot>> {
                 selector: None,
                 scale: 1.0,
                 inside: Some(root.clone()),
+                stays: false,
             };
             match screenshot(&[job], 1) {
                 Ok(results) => match results.into_iter().next() {
