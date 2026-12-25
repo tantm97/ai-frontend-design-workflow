@@ -20,7 +20,7 @@ use crate::core::error::DfwError;
 use crate::core::js;
 use crate::core::level::result as check;
 use crate::core::level::{self, finding as finding_key, Level};
-use crate::core::paths::{file, project_paths, rel};
+use crate::core::paths::{file, project_paths, rel, ProjectPaths};
 use crate::core::process::{is_alive, Pid};
 use crate::core::util::{
     now_iso, out, parse_value, read_json, to_json_compact, to_json_pretty, write_atomic_inside,
@@ -49,16 +49,16 @@ use crate::workflow::freeze::{
 };
 use crate::workflow::gate_command::{accepts_loss, prunes};
 use crate::workflow::lang::{language_status, set_language};
-use crate::workflow::lock::{approved_differences, short_hash};
+use crate::workflow::lock::{approved_differences, check_snapshot_name, short_hash};
 use crate::workflow::names::word_kind;
 use crate::workflow::old_copies::advice;
 use crate::workflow::server::field as record;
 use crate::workflow::stack::{detect_stack, framework_name};
 use crate::workflow::state::{
-    approve_gate, arg_raw, arg_truthy, current_approval, field, g4_can_be_approved, gate,
-    gate_title, load_state, mode_name, new_state, push_history, refuse_removed,
-    require_checked_state, require_state, save_state, set_field, set_mode, set_phase,
-    state_field_error, summarize,
+    approve_gate, approved_versions, arg_raw, arg_truthy, current_approval, design_lock, field,
+    g4_can_be_approved, gate, gate_title, gate_words, load_state, mode_name, new_state,
+    push_history, refuse_removed, require_checked_state, require_state, save_state, set_field,
+    set_mode, set_phase, summarize, MODES, PHASES,
 };
 
 /// The commands of this group.
@@ -187,8 +187,16 @@ fn init(ctx: &Ctx) -> Result<i32, DfwError> {
 /// The start of the line of `dfw init` and `dfw status` that names the review canvas.
 const CANVAS_LINE: &str = "canvas: ";
 
-/// The keys of `dfw status --json`.
+/// The version of what `dfw status --json` prints (`core/schemas/status.schema.json`): another
+/// number when a key of the contract is renamed, removed or means something else.
+const STATUS_SCHEMA: u64 = 1;
+
+/// The keys of `dfw status --json`; those of [`contract`] that the state has too are in `field`.
 mod status_key {
+    /// The text of `next:`.
+    pub const NEXT: &str = "next";
+    /// `design.open`: the screens a locked design is open for.
+    pub const OPEN: &str = "open";
     pub const ROOT: &str = "root";
     pub const STATE: &str = "state";
     /// The current approved design, `null` while the latest version is a draft.
@@ -207,6 +215,67 @@ mod status_key {
     pub const SCREENS: &str = "screens";
     /// With `--screens`: the tracked screens the design does not have.
     pub const NOT_IN_DESIGN: &str = "screensNotInDesign";
+}
+
+/// The keys of `dfw status --json` other tools may build on, from the state, whether the version
+/// in work is approved and the text of `next:`. A value dfw does not write is `null`: the state is
+/// a file people edit and merge.
+fn contract(state: Option<&Value>, approved: bool, next: Option<String>) -> Map<String, Value> {
+    let known = |value: Option<&Value>, words: &[&str]| {
+        value
+            .and_then(Value::as_str)
+            .filter(|word| words.contains(word))
+            .map(str::to_string)
+    };
+    let of_state = |key: &str| state.and_then(|s| s.get(key));
+    let modes = MODES.map(|m| m.name);
+    let design = of_state(field::DESIGN).filter(|d| d.is_object());
+    let design = design.zip(state).map(|(design, state)| {
+        let last = approved_versions(state).and_then(Value::as_array);
+        let last = last.and_then(|all| all.last()?.get(field::VERSION)?.as_str());
+        let version = design.get(field::VERSION).and_then(Value::as_u64);
+        let open = design.get(status_key::OPEN);
+        let open = open.and_then(|o| o.get(status_key::SCREENS)?.as_array());
+        let open: Vec<&str> = open
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .collect();
+        json!({
+            (field::VERSION): version.filter(|v| *v > 0),
+            (field::STATUS): known(design.get(field::STATUS), &["draft", "approved"]),
+            (field::LOCKED): design_lock(state).is_some(),
+            (field::APPROVED): last.filter(|v| check_snapshot_name(v).is_ok()),
+            (status_key::OPEN): open,
+        })
+    });
+    let gates: Map<String, Value> = gate_words(state, approved)
+        .into_iter()
+        .map(|(gate, word)| (gate.to_string(), word.into()))
+        .collect();
+    let keys = [
+        (field::SCHEMA, json!(STATUS_SCHEMA)),
+        (field::PHASE, json!(known(of_state(field::PHASE), &PHASES))),
+        (field::MODE, json!(known(of_state(field::MODE), &modes))),
+        // Only `false` pauses, for the hooks too.
+        (
+            field::ACTIVE,
+            json!(state.map(|s| s.get(field::ACTIVE) != Some(&Value::Bool(false)))),
+        ),
+        (field::GATES, Value::Object(gates)),
+        (field::DESIGN, json!(design)),
+        (status_key::NEXT, json!(next)),
+    ];
+    keys.map(|(key, value)| (key.to_string(), value))
+        .into_iter()
+        .collect()
+}
+
+/// The record of the running Studio, `null` when its process is gone.
+fn live_studio(p: &ProjectPaths) -> Result<Value, DfwError> {
+    let studio = read_json(&p.studio, Some(Value::Null))?;
+    let lives = js::truthy(&studio) && Pid::of(studio.get(record::PID)).is_some_and(is_alive);
+    Ok(if lives { studio } else { Value::Null })
 }
 
 fn status(ctx: &Ctx) -> Result<i32, DfwError> {
@@ -236,24 +305,44 @@ fn status(ctx: &Ctx) -> Result<i32, DfwError> {
         count(|s| s == Status::Fixed),
         count(|s| s == Status::Resolved),
     );
-    let studio = read_json(&p.studio, Some(Value::Null))?;
-    let studio = if js::truthy(&studio) {
-        if Pid::of(studio.get(record::PID)).is_some_and(is_alive) {
-            studio
-        } else {
-            Value::Null
-        }
-    } else {
-        Value::Null
-    };
+    let studio = live_studio(&p)?;
     let stack = read_json(&p.stack, Some(Value::Null))?;
     let approved = match &state {
         Some(s) => current_approval(s)?,
         None => None,
     };
     let canvas = project_canvas(&root, &mut |m| eprintln!("{m}"));
+    let next = |state: &Value| -> Result<Option<String>, DfwError> {
+        let gate = |g: &str| {
+            let record = state.get(field::GATES).and_then(|gates| gates.get(g));
+            js::truthy_value(record).is_some()
+        };
+        let handoff = match &approved {
+            Some(appr) => Some(handoff_state(&root, appr, &stack)?),
+            None => None,
+        };
+        Ok(next_step(
+            state,
+            Gates {
+                g1: gate(gate::G1),
+                ds: gate(gate::DS),
+            },
+            load_components(&root)?.len(),
+            (active, fixed),
+            handoff,
+            canvas,
+        ))
+    };
     if as_json {
-        let mut all = json!({
+        // The rest of the answer stands without it.
+        let next = state.as_ref().and_then(|state| {
+            next(state).unwrap_or_else(|err| {
+                eprintln!("dfw status: no \"next\": {}", err.message());
+                None
+            })
+        });
+        let mut all = contract(state.as_ref(), approved.is_some(), next);
+        let own = json!({
             (status_key::ROOT): root.to_string_lossy(),
             (status_key::STATE): state,
             (status_key::APPROVED): approved,
@@ -266,20 +355,17 @@ fn status(ctx: &Ctx) -> Result<i32, DfwError> {
             (status_key::STACK): stack,
             (status_key::CANVAS): canvas.name(),
         });
-        if let (Some(screens), Value::Object(all)) = (&screens, &mut all) {
+        all.extend(own.as_object().cloned().unwrap_or_default());
+        if let Some(screens) = &screens {
             let rows = screens.rows.iter().map(Row::to_json).collect();
             all.insert(status_key::SCREENS.into(), Value::Array(rows));
             let unknown = json!(screens.unknown);
             all.insert(status_key::NOT_IN_DESIGN.into(), unknown);
         }
-        return print_json(&all);
+        return print_json(&Value::Object(all));
     }
     let mut lines = vec![summarize(state.as_ref())?];
     if let Some(state) = &state {
-        let gates = state
-            .get(field::GATES)
-            .ok_or_else(|| state_field_error(field::GATES, "an object"))?;
-        let gate = |g: &str| js::truthy_value(gates.get(g)).is_some();
         lines.push(format!(
             "comments: {active} active, {fixed} awaiting user verification, {resolved} resolved"
         ));
@@ -300,22 +386,7 @@ fn status(ctx: &Ctx) -> Result<i32, DfwError> {
             "stack: {}",
             framework_name(&stack).unwrap_or("not set")
         ));
-        let handoff = match &approved {
-            Some(appr) => Some(handoff_state(&root, appr, &stack)?),
-            None => None,
-        };
-        let next = next_step(
-            state,
-            Gates {
-                g1: gate(gate::G1),
-                ds: gate(gate::DS),
-            },
-            load_components(&root)?.len(),
-            (active, fixed),
-            handoff,
-            canvas,
-        );
-        if let Some(next) = next {
+        if let Some(next) = next(state)? {
             lines.push(format!("next: {next}"));
         }
     }

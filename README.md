@@ -189,13 +189,15 @@ design/                      design.json manifest (pages, sections, screens), to
 
 Configuration layers: plugin defaults < `~/.config/dfw/config.json` < `.dfw/config.json` < `.dfw/config.local.json`; explicit decisions in `.dfw/decisions.jsonl` take precedence when the orchestrator applies rules. The write gate also refuses the agent's writes to `config.json`, `engine-verified.json` and `bin/` in dfw's global folder (`~/.config/dfw`): that layer can widen `gate.allow`, so only `dfw config set ... --global` changes it. By default the write gate keeps `design/approval.lock.json`, `design/CHANGELOG.md`, `design/approved/**`, `.dfw/state.json`, `.dfw/config.json`, `.dfw/config.local.json`, `.dfw/decisions.jsonl`, `.dfw/stack.json` and `.dfw/reviews/**` immutable for the agent's own tools (`gate.immutable`, a union across layers that a project cannot shrink): dfw commands change them. Schemas: `plugins/dfw/schemas/`.
 
+**For other tools:** `dfw status --json` says where a design stands: `phase`, `mode`, `active`, `gates`, `design` (the version in work, the last approved one, what is open for changes) and `next`; with `--screens` also every screen with its links and marks. `schemas/status.schema.json` says which keys stay as they are; build on these, not on `.dfw/state.json`.
+
 ## Repository layout
 
 ```
 core/                     agent-agnostic workflow core (files the binary embeds, and the plugin launcher)
   bin/dfw, bin/dfw.cmd    plugin launchers: run the installed native binary
   studio/                 local Design Studio browser code (plain HTML/CSS/JS; overlay/ and live/ are bundled by esbuild) and the Penpot plugin
-  schemas/                JSON Schemas: state, config, design manifest, feedback contract
+  schemas/                JSON Schemas: state, status output, config, design manifest, feedback contract
   templates/              PRODUCT.md, DESIGN.md, design/ workspace, handoff, screen skeleton
   kits/base/              starter kit: 24 read-only reference components + presets (crisp, soft, industrial)
   kits/styles/            12 generated style guides (OKLCH palettes, rationale, personality axes)
