@@ -1052,7 +1052,8 @@ mod tests {
 
     #[test]
     fn a_pruned_variant_is_no_catching_up() {
-        let page = |name: &str| rel::screen(name).replacen(&rel::design(""), "", 1);
+        // As the lock writes it: without the folder of the design.
+        let page = |name: &str| rel::screen(name).split_once('/').unwrap().1.to_string();
         let (gone, kept) = (page(SCREEN_PAGE_B), page(SCREEN_PAGE));
         let mut look = part(&[SCREEN]);
         look.files = [&gone, &kept].map(|file| rel::design(file)).to_vec();
