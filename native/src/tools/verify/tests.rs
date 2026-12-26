@@ -180,6 +180,33 @@ fn every_breakpoint_is_compared_and_the_largest_share_is_kept() {
     assert_eq!(printed[field::BREAKPOINTS].as_array().unwrap().len(), 2);
 }
 
+/// With `paths.design` the pages, the lock and the record are in that folder, and nothing is written
+/// where the design would be without it.
+#[test]
+fn a_design_at_another_place_is_compared_and_recorded_there() {
+    let moved = project("verify-places");
+    let places = Places::named("ui/design", ".").unwrap();
+    fs::create_dir_all(moved.join("ui")).unwrap();
+    fs::rename(moved.join(file::DESIGN), moved.join(places.folder())).unwrap();
+    let root = Project::with(moved.to_path_buf(), places);
+    let mut state = crate::workflow::state::load_state(&moved).unwrap().unwrap();
+    save_state(&root, &mut state).unwrap();
+    let urls = RefCell::new(Vec::new());
+    let all = run(&root, &ask(&[CART]), |job| {
+        urls.borrow_mut().push(job.url.clone());
+        draw(job)
+    })
+    .unwrap();
+    let shots = all[0].outcome.as_ref().unwrap();
+    assert_eq!((shots.len(), largest(shots)), (2, 0.5));
+    let page = rel::join(file::SCREENS, &screen_page(CART));
+    assert!(urls.borrow()[0].ends_with(&page), "{:?}", urls.borrow());
+    let check = tracking::overview(&root).unwrap().rows[1].check.clone();
+    assert_eq!(check.unwrap().route, "/cart");
+    assert!(root.design_path(file::TRACKING).is_file());
+    assert!(!root.join(file::DESIGN).exists());
+}
+
 #[test]
 fn a_page_that_was_not_seen_records_nothing_and_stops_no_other() {
     let root = project("verify-failed");
