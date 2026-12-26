@@ -9,14 +9,16 @@ use crate::core::error::DfwError;
 use crate::core::host::{id, Host};
 use crate::core::host_settings::{Dialect, Settings};
 use crate::core::marketplace::{
-    folder_in, is_path, marketplace_source, name_of_folder, plugins_from, scope, settings_files,
-    Reach, Source, Used, EXTRA_KNOWN_MARKETPLACES, PLUGIN,
+    folder_in, is_path, known_marketplaces_file, marketplace_source, name_of_folder, plugins_from,
+    scope, settings_files, Reach, Source, Used, EXTRA_KNOWN_MARKETPLACES, PLUGIN,
 };
 use crate::core::paths::{claude_dir, resolve, same_place};
+use crate::core::shown::HIDDEN;
 use crate::core::util::out;
-use crate::tools::binary::RELEASE_REPO;
+use crate::tools::binary::{installer, RELEASE_REPO};
 
 use super::stays::{folder, listed, other_dfw, shown};
+use super::way::{leave_pin, link_goes_with_copilot, to_source};
 use super::{norm, warn, Runner, MARKET, OLD_FOLDER};
 
 /// What `dfw install` does with the source of dfw-marketplace in one host.
@@ -25,7 +27,8 @@ pub enum Plan {
     Unknown,
     /// It is the source that is asked for.
     Same,
-    /// No source is asked for, and it is from somewhere else than the release repository.
+    /// No source is asked for, and it is from somewhere else than the release repository, or from one
+    /// version of that.
     Keep(Source),
     Change(Box<Change>),
 }
@@ -76,9 +79,8 @@ impl Asked<'_> {
                 || old.is_folder && same_place(Path::new(&old.place), &resolve(asked));
         }
         let (place, pin) = self.pinned();
-        // Without --source, the release that somebody pinned to a version is the release.
         let is_pin = pin == old.pin.as_deref().or(old.sha.as_deref());
-        norm(&old.place) == norm(place) && (self.source.is_none() || is_pin)
+        norm(&old.place) == norm(place) && is_pin
     }
 }
 
@@ -94,6 +96,19 @@ fn described(source: &Source) -> String {
         ""
     };
     format!("{}{gone}", shown(&source.written()))
+}
+
+/// After commands with the address of `source`: what is not in them.
+fn hidden_note(source: &Source) -> String {
+    if !hides(source) {
+        return String::new();
+    }
+    format!("\n{HIDDEN} stands for the user, password or query of the address, which dfw does not print: put it in yourself.")
+}
+
+/// Whether the address of `source` is not shown as it is.
+fn hides(source: &Source) -> bool {
+    shown(&source.place).contains(HIDDEN)
 }
 
 /// The old source as text when `now` is it again. A host may write the commit it was pinned to as a
@@ -267,7 +282,15 @@ fn look_copilot(home: &Path, asked: &Asked) -> Result<Plan, String> {
         .map(|p| shown(p))
         .collect();
     let way = if others.is_empty() {
-        "Run \"dfw uninstall --host copilot\", then this command again.".to_string()
+        let dfw = if link_goes_with_copilot() {
+            format!(
+                " The dfw of your shell goes with it: write \"{} -s --\" for \"dfw install\" then.",
+                installer()
+            )
+        } else {
+            String::new()
+        };
+        format!("Run \"dfw uninstall --host copilot\", then this command again.{dfw}")
     } else {
         format!(
             "Not only dfw comes from it: {} has to go first, or the source stays.",
@@ -315,8 +338,9 @@ pub fn after_copilot(
                 )
             } else {
                 format!(
-                    "The old source is not back either. By hand:\n  copilot {}",
-                    shown(&args.join(" "))
+                    "The old source is not back either. By hand:\n  copilot {}{}",
+                    shown(&args.join(" ")),
+                    hidden_note(&change.old)
                 )
             };
             Err(DfwError::new(format!(
@@ -344,13 +368,20 @@ pub fn cannot_tell(host: &str, asked: &Asked) -> String {
     )
 }
 
-/// Where dfw comes from, when that is not the release repository.
-pub fn kept_line(h: &Host, old: &Source) -> String {
-    format!(
-        "{}: dfw comes from {}. For the release: dfw install --source {RELEASE_REPO}",
-        h.name,
-        described(old)
-    )
+/// Where dfw comes from, when that is not the release repository as it is now.
+pub fn kept_line(h: &Host, old: &Source, scope: &str) -> String {
+    let from = format!("{}: dfw comes from {}", h.name, described(old));
+    match (old.pinned_to(), leave_pin(h.id, old, scope)) {
+        // A branch does move, so nothing is said about updates.
+        (Some(pin), Some(way)) => format!(
+            "{from} and is pinned to {}; to follow the newest version: {way}",
+            shown(pin)
+        ),
+        _ => format!(
+            "{from}. For the release: {}",
+            to_source(h.id, RELEASE_REPO, scope)
+        ),
+    }
 }
 
 impl Change {
@@ -372,6 +403,12 @@ impl Change {
                 folder(file)
             )
         }));
+        if hides(&self.old) {
+            lines.push(format!(
+                "Claude Code: the old address has a user, password or query that dfw does not print. {} has it until now; if you want to go back later, look for it in your own notes or a backup of that file.",
+                folder(&known_marketplaces_file(&claude_dir()))
+            ));
+        }
         if !self.installed.is_empty() {
             lines.push(format!(
                 "Claude Code: dfw and its skills are uninstalled from {} and installed again; options saved for them are lost.",
@@ -485,7 +522,16 @@ impl Change {
             )
         };
         if !commands.is_empty() {
-            return format!("{from}. What is missing, by hand:\n{}", commands.join("\n"));
+            // Only a command that adds the source has its address.
+            let note = if commands.iter().any(|c| c.contains(HIDDEN)) {
+                hidden_note(&self.old)
+            } else {
+                String::new()
+            };
+            return format!(
+                "{from}. What is missing, by hand:\n{}{note}",
+                commands.join("\n")
+            );
         }
         let dfw = if self.installed.is_empty() {
             ""
@@ -505,6 +551,7 @@ struct Call {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::host::get_host;
     use crate::core::marketplace::{installed, installed_plugins_file, ENABLED_PLUGINS};
     use crate::core::test_dir::TestDir;
     use crate::core::util::test_dir;
@@ -635,9 +682,16 @@ mod tests {
         let branch = "ref";
         for (key, pin) in [(branch, "v1"), ("sha", "c0ffee")] {
             known(key, pin);
-            for same in [None, Some(at(pin)), Some(at(pin).replace('#', "@"))] {
-                assert!(matches!(s.claude(same.as_deref()), Ok(Plan::Same)));
+            for same in [at(pin), at(pin).replace('#', "@")] {
+                assert!(matches!(s.claude(Some(&same)), Ok(Plan::Same)));
             }
+            let Ok(Plan::Keep(old)) = s.claude(None) else {
+                panic!("{pin}: it stays")
+            };
+            let said = kept_line(get_host(None).unwrap(), &old, scope::LOCAL);
+            let leave = format!("dfw install --host claude --scope local --source {RELEASE_REPO}");
+            assert!(said.contains(&format!("is pinned to {pin};")), "{said}");
+            assert!(said.ends_with(&leave), "{said}");
             for other in [RELEASE_REPO.to_string(), at("v2")] {
                 let asked = s.asked(Some(&other), scope::USER);
                 let change = change(s.claude(Some(&other)));

@@ -11,7 +11,7 @@ use crate::core::marketplace::{
     claude_installs, is_known, plugins_from, scope, Install, Owner, Reach, Used, PLUGIN,
 };
 use crate::core::paths::claude_dir;
-use crate::tools::tracking::is_unseen;
+pub use crate::core::shown::shown;
 
 use super::MARKET;
 
@@ -35,11 +35,6 @@ pub fn host_for<'a>(host: &'a str, scope: &str) -> Result<&'a str, DfwError> {
         ))),
         other => Ok(other),
     }
-}
-
-/// Text of a file of a host, with what a terminal would act on or not show replaced.
-pub fn shown(text: &str) -> String {
-    text.replace(is_unseen, "\u{fffd}")
 }
 
 pub fn folder(path: &Path) -> String {

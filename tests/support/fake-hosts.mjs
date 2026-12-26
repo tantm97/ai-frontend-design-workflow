@@ -99,7 +99,8 @@ function sourceOf(source, folder) {
 
 /**
  * What Copilot CLI 1.0.129 does with its settings on `plugin marketplace add|remove`: the old
- * registration goes before the new source is looked at. A test asks for it with FAKE_COPILOT.
+ * registration goes before the new source is looked at. `plugin install|uninstall <plugin>`
+ * writes and deletes the copy and its entry. A test asks for it with FAKE_COPILOT.
  * @param {string[]} args the arguments of `copilot`
  * @returns {string | null} why it is refused
  */
@@ -107,7 +108,15 @@ function copilotChanges(args) {
   const file = path.join(process.env.HOME ?? '', '.copilot/settings.json');
   const settings = JSON.parse(fs.readFileSync(file, 'utf8'));
   const known = (settings.extraKnownMarketplaces ??= {});
-  if (args[2] === 'remove') delete known[args[3]];
+  if (args[1] !== 'marketplace') {
+    // The bare name means the plugin of dfw's own marketplace.
+    const [name, market = 'dfw-marketplace'] = args[2].split('@');
+    const copy = path.join(path.dirname(file), 'installed-plugins', market, name);
+    const isInstall = args[1] === 'install';
+    settings.enabledPlugins = { ...settings.enabledPlugins, [`${name}@${market}`]: isInstall };
+    if (isInstall) fs.mkdirSync(path.join(copy, 'bin'), { recursive: true });
+    else fs.rmSync(copy, { recursive: true, force: true });
+  } else if (args[2] === 'remove') delete known[args[3]];
   else {
     const source = args[3];
     const folder = /^[./]/.test(source) ? path.resolve(source) : null;
@@ -155,7 +164,7 @@ if [ "$name" = claude ] && [ -n "$FAKE_NODE" ] && [ -f "$HOME/${CLAUDE_INSTALLS}
 fi
 if [ "$name" = copilot ] && [ -n "$FAKE_COPILOT" ]; then
   case "$*" in
-    "plugin marketplace add "*|"plugin marketplace remove "*) "$FAKE_NODE" "$FAKE_CHANGES" --copilot "$@" || exit 1 ;;
+    "plugin install "*|"plugin uninstall "*|"plugin marketplace add "*|"plugin marketplace remove "*) "$FAKE_NODE" "$FAKE_CHANGES" --copilot "$@" || exit 1 ;;
   esac
 fi
 echo "done: $*"

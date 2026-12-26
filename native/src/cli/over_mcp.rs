@@ -7,8 +7,9 @@ use serde_json::Value;
 
 use super::word::{command, flag};
 use crate::core::error::DfwError;
+use crate::core::shown::is_unseen;
 use crate::core::state::{design_lock, design_name, OpenPart};
-use crate::tools::tracking::{is_unseen, plain};
+use crate::tools::tracking::plain;
 use crate::workflow::decisions::{actor, by};
 use crate::workflow::gate_command::quoted;
 

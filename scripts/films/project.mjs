@@ -5,7 +5,7 @@ import http from 'node:http';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 
@@ -67,7 +67,10 @@ export class Project {
     fs.mkdirSync(home);
     this.env = { ...process.env, HOME: home, DFW_HOME: path.join(home, '.config', 'dfw'), DO_NOT_TRACK: '1' };
     for (const name of ['CLAUDE_PROJECT_DIR', 'DFW_PROJECT_DIR']) delete this.env[name];
-    // The Studio is a process of its own: without this it would outlive a Ctrl-C.
+    /** What start() started. */
+    this.started = [];
+    // The Studio and what start() starts are processes of their own: without this they would outlive
+    // the script.
     for (const [signal, code] of /** @type {const} */ ([
       ['SIGINT', 130],
       ['SIGTERM', 143],
@@ -85,6 +88,13 @@ export class Project {
     if (done.status !== 0) throw new Error(`dfw ${args.join(' ')} (exit ${done.status})\n${done.stdout}${done.stderr}`);
     return `${done.stdout}${done.stderr}`.trim();
   };
+
+  /** Start a dfw command that goes on beside the script; remove() ends it. */
+  start(args, options) {
+    const child = spawn(DFW, args, { cwd: this.dir, env: this.env, ...options });
+    this.started.push(child);
+    return child;
+  }
 
   /** What the hook answers when the agent uses a tool. */
   hook(tool_name, tool_input) {
@@ -187,6 +197,7 @@ export class Project {
   }
 
   remove() {
+    for (const child of this.started) child.kill();
     try {
       if (fs.existsSync(this.file('.dfw', 'studio.json'))) this.dfw('studio', 'stop');
     } catch (e) {

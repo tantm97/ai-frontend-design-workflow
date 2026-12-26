@@ -50,9 +50,14 @@ pub fn home() -> PathBuf {
         .unwrap_or_else(|| env::home_dir().unwrap_or_default().join(".copilot"))
 }
 
+/// The file of the user's settings of Copilot.
+pub fn settings_file() -> PathBuf {
+    home().join(SETTINGS)
+}
+
 /// The user's settings of Copilot, when they are there.
 pub fn user_settings() -> Option<Settings> {
-    Settings::read(&home().join(SETTINGS), Dialect::Relaxed)
+    Settings::read(&settings_file(), Dialect::Relaxed)
 }
 
 /// Whether the user's settings name the marketplace `market`; settings that cannot be read do not
@@ -206,6 +211,11 @@ pub fn source_in(home: &Path, market: &str) -> Option<Source> {
             .get(EXTRA_KNOWN_MARKETPLACES)?
             .get(market)?,
     )
+}
+
+/// Where Copilot keeps its copies of the plugins of every marketplace; an uninstall deletes one.
+pub fn copies() -> PathBuf {
+    home().join(INSTALLED_PLUGINS)
 }
 
 /// The plugins Copilot has from `market`: those its settings turn on, and those it has a copy of.

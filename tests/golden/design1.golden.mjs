@@ -4,13 +4,13 @@
 // `__debug compose|color` commands. The recorded results are what the Node CLI and modules of
 // 0.5.2 printed for the same inputs (where Node had a known defect, the binary's own result).
 // Run: node --test tests/golden/
-import { describe, before, after } from 'node:test';
+import { describe, before, after, test as plain } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { run, assertSame, nativeBinary, skipReason, REPO, suite, expected, MINIMAL_STATE } from './harness.mjs';
+import { dfw, run, assertSame, nativeBinary, skipReason, REPO, suite, expected, MINIMAL_STATE } from './harness.mjs';
 
 const test = suite('design1');
 
@@ -275,6 +275,26 @@ describe('design commands', { skip: skipReason() }, () => {
     assert.equal(same(['system', 'choose', 'industrial']).code, 0);
     assertSame(run(['system', 'choose', 'nope']), { stderr: true });
     assertSame(run(['system', 'choose']), { stderr: true });
+  });
+
+  plain('system options, choose: --fonts that an option does not take is said', () => {
+    const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dfw-fonts-')));
+    try {
+      const root = path.join(tmp, 'project');
+      write(root, '.dfw/state.json', JSON.stringify(MINIMAL_STATE));
+      const system = (...args) => dfw(root, 'system', ...args);
+      const keeps = (name) => `Option "${name}" was made with the fonts "latin" and keeps them; --fonts vi counts for a new option.\n`;
+      const compared = ['options', 'warm-craft', 'swiss-grid', '--fonts'];
+      system('init', '--style', 'editorial-luxe');
+      assert.doesNotMatch(system(...compared, 'latin'), /keeps them/);
+      assert.doesNotMatch(system(...compared, 'latin'), /keeps them/);
+      const again = system(...compared, 'vi');
+      assert.match(fs.readFileSync(path.join(root, 'design/system/head.html'), 'utf8'), /family=DM\+Sans/);
+      assert.ok(again.startsWith(keeps('warm-craft') + keeps('swiss-grid')));
+      assert.ok(system('choose', 'warm-craft', '--fonts', 'vi').startsWith(keeps('warm-craft')));
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
   });
 
   test('style: list, search, show, match, apply', () => {

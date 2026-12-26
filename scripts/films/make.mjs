@@ -35,8 +35,7 @@
 //   Both voices run on your machine; nothing that is said leaves it.
 // - The fonts Bricolage Grotesque and JetBrains Mono (SIL OFL 1.1), from Google Fonts at render time.
 // - The music: "Frozen Ripples" by cookies+policy, https://freesound.org/people/cookies+policy/sounds/572447,
-//   CC0 1.0 (public domain). It is fetched once and compared with its checksum.
-import { createHash } from 'node:crypto';
+//   CC0 1.0 (public domain). It is fetched once and compared with its checksum in every run (music.mjs).
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -45,14 +44,13 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { record } from './footage.mjs';
 import { Film } from './kit.mjs';
+import { music } from './music.mjs';
 import { render, seconds, sound } from './render.mjs';
 import * as scenes from './scenes.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const LINES = JSON.parse(fs.readFileSync(path.join(HERE, 'lines.json'), 'utf8'));
 const LANGUAGES = ['en', 'vi'];
-const MUSIC = 'https://cdn.freesound.org/previews/572/572447_10713160-hq.mp3';
-const MUSIC_SHA256 = '7333b87d26a57bb6f0579bb2e563c019a4edc462b779b336507a1c29ec0401d2';
 /** What GitHub takes as an attachment on every plan. */
 const MAX_BYTES = 10_000_000;
 
@@ -91,17 +89,6 @@ function speak(/** @type {string} */ name, /** @type {string} */ python) {
   if (done.status !== 0) fail(`the voice of ${name} failed\n${done.error ?? done.stderr.slice(-2000)}`);
 }
 
-async function music() {
-  const file = path.join(work, 'music.mp3');
-  if (fs.existsSync(file)) return file;
-  const answer = await fetch(MUSIC);
-  if (!answer.ok) fail(`${MUSIC} answered ${answer.status}`);
-  const bytes = Buffer.from(await answer.arrayBuffer());
-  if (createHash('sha256').update(bytes).digest('hex') !== MUSIC_SHA256) fail(`${MUSIC} is not the file that the films were made with`);
-  fs.writeFileSync(file, bytes);
-  return file;
-}
-
 for (const one of values.speak) {
   const [language, python] = one.split(/=(.*)/s);
   if (!LANGUAGES.includes(language) || !python) fail('--speak is en=PYTHON or vi=PYTHON');
@@ -124,7 +111,8 @@ for (const name of chosen) {
   }
   const audio = path.join(work, `${name}.wav`);
   const target = path.join(out, `${name}.mp4`);
-  sound(film, recordings, await music(), audio);
+  const song = await music(path.join(work, 'music.mp3')).catch((e) => fail(e.message));
+  sound(film, recordings, song, audio);
   await render(film, { page, audio, target, cover });
   const bytes = fs.statSync(target).size;
   console.log(`${path.basename(target)}: ${film.seconds.toFixed(1)} s, ${(bytes / 1e6).toFixed(1)} MB`);

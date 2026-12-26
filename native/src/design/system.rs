@@ -13,7 +13,8 @@ use super::compose::{build_system, load_components};
 use super::inventory::ensure_inventory;
 use super::manifest::key as manifest_key;
 use super::style::{
-    get_style, guide_files, head_for, is_style, style_name, style_tokens, write_style, REPLACED,
+    fonts_of, get_style, guide_files, head_for, is_style, style_name, style_tokens, write_style,
+    REPLACED,
 };
 use super::tokens::{build_tokens, dir_names, key as dtcg_key, option};
 use super::written::Written;
@@ -292,10 +293,11 @@ pub fn system_options(
         let kept = theme.exists();
         let head = if is_style(n) {
             let g = get_style(n)?;
+            let fonts = option_fonts(&theme, fonts);
             if !kept {
-                write_json_inside(root, &theme, &style_tokens(&g, fonts)?)?;
+                write_json_inside(root, &theme, &style_tokens(&g, &fonts)?)?;
             }
-            head_for(&g, fonts)
+            head_for(&g, &fonts)
         } else {
             let (tokens, head) = preset_files(n)?;
             if !kept {
@@ -353,6 +355,32 @@ pub fn system_options(
         .collect())
 }
 
+/// The font set the option in `theme` was made with, or `asked` when it is not there or does not say
+/// it.
+fn option_fonts(theme: &Path, asked: &str) -> String {
+    let tokens = fs::read(theme)
+        .ok()
+        .and_then(|text| serde_json::from_slice::<Value>(&text).ok());
+    tokens.map_or_else(|| asked.to_string(), |tokens| fonts_of(&tokens, asked))
+}
+
+/// The options of `names` that were made with another font set than `asked`, each with its own:
+/// they keep it.
+pub fn other_fonts(root: &Project, names: &[String], asked: &str) -> Vec<(String, String)> {
+    let themes = project_paths(root).themes;
+    let own = |name: &String| {
+        // A wrong name has its error in the command itself.
+        let option = style_name(name).ok()?;
+        let own = option_fonts(&themes.join(option::file(&option)), asked);
+        (own != asked).then_some((option, own))
+    };
+    names
+        .iter()
+        .filter(|n| is_style(n))
+        .filter_map(own)
+        .collect()
+}
+
 /// `systemChoose`: promote one option (or preset) to the base tokens and remove the option
 /// themes. The option's tokens win, edits included. A token file or head edited since dfw wrote
 /// it is refused unless `force` (`design-files.md` D7). Returns the chosen name.
@@ -373,13 +401,15 @@ pub fn system_choose(
             written.check(&file, force)?;
         }
         // Fonts, motif, style.json and rationale come from the guide; the tokens come from the
-        // option theme the user compared and approved, so edits made during the comparison stay.
+        // option theme the user compared and approved, so edits made during the comparison stay,
+        // and the fonts are those the option was made with.
         let edited = if opt.exists() {
             Some(fs::read(&opt)?)
         } else {
             None
         };
-        write_style(root, name, fonts, &mut written)?;
+        // A theme that is no JSON has its own error, in the build of the tokens below.
+        write_style(root, name, &option_fonts(&opt, fonts), &mut written)?;
         if let Some(edited) = edited {
             write_atomic_inside(root, tok_file, edited)?;
             written.record(in_design::TOKENS_JSON)?;
@@ -922,6 +952,56 @@ mod tests {
         );
         assert_eq!(json_of(&root, &p.style)["id"], PLAYFUL_STYLE);
         assert!(!opt.exists(), "option themes are removed");
+    }
+
+    /// The option was made with its fonts, and choosing it names none.
+    #[test]
+    fn choose_links_the_fonts_the_option_was_made_with() {
+        const LATIN: &str = "latin";
+        const CRAFT: &str = "warm-craft";
+        let (dm_sans, be_vietnam) = ("family=DM+Sans", "family=Be+Vietnam+Pro");
+        for (made, chosen, linked, not_linked) in [
+            (LATIN, "vi", dm_sans, be_vietnam),
+            ("vi", LATIN, be_vietnam, dm_sans),
+        ] {
+            let root = project();
+            let p = project_paths(&root);
+            init_style(&root, PLAYFUL_STYLE, false).unwrap();
+            system_options(&root, &names(&[CRAFT, SWISS_GRID_STYLE]), made).unwrap();
+            system_choose(&root, CRAFT, chosen, false).unwrap();
+            let head = read(&root, &p.head);
+            assert!(
+                head.contains(linked) && !head.contains(not_linked),
+                "{head}"
+            );
+            assert_eq!(json_of(&root, &p.style)["fontsVariant"], made);
+        }
+        // Without an option the asked fonts are written, tokens and link.
+        let root = project();
+        system_choose(&root, CRAFT, LATIN, false).unwrap();
+        assert!(read(&root, &project_paths(&root).head).contains(dm_sans));
+    }
+
+    /// The second run keeps the options, so their fonts are the ones to link.
+    #[test]
+    fn options_named_again_keep_their_fonts() {
+        const LATIN: &str = "latin";
+        const CRAFT: &str = "warm-craft";
+        let (dm_sans, be_vietnam) = ("family=DM+Sans", "family=Be+Vietnam+Pro");
+        let root = project();
+        let compared = names(&[CRAFT, SWISS_GRID_STYLE]);
+        init_style(&root, PLAYFUL_STYLE, false).unwrap();
+        assert!(other_fonts(&root, &compared, "vi").is_empty());
+        system_options(&root, &compared, LATIN).unwrap();
+        let own = [CRAFT, SWISS_GRID_STYLE].map(|n| (n.to_string(), LATIN.to_string()));
+        assert_eq!(other_fonts(&root, &compared, "vi"), own);
+        assert!(other_fonts(&root, &compared, LATIN).is_empty());
+        system_options(&root, &compared, "vi").unwrap();
+        let head = read(&root, &project_paths(&root).head);
+        assert!(
+            head.contains(dm_sans) && !head.contains(be_vietnam),
+            "{head}"
+        );
     }
 
     /// 3: system init --style keeps existing tokens unless --force (tests/unit/audit-fixes.test.mjs)

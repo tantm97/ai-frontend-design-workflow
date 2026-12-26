@@ -3,9 +3,8 @@
 // which runs the same dfw commands and makes the same edits as an agent.
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
-import { DFW, edit, loadPlaywright, Project } from './project.mjs';
+import { edit, loadPlaywright, Project } from './project.mjs';
 import { Hand, KEY, SAVE_KEY, SEL, SELECT_ALL } from './hand.mjs';
 
 const VIEW = { width: 1440, height: 810 };
@@ -100,8 +99,7 @@ async function review(browser, url, out, project) {
   const clip = new Clip(tab, path.join(out, 'review'));
   const phone = tab.frameLocator(SEL.frame(PHONE.breads));
   const at = (id) => phone.locator(SEL.byId(id));
-  const listen = () =>
-    spawn(DFW, ['comments', 'wait', '--timeout', '600'], { cwd: project.dir, env: project.env, stdio: ['ignore', 'pipe', 'inherit'] });
+  const listen = () => project.start(['comments', 'wait', '--timeout', '600'], { stdio: ['ignore', 'pipe', 'inherit'] });
   let agent = listen();
   try {
     await hand.press(KEY.fit);
@@ -227,10 +225,7 @@ async function after(out, project, texts) {
   project.commit('design: three later pick-up times, v2');
   const app = await project.app(APP_PORT);
   // Not project.dfw: that one blocks, and the app is served by this process.
-  const verify = spawn(DFW, ['verify', '--screens', 'breads', '--url', `http://localhost:${APP_PORT}`], {
-    cwd: project.dir,
-    env: project.env,
-  });
+  const verify = project.start(['verify', '--screens', 'breads', '--url', `http://localhost:${APP_PORT}`]);
   texts.verify = '';
   for (const stream of [verify.stdout, verify.stderr]) stream.on('data', (part) => (texts.verify += part));
   const code = await new Promise((resolve) => verify.on('close', resolve));

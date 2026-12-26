@@ -19,6 +19,11 @@ use crate::core::util::sha256;
 /// `repository` of `core/manifest.json`, fixed when the binary is built (`build.rs`).
 pub const RELEASE_REPO: &str = env!("DFW_RELEASE_REPO");
 
+/// The install line of the README, for a machine without a `dfw`; options go after ` -s --`.
+pub fn installer() -> String {
+    format!("curl -fsSL https://raw.githubusercontent.com/{RELEASE_REPO}/main/install.sh | sh")
+}
+
 /// `assetName(version, platform, arch)`: release asset name, e.g. dfw-0.4.0-darwin-arm64 /
 /// dfw-0.4.0-win32-x64.exe.
 pub fn asset_name(version: &str, platform: &str, arch: &str) -> String {
