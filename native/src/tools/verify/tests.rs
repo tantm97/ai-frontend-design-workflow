@@ -83,6 +83,7 @@ fn picture(job: &Job, dark: u32) -> ShotResult {
         out: job.out.clone(),
         ok: true,
         error: None,
+        busy: None,
     }
 }
 
@@ -91,6 +92,7 @@ fn failure(job: &Job, why: &str) -> ShotResult {
         out: job.out.clone(),
         ok: false,
         error: Some(why.to_string()),
+        busy: None,
     }
 }
 
@@ -475,4 +477,46 @@ fn an_app_is_compared_without_the_screens_that_name_no_single_page() {
     };
     let all = run(&root, &only, |_| panic!("a shot")).unwrap();
     assert!(all.len() == 1 && all[0].outcome.is_err());
+}
+
+/// The share of a page that was still loading is shown and not kept, and says why; the comparison
+/// of before and the other screens stay as they are.
+#[test]
+fn a_page_that_was_still_loading_is_not_recorded() {
+    const AFTER: Duration = Duration::from_secs(10);
+    let root = project("verify-loading");
+    run(&root, &ask(&[SCREEN]), draw).unwrap();
+    let before = recorded(&root);
+    let with = |screens: &[&str], busy: Busy| {
+        run(&root, &ask(screens), |job| {
+            assert_eq!(job.settles.is_some(), is_app(job), "{}", job.url);
+            let here = is_app(job) && job.url.ends_with(SCREEN) && job.width == 4;
+            let busy = here.then(|| busy.clone());
+            ShotResult {
+                busy,
+                ..picture(job, u32::from(is_app(job)))
+            }
+        })
+        .unwrap()
+    };
+    let open = vec!["http://localhost:3000/never".to_string()];
+    let all = with(&[SCREEN], Busy::Loading { open, after: AFTER });
+    assert_eq!(recorded(&root), before, "the check it had stays");
+    let told = all[0].to_json();
+    let why = "the app was still loading after 10 s (http://localhost:3000/never) at mobile";
+    assert_eq!(told[field::NOT_RECORDED], why);
+    assert_eq!(told[tracking::field::DIFFERS], 0.25, "the share is shown");
+    let (narrow, wide) = (&told[field::BREAKPOINTS][0], &told[field::BREAKPOINTS][1]);
+    let still = "still loading after 10 s (http://localhost:3000/never)";
+    assert_eq!(narrow[field::STILL_BUSY], still);
+    assert!(wide.get(field::STILL_BUSY).is_none());
+
+    // Everything has come and the page goes on changing: kept, with the note.
+    let all = with(&[SCREEN, CART], Busy::Changing { after: AFTER });
+    let now = recorded(&root);
+    assert!(now != before && now.contains("0.25") && now.contains(CART));
+    let told = all[0].to_json();
+    assert!(told.get(field::NOT_RECORDED).is_none());
+    let note = &told[field::BREAKPOINTS][0][field::STILL_BUSY];
+    assert_eq!(note, "still changing after 10 s");
 }

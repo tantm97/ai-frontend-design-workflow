@@ -9,11 +9,13 @@
 use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use serde_json::{json, Value};
 
 use crate::browser::pixeldiff::{decode_rgba, diff_images, Pair, THRESHOLD};
 use crate::browser::screenshot::{Job, ShotResult};
+use crate::browser::settle::Busy;
 use crate::browser::shoot::shoot_breakpoints;
 use crate::core::config::Breakpoint;
 use crate::core::error::DfwError;
@@ -37,6 +39,10 @@ mod field {
     pub const DESIGN: &str = "design";
     pub const APP: &str = "app";
     pub const DIFF: &str = "diff";
+    /// Only when the page of the app never came to rest.
+    pub const STILL_BUSY: &str = "stillBusy";
+    /// Why a comparison was not kept; only when it was not.
+    pub const NOT_RECORDED: &str = "notRecorded";
     pub const STATES: &str = "states";
     pub const THEMES: &str = "themes";
     pub const NOT_COMPARED: &str = "notCompared";
@@ -67,6 +73,9 @@ pub struct Shot {
     pub differs: f64,
     /// `390x800 -> 390x960` when the pages are not of one size.
     pub size_changed: Option<String>,
+    /// What the page of the app was still doing when it was shot; the share is then no settled
+    /// fact.
+    pub busy: Option<Busy>,
     /// The images, from the project's folder.
     pub design: String,
     pub app: String,
@@ -91,22 +100,31 @@ pub struct Compared {
 }
 
 impl Compared {
+    /// Why this comparison is not in `design/tracking.json`, when it was made.
+    pub fn not_recorded(&self) -> Option<String> {
+        unfinished(self.outcome.as_deref().ok()?)
+    }
+
     pub fn to_json(&self) -> Value {
         let shots = self.outcome.as_deref().unwrap_or_default();
         let shots: Vec<Value> = shots
             .iter()
             .map(|shot| {
-                json!({
+                let mut one = json!({
                     (tracking::field::ID): shot.breakpoint,
                     (tracking::field::DIFFERS): shot.differs,
                     (field::SIZE): shot.size_changed,
                     (field::DESIGN): shot.design,
                     (field::APP): shot.app,
                     (field::DIFF): shot.diff,
-                })
+                });
+                if let Some(busy) = &shot.busy {
+                    one[field::STILL_BUSY] = json!(busy.to_string());
+                }
+                one
             })
             .collect();
-        json!({
+        let mut screen = json!({
             (tracking::field::ID): self.id,
             (tracking::field::VERSION): self.version,
             (tracking::field::ROUTE): self.route,
@@ -114,8 +132,24 @@ impl Compared {
             (field::BREAKPOINTS): shots,
             (field::NOT_COMPARED): { (field::STATES): self.states, (field::THEMES): self.themes },
             (field::ERROR): self.outcome.as_ref().err(),
-        })
+        });
+        if let Some(why) = self.not_recorded() {
+            screen[field::NOT_RECORDED] = json!(why);
+        }
+        screen
     }
+}
+
+/// Where the page still loaded when it was shot, if anywhere: such a share is that of an unfinished
+/// page, and a false number is worse than none. A page that has everything and only goes on
+/// changing is not one of these.
+fn unfinished(shots: &[Shot]) -> Option<String> {
+    let loading = shots.iter().filter_map(|shot| match &shot.busy {
+        Some(busy @ Busy::Loading { .. }) => Some(format!("{busy} at {}", shot.breakpoint)),
+        _ => None,
+    });
+    let loading: Vec<String> = loading.collect();
+    (!loading.is_empty()).then(|| format!("{APP_PAGE} was {}", loading.join(", ")))
 }
 
 /// The largest share over the breakpoints.
@@ -196,7 +230,10 @@ pub fn verify_screens(
             let outcome = page.map_err(String::clone).and_then(|page| {
                 let results = per_screen.next().unwrap_or_default();
                 let shots = compare(root, plan, page, &breakpoints, results)?;
-                record(root, plan, page, &shots)?;
+                // The comparison of before, if there is one, stays.
+                if unfinished(&shots).is_none() {
+                    record(root, plan, page, &shots)?;
+                }
                 Ok(shots)
             });
             Compared {
@@ -324,6 +361,9 @@ fn image(plan: &Plan, at: &Breakpoint, what: &str) -> PathBuf {
     plan.folder.join(format!("{}-{what}.png", at.id))
 }
 
+/// How long a page of the app may go on loading before it is shot all the same: a dev server
+/// builds a page when it is asked for the first time.
+const APP_SETTLES: Duration = Duration::from_secs(10);
 /// How a reason names the page of the app.
 const APP_PAGE: &str = "the app";
 
@@ -358,6 +398,7 @@ fn job(root: &Path, plan: &Plan, at: &Breakpoint, what: &str, url: String) -> Jo
         scale: 1.0,
         inside: Some(root.to_path_buf()),
         stays: true,
+        settles: (what == field::APP).then_some(APP_SETTLES),
     }
 }
 
@@ -410,7 +451,8 @@ fn compare(
     breakpoints
         .iter()
         .zip(diff_images(&pairs, THRESHOLD))
-        .map(|(at, result)| {
+        .zip(results.chunks(2))
+        .map(|((at, result), pair)| {
             let diff = result
                 .outcome
                 .map_err(|why| format!("the images of {} cannot be compared: {why}", at.id))?;
@@ -418,6 +460,7 @@ fn compare(
                 breakpoint: at.id.clone(),
                 differs: diff.ratio,
                 size_changed: diff.size_changed,
+                busy: pair.last().and_then(|app| app.busy.clone()),
                 design: shown(at, field::DESIGN),
                 app: shown(at, field::APP),
                 diff: shown(at, field::DIFF),
