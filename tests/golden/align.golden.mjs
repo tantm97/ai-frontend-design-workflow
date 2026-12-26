@@ -270,7 +270,12 @@ describe('align: node 0.5.2 behaviour', { skip: skipReason() }, () => {
     assert.match(r.files['.dfw/.gitignore'], /^presence\.json$/m);
     const html = `<main data-dfw-id="page">\n<!-- <section data-dfw-id="old.hero"> removed -->\n<header data-dfw-id='nav'><a>Home</a></header>\n<section data-dfw-id='hero'><h1>Title</h1></section>\n<!-- <p data-dfw-id="never.closed">\n</main>\n`;
     const file = 'design/screens/items/presence.html';
-    for (const old of ["<section data-dfw-id='hero'><h1>Title</h1>", '<a>Home</a>', '</main>']) {
+    // Unlike 0.5.2, a closing tag names the element it closes, not the one with an id before it.
+    for (const [old, id] of [
+      ["<section data-dfw-id='hero'><h1>Title</h1>", 'hero'],
+      ['<a>Home</a>', 'nav'],
+      ['</main>', 'page'],
+    ]) {
       const out = same(['hook', 'pre-tool-use'], {
         state: st({ phase: 'concepts', gates: { ...MINIMAL_STATE.gates, G1: GATE, DS: GATE } }),
         setup: (root) => write(root, file, html),
@@ -278,7 +283,7 @@ describe('align: node 0.5.2 behaviour', { skip: skipReason() }, () => {
           return JSON.stringify({ tool_name: 'Edit', tool_input: { file_path: file, old_string: old, new_string: 'x' } });
         },
       });
-      assert.match(out.files['.dfw/presence.json'], /"dfwId": "(hero|nav)"/);
+      assert.equal(JSON.parse(out.files['.dfw/presence.json']).dfwId, id);
     }
   });
 });
