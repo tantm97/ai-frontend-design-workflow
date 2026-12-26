@@ -27,6 +27,7 @@
 // - ffmpeg (LGPL or GPL, by its build) with libx264: $FFMPEG, else the one on PATH.
 // - The English voice: kokoro-onnx (MIT) with the model Kokoro-82M (Apache-2.0), voice af_heart.
 //     python3 -m venv en && en/bin/pip install kokoro-onnx==0.6.1 soundfile
+//     (Python 3.10 to 3.13; a newer one works with `pip install --ignore-requires-python`)
 //     The model is kokoro-v1.0.onnx and voices-v1.0.bin of
 //     https://github.com/thewh1teagle/kokoro-onnx/releases/tag/model-files-v1.0
 // - The Vietnamese voice: VieNeu-TTS (Apache-2.0), voice "Thục Đoan".

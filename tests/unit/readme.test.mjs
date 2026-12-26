@@ -1,5 +1,6 @@
 // README.md stays in step with the product: every public command of the binary's command table
-// is named there as `dfw <command>`, and every repository file or folder it names exists.
+// is named there as `dfw <command>`, and every repository file or folder that it or a page of guide/
+// names exists.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -9,8 +10,9 @@ import { COMMAND_NAMES, commandNames } from '../support/commands.mjs';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const README = 'README.md';
-/** A path in README is a repository path when it starts with one of these folders. */
-const REPO_ROOTS = ['core', 'native', 'adapters', 'overlays', 'registry', 'scripts', 'tests', 'media', 'plugins', '.github'];
+const GUIDE = 'guide';
+/** A path in these pages is a repository path when it starts with one of these folders. */
+const REPO_ROOTS = ['core', 'native', 'adapters', 'overlays', 'registry', 'scripts', 'tests', 'media', 'plugins', '.github', GUIDE];
 /** README names workflow references by their path inside the skill. */
 const SKILL_REFERENCES = { prefix: 'references/', dir: 'core/workflow/references/' };
 /** Placeholders and globs in a path (`<version>`, `vN`, `**`): not a real file. */
@@ -42,8 +44,47 @@ test('README names every public command of the command table', () => {
   assert.deepEqual(missingCommands(read(README), names), []);
 });
 
-test('every repository path README names exists', () => {
-  const paths = repoPaths(read(README));
+/** The link targets of `page` (a repository path) that point into the repository, as [file, heading]. */
+export function pageLinks(/** @type {string} */ page, /** @type {string} */ text) {
+  return [...text.matchAll(/\]\(([^)\s]+)\)/g)]
+    .map((m) => m[1])
+    .filter((target) => !/^[a-z]+:/.test(target))
+    .map((target) => {
+      const [file, heading = ''] = target.split('#');
+      return [file ? path.posix.join(path.posix.dirname(page), file) : page, heading];
+    });
+}
+
+/** The anchors GitHub gives the headings of `text`. */
+const anchors = (/** @type {string} */ text) =>
+  [...text.matchAll(/^#+ (.+)$/gm)].map((m) =>
+    m[1]
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N}_\- ]/gu, '')
+      .replaceAll(' ', '-'),
+  );
+
+const pages = () => [README, ...fs.readdirSync(path.join(REPO, GUIDE)).map((name) => `${GUIDE}/${name}`)];
+
+test('every link between README and the pages of the guide leads somewhere', () => {
+  const dead = pages().flatMap((page) =>
+    pageLinks(page, read(page))
+      .filter(([file, heading]) => !fs.existsSync(path.join(REPO, file)) || (heading && !anchors(read(file)).includes(heading)))
+      .map(([file, heading]) => `${page}: ${file}#${heading}`),
+  );
+  assert.deepEqual(dead, []);
+});
+
+test('README links every page of the guide', () => {
+  const linked = pageLinks(README, read(README)).map(([file]) => file);
+  assert.deepEqual(
+    pages().filter((page) => page !== README && !linked.includes(page)),
+    [],
+  );
+});
+
+test('every repository path README and the guide name exists', () => {
+  const paths = [...new Set(pages().flatMap((page) => repoPaths(read(page))))];
   assert.ok(paths.length > 20, `only ${paths.length} paths found`);
   assert.deepEqual(
     paths.filter((p) => !fs.existsSync(path.join(REPO, p))),
@@ -59,4 +100,13 @@ test('the README checks catch a missing command and a missing file', () => {
     'core/workflow/references/a.md',
     'media/demo.gif',
   ]);
+});
+
+test('the link check reads relative links and headings', () => {
+  assert.deepEqual(pageLinks('guide/a.md', '[x](../README.md#telemetry) [y](b.md) [z](#here) [w](https://example.com/#a)'), [
+    ['README.md', 'telemetry'],
+    ['guide/b.md', ''],
+    ['guide/a.md', 'here'],
+  ]);
+  assert.deepEqual(anchors('# What `dfw` does, and why\n'), ['what-dfw-does-and-why']);
 });
