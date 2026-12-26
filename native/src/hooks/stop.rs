@@ -1,9 +1,8 @@
 //! Ports `stop` of `core/lib/hooks.mjs`: before the agent stops, (1) deliver comments the user
 //! posted meanwhile; (2) unless the design is as it was approved, re-render every screen whose
-//! file, masters or tokens changed and block
-//! once on layout MUST findings, so edits never leave the design broken; (3) while the Studio is
-//! open in a design phase and nothing listens for its comments, block once so the agent starts
-//! `dfw comments wait` in the background. Fails open.
+//! file, masters or tokens changed and block once on layout MUST findings, so edits never leave
+//! the design broken; (3) while the Studio is open in a design phase and nothing listens for its
+//! comments, block once so the agent starts `dfw comments wait` in the background. Fails open.
 
 use std::path::Path;
 
@@ -155,6 +154,7 @@ fn layout_findings(root: &Path, state: &Value) -> Result<Option<String>, DfwErro
 mod tests {
     use super::*;
     use crate::core::config::key;
+    use crate::core::fixture::rel;
     use crate::core::git::tests::repository;
     use crate::core::host::{event, get_host, input as payload, normalize_hook_input};
     use crate::core::paths::dfw_paths;
@@ -238,7 +238,7 @@ mod tests {
     /// The one state in which the layout check has nothing to ask: approved, and as the lock has it.
     #[test]
     fn only_an_approved_design_that_did_not_change_is_left_alone() {
-        for (label, folder) in [("stop-approved", "design"), ("stop-moved", "ui/design")] {
+        for (label, folder) in [("stop-approved", rel::DESIGN), ("stop-moved", "ui/design")] {
             let dir = repository(label);
             let mut state = new_state("design", "".into()).unwrap();
             state[field::PHASE] = json!(CONCEPTS);
