@@ -13,10 +13,9 @@ use super::word::{command, sub};
 use super::{Ctx, Handler};
 use crate::core::config::{load_config, studio_port};
 use crate::core::error::DfwError;
-use crate::core::js;
 use crate::core::lock;
 use crate::core::paths::{dfw_paths, file, rel, resolve, same_place, Project};
-use crate::core::process::{is_alive, kill, spawn_detached, Pid};
+use crate::core::process::{command_line, is_alive, kill, spawn_detached, Pid};
 use crate::core::project;
 use crate::core::util::{ensure_inside, now_iso, out, read_json, write_json_inside, Args};
 use crate::design::pages::system_link;
@@ -63,16 +62,20 @@ fn get(port: u16, path: &str) -> Option<(u16, String)> {
     Some((code, body))
 }
 
-/// `waitFor(url)`: until the server answers 2xx, at most 5 s.
+/// How long a server has to answer after its start, and the pause between two asks.
+const START_TIME: Duration = Duration::from_secs(5);
+const POLL: Duration = Duration::from_millis(120);
+
+/// `waitFor(url)`: until the server answers 2xx, at most [`START_TIME`].
 fn wait_for(port: u16, path: &str) -> Option<String> {
-    let end = Instant::now() + Duration::from_secs(5);
+    let end = Instant::now() + START_TIME;
     while Instant::now() < end {
         if let Some((code, body)) = get(port, path) {
             if (200..300).contains(&code) {
                 return Some(body);
             }
         }
-        std::thread::sleep(Duration::from_millis(120));
+        std::thread::sleep(POLL);
     }
     None
 }
@@ -131,16 +134,12 @@ fn studio(ctx: &Ctx) -> Result<i32, DfwError> {
     let sub = a.pos(1).filter(|s| !s.is_empty()).unwrap_or(sub::STATUS);
     // A copied project brings the original's studio.json: only a Studio that answers for this
     // folder is "running" here, and only that one is stopped.
-    let look = || -> Result<(Value, bool), DfwError> {
-        let info = read_json(&p.studio, Some(Value::Null))?;
-        let alive = serves_project(&info, &root, paths::PING, studio_root);
-        Ok((info, alive))
-    };
+    let look = || recorded(&p.studio, &root, &STUDIO);
     let text = |info: &Value, k: &str| crate::core::js::to_string(info.get(k));
     match sub {
         sub::STATUS => {
-            let (info, alive) = look()?;
-            out(&if alive {
+            let (info, state) = look()?;
+            out(&if state == State::Serves {
                 format!(
                     "studio running: {} (pid {})\n{}",
                     text(&info, record::URL),
@@ -153,47 +152,30 @@ fn studio(ctx: &Ctx) -> Result<i32, DfwError> {
             return Ok(0);
         }
         sub::STOP => {
-            // Nothing to stop and no start on its way: nothing is written either.
-            let lock = studio_lock(&root);
-            let _held = if p.studio.exists() || lock.exists() {
-                Some(hold(&root, &lock)?)
-            } else {
-                None
-            };
-            let (info, alive) = look()?;
-            if alive {
-                if let Some(pid) = Pid::of(info.get(record::PID)) {
-                    kill(pid);
-                }
-            }
-            if p.studio.exists() {
-                fs::remove_file(&p.studio)?;
-            }
+            stop_server(&root, &p.studio, &STUDIO)?;
             out("studio stopped");
             return Ok(0);
         }
         sub::START => {}
         _ => return Err(DfwError::new("Usage: dfw studio start|stop|status")),
     }
-    let already = || -> Result<bool, DfwError> {
-        let (info, alive) = look()?;
-        if alive {
-            out(&format!(
-                "studio already running: {}\n{}",
-                text(&info, record::URL),
-                system_line(&text(&info, record::URL))
-            ));
-        }
-        Ok(alive)
+    let already = |info: &Value| {
+        out(&format!(
+            "studio already running: {}\n{}",
+            text(info, record::URL),
+            system_line(&text(info, record::URL))
+        ));
+        Ok(0)
     };
-    if already()? {
-        return Ok(0);
+    let (info, state) = look()?;
+    if state == State::Serves {
+        return already(&info);
     }
-    // One start at a time, until its studio.json is there. Two at once each started a server or
-    // took the other's answer for their own, and studio.json then named one that was gone.
-    let _held = hold(&root, &studio_lock(&root))?;
-    if already()? {
-        return Ok(0);
+    // One start at a time, until its Studio answers. Two at once each started a server or took
+    // the other's answer for their own, and studio.json then named one that was gone.
+    let _held = hold(&root, &STUDIO)?;
+    if let Some(info) = settled(&p.studio, &root, &STUDIO)? {
+        return already(&info);
     }
     let config = load_config(Some(&root))?;
     let port = free_from(port_arg(a, studio_port(&config))?);
@@ -209,43 +191,210 @@ fn studio(ctx: &Ctx) -> Result<i32, DfwError> {
         "--port".into(),
         port.to_string(),
     ];
-    let pid = spawn_server(&args, &log)?;
     let url = format!("http://127.0.0.1:{port}/");
-    // The ping route answers even when design.json is broken (the manifest route does not).
-    let served = wait_for(port, paths::PING).and_then(|body| studio_root(&body));
-    if !served.is_some_and(|served| same_place(&root, &served)) {
-        // Never leave a server running that no studio.json names: "studio stop" could not
-        // reach it.
-        if let Some(pid) = Pid::from_value(&json!(pid)) {
-            kill(pid);
-        }
+    let entry = json!({ (record::PID): null, (record::PORT): port, (record::URL): url, (record::STARTED_AT): now_iso() });
+    if start_server(&root, &p.studio, &STUDIO, &args, &log, entry)?.is_none() {
         return Err(DfwError::new(format!(
             "Studio did not start; see {}",
             log.display()
         )));
     }
-    write_json_inside(
-        &root,
-        &p.studio,
-        &json!({ (record::PID): pid, (record::PORT): port, (record::URL): url, (record::STARTED_AT): now_iso() }),
-    )?;
     out(&format!("studio running: {url}\n{}", system_line(&url)));
     Ok(0)
 }
 
-/// The lock of `.dfw/studio.json`, from the look whether a Studio runs to the record of the new one.
-fn studio_lock(root: &Path) -> PathBuf {
-    root.join(rel::CACHE).join("studio.lock")
+/// What differs between the two servers this module starts: the Studio and the review proxy.
+struct Kind {
+    /// The command, as the user types it.
+    name: &'static str,
+    /// The internal command its process runs.
+    process: &'static str,
+    /// The lock of its record in `.dfw/cache`, held from the look whether one runs until the new
+    /// one answers. No command holds the locks of both, so they cannot wait for each other.
+    lock: &'static str,
+    /// The route that tells which project it serves, and how to read the answer.
+    route: &'static str,
+    served_root: fn(&str) -> Option<PathBuf>,
 }
 
-/// The same for `.dfw/review.json`. No command holds both locks, so they cannot wait for each other.
-fn review_lock(root: &Path) -> PathBuf {
-    root.join(rel::CACHE).join("review.lock")
+const STUDIO: Kind = Kind {
+    name: command::STUDIO,
+    process: command::STUDIO_SERVER,
+    lock: "studio.lock",
+    route: paths::PING,
+    served_root: studio_root,
+};
+
+const REVIEW: Kind = Kind {
+    name: command::REVIEW,
+    process: command::REVIEW_SERVER,
+    lock: "review.lock",
+    route: paths::LIVE,
+    served_root: review_root,
+};
+
+impl Kind {
+    fn lock_path(&self, root: &Path) -> PathBuf {
+        root.join(rel::CACHE).join(self.lock)
+    }
 }
 
-fn hold(root: &Project, lock: &Path) -> Result<lock::Lock, DfwError> {
+/// Take the lock of the record.
+///
+/// # Errors
+/// When the lock cannot be made in this project, with the file or link in its way.
+fn hold(root: &Project, kind: &Kind) -> Result<lock::Lock, DfwError> {
+    let lock = kind.lock_path(root);
+    // Before anything is made: a linked `.dfw` gets no folder outside the project.
+    ensure_inside(root, &lock)?;
+    let cache = root.join(rel::CACHE);
+    if cache.symlink_metadata().is_ok() && !cache.is_dir() {
+        return Err(DfwError::new(format!(
+            "{} is a file or a link that leads nowhere, and dfw needs a folder there. Remove it and run the command again.",
+            cache.display()
+        )));
+    }
     ignore_cache(root)?;
-    lock::acquire(lock, &lock::STANDARD)
+    lock::acquire(&lock, &lock::STANDARD)
+}
+
+/// What the server that a record names is doing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum State {
+    /// It answers for this project.
+    Serves,
+    /// Its process runs and is this project's by its command line, but it does not answer: it is
+    /// starting, or it hangs.
+    Silent,
+    /// Its process runs and does not answer, and the system does not say what it is (Windows).
+    Unknown,
+    /// It is gone, another project's or another program.
+    Gone,
+}
+
+/// The record at `file` and the state of its server.
+fn recorded(file: &Path, root: &Path, kind: &Kind) -> Result<(Value, State), DfwError> {
+    let info = read_json(file, Some(Value::Null))?;
+    let Some(pid) = Pid::of(info.get(record::PID)).filter(|pid| is_alive(*pid)) else {
+        return Ok((info, State::Gone));
+    };
+    let state = if serves_project(&info, root, kind) {
+        State::Serves
+    } else {
+        match command_line(pid) {
+            Some(line) if serves_by_command(&line, root, kind) => State::Silent,
+            None if cfg!(windows) => State::Unknown,
+            _ => State::Gone,
+        }
+    };
+    Ok((info, state))
+}
+
+/// Whether `line` is the command of a server of this kind for the project at `root`.
+fn serves_by_command(line: &str, root: &Path, kind: &Kind) -> bool {
+    line.split_once(&format!(" {} --root ", kind.process))
+        .is_some_and(|(_, rest)| {
+            let ends = [" --port ", " --url "].map(|flag| rest.find(flag));
+            let end = ends.into_iter().flatten().min().unwrap_or(rest.len());
+            same_place(root, Path::new(&rest[..end]))
+        })
+}
+
+/// [`recorded`], once a server that is starting answers or has had its time.
+fn answered(file: &Path, root: &Path, kind: &Kind) -> Result<(Value, State), DfwError> {
+    let end = Instant::now() + START_TIME;
+    loop {
+        let (info, state) = recorded(file, root, kind)?;
+        if matches!(state, State::Serves | State::Gone) || Instant::now() >= end {
+            return Ok((info, state));
+        }
+        std::thread::sleep(POLL);
+    }
+}
+
+/// For a start that holds the lock: the record of the server that runs. A start that was killed
+/// leaves a server that may still be starting; one that hangs is ended, as the new record would
+/// make it unreachable.
+fn settled(file: &Path, root: &Path, kind: &Kind) -> Result<Option<Value>, DfwError> {
+    let (info, state) = answered(file, root, kind)?;
+    if state == State::Silent {
+        kill_recorded(&info);
+    }
+    Ok((state == State::Serves).then_some(info))
+}
+
+fn kill_recorded(info: &Value) {
+    if let Some(pid) = Pid::of(info.get(record::PID)) {
+        kill(pid);
+    }
+}
+
+/// `dfw studio stop`, `dfw review stop`: end this project's server and remove its record. With
+/// nothing to stop and no start on its way nothing is written.
+///
+/// # Errors
+/// When the lock cannot be taken: the server is ended all the same.
+fn stop_server(root: &Project, file: &Path, kind: &Kind) -> Result<(), DfwError> {
+    let used = file.exists() || kind.lock_path(root).exists();
+    let held = used.then(|| hold(root, kind)).transpose();
+    let (info, mut state) = recorded(file, root, kind)?;
+    if state == State::Unknown {
+        state = answered(file, root, kind)?.1;
+    }
+    let ours = matches!(state, State::Serves | State::Silent);
+    if ours {
+        kill_recorded(&info);
+    }
+    let removed = if file.exists() {
+        fs::remove_file(file)
+    } else {
+        Ok(())
+    };
+    if let Err(err) = held {
+        return Err(if ours {
+            DfwError::new(format!(
+                "{} stopped, but its lock could not be taken: {}",
+                kind.name,
+                err.message()
+            ))
+        } else {
+            err
+        });
+    }
+    Ok(removed?)
+}
+
+/// Start a server and give its first answer; `None` when it did not answer for this project: it is
+/// ended then. The record (`entry` and the pid) is written before the wait, so that `stop` reaches
+/// the server also when this command is killed meanwhile.
+fn start_server(
+    root: &Project,
+    file: &Path,
+    kind: &Kind,
+    args: &[String],
+    log: &Path,
+    mut entry: Value,
+) -> Result<Option<(Value, String)>, DfwError> {
+    let pid = json!(spawn_server(args, log)?);
+    entry[record::PID] = pid;
+    if let Err(err) = write_json_inside(root, file, &entry) {
+        kill_recorded(&entry);
+        return Err(err);
+    }
+    let port = port_of(&entry).unwrap_or_default();
+    let body = wait_for(port, kind.route)
+        .filter(|body| (kind.served_root)(body).is_some_and(|served| same_place(root, &served)));
+    if body.is_none() {
+        // Never leave a server running that no record names.
+        kill_recorded(&entry);
+        fs::remove_file(file)?;
+    }
+    Ok(body.map(|body| (entry, body)))
+}
+
+/// The port a record names.
+fn port_of(info: &Value) -> Option<u16> {
+    u16::try_from(info.get(record::PORT)?.as_u64()?).ok()
 }
 
 /// The project folder a Studio's ping answer names; `None` for anything but a Studio.
@@ -263,26 +412,13 @@ fn review_root(body: &str) -> Option<PathBuf> {
     Some(PathBuf::from(answer.get(live_info::ROOT)?.as_str()?))
 }
 
-/// The server a record (`.dfw/studio.json`, `.dfw/review.json`) names is alive and its ping
-/// (`route`, read by `served_root`) names `root` by real path: not the project this one was
-/// copied from, nor a program that got the pid or the port since.
-fn serves_project(
-    info: &Value,
-    root: &Path,
-    route: &str,
-    served_root: fn(&str) -> Option<PathBuf>,
-) -> bool {
-    let alive = js::truthy(info) && Pid::of(info.get(record::PID)).is_some_and(is_alive);
-    let port = info
-        .get(record::PORT)
-        .and_then(Value::as_u64)
-        .and_then(|port| u16::try_from(port).ok());
-    let Some(port) = port.filter(|_| alive) else {
-        return false;
-    };
-    get(port, route)
+/// The server a record (`.dfw/studio.json`, `.dfw/review.json`) names answers its ping with `root`
+/// by real path: not the project this one was copied from, nor a program that got the port since.
+fn serves_project(info: &Value, root: &Path, kind: &Kind) -> bool {
+    port_of(info)
+        .and_then(|port| get(port, kind.route))
         .filter(|(code, _)| (200..300).contains(code))
-        .and_then(|(_, body)| served_root(&body))
+        .and_then(|(_, body)| (kind.served_root)(&body))
         .is_some_and(|served| same_place(root, &served))
 }
 
@@ -325,16 +461,12 @@ fn review(ctx: &Ctx) -> Result<i32, DfwError> {
     let sub = a.pos(1).filter(|s| !s.is_empty()).unwrap_or(sub::STATUS);
     // A copied project brings the original's review.json: only a proxy that answers for this
     // folder is "running" here, and only that one is reused or stopped.
-    let look = || -> Result<(Value, bool), DfwError> {
-        let info = read_json(&file, Some(Value::Null))?;
-        let running = serves_project(&info, &root, paths::LIVE, review_root);
-        Ok((info, running))
-    };
+    let look = || recorded(&file, &root, &REVIEW);
     let text = |info: &Value, k: &str| crate::core::js::to_string(info.get(k));
     match sub {
         sub::STATUS => {
-            let (info, running) = look()?;
-            out(&if running {
+            let (info, state) = look()?;
+            out(&if state == State::Serves {
                 format!(
                     "review running: {} -> {} (pid {})",
                     text(&info, record::URL),
@@ -347,19 +479,7 @@ fn review(ctx: &Ctx) -> Result<i32, DfwError> {
             return Ok(0);
         }
         sub::STOP => {
-            // As `studio stop`: with nothing to stop nothing is written.
-            let lock = review_lock(&root);
-            let used = file.exists() || lock.exists();
-            let _held = used.then(|| hold(&root, &lock)).transpose()?;
-            let (info, running) = look()?;
-            if running {
-                if let Some(pid) = Pid::of(info.get(record::PID)) {
-                    kill(pid);
-                }
-            }
-            if file.exists() {
-                fs::remove_file(&file)?;
-            }
+            stop_server(&root, &file, &REVIEW)?;
             out("review stopped");
             return Ok(0);
         }
@@ -376,10 +496,9 @@ fn review(ctx: &Ctx) -> Result<i32, DfwError> {
     // Comment-mode key: --shortcut, else "dfw config set review.shortcut <combo>", else
     // Alt/Option+C ("off": button only).
     let shortcut = configured_shortcut(&root, shortcut_flag(a).as_deref())?;
-    // One start at a time, until its review.json is there, as for the Studio.
-    let _held = hold(&root, &review_lock(&root))?;
-    let (info, running) = look()?;
-    if running {
+    // One start at a time, as for the Studio.
+    let _held = hold(&root, &REVIEW)?;
+    if let Some(info) = settled(&file, &root, &REVIEW)? {
         if info.get(record::TARGET).and_then(Value::as_str) == Some(target.as_str()) {
             out(&format!(
                 "review already running: {} -> {target}",
@@ -387,9 +506,7 @@ fn review(ctx: &Ctx) -> Result<i32, DfwError> {
             ));
             return Ok(0);
         }
-        if let Some(pid) = Pid::of(info.get(record::PID)) {
-            kill(pid);
-        }
+        kill_recorded(&info);
     }
     let port = free_from(port_arg(a, 4700)?);
     fs::create_dir_all(&p.dfw)?;
@@ -413,32 +530,23 @@ fn review(ctx: &Ctx) -> Result<i32, DfwError> {
     if a.truthy("no-shots") {
         args.push("--no-shots".into());
     }
-    let pid = spawn_server(&args, &log)?;
-    // Always bound on 127.0.0.1; served as http://localhost:<port>/ for a localhost app (its
-    // cookies then reach the proxy).
-    let body = wait_for(port, paths::LIVE)
-        .filter(|body| review_root(body).is_some_and(|served| same_place(&root, &served)));
-    let Some(body) = body else {
-        // Never leave a proxy running that no review.json names: "review stop" could not reach
-        // it.
-        if let Some(pid) = Pid::from_value(&json!(pid)) {
-            kill(pid);
-        }
+    let entry = json!({ (record::PID): null, (record::PORT): port, (record::URL): format!("http://127.0.0.1:{port}/"), (record::TARGET): target, (record::SHORTCUT): shortcut, (record::STARTED_AT): now_iso() });
+    let started = start_server(&root, &file, &REVIEW, &args, &log, entry)?;
+    let Some((mut entry, body)) = started else {
         return Err(DfwError::new(format!(
             "dfw review did not start; see {}",
             log.display()
         )));
     };
+    // Always bound on 127.0.0.1; served as http://localhost:<port>/ for a localhost app (its
+    // cookies then reach the proxy).
     let url = serde_json::from_str::<Value>(&body)
         .ok()
         .and_then(|v| v.get(record::URL)?.as_str().map(str::to_string))
         .filter(|u| !u.is_empty())
         .unwrap_or_else(|| format!("http://127.0.0.1:{port}/"));
-    write_json_inside(
-        &root,
-        &file,
-        &json!({ (record::PID): pid, (record::PORT): port, (record::URL): url, (record::TARGET): target, (record::SHORTCUT): shortcut, (record::STARTED_AT): now_iso() }),
-    )?;
+    entry[record::URL] = json!(url);
+    write_json_inside(&root, &file, &entry)?;
     let key = shortcut_hint(&shortcut);
     let shown = match url.strip_suffix('/') {
         Some(base) => format!("{base}{}", t.pathname()),
