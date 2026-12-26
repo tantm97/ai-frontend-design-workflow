@@ -45,7 +45,7 @@ mod tests {
                 "https://u:SECRET@host/a.git#v1",
                 "https://***@host/a.git#v1",
             ),
-            ("https://SECRET@host/a", "https://***@host/a"),
+            ("https://SECRET@host/b", "https://***@host/b"),
             ("https://u:SEC@RET@host/a", "https://***@host/a"),
             ("https://host/a?token=SECRET#v1", "https://host/a?***#v1"),
             (

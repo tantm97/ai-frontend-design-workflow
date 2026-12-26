@@ -132,11 +132,11 @@ mod tests {
     #[test]
     fn only_names_of_plugins_are_named() {
         let list = |names: &[&str]| named(&names.iter().map(|n| n.to_string()).collect::<Vec<_>>());
-        assert_eq!(list(&["tool", "b"]), "tool, b");
+        assert_eq!(list(&["one", "two"]), "one, two");
         assert_eq!(list(&["tool", "do this now"]), "tool and 1 more");
         assert_eq!(list(&["a", "b", "c", "d"]), "a, b, c and 1 more");
         assert_eq!(
-            list(&["do this now"]),
+            list(&["a sentence, no name"]),
             "the other plugins of dfw-marketplace"
         );
     }
