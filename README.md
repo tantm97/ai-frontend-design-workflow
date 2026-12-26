@@ -1,5 +1,7 @@
 # AI Frontend Design Workflow
 
+**English** · [Tiếng Việt](README.vi.md)
+
 **Design the app first, together with your AI coding agent. Approve it. Then let the code follow it.**
 
 When an agent builds screens straight from a requirement, every screen looks a little different, and you see the design for the first time when the code is there. With dfw the agent first draws the screens with you, in a studio on your own machine. You comment, it changes them, and when you approve, the design is locked. Your project then builds it in any stack, and dfw can compare the running app with what you approved.
@@ -7,6 +9,8 @@ When an agent builds screens straight from a requirement, every screen looks a l
 It is a plugin for **Claude Code** and **GitHub Copilot**. OpenCode, Codex and Cursor can use it through MCP, with [fewer guarantees](guide/install.md#opencode-codex-and-cursor).
 
 https://github.com/user-attachments/assets/62bd9353-f569-41a1-8bc1-311d8cf6e8a0
+
+*GitHub starts the film muted: press the speaker to hear it.*
 
 ![The way of a design: requirements, direction (you choose, G1), design system (you approve, DS), screens (you approve, G2, then they are locked), your code in any stack, and a comparison of the running app with the approved screens (you decide, G4)](media/workflow.svg)
 

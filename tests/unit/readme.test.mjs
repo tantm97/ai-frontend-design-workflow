@@ -1,6 +1,6 @@
 // README.md stays in step with the product: every public command of the binary's command table
 // is named there as `dfw <command>`, and every repository file or folder that it or a page of guide/
-// names exists.
+// names exists. README.vi.md is the same page in Vietnamese: the same sections, links and commands.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -10,6 +10,7 @@ import { COMMAND_NAMES, commandNames } from '../support/commands.mjs';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const README = 'README.md';
+const README_VI = 'README.vi.md';
 const GUIDE = 'guide';
 /** A path in these pages is a repository path when it starts with one of these folders. */
 const REPO_ROOTS = ['core', 'native', 'adapters', 'overlays', 'registry', 'scripts', 'tests', 'media', 'plugins', '.github', GUIDE];
@@ -44,6 +45,34 @@ test('README names every public command of the command table', () => {
   assert.deepEqual(missingCommands(read(README), names), []);
 });
 
+/** The addresses of the films in a page. */
+const films = (/** @type {string} */ readme) => readme.match(/^https:\/\/github\.com\/user-attachments\/assets\/\S+$/gm) ?? [];
+
+/** What a translation must keep: the headings, links, commands, tables, bullets and bold parts; sample texts and comments may differ. */
+export function skeleton(/** @type {string} */ readme) {
+  const text = readme.replace(/^```[\s\S]*?^```$/gm, '');
+  return {
+    headings: [...text.matchAll(/^(#+) /gm)].map((m) => m[1]),
+    links: [...text.matchAll(/\]\(([^)\s]+)\)/g)].map((m) => m[1]).filter((target) => !/^README(\.vi)?\.md$/.test(target)),
+    code: [...text.matchAll(/`([^`]+)`/g)].map((m) => m[1].replace(/--reason "[^"]*"/, '--reason')).sort(),
+    rows: text.match(/^\|/gm)?.length ?? 0,
+    bullets: text.match(/^ *- /gm)?.length ?? 0,
+    bold: text.match(/\*\*[^*]+\*\*/g)?.length ?? 0,
+    films: films(readme).length,
+    shell: [...readme.matchAll(/^```bash\n([\s\S]*?)^```$/gm)].map((m) => m[1].replace(/ +#.*$/gm, '')),
+  };
+}
+
+test('the Vietnamese README has the sections, links, commands and tables of the English one', () => {
+  assert.deepEqual(skeleton(read(README_VI)), skeleton(read(README)));
+  const english = films(read(README));
+  assert.deepEqual(
+    films(read(README_VI)).filter((film) => english.includes(film)),
+    [],
+    'the Vietnamese page shows the Vietnamese films',
+  );
+});
+
 /** The link targets of `page` (a repository path) that point into the repository, as [file, heading]. */
 export function pageLinks(/** @type {string} */ page, /** @type {string} */ text) {
   return [...text.matchAll(/\]\(([^)\s]+)\)/g)]
@@ -64,7 +93,7 @@ const anchors = (/** @type {string} */ text) =>
       .replaceAll(' ', '-'),
   );
 
-const pages = () => [README, ...fs.readdirSync(path.join(REPO, GUIDE)).map((name) => `${GUIDE}/${name}`)];
+const pages = () => [README, README_VI, ...fs.readdirSync(path.join(REPO, GUIDE)).map((name) => `${GUIDE}/${name}`)];
 
 test('every link between README and the pages of the guide leads somewhere', () => {
   const dead = pages().flatMap((page) =>
