@@ -252,16 +252,7 @@ async function review(browser, url, out, project) {
 
 /** The approved design: a refused edit, one screen that changes, and the app that somebody built. */
 async function after(out, project, texts) {
-  const picture = (id) => {
-    project.dfw('shoot', '--screen', id, '--bp', 'mobile', '--viewport');
-    const shots = project.file('.dfw', 'shots');
-    const [last] = fs
-      .readdirSync(shots)
-      .filter((v) => /^v\d+$/.test(v))
-      .sort()
-      .reverse();
-    return path.join(shots, last, `${id}__a__mobile.png`);
-  };
+  const picture = (id) => project.shoot(id, [`${id}__a__mobile`])[0];
   for (const id of ['breads', 'pickup', 'confirmed', 'baking']) fs.copyFileSync(picture(id), path.join(out, `${id}.png`));
   const file = project.file('design', 'screens', 'pickup', 'a.html');
   texts.asksReopen = project.asks(APPROVALS.reopen);
@@ -286,8 +277,8 @@ async function after(out, project, texts) {
 
 /**
  * What "dfw verify" says about the app, with its mistake or mended. Now and then the browser gives a
- * long phone page that repeats its first part (seen with Chrome 156 and 159, dfw 0.9.0 and later):
- * such a run is made again, so that the film does not show a difference that the app does not have.
+ * long phone page that repeats its first part, as in Project.shoot: such a run is made again, so
+ * that the film does not show a difference that the app does not have.
  */
 async function compare(project, mended) {
   for (let i = 0; i < 6; i++) {

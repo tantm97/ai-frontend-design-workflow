@@ -57,6 +57,15 @@ export function edit(file, ...changes) {
   fs.writeFileSync(file, text);
 }
 
+/** Whether a phone picture shows its first 120 rows, the header and the title, once more below: see Project.shoot. */
+export function repeats(png) {
+  const width = 390;
+  const args = `-v error -i ${png} -vf scale=${width}:-1 -f rawvideo -pix_fmt gray -`.split(' ');
+  const { stdout, status } = spawnSync(process.env.FFMPEG || 'ffmpeg', args, { maxBuffer: 1 << 26 });
+  if (status !== 0) throw new Error(`ffmpeg cannot read ${png}`);
+  return stdout.indexOf(stdout.subarray(0, 120 * width), width) > 0;
+}
+
 export class Project {
   /** An empty folder with a home of its own: no setting of the machine changes the result. */
   constructor() {
@@ -161,6 +170,23 @@ export class Project {
     this.dfw('build');
   }
 
+  /**
+   * Pictures of a screen on the phone. Now and then the browser gives a picture that repeats its first
+   * part (seen with Chrome 156 and 159, dfw 0.9.0 and later): then all are taken again.
+   */
+  shoot(screen, names, ...options) {
+    for (let i = 0; i < 6; i++) {
+      this.dfw('shoot', '--screen', screen, '--bp', 'mobile', '--viewport', ...options);
+      const shots = this.file('.dfw', 'shots');
+      const versions = fs.readdirSync(shots).filter((v) => /^v\d+$/.test(v));
+      const last = versions.sort((a, b) => Number(b.slice(1)) - Number(a.slice(1)))[0];
+      const files = names.map((name) => path.join(shots, last, `${name}.png`));
+      if (!files.some(repeats)) return files;
+      console.error(`films: a picture of ${screen} repeats itself; once more`);
+    }
+    throw new Error(`dfw shoot gave no whole picture of ${screen} in six runs`);
+  }
+
   /** The first screen in several styles, as the direction phase shows it. Before design() goes on. */
   directions(...styles) {
     const key = this.file('design', 'screens', '_directions', 'key.html');
@@ -173,8 +199,8 @@ export class Project {
     manifest.screens.push({ id: '_directions', title: 'Directions', variants: [{ id: 'key', file: 'screens/_directions/key.html' }] });
     fs.writeFileSync(file, JSON.stringify(manifest, null, 2));
     this.dfw('system', 'options', ...styles, '--fonts', 'latin');
-    this.dfw('shoot', '--screen', '_directions', '--bp', 'mobile', '--themes', '--viewport');
-    const shots = styles.map((s) => fs.readFileSync(this.file('.dfw', 'shots', 'v1', `_directions__key__mobile__opt-${s}.png`)));
+    const names = styles.map((s) => `_directions__key__mobile__opt-${s}`);
+    const shots = this.shoot('_directions', names, '--themes').map((shot) => fs.readFileSync(shot));
     fs.writeFileSync(file, before);
     for (const s of styles) fs.rmSync(this.file('design', 'tokens', 'themes', `opt-${s}.json`));
     fs.rmSync(path.dirname(key), { recursive: true });
