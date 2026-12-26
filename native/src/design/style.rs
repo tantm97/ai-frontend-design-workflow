@@ -443,6 +443,17 @@ fn fonts_for<'a>(g: &'a Value, which: &str) -> Option<&'a Value> {
     }
 }
 
+/// The font set `tokens` were written with ([`style_tokens`]), or `asked` when they do not say it.
+pub fn fonts_of(tokens: &Value, asked: &str) -> String {
+    let own = [dtcg_key::EXTENSIONS, dtcg_key::DFW, extension::FONTS]
+        .into_iter()
+        .try_fold(tokens, |at, key| at.get(key));
+    let own = own.and_then(Value::as_str);
+    own.filter(|own| ["vi", "latin"].contains(own))
+        .unwrap_or(asked)
+        .to_string()
+}
+
 /// `headFor`: the font links of a guide (`which` is `vi` or `latin`).
 pub fn head_for(g: &Value, which: &str) -> String {
     let f = fonts_for(g, which);
