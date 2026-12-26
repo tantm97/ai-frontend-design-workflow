@@ -25,6 +25,7 @@ use super::paths::{
     env_nonempty, inside, is_content, manifest_path, plugin_root, to_posix, Place, SafeName,
     NOT_CONTENT,
 };
+use super::shown::shown;
 use super::word::command;
 
 /// Name of the marketplace the plugins are published in.
@@ -479,7 +480,8 @@ pub fn get_path<'a>(obj: &'a Value, dotted: &str) -> Option<&'a Value> {
 fn refuse_reserved(dotted: &str, name: &str) -> Result<(), DfwError> {
     if RESERVED_KEYS.contains(&name) {
         return Err(DfwError::new(format!(
-            "Invalid key \"{dotted}\": \"{name}\" is a reserved name."
+            "Invalid key \"{}\": \"{name}\" is a reserved name.",
+            shown(dotted)
         )));
     }
     Ok(())
@@ -1238,6 +1240,11 @@ mod tests {
             (json!({"constructor": 1}), KEY),
             (json!({"b": {"prototype": {}}}), "a.b.prototype"),
             (json!([1, {"__proto__": {"c": 1}}]), "a.1.__proto__"),
+            // What a terminal would act on is not printed.
+            (
+                json!({"\u{1b}[2J\u{202e}": {"prototype": 1}}),
+                "a.\u{fffd}[2J\u{fffd}.prototype",
+            ),
         ] {
             let why = set_path(&mut v, "a", value).unwrap_err().report();
             assert!(
