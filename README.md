@@ -1,5 +1,7 @@
 # AI Frontend Design Workflow
 
+**English** · [Tiếng Việt](README.vi.md)
+
 **Design the app first, together with your AI coding agent. Approve it. Then let the code follow it.**
 
 When an agent builds screens straight from a requirement, every screen looks a little different, and you see the design for the first time when the code is there. With dfw the agent first draws the screens with you, in a studio on your own machine. You comment, it changes them, and when you approve, the design is locked. Your project then builds it in any stack, and dfw can compare the running app with what you approved.
