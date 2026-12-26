@@ -29,7 +29,7 @@ Run the same line in Git Bash. There `install.sh` installs `dfw-<version>-win32-
 
 Both commands stop before they change anything when a tool's list of installed plugins cannot be read.
 
-Running the installer again upgrades an installed dfw to the newest release.
+Running the installer again upgrades an installed dfw to the newest release. If you once installed with `--source ...#v...`, you stay on that version: add `--source tantm97/ai-frontend-design-workflow`. dfw refuses that while another project still has dfw from the old source, and names it. A dfw that was installed for one project (`--scope project` or `local`) is updated in that project, with the same option. Afterwards run `dfw doctor` in a terminal: it says so when your AI tool still runs another version.
 
 **Upgrading GitHub Copilot from 0.6.1 or earlier** (when Copilot had its own `dfw-copilot` plugin folder): run `dfw install --host copilot` once with a newer dfw. It replaces the old dfw with the one from `plugins/dfw`; `dfw doctor` warns while the old layout is installed. By hand: `copilot plugin uninstall dfw`, then `copilot plugin install dfw@dfw-marketplace`.
 

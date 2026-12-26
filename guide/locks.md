@@ -45,6 +45,10 @@ For shell commands (Claude Code's Bash, Copilot's bash tool on macOS and Linux; 
 
 A shell command longer than 1 MB is not read and goes through, also while a design is locked; the hook says so on stderr. Real enforcement needs the host's operating-system sandbox. Each shell call starts the hook: about 5 ms for the binary itself and about 14 ms through the plugin's launcher script (median, Apple M1 Pro).
 
+## Tools without a hook
+
+OpenCode, Codex and Cursor use dfw through MCP, which cannot block their own writes: there the gates are advice. The server refuses to pause or reopen a locked design, but an agent that also has a shell can run the command itself, and nobody is asked. See [OpenCode, Codex and Cursor](install.md#opencode-codex-and-cursor).
+
 ## What gets past the question
 
 The question before a dfw command that records your decision is the same kind of guard rail. These forms run without a question and are recorded `cli`: a program name that holds a variable (`"$HOME/.local/bin/dfw"`), `eval`, `source`, a command piped into a shell, a second level of `sh -c`, an alias, a script, interpreter code, a substitution in the head of a `for` or in `[[ ]]`, any other program that starts dfw (`npx dfw`, `xargs`, `find -exec`), PowerShell, and a tool the hook does not run for (a shell of another MCP server, Claude Code's Monitor tool before v2.1.314). `dfw config set`, `dfw comments resolve` and `dismiss`, and `dfw penpot import` are not asked about yet.

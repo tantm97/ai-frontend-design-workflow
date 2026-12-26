@@ -93,9 +93,12 @@ function speak(/** @type {string} */ name, /** @type {string} */ python) {
 
 async function music() {
   const file = path.join(work, 'music.mp3');
-  if (!fs.existsSync(file)) fs.writeFileSync(file, Buffer.from(await (await fetch(MUSIC)).arrayBuffer()));
-  const sum = createHash('sha256').update(fs.readFileSync(file)).digest('hex');
-  if (sum !== MUSIC_SHA256) fail(`${MUSIC} is not the file that the films were made with`);
+  if (fs.existsSync(file)) return file;
+  const answer = await fetch(MUSIC);
+  if (!answer.ok) fail(`${MUSIC} answered ${answer.status}`);
+  const bytes = Buffer.from(await answer.arrayBuffer());
+  if (createHash('sha256').update(bytes).digest('hex') !== MUSIC_SHA256) fail(`${MUSIC} is not the file that the films were made with`);
+  fs.writeFileSync(file, bytes);
   return file;
 }
 

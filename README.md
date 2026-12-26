@@ -6,7 +6,7 @@ When an agent builds screens straight from a requirement, every screen looks a l
 
 It is a plugin for **Claude Code** and **GitHub Copilot**. OpenCode, Codex and Cursor can use it through MCP, with [fewer guarantees](guide/install.md#opencode-codex-and-cursor).
 
-FILM:overview.en
+https://github.com/user-attachments/assets/62bd9353-f569-41a1-8bc1-311d8cf6e8a0
 
 ![The way of a design: requirements, direction (you choose, G1), design system (you approve, DS), screens (you approve, G2, then they are locked), your code in any stack, and a comparison of the running app with the approved screens (you decide, G4)](media/workflow.svg)
 
@@ -53,7 +53,7 @@ gates: G1=approved DS=approved G2=approved G4=open
 
 ## Review in the Studio
 
-FILM:studio.en
+https://github.com/user-attachments/assets/8d7df026-27fe-4595-bc15-cc37e6debe69
 
 - **One canvas** has every screen, on every breakpoint and in every state. **P** shows them full-window, to click through.
 - **Click** on an element and see its component and its tokens. **Double-click** a text to change it: that is saved in the design file, and you can undo it.
@@ -63,7 +63,9 @@ FILM:studio.en
 
 ## After the approval
 
-FILM:after.en
+https://github.com/user-attachments/assets/0ede8077-802a-4652-84e2-7a636f1e6417
+
+The lock catches mistakes; it does not stop a determined agent: [what gets past it](guide/locks.md).
 
 | You want to | Command |
 |---|---|
@@ -80,7 +82,7 @@ FILM:after.en
 | | |
 |---|---|
 | **Refused** | The agent's file tools cannot write to an approved design, its lock and change log, dfw's own records, the project's Claude Code settings or git's store. No setting in `.dfw/config.json` opens an approved design; `dfw reopen` and `dfw pause` do |
-| **Asked** | In Claude Code you are asked before the agent runs a command that records your decision (`dfw approve`, `dfw reopen`, `dfw pause` and others). In Copilot, and when Claude Code runs without questions, dfw refuses it and you run it in a terminal |
+| **Asked** | In Claude Code you are asked before the agent runs a command that records your decision (`dfw approve`, `dfw reopen`, `dfw pause` and others). In Copilot, and when Claude Code runs without questions, dfw refuses it and you run it in a terminal. The shell forms of the next row get past this question too |
 | **Only caught early** | Shell commands. dfw refuses the usual ways to write a file, but it does not see scripts, `python -c`, `git checkout <branch>`, `git reset`, formatters and more. **This is a guard rail, not a protection against a determined agent.** Real enforcement needs the sandbox of your operating system |
 | **Not protected** | OpenCode, Codex and Cursor: MCP cannot block their own writes, so the gates are advice there. App code: dfw never refuses it |
 
@@ -91,7 +93,7 @@ FILM:after.en
 - **Everybody on one project leaves 0.6 together.** 0.6 does not know the new names in `.dfw/state.json`, goes on refusing code, and can lose an approved version.
 - **If the design is to live in another folder (`paths.design` or `paths.docs`), every machine needs 0.9.0 first.** An older dfw stops in its commands, but **its hook does not protect the design there: the agent can change or delete the approved design.** Once a version was approved in the new place, this stays so, also when you move the folder back. [How to move it](guide/versions.md#the-design-in-another-folder).
 - **Commit after each approval.** The lock copies nothing: git holds the versions. A squash merge or an amended commit can lose one. [What git keeps](guide/versions.md#approved-versions-and-git).
-- **Update** by running the install line again.
+- **Update** by running the install line again, then `dfw doctor` in a terminal: it says so when your AI tool still runs another version. If you once installed with `--source ...#v...`, you stay on that version: add `--source tantm97/ai-frontend-design-workflow`. A project with a dfw of its own needs `--scope project` again. [How to update](guide/install.md#update-and-remove).
 
 ## The guide
 

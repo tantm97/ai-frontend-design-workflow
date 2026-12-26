@@ -67,6 +67,16 @@ export class Project {
     fs.mkdirSync(home);
     this.env = { ...process.env, HOME: home, DFW_HOME: path.join(home, '.config', 'dfw'), DO_NOT_TRACK: '1' };
     for (const name of ['CLAUDE_PROJECT_DIR', 'DFW_PROJECT_DIR']) delete this.env[name];
+    // The Studio is a process of its own: without this it would outlive a Ctrl-C.
+    for (const [signal, code] of /** @type {const} */ ([
+      ['SIGINT', 130],
+      ['SIGTERM', 143],
+    ])) {
+      process.once(signal, () => {
+        this.remove();
+        process.exit(code);
+      });
+    }
   }
 
   /** Run a dfw command in the project; its output, both streams. */
@@ -178,8 +188,12 @@ export class Project {
 
   remove() {
     try {
-      this.dfw('studio', 'stop');
-    } catch {}
+      if (fs.existsSync(this.file('.dfw', 'studio.json'))) this.dfw('studio', 'stop');
+    } catch (e) {
+      // Its record is in the folder: without it nobody can stop that Studio any more.
+      console.error(`The folder ${this.temp} stays, as its Studio may still run: ${e.message}`);
+      return;
+    }
     fs.rmSync(this.temp, { recursive: true, force: true });
   }
 }
