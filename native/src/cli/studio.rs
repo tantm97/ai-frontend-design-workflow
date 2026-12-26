@@ -512,12 +512,16 @@ fn review(ctx: &Ctx) -> Result<i32, DfwError> {
         }
         same
     };
-    let (info, state) = look()?;
-    if state == State::Serves && already(&info) {
-        return Ok(0);
+    // One start at a time, as for the Studio. Only a start that gets no lock looks without it: until
+    // the start that holds it is done, the record has no more than a provisional address.
+    let held = hold(&root, &REVIEW);
+    if held.is_err() {
+        let (info, state) = look()?;
+        if state == State::Serves && already(&info) {
+            return Ok(0);
+        }
     }
-    // One start at a time, as for the Studio.
-    let _held = hold(&root, &REVIEW)?;
+    let _held = held?;
     if let Some(info) = settled(&file, &root, &REVIEW)? {
         if already(&info) {
             return Ok(0);
