@@ -1023,6 +1023,23 @@ try {
     await ds.waitForSelector('.ds-chip.is-used');
     assert.deepEqual(await boldMono(ds, '--font-family-mono'), [], "no bold text in the Design System page's mono font");
     if (shotsDir) await ds.screenshot({ path: path.join(shotsDir, 'studio-12-ds-palette.png'), fullPage: true });
+    // The page fits a phone: nothing makes it scroll sideways, and what is wider than the phone
+    // (the app-shell frames) scrolls in its own box instead of being cut off. The masters of the
+    // starter kit bring tables, frames and fields.
+    fs.cpSync(path.join(REPO, 'core/kits/base/components'), path.join(dsProject, 'design/system/components'), { recursive: true });
+    inDs('build');
+    await ds.reload();
+    await ds.waitForSelector('.ds-frames');
+    for (const width of [390, 768, 1280]) {
+      await ds.setViewportSize({ width, height: 844 });
+      await ds.waitForFunction((w) => innerWidth === w, width);
+      const wide = await ds.evaluate(() => document.documentElement.scrollWidth);
+      assert.equal(wide, width, `the Design System page is as wide as a window of ${width}px`);
+    }
+    await ds.setViewportSize({ width: 390, height: 844 });
+    const frames = await ds.$eval('.ds-frames', (box) => [box.scrollWidth > box.clientWidth, getComputedStyle(box).overflowX]);
+    assert.deepEqual(frames, [true, 'auto'], 'the app-shell frames scroll in their own box');
+    if (shotsDir) await ds.screenshot({ path: path.join(shotsDir, 'studio-13-ds-phone.png') });
   } finally {
     inDs('studio', 'stop');
     fs.rmSync(dsProject, { recursive: true, force: true });
