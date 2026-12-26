@@ -110,7 +110,7 @@ Open Claude Code or GitHub Copilot CLI in a project and ask, for example:
 
 > /dfw Design a professional inventory management application based on these requirements, screenshots and brand assets.
 
-When the requirements are already in a document, name it (`dfw init --from docs/prd.md`): it stays the one source, dfw copies and changes nothing of it, and you are asked only for what it does not say. When the document moves, tell dfw with `dfw config set requirements.file <path>`.
+When the requirements are already in a document, name it (`dfw init --from docs/prd.md`): it stays the one source, dfw copies and changes nothing of it, and you are asked only for what it does not say. When the document moves, tell dfw with `dfw config set requirements.file <path>`; `null` instead of the path takes it away again.
 
 dfw asks your communication language once per session (artifacts stay in English), detects whether the project is new or existing, and walks the phases. Modes: `new`, `existing`, `refine`, `quick`, `review`, `skills`.
 
