@@ -438,17 +438,19 @@ mod tests {
         let at = |old: &str| note(json!({ "old_string": old }), &file).unwrap();
         /// The id of the heading the edits land in.
         const TITLE: &str = "demo.title";
+        /// The id of the element around everything.
+        const MAIN: &str = "demo.main";
         let title = at("<h1 data-dfw-id=\"demo.title\">Hello</h1>");
         assert_eq!(title["file"], "screens/demo/a.html");
         assert_eq!(title[presence::DFW_ID], TITLE);
         assert_eq!(
             at("Plain line")[presence::DFW_ID],
-            "demo.main",
+            MAIN,
             "text of an element without an id: the element around it"
         );
         assert_eq!(
             at("After")[presence::DFW_ID],
-            "demo.main",
+            MAIN,
             "not the instance before it"
         );
         assert_eq!(
@@ -696,71 +698,75 @@ mod tests {
     #[test]
     fn an_edit_of_a_part_of_an_element_names_that_element() {
         const PAGE: &str = "<main data-dfw-id=\"main\" class=\"m\">\n  <h1 class=\"big\" data-dfw-id=\"title\" title=\"a > b\">Hello <b>you</b></h1>\n  <ul data-dfw-id=\"list\">\n    <li data-dfw-id=\"one\">First</li>\n    <br>\n    Loose\n  </ul>\n  <dfw-use c=\"button\" size=\"lg\" id=\"cta\">Go</dfw-use><p class=\"plain\">Plain</p>\n  <img src=\"x.png\" data-dfw-id=\"pic\" />\n  <footer data-dfw-id=\"foot\">End</footer>\n</main>\n";
-        for (edit, element, why) in [
-            ("<h1 class=\"big\"", "title", "the start of an opening tag"),
-            ("h1 class", "title", "inside an opening tag, before its id"),
+        // The element with this id, for each edit of a part of it.
+        let table: [(&str, &[(&str, &str)]); 7] = [
             (
-                "\" title=\"a",
                 "title",
-                "inside an opening tag, after its id",
-            ),
-            ("big", "title", "in the value of an attribute before the id"),
-            (
-                "a > b",
-                "title",
-                "in the value of an attribute after the id",
-            ),
-            ("data-dfw-id=\"tit", "title", "in the id itself"),
-            ("size=\"lg\"", "cta", "in an attribute of an instance"),
-            ("x.png", "pic", "in a void element"),
-            ("Hello", "title", "in the text"),
-            (
-                "you",
-                "title",
-                "in the text of an element inside without an id",
-            ),
-            ("Loose", "list", "in the text after a child with an id"),
-            ("Plain", "main", "in an element without an id"),
-            ("plain", "main", "in a tag without an id"),
-            ("First</li", "one", "from the text into the closing tag"),
-            ("</h1>", "title", "the closing tag"),
-            ("/ul", "list", "a closing tag after children with ids"),
-            (
-                "</main>",
-                "main",
-                "the closing tag of the outermost element",
-            ),
-            ("<", "main", "the very start of an element"),
-            (
-                "\n  <ul",
-                "list",
-                "the very start, with the white space before it",
+                &[
+                    ("<h1 class=\"big\"", "the start of an opening tag"),
+                    ("h1 class", "inside an opening tag, before its id"),
+                    ("\" title=\"a", "inside an opening tag, after its id"),
+                    ("big", "in the value of an attribute before the id"),
+                    ("a > b", "in the value of an attribute after the id"),
+                    ("data-dfw-id=\"tit", "in the id itself"),
+                    ("Hello", "in the text"),
+                    ("you", "in the text of an element inside without an id"),
+                    ("</h1>", "the closing tag"),
+                ],
             ),
             (
-                "</footer>\n",
-                "foot",
-                "the very end, with the white space after it",
-            ),
-            ("Go</dfw-use>", "cta", "the very end of an instance"),
-            (
-                "Go</dfw-use><p",
                 "cta",
-                "an edit over the end of an element is about where it starts",
+                &[
+                    ("size=\"lg\"", "in an attribute of an instance"),
+                    ("Go</dfw-use>", "the very end of an instance"),
+                    (
+                        "Go</dfw-use><p",
+                        "an edit over the end of an element is about where it starts",
+                    ),
+                ],
+            ),
+            ("pic", &[("x.png", "in a void element")]),
+            (
+                "list",
+                &[
+                    ("Loose", "in the text after a child with an id"),
+                    ("/ul", "a closing tag after children with ids"),
+                    ("\n  <ul", "the very start, with the white space before it"),
+                    (
+                        "<ul data-dfw-id=\"list\">\n    <li data-dfw-id=\"one\">",
+                        "of two elements the first",
+                    ),
+                ],
             ),
             (
-                "<ul data-dfw-id=\"list\">\n    <li data-dfw-id=\"one\">",
-                "list",
-                "of two elements the first",
+                "main",
+                &[
+                    ("Plain", "in an element without an id"),
+                    ("plain", "in a tag without an id"),
+                    ("</main>", "the closing tag of the outermost element"),
+                    ("<", "the very start of an element"),
+                ],
             ),
-        ] {
-            let at = PAGE
-                .find(edit)
-                .unwrap_or_else(|| panic!("{edit} is not in the page"));
-            assert_eq!(
-                edited_element(PAGE, at..at + edit.len()).as_deref(),
-                Some(element),
-                "{why}: {edit}"
-            );
+            (
+                "one",
+                &[("First</li", "from the text into the closing tag")],
+            ),
+            (
+                "foot",
+                &[("</footer>\n", "the very end, with the white space after it")],
+            ),
+        ];
+        for (element, edits) in table {
+            for (edit, why) in edits {
+                let at = PAGE
+                    .find(edit)
+                    .unwrap_or_else(|| panic!("{edit} is not in the page"));
+                assert_eq!(
+                    edited_element(PAGE, at..at + edit.len()).as_deref(),
+                    Some(element),
+                    "{why}: {edit}"
+                );
+            }
         }
         let edited = |src: &str, edit: &str| {
             let at = src.find(edit).unwrap();
