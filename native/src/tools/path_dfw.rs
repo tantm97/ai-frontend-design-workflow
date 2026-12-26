@@ -10,9 +10,8 @@ use std::time::Duration;
 
 use serde_json::Value;
 
-use super::binary::{binary_path, RELEASE_REPO};
+use super::binary::{binary_path, installer};
 use super::install::leave_pin;
-use super::tracking::is_unseen;
 use crate::core::copilot;
 use crate::core::host::{id, Host};
 use crate::core::js;
@@ -21,6 +20,7 @@ use crate::core::paths::{
     canonicalize, claude_dir, file as names, global_dir, same_place, MANIFEST_VERSION,
 };
 use crate::core::process::{find_executable, is_program, plan_for, run_timed, PATH_VAR};
+use crate::core::shown::is_unseen;
 use crate::core::util::{plugin_manifest, MARKETPLACE_NAME};
 use crate::core::word::command;
 
@@ -383,9 +383,7 @@ impl PathDfw {
                 shell_word(&file.to_string())
             )
         } else {
-            format!(
-                "curl -fsSL https://raw.githubusercontent.com/{RELEASE_REPO}/main/install.sh | sh"
-            )
+            installer()
         }
     }
 }

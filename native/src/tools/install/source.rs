@@ -14,10 +14,10 @@ use crate::core::marketplace::{
 };
 use crate::core::paths::{claude_dir, resolve, same_place};
 use crate::core::util::out;
-use crate::tools::binary::RELEASE_REPO;
-use crate::workflow::gate_command::quoted;
+use crate::tools::binary::{installer, RELEASE_REPO};
 
 use super::stays::{folder, listed, other_dfw, shown};
+use super::way::{leave_pin, link_goes_with_copilot, to_source};
 use super::{norm, warn, Runner, MARKET, OLD_FOLDER};
 
 /// What `dfw install` does with the source of dfw-marketplace in one host.
@@ -268,7 +268,15 @@ fn look_copilot(home: &Path, asked: &Asked) -> Result<Plan, String> {
         .map(|p| shown(p))
         .collect();
     let way = if others.is_empty() {
-        "Run \"dfw uninstall --host copilot\", then this command again.".to_string()
+        let dfw = if link_goes_with_copilot() {
+            format!(
+                " The dfw of your shell goes with it: write \"{} -s --\" for \"dfw install\" then.",
+                installer()
+            )
+        } else {
+            String::new()
+        };
+        format!("Run \"dfw uninstall --host copilot\", then this command again.{dfw}")
     } else {
         format!(
             "Not only dfw comes from it: {} has to go first, or the source stays.",
@@ -349,28 +357,16 @@ pub fn cannot_tell(host: &str, asked: &Asked) -> String {
 pub fn kept_line(h: &Host, old: &Source, scope: &str) -> String {
     let from = format!("{}: dfw comes from {}", h.name, described(old));
     match (old.pinned_to(), leave_pin(h.id, old, scope)) {
-        (Some(pin), Some(command)) => {
-            format!(
-                "{from} and stays on {}. For the newest version: {command}",
-                shown(pin)
-            )
-        }
-        _ => format!("{from}. For the release: dfw install --source {RELEASE_REPO}"),
+        // A branch does move, so nothing is said about updates.
+        (Some(pin), Some(way)) => format!(
+            "{from} and is pinned to {}; to follow the newest version: {way}",
+            shown(pin)
+        ),
+        _ => format!(
+            "{from}. For the release: {}",
+            to_source(h.id, RELEASE_REPO, scope)
+        ),
     }
-}
-
-/// What the user runs so that `host`, which has dfw from `source` for `scope`, gets the newest version
-/// from there; `None` when the source is not pinned, since `dfw install` does it then.
-pub fn leave_pin(host: &str, source: &Source, scope: &str) -> Option<String> {
-    source.pinned_to()?;
-    // Copilot has no scopes, and keeps a source while plugins from it are installed.
-    let (first, options) = if host == id::COPILOT {
-        ("dfw uninstall --host copilot, then ", String::new())
-    } else {
-        ("", super::stays::options(scope, MARKET))
-    };
-    let place = quoted(&shown(&source.place));
-    Some(format!("{first}dfw install{options} --source {place}"))
 }
 
 impl Change {
@@ -663,8 +659,8 @@ mod tests {
                 panic!("{pin}: it stays")
             };
             let said = kept_line(get_host(None).unwrap(), &old, scope::LOCAL);
-            let leave = format!("dfw install --scope local --source {RELEASE_REPO}");
-            assert!(said.contains(&format!("stays on {pin}.")), "{said}");
+            let leave = format!("dfw install --host claude --scope local --source {RELEASE_REPO}");
+            assert!(said.contains(&format!("is pinned to {pin};")), "{said}");
             assert!(said.ends_with(&leave), "{said}");
             for other in [RELEASE_REPO.to_string(), at("v2")] {
                 let asked = s.asked(Some(&other), scope::USER);

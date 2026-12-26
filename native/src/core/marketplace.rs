@@ -189,7 +189,7 @@ pub struct Source {
 }
 
 impl Source {
-    /// The branch, tag or commit it is pinned to: the host updates from nothing else.
+    /// The branch, tag or commit it is pinned to: the host looks at nothing else for an update.
     pub fn pinned_to(&self) -> Option<&str> {
         let pin = self.pin.as_deref().or(self.sha.as_deref());
         pin.filter(|_| !self.is_folder)

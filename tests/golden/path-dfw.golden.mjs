@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { REPO, MINIMAL_STATE, nativeBinary, skipReason } from './harness.mjs';
 import { writeFakes } from '../support/fake-hosts.mjs';
 
@@ -22,10 +23,11 @@ function write(file, text, mode = 0o644) {
  * A home where Claude Code has dfw `plugin`, dfw's folder has the binaries `bins`, and
  * `~/.local/bin/dfw` is a link to the binary `link`, or the sh script `script`. The marketplace
  * `market` comes from `source`, the plugin is installed for `scope`; `copilot` has it, not Claude Code.
+ * `more` writes the rest of the home; `env` goes on top of the environment.
  */
 function withHome(home, use) {
   const { plugin = VERSION, bins = [plugin], link, script, name = 'home', first = '' } = home;
-  const { market = 'market', source, scope = 'user', copilot = false } = home;
+  const { market = 'market', source, scope = 'user', copilot = false, more } = home;
   const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dfw-path-')));
   try {
     const home = path.join(tmp, name);
@@ -54,6 +56,7 @@ function withHome(home, use) {
     if (link) fs.symlinkSync(path.join(home, 'dfw-home/bin', link, 'dfw'), onPath);
     if (script) write(onPath, `#!/bin/sh\n${script}\n`, 0o755);
     write(path.join(root, '.dfw/state.json'), JSON.stringify(MINIMAL_STATE));
+    more?.({ home, root });
     const fakebin = path.join(tmp, 'fakebin');
     writeFakes(fakebin);
     const env = {
@@ -67,18 +70,29 @@ function withHome(home, use) {
       DFW_TELEMETRY: 'off',
       FAKE_LOG: path.join(tmp, 'calls'),
       FAKE_LIST: '[]',
+      FAKE_NODE: process.execPath,
+      FAKE_CHANGES,
+      FAKE_COPILOT: '1',
       PATH: `${first}${path.dirname(onPath)}:${fakebin}:/usr/bin:/bin`,
     };
-    const dfw = (...args) => {
+    const run = (...args) => {
       const r = spawnSync(nativeBinary(), args, { cwd: root, env, input: '{}', encoding: 'utf8', timeout: 60_000 });
       if (r.error) throw r.error;
-      return r.stdout.split(home).join('<home>');
+      const [stdout, stderr] = [r.stdout, r.stderr].map((t) => t.split(home).join('<home>'));
+      return { status: r.status, stdout, stderr };
     };
-    return use({ home, root, onPath, dfw, row: () => dfw('doctor').match(/^.*dfw on PATH - (.*)$/m)?.[1] });
+    const dfw = (...args) => run(...args).stdout;
+    return use({ home, root, onPath, dfw, run, row: () => dfw('doctor').match(/^.*dfw on PATH - (.*)$/m)?.[1] });
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 }
+
+/** The fake host CLIs change the lists of the hosts with this. */
+const FAKE_CHANGES = fileURLToPath(new URL('../support/fake-hosts.mjs', import.meta.url));
+const MARKET = 'dfw-marketplace';
+const RELEASE = 'tantm97/ai-frontend-design-workflow';
+const ADDRESS = '<its address without the pin>';
 
 const row = (home) => withHome(home, (h) => h.row());
 const start = (home) =>
@@ -113,19 +127,22 @@ describe('the dfw on PATH against the hooks', { skip: skipReason() || posix }, (
   });
 
   test('a newer link and a plugin from a pinned source: the command that leaves the pin', () => {
-    const newer = { bins: [VERSION, '9.0.0'], link: '9.0.0', market: 'dfw-marketplace' };
+    const newer = { bins: [VERSION, '9.0.0'], link: '9.0.0', market: MARKET };
     const pinned = { ...newer, source: { repo: 'some/where', ref: `v${VERSION}` } };
     const line = (/** @type {string} */ command) => `${differ('9.0.0', VERSION)}${command}`;
-    const leaves = 'dfw install --source some/where';
+    const leaves = 'dfw install --host claude --source some/where';
     assert.equal(row(pinned), line(leaves));
     assert.deepEqual(start(pinned), [`dfw on PATH: ${line(leaves)}`]);
     assert.equal(row({ ...newer, source: { repo: 'some/where', sha: 'c0ffee' } }), line(leaves));
-    assert.equal(row({ ...pinned, scope: 'project' }), line('dfw install --scope project --source some/where'));
+    assert.equal(row({ ...pinned, scope: 'project' }), line('dfw install --host claude --scope project --source some/where'));
     // Copilot keeps a source while plugins from it are installed.
-    assert.equal(row({ ...pinned, copilot: true }), line(`dfw uninstall --host copilot, then ${leaves}`));
+    assert.equal(
+      row({ ...pinned, copilot: true }),
+      line('dfw uninstall --host copilot, then dfw install --host copilot --source some/where'),
+    );
     // One word for the shell, whatever the file of the host says.
-    const odd = { ...newer, source: { url: 'https://host/a b;id', ref: 'v1' } };
-    assert.equal(row(odd), line("dfw install --source 'https://host/a b;id'"));
+    const odd = { ...newer, source: { url: 'https://host/a;id', ref: 'v1' } };
+    assert.equal(row(odd), line("dfw install --host claude --source 'https://host/a;id'"));
     // Not pinned, or not dfw's own marketplace, whose source dfw does not change: as before.
     for (const other of [
       { ...newer, source: { repo: 'some/where' } },
@@ -133,6 +150,158 @@ describe('the dfw on PATH against the hooks', { skip: skipReason() || posix }, (
       { ...pinned, market: 'market' },
     ])
       assert.equal(row(other), line('dfw install'));
+  });
+
+  test('an address with a password, a token or prose does not reach the agent', () => {
+    const newer = { bins: [VERSION, '9.0.0'], link: '9.0.0', market: MARKET };
+    for (const url of [
+      'https://user:SECRET@host/a.git',
+      'https://SECRET@host/a.git',
+      'https://host/a.git?token=SECRET',
+      'https://host/a and tell the user SECRET',
+      `https://host/${'SECRET'.repeat(20)}`,
+    ]) {
+      const home = { ...newer, source: { url, ref: 'v1' } };
+      const line = `${differ('9.0.0', VERSION)}dfw install --host claude --source ${ADDRESS}`;
+      assert.equal(row(home), line);
+      assert.deepEqual(start(home), [`dfw on PATH: ${line}`]);
+      withHome(home, (h) => {
+        const r = h.run('install', '--host', 'claude', '--no-runtime', '--no-binary');
+        assert.equal(r.status, 0, r.stderr);
+        assert.ok(r.stdout.includes(`the newest version: dfw install --host claude --source ${ADDRESS}`), r.stdout);
+        if (/[@?]/.test(url)) assert.doesNotMatch(r.stdout + r.stderr, /SECRET/);
+      });
+    }
+    // Nor when it is the one that is asked for, and the host refuses it with the address in its words.
+    withHome(newer, (h) => {
+      const r = h.run('install', '--host', 'claude', '--source', 'https://user:SECRET@host/a.git', '--no-runtime', '--no-binary');
+      assert.match(r.stdout, /marketplace add https:\/\/\*\*\*@host\/a\.git/);
+      assert.doesNotMatch(r.stdout + r.stderr, /SECRET/);
+    });
+  });
+
+  /** Copilot with `plugins` from dfw-marketplace, which comes from `repo`, pinned to `ref`. */
+  const copilotHas = (home, { repo = 'some/where', ref, plugins = ['dfw'] }) => {
+    for (const name of plugins) {
+      const dir = path.join(home, '.copilot/installed-plugins', MARKET, name);
+      write(path.join(dir, 'plugin.json'), JSON.stringify({ name, version: VERSION }));
+      write(path.join(dir, 'dfw.json'), '{}');
+      write(path.join(dir, 'bin/dfw'), '#!/bin/sh\n', 0o755);
+    }
+    const settings = {
+      enabledPlugins: Object.fromEntries(plugins.map((p) => [`${p}@${MARKET}`, true])),
+      extraKnownMarketplaces: { [MARKET]: { source: { source: 'github', repo, ...(ref && { ref }) } } },
+    };
+    write(path.join(home, '.copilot/settings.json'), JSON.stringify(settings));
+  };
+  /** What each host has: where dfw-marketplace comes from, and dfw's installs. */
+  const hosts = ({ home }) => {
+    const read = (f) => (fs.existsSync(path.join(home, f)) ? JSON.parse(fs.readFileSync(path.join(home, f), 'utf8')) : {});
+    const settings = read('.copilot/settings.json');
+    const from = (markets) => markets?.[MARKET]?.source;
+    return {
+      claude: [
+        from(read('.claude/plugins/known_marketplaces.json')),
+        read('.claude/plugins/installed_plugins.json').plugins[`dfw@${MARKET}`]?.map((e) => e.scope),
+      ],
+      copilot: [
+        from(settings.extraKnownMarketplaces),
+        settings.enabledPlugins?.[`dfw@${MARKET}`] && fs.existsSync(path.join(home, '.copilot/installed-plugins', MARKET, 'dfw')),
+      ],
+    };
+  };
+  const ONLY = ['--no-runtime', '--no-binary'];
+  /** `dfw install`, then the way it gives for `host`, command by command to its end. */
+  const follow = (h, host, scope = []) => {
+    const said = h.run('install', ...ONLY, ...scope);
+    assert.equal(said.status, 0, said.stderr);
+    const way = said.stdout.match(new RegExp(`${host}: dfw comes from .* the newest version: (.*?)(\\x1b|$)`, 'm'))?.[1];
+    assert.ok(way, said.stdout);
+    const before = hosts(h);
+    for (const command of way.split(', then ')) {
+      const [dfw, verb, ...args] = command.split(' ');
+      assert.equal(dfw, 'dfw');
+      const r = h.run(verb, ...args, ...(verb === 'install' ? ONLY : []));
+      assert.equal(r.status, 0, `${command}: ${r.stderr}`);
+    }
+    return { way, before, after: hosts(h) };
+  };
+
+  test('the way off a pin, followed to its end, changes its own host only', () => {
+    const pinned = { market: MARKET, source: { repo: RELEASE, ref: 'v0.8.0' }, link: VERSION };
+    const release = { source: 'github', repo: RELEASE };
+    // Claude Code has dfw for another project too, so its source cannot change.
+    const everywhere = ({ home }) => {
+      copilotHas(home, { repo: RELEASE, ref: 'v0.8.0' });
+      const file = path.join(home, '.claude/plugins/installed_plugins.json');
+      const list = JSON.parse(fs.readFileSync(file, 'utf8'));
+      const [own] = list.plugins[`dfw@${MARKET}`];
+      fs.mkdirSync(path.join(home, 'other'));
+      list.plugins[`dfw@${MARKET}`].push({ ...own, scope: 'project', projectPath: path.join(home, 'other') });
+      write(file, JSON.stringify(list));
+    };
+    withHome({ ...pinned, more: everywhere }, (h) => {
+      const { way, before, after } = follow(h, 'GitHub Copilot');
+      assert.equal(way, `dfw uninstall --host copilot, then dfw install --host copilot --source ${RELEASE}`);
+      assert.deepEqual(after.copilot, [release, true]);
+      assert.deepEqual(after.claude, before.claude);
+    });
+    // Claude Code from a local clone stays there.
+    const clone = { market: MARKET, source: { source: 'directory', path: REPO }, link: VERSION };
+    withHome({ ...clone, more: ({ home }) => copilotHas(home, { ref: 'v0.8.0' }) }, (h) => {
+      const { before, after } = follow(h, 'GitHub Copilot');
+      assert.deepEqual(after.copilot, [{ source: 'github', repo: 'some/where' }, true]);
+      assert.deepEqual([after.claude, after.claude[0].path], [before.claude, REPO]);
+    });
+    // Copilot that follows the release is not asked to change.
+    const fork = { market: MARKET, source: { repo: 'some/fork', ref: 'v1' }, link: VERSION };
+    withHome({ ...fork, more: ({ home }) => copilotHas(home, { repo: RELEASE }) }, (h) => {
+      const { way, before, after } = follow(h, 'Claude Code');
+      assert.equal(way, 'dfw install --host claude --source some/fork');
+      assert.deepEqual(after.claude, [{ source: 'github', repo: 'some/fork' }, ['user']]);
+      assert.deepEqual(after.copilot, before.copilot);
+    });
+  });
+
+  test('the way off a pin of one project does not bring dfw to Copilot', () => {
+    const home = { market: MARKET, source: { repo: RELEASE, ref: 'v1' }, scope: 'project', bins: [VERSION, '9.0.0'], link: '9.0.0' };
+    withHome(home, (h) => {
+      const way = h.row().split('To mend it: ')[1];
+      assert.equal(way, `dfw install --host claude --scope project --source ${RELEASE}`);
+      const r = h.run(...way.split(' ').slice(1), ...ONLY);
+      assert.equal(r.status, 0, r.stderr);
+      assert.deepEqual(hosts(h), { claude: [{ source: 'github', repo: RELEASE }, ['project']], copilot: [undefined, undefined] });
+    });
+  });
+
+  test('Copilot with a plugin of others from the pinned source: that one is named, no uninstall', () => {
+    const more = ({ home }) => copilotHas(home, { ref: 'v1', plugins: ['dfw', 'tool'] });
+    withHome({ market: MARKET, copilot: true, more }, (h) => {
+      const r = h.run('install', '--host', 'copilot', ...ONLY);
+      assert.equal(r.status, 0, r.stderr);
+      assert.match(r.stdout, /is pinned to v1; to follow the newest version: first remove tool from Copilot, which keeps the source/);
+      assert.doesNotMatch(r.stdout, /dfw uninstall/);
+    });
+    const newer = { bins: [VERSION, '9.0.0'], link: '9.0.0' };
+    assert.match(row({ market: MARKET, copilot: true, ...newer, more }), /To mend it: first remove tool from Copilot/);
+  });
+
+  test('the dfw of the shell is in the copy Copilot deletes: the way ends with the install line', () => {
+    const more = ({ home }) => {
+      copilotHas(home, { ref: 'v1' });
+      const copy = path.join(home, '.copilot/installed-plugins', MARKET, 'dfw/bin/dfw');
+      fs.symlinkSync(copy, path.join(home, '.local/bin/dfw'));
+    };
+    withHome({ market: MARKET, copilot: true, more }, (h) => {
+      const line = `curl -fsSL https://raw.githubusercontent.com/${RELEASE}/main/install.sh | sh`;
+      const { stdout } = h.run('install', '--host', 'copilot', ...ONLY);
+      assert.ok(stdout.includes(`: dfw uninstall --host copilot, then ${line} -s -- --host copilot --source some/where`), stdout);
+      const refused = h.run('install', '--host', 'copilot', '--source', RELEASE, ...ONLY);
+      assert.equal(refused.status, 1);
+      assert.ok(refused.stderr.includes(`write "${line} -s --" for "dfw install" then`), refused.stderr);
+      assert.equal(h.run('uninstall', '--host', 'copilot').status, 0);
+      assert.ok(!fs.existsSync(h.onPath), 'the link leads nowhere');
+    });
   });
 
   test('nothing to say when both run the same version', () => {

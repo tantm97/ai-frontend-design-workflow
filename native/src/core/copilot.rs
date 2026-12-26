@@ -208,6 +208,11 @@ pub fn source_in(home: &Path, market: &str) -> Option<Source> {
     )
 }
 
+/// Where Copilot keeps its copies of the plugins of every marketplace; an uninstall deletes one.
+pub fn copies() -> PathBuf {
+    home().join(INSTALLED_PLUGINS)
+}
+
 /// The plugins Copilot has from `market`: those its settings turn on, and those it has a copy of.
 pub fn plugins_from(home: &Path, market: &str) -> Vec<String> {
     let settings = settings_in(home);

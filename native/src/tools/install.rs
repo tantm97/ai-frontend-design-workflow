@@ -12,9 +12,10 @@ use serde_json::Value;
 
 mod source;
 mod stays;
-pub use source::leave_pin;
+mod way;
 use source::{Asked, Plan};
 use stays::Registration;
+pub use way::leave_pin;
 
 use super::binary::{self, remove_node_binaries, RELEASE_REPO};
 use crate::browser::a11y::{axe_status, install_axe, AxeStatus};
@@ -30,6 +31,7 @@ use crate::core::marketplace::{
 };
 use crate::core::paths::{claude_dir, file, plugin_root, rel, resolve};
 use crate::core::process::{find_executable, plan_for, run_timed, Ran, Spawn};
+use crate::core::shown::without_secrets;
 use crate::core::util::make_temp_dir;
 use crate::core::util::{out, plugin_manifest, read_json};
 
@@ -257,7 +259,7 @@ impl Runner {
         env: &[(&str, &Path)],
         timeout: Duration,
     ) -> Result<Ran, DfwError> {
-        let line = format!("{bin} {}", args.join(" "));
+        let line = stays::shown(&format!("{bin} {}", args.join(" ")));
         if !self.quiet {
             out(&dim(&format!("  $ {line}")));
         }
@@ -267,7 +269,7 @@ impl Runner {
             DfwError::internal(if msg.is_empty() {
                 format!("{line} failed")
             } else {
-                format!("{line} failed:\n{msg}")
+                format!("{line} failed:\n{}", without_secrets(msg))
             })
         };
         let r = spawn_sync(bin, &args, env, timeout);
@@ -556,7 +558,9 @@ fn use_other_marketplace(
             h.name
         )));
     }
-    let place = source.map(|s| format!(" from {s}")).unwrap_or_default();
+    let place = source
+        .map(|s| format!(" from {}", stays::shown(s)))
+        .unwrap_or_default();
     step(&format!("{}: marketplace {market}{place}", h.name));
     let mut list = run.run(cli, &["plugin", "marketplace", "list", "--json"], true)?;
     if list.status != Some(0) {
@@ -576,8 +580,9 @@ fn use_other_marketplace(
             run.run(cli, &args, false).map(|_| ())
         }
         (market::READD, Some(source)) => Err(DfwError::new(format!(
-            "The marketplace \"{market}\" of {} is registered from another source than {source}. Leave out --source to use it as it is. dfw does not replace it: that would uninstall every plugin you have from it.",
-            h.name
+            "The marketplace \"{market}\" of {} is registered from another source than {}. Leave out --source to use it as it is. dfw does not replace it: that would uninstall every plugin you have from it.",
+            h.name,
+            stays::shown(source)
         ))),
         _ => run
             .run(cli, &["plugin", "marketplace", "update", market], false)
@@ -591,7 +596,7 @@ fn use_own_marketplace(run: &Runner, asked: &Asked, plan: &Plan) -> Result<(), D
     let (scope, source) = (asked.scope, asked.source.unwrap_or(RELEASE_REPO));
     let from = match plan {
         Plan::Keep(old) => stays::shown(&old.written()),
-        _ => source.to_string(),
+        _ => stays::shown(source),
     };
     step(&format!("Claude Code: marketplace {MARKET} from {from}"));
     let mut list = run.run("claude", &["plugin", "marketplace", "list", "--json"], true)?;
@@ -765,7 +770,7 @@ fn install_in_host(
         } else {
             let from = match plan {
                 Plan::Keep(old) => stays::shown(&old.written()),
-                _ => own_source.to_string(),
+                _ => stays::shown(own_source),
             };
             step(&format!("GitHub Copilot: marketplace {MARKET} from {from}"));
             replaced = remove_old_copilot(run)?;
@@ -830,11 +835,7 @@ fn link_copilot_cli() {
     else {
         return;
     };
-    let link = env::home_dir()
-        .unwrap_or_default()
-        .join(".local")
-        .join("bin")
-        .join("dfw");
+    let link = way::user_link();
     if link.exists() {
         let Ok(current) = fs::read_link(&link) else {
             return; // a real file (e.g. install.sh binary link target): leave it

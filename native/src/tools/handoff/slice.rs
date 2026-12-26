@@ -13,10 +13,11 @@ use super::sizes;
 use crate::core::error::DfwError;
 use crate::core::js;
 use crate::core::paths::{file, in_design, rel, Places, Project};
+use crate::core::shown::is_unseen;
 use crate::core::util::{ensure_unlinked, write_atomic_unlinked};
 use crate::design::manifest::{blueprint, file_name_of, items, key, Manifest, Screen, Variant};
 use crate::design::screen_files::{is_shared, Design};
-use crate::tools::tracking::{approved_screens, is_unseen, Refusal};
+use crate::tools::tracking::{approved_screens, Refusal};
 use crate::workflow::lock::short_hash;
 use crate::workflow::state::{approved_versions, field, require_state};
 
