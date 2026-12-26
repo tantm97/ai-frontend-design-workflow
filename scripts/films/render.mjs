@@ -12,6 +12,8 @@ const FPS = 30;
 const PAGES = 4;
 const VOICE_LUFS = -16;
 const MUSIC_LUFS = -27;
+/** Smaller is better and larger; the first one that fits is taken. */
+const QUALITIES = [21, 23, 25, 27, 29];
 const FFMPEG = process.env.FFMPEG || 'ffmpeg';
 
 function ffmpeg(...args) {
@@ -47,9 +49,10 @@ export function sound(film, voices, music, target) {
 
 /**
  * The film as an MP4, or only the pictures at `moments`. The first picture is the one at `cover`,
- * because a player shows it before somebody presses play.
+ * because a player shows it before somebody presses play. The pictures go into a nearly lossless
+ * file first, and from there into a film that is smaller than `maxBytes`.
  */
-export async function render(film, { page, audio, target, cover, moments }) {
+export async function render(film, { page, audio, target, cover, moments, maxBytes }) {
   fs.writeFileSync(page, film.html());
   const executablePath = process.env.DFW_BROWSER || process.env.CHROME_PATH || undefined;
   const browser = await loadPlaywright().chromium.launch({ executablePath });
@@ -71,15 +74,13 @@ export async function render(film, { page, audio, target, cover, moments }) {
       for (const t of moments) fs.writeFileSync(path.join(target, `${t.toFixed(1).padStart(5, '0')}.jpg`), await photo(t));
       return;
     }
+    const master = `${page}.mkv`;
     const encoder = spawn(
       FFMPEG,
       [
-        ...`-v error -y -f image2pipe -framerate ${FPS} -c:v mjpeg -i - -i`.split(' '),
-        audio,
-        ...'-map 0:v -map 1:a -vf scale=out_color_matrix=bt709:out_range=tv,format=yuv420p'.split(' '),
-        ...'-colorspace bt709 -color_primaries bt709 -color_trc bt709 -c:v libx264 -preset slow -crf 21 -tune animation'.split(' '),
-        ...'-c:a aac -b:a 128k -movflags +faststart -shortest'.split(' '),
-        target,
+        ...`-v error -y -f image2pipe -framerate ${FPS} -c:v mjpeg -i -`.split(' '),
+        ...'-vf scale=out_color_matrix=bt709:out_range=tv,format=yuv420p -c:v libx264 -preset ultrafast -crf 10'.split(' '),
+        master,
       ],
       { stdio: ['pipe', 'inherit', 'inherit'] },
     );
@@ -93,6 +94,16 @@ export async function render(film, { page, audio, target, cover, moments }) {
     encoder.stdin.end();
     const [code] = await closed;
     if (code !== 0) throw new Error(`ffmpeg failed (exit ${code})`);
+    for (const quality of QUALITIES) {
+      ffmpeg(
+        ...['-v', 'error', '-i', master, '-i', audio],
+        ...'-map 0:v -map 1:a -colorspace bt709 -color_primaries bt709 -color_trc bt709'.split(' '),
+        ...`-c:v libx264 -preset slow -crf ${quality} -tune animation -c:a aac -b:a 128k -movflags +faststart -shortest`.split(' '),
+        target,
+      );
+      if (fs.statSync(target).size < maxBytes) break;
+    }
+    fs.rmSync(master);
   } finally {
     await browser.close();
   }

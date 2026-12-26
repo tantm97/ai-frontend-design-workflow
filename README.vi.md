@@ -8,7 +8,7 @@ Khi agent dựng màn hình thẳng từ yêu cầu, mỗi màn hình trông m�
 
 dfw là plugin cho **Claude Code** và **GitHub Copilot**. OpenCode, Codex và Cursor dùng được qua MCP, với [ít bảo đảm hơn](guide/install.md#opencode-codex-and-cursor).
 
-https://github.com/user-attachments/assets/54476b1a-f41e-4617-8893-071543578825
+FILM:overview.vi
 
 *GitHub mở phim ở chế độ tắt tiếng: bấm vào biểu tượng loa để nghe.*
 
@@ -26,6 +26,10 @@ https://github.com/user-attachments/assets/54476b1a-f41e-4617-8893-071543578825
 **dfw không dẫn dắt việc code.** Nó không có stack hay giai đoạn lập trình, và không chặn code viết trước khi thiết kế được duyệt: quy trình của dự án bạn quyết định điều đó.
 
 ## Lần chạy đầu tiên
+
+FILM:start.vi
+
+Phim đi qua các bước này với một tiệm bánh tưởng tượng, Morning Loaf. Muốn làm lại y như phim, hãy dùng [trang yêu cầu của tiệm](scripts/films/shop/docs/prd.md) làm `docs/prd.md` của bạn.
 
 **1. Cài đặt** (macOS và Linux; trên Windows thì chạy trong Git Bash):
 
@@ -57,7 +61,7 @@ gates: G1=approved DS=approved G2=approved G4=open
 
 ## Xem và góp ý trong Studio
 
-https://github.com/user-attachments/assets/4a82abf8-055d-429c-83f1-5f776564c271
+FILM:studio.vi
 
 - **Một khung vẽ** có mọi màn hình, ở mọi breakpoint và mọi trạng thái. **P** mở chúng toàn cửa sổ để bấm thử như app thật.
 - **Bấm** vào một phần tử để thấy component và các token của nó. **Bấm đúp** vào chữ để sửa: thay đổi được lưu vào file thiết kế, và bạn hoàn tác được.
@@ -67,7 +71,7 @@ https://github.com/user-attachments/assets/4a82abf8-055d-429c-83f1-5f776564c271
 
 ## Sau khi duyệt
 
-https://github.com/user-attachments/assets/afe94fcd-a8e4-4f74-a943-d8a36d784818
+FILM:after.vi
 
 Khoá giúp tránh sửa nhầm; nó không chặn được một agent cố tình: [những gì vượt qua được khoá](guide/locks.md).
 

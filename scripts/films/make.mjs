@@ -3,24 +3,28 @@
 //
 //   node scripts/films/make.mjs [<film>[.<language>] ...] --voice DIR --out DIR [options]
 //
-// A film is one MP4, <film>.<language>.mp4: overview, studio and after, in English (en) for the
+// A film is one MP4, <film>.<language>.mp4: start, overview, studio and after, in English (en) for the
 // README and in Vietnamese (vi). The films are not in git, because GitHub plays a video only when it
 // was attached to a comment or a description: attach it there, and put its address on a line of its
 // own in the README. After a change of the Studio or of a command that a film shows, make them again,
 // and watch and hear each one before you attach it.
 //
 //   --voice DIR          the recordings: DIR/<film>.<language>/<scene>-<line>.wav, 0 is the first line
-//   --speak en=PYTHON    speak the lines first, with a Python that has the engine (also vi=PYTHON)
+//   --speak en=PYTHON    speak the lines first, with a Python that has the engine (also vi=PYTHON); a
+//                        recording whose words did not change is kept
 //   --kokoro DIR         kokoro.onnx and voices.bin of the English voice
 //   --out DIR            the films go here
 //   --work DIR           keep the footage, the pages and the sound here; footage that is there is used again
+//   --voices-only        speak, and stop there
 //   --stills             no film: one picture of every second, in DIR/<film>.<language>/ below --out
 //
-// Files: lines.json (what is said), scenes.mjs (what is seen), kit.mjs and page.css (the page of a
+// Files: lines.json (what is said), scenes/ (what is seen, a file a film), kit.mjs and page.css (the page of a
 // film), footage.mjs, hand.mjs and project.mjs (the recordings, made with the real dfw), render.mjs,
 // speak.py, shop/ (the example, an invented bakery).
 //
 // From outside, nothing of it is in this repository:
+// - Claude Code and GitHub Copilot CLI, git and Python 3: the first film installs dfw with the line of the
+//   README, in a home folder of its own that is removed again. Port 3000 must be free.
 // - dfw: a built binary ($DFW_BIN, else native/target/debug/dfw).
 // - Playwright (Apache-2.0), found as scripts/demo-gif.mjs finds it, with its Chromium or the Chrome
 //   in $DFW_BROWSER or $CHROME_PATH.
@@ -68,6 +72,7 @@ const { values, positionals } = parseArgs({
     out: { type: 'string' },
     work: { type: 'string' },
     stills: { type: 'boolean', default: false },
+    'voices-only': { type: 'boolean', default: false },
   },
 });
 const all = Object.keys(LINES).flatMap((film) => LANGUAGES.map((language) => `${film}.${language}`));
@@ -81,12 +86,24 @@ const work = values.work ? path.resolve(values.work) : fs.mkdtempSync(path.join(
 fs.mkdirSync(out, { recursive: true });
 fs.mkdirSync(work, { recursive: true });
 
+/** Speak the lines of a film. A recording whose words did not change is kept: words.json says what each one says. */
 function speak(/** @type {string} */ name, /** @type {string} */ python) {
   const [film, language] = name.split('.');
-  const lines = Object.entries(LINES[film]).flatMap(([scene, said]) => said.map((line, i) => [`${scene}-${i}`, line[language]]));
-  const args = [path.join(HERE, 'speak.py'), language, path.join(voice, name), ...(values.kokoro ? [path.resolve(values.kokoro)] : [])];
+  const folder = path.join(voice, name);
+  const list = path.join(folder, 'words.json');
+  const spoken = fs.existsSync(list) ? JSON.parse(fs.readFileSync(list, 'utf8')) : {};
+  /** @type {Record<string, string>} */
+  const words = Object.fromEntries(
+    Object.entries(LINES[film]).flatMap(([scene, said]) =>
+      said.map((/** @type {any} */ line, /** @type {number} */ i) => [`${scene}-${i}`, line.spoken?.[language] ?? line[language]]),
+    ),
+  );
+  const lines = Object.entries(words).filter(([id, text]) => spoken[id] !== text || !fs.existsSync(path.join(folder, `${id}.wav`)));
+  if (!lines.length) return;
+  const args = [path.join(HERE, 'speak.py'), language, folder, ...(values.kokoro ? [path.resolve(values.kokoro)] : [])];
   const done = spawnSync(python, args, { input: JSON.stringify(lines), encoding: 'utf8' });
   if (done.status !== 0) fail(`the voice of ${name} failed\n${done.error ?? done.stderr.slice(-2000)}`);
+  fs.writeFileSync(list, JSON.stringify(words, null, 2));
 }
 
 for (const one of values.speak) {
@@ -94,6 +111,7 @@ for (const one of values.speak) {
   if (!LANGUAGES.includes(language) || !python) fail('--speak is en=PYTHON or vi=PYTHON');
   for (const name of chosen.filter((n) => n.endsWith(`.${language}`))) speak(name, python);
 }
+if (values['voices-only']) process.exit(0);
 const footage = path.join(work, 'footage');
 if (!fs.existsSync(path.join(footage, 'texts.json'))) await record(footage);
 for (const name of chosen) {
@@ -113,7 +131,7 @@ for (const name of chosen) {
   const target = path.join(out, `${name}.mp4`);
   const song = await music(path.join(work, 'music.mp3')).catch((e) => fail(e.message));
   sound(film, recordings, song, audio);
-  await render(film, { page, audio, target, cover });
+  await render(film, { page, audio, target, cover, maxBytes: MAX_BYTES });
   const bytes = fs.statSync(target).size;
   console.log(`${path.basename(target)}: ${film.seconds.toFixed(1)} s, ${(bytes / 1e6).toFixed(1)} MB`);
   if (bytes > MAX_BYTES) fail(`${name} is larger than GitHub takes (${MAX_BYTES} bytes)`);
