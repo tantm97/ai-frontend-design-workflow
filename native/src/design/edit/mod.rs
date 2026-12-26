@@ -37,7 +37,7 @@ use crate::core::js::regex::fixed_regex;
 use crate::core::lock;
 use crate::core::paths::{
     self, dfw_paths, file, in_design, inside, project_paths, resolve, to_posix, Place, Project,
-    SafeName,
+    Recorded, SafeName,
 };
 use crate::core::util::{
     create_first_free, now_iso, read_json, to_json_compact, write_atomic_inside, FoldedGlobs,
@@ -646,7 +646,9 @@ pub fn apply_edit(root: &Project, op: &Value) -> Result<EditResult, DfwError> {
             kept.insert(name.to_string(), v.clone());
         }
     }
-    let record = json!({ (record::AT): now_iso(), (record::FILE): rel, (record::OP): kept, (record::BEFORE): before, (record::AFTER): after });
+    let name = root.places.recorded(&rel);
+    let name = name.as_ref().map_or(rel.as_str(), Recorded::as_str);
+    let record = json!({ (record::AT): now_iso(), (record::FILE): name, (record::OP): kept, (record::BEFORE): before, (record::AFTER): after });
     let dir = edits_dir(root);
     write_record(root, &record)?;
     let records = journal(root)?;
@@ -708,19 +710,17 @@ pub fn undo_edit(root: &Project) -> Result<UndoResult, DfwError> {
             .ok_or_else(|| {
                 DfwError::internal(format!("{}: no file in the record", rec_file.display()))
             })?;
-        // `path.join(root, file)`: the name is taken as relative even when it starts with `/`.
-        if resolve(root.join(file.trim_start_matches('/'))).exists() {
-            break (rec_file, rec);
+        // The name is taken as relative even when it starts with `/`.
+        let name = Recorded::read(file.trim_start_matches('/'));
+        let file = root.places.path_of(&name);
+        if resolve(root.join(&file)).exists() {
+            break (rec_file, rec, file);
         }
         fs::remove_file(&rec_file)?;
         files.pop();
     };
-    let (rec_file, rec) = found;
-    let file = rec
-        .get(record::FILE)
-        .and_then(Value::as_str)
-        .unwrap_or_default();
-    let target = resolve_design_file(root, rec.get(record::FILE))?;
+    let (rec_file, rec, file) = found;
+    let target = resolve_design_file(root, Some(&file.as_str().into()))?;
     assert_editable(root, Some(&target.rel))?;
     if Some(js::read_text(&target.abs)?.as_str()) != rec.get(record::AFTER).and_then(Value::as_str)
     {
@@ -735,7 +735,7 @@ pub fn undo_edit(root: &Project) -> Result<UndoResult, DfwError> {
     write_atomic_inside(root, &target.abs, before)?;
     fs::remove_file(&rec_file)?;
     Ok(UndoResult {
-        file: file.to_string(),
+        file,
         op: rec.get(record::OP).cloned(),
         remaining: files.len() - 1,
     })

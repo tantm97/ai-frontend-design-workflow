@@ -562,10 +562,10 @@ describe('hot: workflow commands', { skip: skipReason() }, () => {
   });
 
   test('a state of a later version is refused by a command', () => {
-    const state = { ...FROZEN, schema: 3 };
+    const state = { ...FROZEN, schema: 4 };
     const r = same(['status'], { state });
     assert.equal(r.code, 1);
-    assert.match(r.stderr, /was written by a later dfw \(schema 3; this dfw reads up to 2\)/);
+    assert.match(r.stderr, /was written by a later dfw \(schema 4; this dfw reads up to 3\)/);
     assert.deepEqual(same(['pause'], { state }).files, {});
   });
 
@@ -1181,7 +1181,7 @@ describe('hot: hooks', { skip: skipReason() }, () => {
   const pre = (host, payload, opts = {}) => same(['hook', 'pre-tool-use', ...host], hookOpts(payload, opts));
 
   test('a state of a later version: what it protects stays refused, any other write passes with the reason', () => {
-    const later = { ...FROZEN, schema: 3 };
+    const later = { ...FROZEN, schema: 4 };
     const locked = 'design/screens/home/a.html';
     for (const [state, file, says] of [
       [later, 'design/approved/v1/a.html', /is immutable/],
@@ -1641,11 +1641,11 @@ describe('hot: hooks', { skip: skipReason() }, () => {
       JSON.parse(same(['hook', 'pre-tool-use'], hookOpts(src[0], { env: { DFW_HOST: 'copilot' } })).stdout).permissionDecision,
       'deny',
     );
-    // gate.allow of the project config opens a path of a locked design.
+    // gate.allow of the project config does not open a path of a locked design.
     const allow = (root) => write(root, '.dfw/config.json', { gate: { allow: ['design/notes/**'] } });
     const [note] = edit('design/notes/a.md', { tool: 'Write' });
     assert.notEqual(pre([], note, { state: FROZEN }).stdout, '');
-    assert.equal(pre([], note, { state: FROZEN, setup: allow }).stdout, '');
+    assert.notEqual(pre([], note, { state: FROZEN, setup: allow }).stdout, '');
     assert.equal(
       sameButStderr(['hook', 'pre-tool-use'], hookOpts(src[0], { setup: (root) => write(root, '.dfw/config.json', '{ nope') })).stdout,
       '',

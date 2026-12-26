@@ -10,31 +10,54 @@
 use std::ops::Deref;
 use std::path::{Path, PathBuf};
 
+use super::allowed;
 use super::layout::{doc, file, in_design, is_content, rel};
-use crate::core::error::DfwError;
 
 /// The places of the design and the root documents, relative to the project with `/`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Places {
     /// The design folder (`design`).
     design: String,
+    /// The folder of the root documents; empty for the project itself.
+    docs: String,
 }
 
 impl Default for Places {
     fn default() -> Self {
         Places {
             design: file::DESIGN.to_string(),
+            docs: String::new(),
         }
     }
 }
 
 impl Places {
+    /// The places two values of `paths` name, or which key cannot be used and why.
+    pub fn named(design: &str, docs: &str) -> Result<Self, (allowed::Key, String)> {
+        allowed::check(design, docs).map(|()| Places::new(design, docs))
+    }
+
+    /// The places of two values that keep the rules.
+    fn new(design: &str, docs: &str) -> Self {
+        Places {
+            design: design.to_string(),
+            docs: if docs == allowed::ROOT {
+                String::new()
+            } else {
+                docs.to_string()
+            },
+        }
+    }
+
     /// The places with the design in another folder.
     #[cfg(test)]
     pub fn in_folder(design: &str) -> Self {
-        Places {
-            design: design.to_string(),
-        }
+        Places::new(design, allowed::ROOT)
+    }
+
+    /// Whether these are the places of a project that names none.
+    pub fn is_default(&self) -> bool {
+        *self == Places::default()
     }
 
     /// The design folder.
@@ -48,9 +71,22 @@ impl Places {
         rel::join(&self.design, below)
     }
 
+    /// The folder of the root documents, as `paths.docs` names it.
+    pub fn docs_folder(&self) -> &str {
+        if self.docs.is_empty() {
+            allowed::ROOT
+        } else {
+            &self.docs
+        }
+    }
+
     /// The path of the root document `name` ([`doc`]).
     pub fn doc(&self, name: &str) -> String {
-        name.to_string()
+        if self.docs.is_empty() {
+            name.to_string()
+        } else {
+            rel::join(&self.docs, name)
+        }
     }
 
     /// The paths of the root documents.
@@ -182,15 +218,6 @@ pub struct Project {
 }
 
 impl Project {
-    /// The project at `root`, for a command: an error when its places cannot be used.
-    #[expect(
-        clippy::unnecessary_wraps,
-        reason = "reading the places from the project's config can fail"
-    )]
-    pub fn at(root: impl Into<PathBuf>) -> Result<Project, DfwError> {
-        Ok(Project::with(root, Places::default()))
-    }
-
     /// The project at `root` with places that are known.
     pub fn with(root: impl Into<PathBuf>, places: Places) -> Project {
         Project {
@@ -276,7 +303,7 @@ mod tests {
     #[test]
     fn a_record_names_a_file_the_same_wherever_the_design_is() {
         let page = in_design::screen(fixture::SCREEN_PAGE);
-        for places in [Places::default(), moved()] {
+        for places in [Places::default(), moved(), Places::new(ELSEWHERE, "docs")] {
             let name = places.recorded(&places.design(&page)).unwrap();
             assert_eq!(name.as_str(), rel::join(default::DESIGN, &page));
             assert_eq!(places.path_of(&name), places.design(&page));
@@ -308,7 +335,6 @@ mod tests {
         assert_eq!(project.root(), Path::new(ROOT));
         let manifest = Path::new(ROOT).join(ELSEWHERE).join(in_design::MANIFEST);
         assert_eq!(project.design_path(in_design::MANIFEST), manifest);
-        assert_eq!(Project::at(ROOT).unwrap().places, Places::default());
     }
 
     #[test]

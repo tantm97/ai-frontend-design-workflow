@@ -146,16 +146,17 @@ export function expected(actual) {
 
 /* ---------------------------------------------------------------- one command line */
 
-function snapshot(root) {
+function snapshot(root, watched = WATCHED) {
   const files = new Map();
   const walk = (dir) => {
     for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (ent.name === '.git') continue;
       const abs = path.join(dir, ent.name);
       if (ent.isDirectory()) walk(abs);
       else if (ent.isFile()) files.set(path.relative(root, abs).split(path.sep).join('/'), fs.readFileSync(abs));
     }
   };
-  for (const top of WATCHED) if (fs.existsSync(path.join(root, top))) walk(path.join(root, top));
+  for (const top of watched) if (fs.existsSync(path.join(root, top))) walk(path.join(root, top));
   return files;
 }
 
@@ -263,6 +264,7 @@ const PIPE_CLOSED = ['EPIPE', 'EOF'];
  * (prepare the copy before the run), git (true: the prepared copy is a repository with everything
  * committed), env (extra variables), normalize(text) (mask ids or other
  * values that legitimately differ per run; applied to file names as well), timeout (ms),
+ * watch (the files and folders whose changes are recorded; default `.dfw` and `design`),
  * unread (true: the command answers without reading its stdin, so the end of the pipe may be gone
  * before the text is written; anywhere else that is an error).
  */
@@ -277,7 +279,7 @@ export function runWith(cmd, cmdArgs, args, opts = {}) {
     }
     opts.setup?.(root);
     if (opts.git) commitAll(root);
-    const before = snapshot(root);
+    const before = snapshot(root, opts.watch);
     const env = { ...process.env };
     for (const k of ['DFW_NO_BINARY', 'DFW_VERSION']) delete env[k];
     // Never the developer's home: every place the binary or a host CLI could read or write
@@ -327,7 +329,7 @@ export function runWith(cmd, cmdArgs, args, opts = {}) {
     // opts.normalize masks file names too (a review session is named after the real second).
     const name = (rel) => (opts.normalize ? opts.normalize(rel) : rel);
     const files = {};
-    const after = snapshot(root);
+    const after = snapshot(root, opts.watch);
     for (const [rel, buf] of after) if (!before.get(rel)?.equals(buf)) files[name(rel)] = normalize(printable(buf));
     for (const rel of before.keys()) if (!after.has(rel)) files[name(rel)] = null; // deleted
     return {

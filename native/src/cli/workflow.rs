@@ -4,24 +4,29 @@
 //! the rendered accessibility check).
 
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde_json::{json, Map, Value};
 
+use super::over_mcp::refuse_while_locked;
 use super::word::{command, sub};
-use super::{flag_key, of_screens, tracking, Ctx, Handler};
+use super::{flag_key, of_screens, tracking, typed_flags, Ctx, Handler};
 use crate::browser::a11y::{a11y_check, A11yOptions};
 use crate::core::config::{
-    get_config_value, key as config_key, load_config, project_canvas, set_config_value, Canvas,
-    Scope,
+    check_config_value, get_config_value, key as config_key, load_config, project_canvas,
+    project_config_reads, set_config_value, Canvas, Scope,
 };
 use crate::core::error::exit;
 use crate::core::error::DfwError;
 use crate::core::js;
 use crate::core::level::result as check;
 use crate::core::level::{self, finding as finding_key, Level};
-use crate::core::paths::{doc, file, in_design, project_paths, Places, Project, ProjectPaths};
+use crate::core::paths::{
+    doc, file, in_design, machine_files, project_paths, rel, Places, Project, ProjectPaths,
+};
 use crate::core::process::{is_alive, Pid};
+use crate::core::project;
+use crate::core::state::{catching_up, recorded_places, screen_names};
 use crate::core::util::{
     now_iso, out, parse_value, read_json, to_json_compact, to_json_pretty, write_atomic_inside,
     write_json_inside, Args,
@@ -37,9 +42,11 @@ use crate::review::inbox::{is_listening, WAIT_COMMAND};
 use crate::review::status::{self, field as comment, Status};
 use crate::tools::check::{format_report, run_checks, CheckOptions};
 use crate::tools::handoff::{handoff_state, Handoff};
-use crate::tools::prune::{deleted_so_far, forget_deleted, not_chosen};
+use crate::tools::prune::{deleted_so_far, forget_deleted, not_chosen, NotChosen};
+use crate::tools::requirements::{self, Document};
 use crate::tools::tracking::{overview, overview_of, standing, Overview, Row};
 use crate::workflow::approved_tree::{approved_tree, ApprovedTree};
+use crate::workflow::changelog::caught_up as caught_up_line;
 use crate::workflow::committed::{commit_reminder, listed, History};
 use crate::workflow::decisions::{
     decide, format_decisions, read_decisions, record_change, record_override, topic, Accepted,
@@ -49,18 +56,20 @@ use crate::workflow::freeze::{
     approve_design, drafted, refuse_outside_changes, reopen_approved, require_git_takes_design,
     Frozen,
 };
-use crate::workflow::gate_command::{accepts_loss, prunes};
+use crate::workflow::gate_command::{accepts_loss, catch_up_fault, prunes};
+use crate::workflow::gates::message as gate_message;
 use crate::workflow::lang::{language_status, set_language};
 use crate::workflow::lock::{approved_differences, check_snapshot_name, short_hash};
 use crate::workflow::names::word_kind;
 use crate::workflow::old_copies::advice;
+use crate::workflow::places;
 use crate::workflow::server::field as record;
 use crate::workflow::stack::{detect_stack, framework_name};
 use crate::workflow::state::{
     approve_gate, approved_versions, arg_raw, arg_truthy, current_approval, design_lock, field,
-    g4_can_be_approved, gate, gate_title, gate_words, load_state, mode_name, new_state,
-    push_history, refuse_removed, require_checked_state, require_state, save_state, set_field,
-    set_mode, set_phase, summarize, OpenPart, MODES, PHASES,
+    g4_can_be_approved, gate, gate_title, gate_words, load_gate_state, load_state, mode_name,
+    new_state, push_history, refuse_removed, require_checked_state, require_state, save_state,
+    set_field, set_mode, set_phase, summarize, OpenPart, MODES, PHASES,
 };
 
 /// The commands of this group.
@@ -88,6 +97,35 @@ fn print_json(value: &Value) -> Result<i32, DfwError> {
     Ok(0)
 }
 
+/// The document `--from` names, as the config records it.
+fn requirements_named(ctx: &Ctx, root: &Path) -> Result<Option<String>, DfwError> {
+    let Some(file) = ctx.args.text(flag_key::FROM) else {
+        return Ok(None);
+    };
+    let typed = typed_flags(&ctx.argv);
+    if typed.iter().filter(|flag| **flag == flag_key::FROM).count() > 1 {
+        return Err(DfwError::new(
+            "--from is given twice. Give it one document; it can link to the others.",
+        ));
+    }
+    let file = requirements::recorded(root, Path::new(file))?;
+    let (key, value) = (config_key::REQUIREMENTS_FILE, file.as_str().into());
+    check_config_value(Scope::Project, root, key, value)?;
+    Ok(Some(file))
+}
+
+/// What a new `PRODUCT.md` or `DESIGN.md` says, with the document of requirements the project
+/// starts from.
+fn first_text(places: &Places, name: &str, requirements: Option<&str>) -> Result<String, DfwError> {
+    match requirements {
+        Some(file) if name == doc::PRODUCT => requirements::product_page(places, file),
+        Some(file) => {
+            requirements::design_page(places, &crate::assets::template_text(places, name)?, file)
+        }
+        None => crate::assets::template_text(places, name),
+    }
+}
+
 fn init(ctx: &Ctx) -> Result<i32, DfwError> {
     let a = &ctx.args;
     let root = ctx.project()?;
@@ -96,6 +134,13 @@ fn init(ctx: &Ctx) -> Result<i32, DfwError> {
         return Err(DfwError::new(format!(
             "dfw is already initialized here ({}). Use \"dfw status\".",
             p.state.display()
+        )));
+    }
+    // The root can be a git repository above the folder that has the link.
+    if let Some(folder) = ctx.linked() {
+        return Err(DfwError::new(format!(
+            "{} names the design project of this folder, so no other one starts here. Work there with --root, or delete the file first.",
+            folder.join(rel::LINK).display()
         )));
     }
     let mode =
@@ -112,6 +157,7 @@ fn init(ctx: &Ctx) -> Result<i32, DfwError> {
             ))
         })?),
     };
+    let requirements = requirements_named(ctx, &root)?;
     let mut state = new_state(&mode, product)?;
     let mode = js::to_string(state.get(field::MODE));
     save_state(&root, &mut state)?;
@@ -127,29 +173,27 @@ fn init(ctx: &Ctx) -> Result<i32, DfwError> {
             canvas.name().into(),
         )?;
     }
+    if let Some(file) = &requirements {
+        set_config_value(
+            Scope::Project,
+            &root,
+            config_key::REQUIREMENTS_FILE,
+            file.as_str().into(),
+        )?;
+    }
     if !p.decisions.exists() {
         write_atomic_inside(&root, &p.decisions, "")?;
     }
-    write_atomic_inside(
-        &root,
-        &p.dfw.join(file::GITIGNORE),
-        format!(
-            "{}\n{}\n{}\n{}\n{}\n{}\n{}/\n{}/\n",
-            file::CONFIG_LOCAL,
-            file::STUDIO,
-            file::STUDIO_LOG,
-            file::REVIEW,
-            file::REVIEW_LOG,
-            file::PRESENCE,
-            file::SHOTS,
-            file::CHECKS
-        ),
-    )?;
+    let ignored = p.dfw.join(file::GITIGNORE);
+    if !ignored.exists() {
+        write_atomic_inside(&root, &ignored, machine_files())?;
+    }
     let mut created = Vec::new();
     for name in doc::ALL {
         let to = root.doc_path(name);
         if !to.exists() {
-            write_atomic_inside(&root, &to, crate::assets::template_text(name)?)?;
+            let text = first_text(&root.places, name, requirements.as_deref())?;
+            write_atomic_inside(&root, &to, text)?;
             created.push(root.places.doc(name));
         }
     }
@@ -179,8 +223,18 @@ fn init(ctx: &Ctx) -> Result<i32, DfwError> {
         format!("Created: {}\n", created.join(", "))
     };
     let canvas = canvas.map_or(String::new(), |c| format!("\n{CANVAS_LINE}{}", c.name()));
+    let requirements = match requirements::document(&root, &mut |_| ()) {
+        Some(document) if requirements.is_some() => format!("\n{}", requirements_line(&document)),
+        _ => String::new(),
+    };
+    let product = root.places.doc(doc::PRODUCT);
+    let stays = if requirements.is_empty() || created.contains(&product) {
+        String::new()
+    } else {
+        format!("\n{product} was there and stays as it is: name the document in it.")
+    };
     out(&format!(
-        "Initialized dfw ({mode}) in {}\n{created}{}{canvas}",
+        "Initialized dfw ({mode}) in {}\n{created}{}{canvas}{requirements}{stays}",
         root.display(),
         summarize(Some(&state))?
     ));
@@ -220,6 +274,56 @@ mod status_key {
     pub const APP: &str = "app";
     /// With `--app`: the screens on no page that names an app.
     pub const WITHOUT_APP: &str = "screensWithoutApp";
+    /// `{ design, docs }`, only when one of them is not the default.
+    pub const PATHS: &str = "paths";
+    /// With `requirements.file` in the config: `{ file, found }`.
+    pub const REQUIREMENTS: &str = "requirements";
+    pub const FILE: &str = "file";
+    pub const FOUND: &str = "found";
+}
+
+/// What `next:` says in the discovery of a project that starts from a document of requirements.
+fn discovery_from(places: &Places, state: &Value, document: &Document) -> Option<String> {
+    let phase = state.get(field::PHASE).and_then(Value::as_str);
+    // Quoted: a name is data, also one that reads like a sentence.
+    let file = format!("{:?}", document.file);
+    if phase != Some("discovery") {
+        return None;
+    }
+    Some(if document.found {
+        let read = if document.outside {
+            format!("{file} is outside the project: read it when the user named it, else ask first; then")
+        } else {
+            format!("read {file},")
+        };
+        let (product, design) = (places.doc(doc::PRODUCT), places.doc(doc::DESIGN));
+        format!("{read} ask the user for what it does not say and finish discovery ({product} says where to find what, {design} has the rest), then \"dfw phase direction\"")
+    } else {
+        format!(
+            "ask the user where {file} is now, then \"dfw config set {} <file>\"",
+            config_key::REQUIREMENTS_FILE
+        )
+    })
+}
+
+/// The line of `dfw status` about the running Studio, `null` when it does not run.
+fn studio_line(studio: &Value) -> String {
+    let at = match studio {
+        Value::Null => "not running".to_string(),
+        _ => js::to_string(studio.get(record::URL)),
+    };
+    format!("studio: {at}")
+}
+
+/// The line of `dfw status` about the document.
+fn requirements_line(document: &Document) -> String {
+    let file = &document.file;
+    let note = match (document.found, document.outside) {
+        (false, _) => " (not found)",
+        (true, true) => " (outside the project)",
+        (true, false) => "",
+    };
+    format!("requirements: {file}{note}")
 }
 
 /// The keys of `dfw status --json` other tools may build on, from the state, whether the version
@@ -240,13 +344,19 @@ fn contract(state: Option<&Value>, approved: bool, next: Option<String>) -> Map<
         let last = last.and_then(|all| all.last()?.get(field::VERSION)?.as_str());
         let version = design.get(field::VERSION).and_then(Value::as_u64);
         let open = OpenPart::of(state).map_or(Vec::new(), |open| open.screens);
-        json!({
+        let mut design = json!({
             (field::VERSION): version.filter(|v| *v > 0),
             (field::STATUS): known(design.get(field::STATUS), &["draft", "approved"]),
             (field::LOCKED): design_lock(state).is_some(),
             (field::APPROVED): last.filter(|v| check_snapshot_name(v).is_ok()),
             (field::OPEN): open,
-        })
+        });
+        // Only then: every other output stays as it was.
+        let follow = catching_up(state);
+        if !follow.is_empty() {
+            design[field::CATCH_UP] = json!(follow);
+        }
+        design
     });
     let gates: Map<String, Value> = gate_words(state, approved)
         .into_iter()
@@ -289,9 +399,42 @@ fn add_screens(all: &mut Map<String, Value>, screens: &Overview) {
     }
 }
 
+/// The keys of a project with other places than the default, or with a document of requirements.
+fn add_own_settings(all: &mut Map<String, Value>, places: &Places, document: Option<&Document>) {
+    if let Some(paths) = recorded_places(places) {
+        all.insert(status_key::PATHS.into(), paths);
+    }
+    if let Some(Document { file, found, .. }) = document {
+        let document = json!({ (status_key::FILE): file, (status_key::FOUND): found });
+        all.insert(status_key::REQUIREMENTS.into(), document);
+    }
+}
+
+/// Where the project has its design, when that is not the default, and what is wrong with it.
+fn places_lines(places: &Places, trouble: Option<&DfwError>) -> Vec<String> {
+    let named = (!places.is_default()).then(|| {
+        format!(
+            "places: design in {}, {} in {}",
+            places.folder(),
+            doc::ALL.join(" and "),
+            places.docs_folder()
+        )
+    });
+    let trouble = trouble.map(|why| format!("places: {}", why.message()));
+    named.into_iter().chain(trouble).collect()
+}
+
+/// The project, and what is wrong with its places. A config file that cannot be read says nothing
+/// about them; the commands that need it name it.
+fn whatever_places(root: PathBuf) -> (Project, Option<DfwError>) {
+    let (root, trouble) = project::whatever(root);
+    let trouble = trouble.filter(|_| project_config_reads(&root));
+    (root, trouble)
+}
+
 fn status(ctx: &Ctx) -> Result<i32, DfwError> {
     let a = &ctx.args;
-    let root = ctx.project()?;
+    let (root, trouble) = whatever_places(ctx.design_root()?);
     let p = project_paths(&root);
     let state = load_state(&root)?;
     let as_json = a.truthy("json");
@@ -323,7 +466,12 @@ fn status(ctx: &Ctx) -> Result<i32, DfwError> {
         None => None,
     };
     let canvas = project_canvas(&root, &mut |m| eprintln!("{m}"));
+    let document = requirements::document(&root, &mut |m| eprintln!("{m}"));
     let next = |state: &Value| -> Result<Option<String>, DfwError> {
+        let start = |d: &Document| discovery_from(&root.places, state, d);
+        if let Some(step) = document.as_ref().and_then(start) {
+            return Ok(Some(step));
+        }
         let gate = |g: &str| {
             let record = state.get(field::GATES).and_then(|gates| gates.get(g));
             js::truthy_value(record).is_some()
@@ -368,24 +516,22 @@ fn status(ctx: &Ctx) -> Result<i32, DfwError> {
             (status_key::CANVAS): canvas.name(),
         });
         all.extend(own.as_object().cloned().unwrap_or_default());
+        add_own_settings(&mut all, &root.places, document.as_ref());
+        if let Some(why) = &trouble {
+            eprintln!("dfw status: {}", why.message());
+        }
         if let Some(screens) = &screens {
             add_screens(&mut all, screens);
         }
         return print_json(&Value::Object(all));
     }
     let mut lines = vec![summarize(state.as_ref())?];
+    lines.extend(places_lines(&root.places, trouble.as_ref()));
     if let Some(state) = &state {
         lines.push(format!(
             "comments: {active} active, {fixed} awaiting user verification, {resolved} resolved"
         ));
-        lines.push(format!(
-            "studio: {}",
-            if studio.is_null() {
-                "not running".to_string()
-            } else {
-                js::to_string(studio.get(record::URL))
-            }
-        ));
+        lines.push(studio_line(&studio));
         if !studio.is_null() {
             let yes = if is_listening(&root) { "yes" } else { "no" };
             lines.push(format!("listening: {yes}"));
@@ -395,6 +541,7 @@ fn status(ctx: &Ctx) -> Result<i32, DfwError> {
             "stack: {}",
             framework_name(&stack).unwrap_or("not set")
         ));
+        lines.extend(document.as_ref().map(requirements_line));
         if let Some(next) = next(state)? {
             lines.push(format!("next: {next}"));
         }
@@ -434,6 +581,10 @@ fn next_step(
             0 => String::new(),
             _ => format!("apply {active} open review comment(s), have the user verify {fixed} fixed one(s); "),
         };
+        let follow = catching_up(state);
+        if !follow.is_empty() {
+            return Some(first + &follow_step(&open, &follow));
+        }
         return Some(format!("{first}change the design of {} and nothing else, show it to the user; when they approve: \"dfw approve G2 --note ...\"", open.names()));
     }
     let Gates { g1, ds } = gates;
@@ -465,6 +616,25 @@ fn next_step(
         _ => return None,
     };
     Some(step.to_string())
+}
+
+/// The next step of a design that is open for some screens, when the screens `follow` are drawn
+/// again after the app.
+fn follow_step(open: &OpenPart, follow: &[String]) -> String {
+    let mut others = open.clone();
+    others.screens.retain(|id| !follow.contains(id));
+    let (others, rest) = match (others.screens.is_empty(), open.shared) {
+        (false, _) => (
+            format!("change the design of {}, ", others.names()),
+            "nothing else",
+        ),
+        (true, true) => (String::new(), "nothing else but the shared files"),
+        (true, false) => (String::new(), "nothing else"),
+    };
+    format!(
+        "{others}draw {} again after the app as it is (\"dfw shoot --url <page>\" takes its picture), change {rest}, and show the user both with every difference; when they approve: \"dfw approve G2 --note ...\"",
+        screen_names(follow)
+    )
 }
 
 fn mode(ctx: &Ctx) -> Result<i32, DfwError> {
@@ -621,6 +791,42 @@ fn approve_g4(root: &Project, state: &Value) -> Result<Option<String>, DfwError>
     }))
 }
 
+/// The hash of the manifest as it is, without the entries of the screens that are open.
+fn manifest_now(root: &Project, open: &OpenPart) -> Result<String, DfwError> {
+    Ok(Design::read(root)?.manifest_without(&open.screens))
+}
+
+/// Record G2 for a design whose checks are done. `prune`: the files to delete with it.
+fn freeze(
+    root: &Project,
+    state: &mut Value,
+    note: &Value,
+    prune: Option<&NotChosen>,
+) -> Result<Frozen, DfwError> {
+    let before = state.clone();
+    let follow = match catching_up(state) {
+        ids if ids.is_empty() => Vec::new(),
+        ids => Design::read(root)?.looks(&ids)?,
+    };
+    approve_design(root, state, Some(note.clone()), &follow, || {
+        // Again: the checks took their time.
+        refuse_outside_changes(root, &before, |open| manifest_now(root, open))?;
+        if let Some(unchosen) = prune {
+            unchosen.delete(root)?;
+        }
+        Ok(deleted_so_far(root))
+    })
+}
+
+/// What `dfw approve G2` says of the version it made.
+fn frozen_lines(frozen: Frozen) -> Vec<String> {
+    let (version, hash) = (frozen.version, short_hash(&frozen.hash));
+    let mut lines = vec![format!("Design frozen as {version} (sha256 {hash}).")];
+    lines.extend(frozen.said);
+    lines.extend(caught_up_line(&frozen.caught_up));
+    lines
+}
+
 /// Gate G2: git can hold the design; every check, the rendered accessibility check with states included, must pass (or
 /// the user accepts the findings, which is recorded); no review comment may be left open; then
 /// the design is frozen.
@@ -630,8 +836,7 @@ fn approve_g2(root: &Project, a: &Args, state: &mut Value, note: Value) -> Resul
     if prune && OpenPart::of(state).is_some() {
         return Err(DfwError::new("--prune deletes files of every screen, and the design is open only for some. Approve without it, or open the whole design first: \"dfw reopen --reason <why>\"."));
     }
-    let manifest_now = |open: &OpenPart| Ok(Design::read(root)?.manifest_without(&open.screens));
-    refuse_outside_changes(root, state, manifest_now)?;
+    refuse_outside_changes(root, state, |open| manifest_now(root, open))?;
     let unchosen = not_chosen(root)?;
     if prune {
         drafted(root, state)?;
@@ -674,19 +879,7 @@ fn approve_g2(root: &Project, a: &Args, state: &mut Value, note: Value) -> Resul
     if !open.is_empty() && !a.truthy(Override::OpenComments.flag()) {
         return Err(DfwError::new(format!("G2 blocked: {} review comment(s) are not resolved or dismissed ({}). Resolve them with the user, or pass --accept-open-comments if the user says so (it is recorded).", open.len(), open.join(", "))));
     }
-    let before = state.clone();
-    let Frozen {
-        version,
-        hash,
-        said,
-    } = approve_design(root, state, Some(note.clone()), || {
-        // Again: the checks took their time.
-        refuse_outside_changes(root, &before, manifest_now)?;
-        if prune {
-            unchosen.delete(root)?;
-        }
-        Ok(deleted_so_far(root))
-    })?;
+    let frozen = freeze(root, state, &note, prune.then_some(&unchosen))?;
     forget_deleted(root);
     // Recorded only once the design is frozen: a refusal after the checks records nothing.
     let unverified: Vec<Value> = report
@@ -717,11 +910,7 @@ fn approve_g2(root: &Project, a: &Args, state: &mut Value, note: Value) -> Resul
             },
         ],
     )?;
-    let mut lines = vec![format!(
-        "Design frozen as {version} (sha256 {}).",
-        short_hash(&hash)
-    )];
-    lines.extend(said);
+    let mut lines = frozen_lines(frozen);
     lines.extend(not_verified.iter().map(|l| l.to_string()));
     lines.extend(unchosen.lines(prune));
     lines.extend(commit_reminder(root, state)?);
@@ -778,7 +967,7 @@ fn opening(ctx: &Ctx, root: &Project, state: &Value) -> Result<Option<Opening>, 
     if a.get(flag_key::SCREENS).is_none() && !shared {
         return Ok(None);
     }
-    tracking::check_flags(ctx, &[flag_key::SHARED, "accept-lost"])?;
+    tracking::check_flags(ctx, &[flag_key::SHARED, flag_key::CATCH_UP, "accept-lost"])?;
     let before = OpenPart::of(state);
     let typed = tracking::listed(a.text(flag_key::SCREENS).unwrap_or_default());
     if typed.is_empty() && (a.get(flag_key::SCREENS).is_some() || before.is_none()) {
@@ -812,10 +1001,18 @@ fn opening(ctx: &Ctx, root: &Project, state: &Value) -> Result<Option<Opening>, 
 fn reopen(ctx: &Ctx) -> Result<i32, DfwError> {
     let root = ctx.project()?;
     let mut state = require_checked_state(&root)?;
+    refuse_while_locked(&ctx.argv, &root, &state)?;
     let reason = arg_raw(&ctx.args, "reason");
+    if let Some(why) = catch_up_fault(&ctx.args) {
+        return Err(DfwError::new(why));
+    }
     let lost = accepts_loss(&ctx.args);
+    let follow = match ctx.args.get(flag_key::CATCH_UP) {
+        Some(_) => tracking::listed(ctx.args.text(flag_key::SCREENS).unwrap_or_default()),
+        None => Vec::new(),
+    };
     let mut opened = None;
-    reopen_approved(&root, &mut state, reason, lost, |state| {
+    reopen_approved(&root, &mut state, reason, lost, &follow, |state| {
         opened = opening(ctx, &root, state)?;
         Ok(opened.as_ref().map(|opening| opening.part.clone()))
     })?;
@@ -836,11 +1033,14 @@ fn reopen(ctx: &Ctx) -> Result<i32, DfwError> {
 }
 
 fn pause_resume(ctx: &Ctx) -> Result<i32, DfwError> {
-    let root = ctx.project()?;
+    let (root, _) = project::whatever(ctx.root());
     let cmd = ctx.args.pos(0).unwrap_or_default();
     let resume = cmd == "resume";
     let reason = arg_raw(&ctx.args, "reason");
     let mut state = require_state(&root)?;
+    if !resume {
+        refuse_while_locked(&ctx.argv, &root, &state)?;
+    }
     set_field(&mut state, field::ACTIVE, Some(resume.into()))?;
     push_history(
         &mut state,
@@ -898,7 +1098,7 @@ fn decide_cmd(ctx: &Ctx) -> Result<i32, DfwError> {
 }
 
 fn decisions(ctx: &Ctx) -> Result<i32, DfwError> {
-    let list = read_decisions(&ctx.project()?)?;
+    let list = read_decisions(&ctx.root())?;
     if ctx.args.truthy("json") {
         return print_json(&Value::Array(list));
     }
@@ -908,7 +1108,7 @@ fn decisions(ctx: &Ctx) -> Result<i32, DfwError> {
 
 fn config(ctx: &Ctx) -> Result<i32, DfwError> {
     let a = &ctx.args;
-    let root = ctx.project()?;
+    let root = ctx.root();
     match a.pos(1) {
         Some(sub::GET) => {
             let value = match a.pos(2).filter(|k| !k.is_empty()) {
@@ -933,14 +1133,42 @@ fn config(ctx: &Ctx) -> Result<i32, DfwError> {
                     "Usage: dfw config set <key> <value> [--global|--project|--local]",
                 ));
             };
-            let file = set_config_value(scope, &root, key, parse_value(value))?;
+            let value = parse_value(value);
+            if key == config_key::REQUIREMENTS_FILE {
+                requirements::check_setting(scope, &value)?;
+            }
+            let (file, notes) = if places::is_place(key) {
+                places::set_place(&root, key, &value, scope)?
+            } else {
+                (set_config_value(scope, &root, key, value)?, Vec::new())
+            };
             out(&format!("Set {key} in {}", file.display()));
+            notes.iter().for_each(|note| out(note));
+            if let Some(version) = locked_by(&root).filter(|_| opens_nothing(key)) {
+                out(&gate_message::stays_locked(&version));
+            }
             Ok(0)
         }
         _ => Err(DfwError::new(
             "Usage: dfw config get [key] | set <key> <value> [--global|--project|--local]",
         )),
     }
+}
+
+/// The version of the design that is locked in the project. A state that cannot be read is no
+/// reason to refuse a setting, nor to say anything of the design.
+fn locked_by(root: &Path) -> Option<String> {
+    design_lock(&load_gate_state(root).ok()??.state)
+}
+
+/// Whether `key` is a setting that decides which files the gate guards, or holds one.
+fn opens_nothing(key: &str) -> bool {
+    let mut parts = key.split('.');
+    parts.next() == Some(config_key::GATE)
+        && matches!(
+            parts.next(),
+            None | Some(config_key::ALLOW | config_key::DESIGN_PATHS)
+        )
 }
 
 fn lang(ctx: &Ctx) -> Result<i32, DfwError> {
@@ -1013,7 +1241,7 @@ fn files_in(folder: &Path) -> String {
 /// - `stack-detect <root>`: `JSON.stringify(detectStack(root))`.
 pub(super) fn debug_hot(ctx: &Ctx) -> Result<i32, DfwError> {
     let a = &ctx.args;
-    let root = Project::at(a.pos(3).unwrap_or_default())?;
+    let root = project::at(a.pos(3).unwrap_or_default())?;
     match a.pos(2) {
         Some("add-comments") => {
             let tag = a.pos(4).unwrap_or_default();
@@ -1040,8 +1268,9 @@ mod tests {
     use crate::core::fixture::rel;
     use crate::core::fixture::{screen_page, SCREEN};
     use crate::core::git::tests::repository;
+    use crate::core::state::REOPEN_EVENT;
     use crate::core::test_dir::TestDir;
-    use crate::core::util::{parse_args, write_json};
+    use crate::core::util::{parse_args, test_dir, write_json};
 
     fn in_phase(phase: &str) -> Value {
         json!({ (field::PHASE): phase })
@@ -1093,7 +1322,7 @@ mod tests {
     fn typed(argv: &[&str]) -> Ctx {
         let argv: Vec<String> = argv.iter().map(|word| word.to_string()).collect();
         let args = parse_args(&argv);
-        Ctx { argv, args }
+        Ctx::new(argv, args)
     }
 
     /// Opening more takes the manifest as it is then, so a change outside the open entries would
@@ -1110,6 +1339,106 @@ mod tests {
         let err = opening(&more, &root, &state).err().unwrap();
         let says = format!("changed outside the entries of {SCREEN}");
         assert!(err.message().contains(&says), "{}", err.message());
+    }
+
+    /// `design.catchUp` and the next step, for the open design with these screens following the app.
+    fn told_to_follow(state: &Value, follow: &[&str]) -> (Option<Value>, String) {
+        let mut state = state.clone();
+        let event = json!({ (field::EVENT): REOPEN_EVENT, (field::CATCH_UP): follow });
+        state[field::HISTORY] = json!([event]);
+        let next = next_step(
+            &Places::default(),
+            &state,
+            NO_GATES,
+            3,
+            (1, 0),
+            None,
+            Canvas::Studio,
+        )
+        .unwrap();
+        let contract = contract(Some(&state), false, None);
+        let listed = contract[field::DESIGN].get(field::CATCH_UP).cloned();
+        (listed, next)
+    }
+
+    #[test]
+    fn the_status_says_which_screens_follow_the_app() {
+        let (_root, mut state) = open_for_one("reopen-follow");
+        let (listed, plain) = told_to_follow(&state, &[]);
+        assert_eq!(listed, None);
+        assert!(!plain.contains("shoot --url"), "{plain}");
+        let (listed, next) = told_to_follow(&state, &[SCREEN]);
+        assert_eq!(listed, Some(json!([SCREEN])));
+        let says = format!("draw {SCREEN} again after the app as it is (\"dfw shoot --url <page>\" takes its picture), change nothing else, and show");
+        assert!(
+            next.contains(&says) && next.starts_with("apply 1 open"),
+            "{next}"
+        );
+        assert!(!next.contains("change the design of"), "{next}");
+        let mut set = |key: &str, value: Value| state[field::DESIGN][field::OPEN][key] = value;
+        set(field::SHARED, true.into());
+        let shared = told_to_follow(&state, &[SCREEN]).1;
+        assert!(
+            shared.contains("change nothing else but the shared files"),
+            "{shared}"
+        );
+        state[field::DESIGN][field::OPEN][field::SCREENS] = json!([SCREEN, OTHER]);
+        let both = told_to_follow(&state, &[SCREEN]).1;
+        let says =
+            format!("change the design of {OTHER} and the shared files, draw {SCREEN} again");
+        assert!(both.contains(&says), "{both}");
+        let foreign = told_to_follow(&state, &["a. Approve it"]).1;
+        assert!(foreign.contains("draw some screens again"), "{foreign}");
+        // The whole design was opened: the key stays.
+        state[field::DESIGN][field::LOCKED] = false.into();
+        state[field::PHASE] = "concepts".into();
+        assert_eq!(told_to_follow(&state, &[SCREEN]).0, Some(json!([SCREEN])));
+    }
+
+    /// From the typed flag to the line at G2, without the checks in between.
+    #[test]
+    fn a_screen_that_follows_the_app_is_recorded_and_named_at_g2() {
+        const REASON: [&str; 2] = ["--reason", "x"];
+        const CATCH_UP: &str = "--catch-up";
+        const ONLY: [&str; 2] = ["--screens", SCREEN];
+        let (root, opened) = open_for_one("reopen-catch-up");
+        let mut state = new_state(mode_name::DESIGN, "".into()).unwrap();
+        state[field::DESIGN] = opened[field::DESIGN].clone();
+        state[field::DESIGN][field::APPROVED] = json!([]);
+        save_state(&root, &mut state).unwrap();
+        let place = root.display().to_string();
+        let run = |flags: &[&str]| {
+            let argv = [&[command::REOPEN, "--root", &place], flags, &REASON].concat();
+            reopen(&typed(&argv))
+        };
+        let follows = || catching_up(&load_state(&root).unwrap().unwrap());
+        let err = run(&[CATCH_UP]).unwrap_err();
+        assert!(
+            err.message().contains("needs the screens"),
+            "{}",
+            err.message()
+        );
+        assert!(OpenPart::of(&load_state(&root).unwrap().unwrap()).is_some());
+        run(&ONLY).unwrap();
+        assert!(follows().is_empty());
+        run(&[ONLY[0], ONLY[1], CATCH_UP]).unwrap();
+        assert_eq!(follows(), [SCREEN]);
+        // A lock to compare with: the design as it is, approved as v1.
+        let mut first = new_state(mode_name::DESIGN, "".into()).unwrap();
+        let state_file = root.join(rel::STATE);
+        let draft = fs::read(&state_file).unwrap();
+        save_state(&root, &mut first).unwrap();
+        freeze(&root, &mut first, &"ok".into(), None).unwrap();
+        let approved = first[field::DESIGN][field::APPROVED].clone();
+        fs::write(&state_file, draft).unwrap();
+        let mut state = load_state(&root).unwrap().unwrap();
+        state[field::DESIGN][field::APPROVED] = approved;
+        save_state(&root, &mut state).unwrap();
+        fs::write(root.join(rel::screen(&screen_page(SCREEN))), "<b>").unwrap();
+        let said = frozen_lines(freeze(&root, &mut state, &"ok".into(), None).unwrap());
+        assert!(said[0].starts_with("Design frozen as v2"), "{said:?}");
+        let line = format!("Caught up with the implementation: {SCREEN}.");
+        assert_eq!(said.last(), Some(&line));
     }
 
     /// The files that were not chosen are those of every screen.
@@ -1232,5 +1561,60 @@ mod tests {
             )
         };
         assert_eq!(ds(Canvas::Penpot), ds(Canvas::Studio));
+    }
+
+    /// The project starts from the document: it is named, not copied, and stays as it was.
+    #[test]
+    fn a_workflow_starts_from_a_document() {
+        const TEXT: &str = "# Requirements\n\nThe clerk lends a laptop.\n";
+        let root = test_dir("init-from");
+        let document = root.join("prd.md");
+        fs::write(&document, TEXT).unwrap();
+        let started = |file: &Path| {
+            let (file, project) = (file.to_str().unwrap(), root.to_str().unwrap());
+            init(&typed(&[command::INIT, "--from", file, "--root", project]))
+        };
+        let refused = started(&root.join("none.md")).unwrap_err();
+        assert!(refused.message().starts_with("No file"));
+        let config = root.join(rel::DFW).join(file::CONFIG);
+        fs::create_dir_all(config.parent().unwrap()).unwrap();
+        fs::write(&config, "{ broken").unwrap();
+        assert!(started(&document).is_err());
+        assert!(!project_paths(&root).state.exists());
+        fs::remove_dir_all(root.join(rel::DFW)).unwrap();
+        let left = fs::read_dir(&*root).unwrap().count();
+        assert_eq!(left, 1, "a refused start leaves nothing");
+        assert_eq!(started(&document).unwrap(), 0);
+        assert_eq!(fs::read_to_string(&document).unwrap(), TEXT);
+        let read = |doc: &str| fs::read_to_string(root.join(doc)).unwrap();
+        let (product, design) = (read(rel::PRODUCT_DOC), read(rel::DESIGN_DOC));
+        assert!(product.contains("`prd.md`") && !product.contains("laptop"));
+        assert!(design.contains("## Inputs the requirements do not give"));
+        let found = requirements::document(&root, &mut |why| panic!("{why}")).unwrap();
+        assert_eq!(requirements_line(&found), "requirements: prd.md");
+        let step = |phase: &str| discovery_from(&Places::default(), &in_phase(phase), &found);
+        assert!(step("discovery").unwrap().starts_with("read \"prd.md\""));
+        assert_eq!(step("concepts"), None);
+    }
+
+    /// A config that is a link out of the project is refused before the state is written.
+    #[cfg(unix)]
+    #[test]
+    fn a_start_from_a_document_needs_a_config_of_the_project() {
+        let base = test_dir("init-from-link");
+        let root = base.join("app");
+        fs::create_dir_all(root.join(rel::DFW)).unwrap();
+        let (document, outside) = (root.join("prd.md"), base.join("elsewhere.json"));
+        fs::write(&document, "# Requirements\n").unwrap();
+        fs::write(&outside, "{}").unwrap();
+        std::os::unix::fs::symlink(&outside, root.join(rel::CONFIG)).unwrap();
+        let (file, project) = (document.to_str().unwrap(), root.to_str().unwrap());
+        let started = init(&typed(&[command::INIT, "--from", file, "--root", project]));
+        let why = started.unwrap_err();
+        assert!(why.message().contains("outside the project"), "{why:?}");
+        assert!(!project_paths(&project::at(root.as_path()).unwrap())
+            .state
+            .exists());
+        assert_eq!(fs::read_to_string(&outside).unwrap(), "{}");
     }
 }

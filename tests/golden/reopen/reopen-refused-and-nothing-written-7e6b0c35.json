@@ -22,7 +22,7 @@
     {
       "code": 1,
       "stdout": "",
-      "stderr": "Unknown option --reson for \"dfw reopen\".\n  dfw reopen --reason <text>                    Re-open an approved design as a new version\n             [--screens <id,...>] [--shared]    Only for these screens; also what all screens share\n        [--accept-lost]                         Give up an approved version that is in no commit (only when the user says so; recorded)\n\nRun \"dfw help\" for every command.\n",
+      "stderr": "Unknown option --reson for \"dfw reopen\".\n  dfw reopen --reason <text>                    Re-open an approved design as a new version\n             [--screens <id,...>] [--shared]    Only for these screens; also what all screens share\n             [--catch-up]                       With --screens: the app was changed first and the design is drawn again after it; approves nothing\n        [--accept-lost]                         Give up an approved version that is in no commit (only when the user says so; recorded)\n\nRun \"dfw help\" for every command.\n",
       "files": {}
     },
     {

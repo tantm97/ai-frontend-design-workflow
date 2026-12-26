@@ -18,6 +18,7 @@ use crate::core::error::DfwError;
 use crate::core::host::{HookInput, HookResult, Host};
 use crate::core::level::Level;
 use crate::core::paths::Project;
+use crate::core::project;
 use crate::design::layout_cache::{changed_screens, record_checked};
 use crate::review::inbox::{in_background, is_listening, WAIT_COMMAND};
 use crate::workflow::lock::approved_differences;
@@ -81,7 +82,7 @@ fn layout_findings(root: &Path, state: &Value) -> Result<Option<String>, DfwErro
     if !checks_layout_on_stop(&config, Some(root))? || !browser_status().installed() {
         return Ok(None);
     }
-    let root = &Project::at(root)?;
+    let root = &project::at(root)?;
     // Nobody may edit an approved design, so there is nothing to ask. The phase does not say it:
     // it stays `concepts` after G2. Nothing is recorded: once open again, the design is checked.
     // Asked first: both questions read every page.
@@ -154,11 +155,10 @@ fn layout_findings(root: &Path, state: &Value) -> Result<Option<String>, DfwErro
 mod tests {
     use super::*;
     use crate::core::config::key;
-    use crate::core::fixture::rel;
     use crate::core::git::tests::repository;
     use crate::core::host::{event, get_host, input as payload, normalize_hook_input};
     use crate::core::paths::dfw_paths;
-    use crate::core::paths::project_paths;
+    use crate::core::paths::{in_design, project_paths};
     use crate::core::util::test_dir;
     use crate::workflow::freeze::approve_design;
     use crate::workflow::server::field as record;
@@ -238,22 +238,28 @@ mod tests {
     /// The one state in which the layout check has nothing to ask: approved, and as the lock has it.
     #[test]
     fn only_an_approved_design_that_did_not_change_is_left_alone() {
-        let root = repository("stop-approved");
-        let manifest = root.join(rel::MANIFEST);
-        std::fs::create_dir_all(manifest.parent().unwrap()).unwrap();
-        std::fs::write(&manifest, "{}").unwrap();
-        let mut state = new_state("design", "".into()).unwrap();
-        state[field::PHASE] = json!(CONCEPTS);
-        save_state(&root, &mut state).unwrap();
-        assert!(!is_as_approved(&root, &state), "a draft");
-        let draft = state.clone();
-        approve_design(&root, &mut state, None, || Ok(Vec::new())).unwrap();
-        assert!(is_as_approved(&root, &state));
-        assert!(!is_as_approved(&root, &draft), "open again");
-        std::fs::write(&manifest, "{ }").unwrap();
-        assert!(!is_as_approved(&root, &state), "changed past the lock");
-        std::fs::write(&manifest, "{}").unwrap();
-        std::fs::remove_file(root.join(rel::APPROVAL_LOCK)).unwrap();
-        assert!(!is_as_approved(&root, &state), "nothing to compare with");
+        for (label, folder) in [("stop-approved", "design"), ("stop-moved", "ui/design")] {
+            let dir = repository(label);
+            let mut state = new_state("design", "".into()).unwrap();
+            state[field::PHASE] = json!(CONCEPTS);
+            save_state(&dir, &mut state).unwrap();
+            let places = json!({ (key::PATHS): { (key::PATHS_DESIGN): folder } });
+            std::fs::write(dfw_paths(&dir).config, places.to_string()).unwrap();
+            let root = project::at(dir.to_path_buf()).unwrap();
+            let manifest = root.design_path(in_design::MANIFEST);
+            assert!(manifest.starts_with(dir.join(folder)));
+            std::fs::create_dir_all(manifest.parent().unwrap()).unwrap();
+            std::fs::write(&manifest, "{}").unwrap();
+            assert!(!is_as_approved(&root, &state), "{folder}: a draft");
+            let draft = state.clone();
+            approve_design(&root, &mut state, None, &[], || Ok(Vec::new())).unwrap();
+            assert!(is_as_approved(&root, &state), "{folder}");
+            assert!(!is_as_approved(&root, &draft), "{folder}: open again");
+            std::fs::write(&manifest, "{ }").unwrap();
+            assert!(!is_as_approved(&root, &state), "{folder}: changed");
+            std::fs::write(&manifest, "{}").unwrap();
+            std::fs::remove_file(root.design_path(in_design::APPROVAL_LOCK)).unwrap();
+            assert!(!is_as_approved(&root, &state), "{folder}: no lock");
+        }
     }
 }

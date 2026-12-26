@@ -16,7 +16,21 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
-import { REPO, NOW, MINIMAL_STATE, nativeBinary, skipReason, assertSame, run, runWith, suite, expected, lockDesign } from './harness.mjs';
+import {
+  REPO,
+  NOW,
+  MINIMAL_STATE,
+  nativeBinary,
+  skipReason,
+  assertSame,
+  run,
+  runWith,
+  suite,
+  expected,
+  lockDesign,
+  dfw,
+  git,
+} from './harness.mjs';
 
 const test = suite('render');
 
@@ -370,6 +384,26 @@ describe('render: hook stop', { skip: skipReason() }, () => {
     assert.deepEqual(asked(opened({ locked: false })), [true, true], 'all of it is open again');
     const open = { screens: ['items'], shared: false, files: [page], folders: [], manifest: '' };
     assert.deepEqual(asked(opened({ open })), [true, true], 'open for one screen');
+  });
+
+  test('an approved design at another place is left alone too', { skip: CHROME }, () => {
+    const page = 'ui/design/screens/items/a.html';
+    const approved = (root) => {
+      fs.mkdirSync(path.join(root, 'ui'));
+      fs.renameSync(path.join(root, 'design'), path.join(root, 'ui/design'));
+      git(root, 'init', '-q', '-b', 'main');
+      dfw(root, 'config', 'set', 'paths.design', 'ui/design');
+      fs.appendFileSync(path.join(root, page), '<div data-dfw-id="items.wide" style="width:2400px;height:40px">Too wide</div>\n');
+      dfw(root, 'approve', 'G2', '--note', 'ok', '--accept-findings', '--accept-unverified');
+      fs.rmSync(path.join(root, '.dfw/layout-cache.json'), { force: true });
+    };
+    const asked = (setup) => hook([], { setup }, true).stdout.includes('(h-overflow) items/a');
+    assert.equal(asked(approved), false);
+    const changed = (root) => {
+      approved(root);
+      fs.appendFileSync(path.join(root, page), '<!-- past the lock -->\n');
+    };
+    assert.equal(asked(changed), true, 'changed past the lock');
   });
 
   // On a machine with Chrome in /Applications (or a browser in /usr/bin) no variable hides it:

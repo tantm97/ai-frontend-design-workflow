@@ -5,7 +5,7 @@
   "type": "object",
   "required": ["schema", "product", "mode", "phase", "design", "gates", "history"],
   "properties": {
-    "schema": { "const": 2 },
+    "schema": { "enum": [2, 3], "description": "3 when the config or an approval has the design or its documents at other places than the default: a dfw before 0.9.0 cannot work on such a project" },
     "product": { "type": "string" },
     "mode": { "enum": ["design", "existing-project", "ui-refinement", "quick-change", "review-only"] },
     "phase": { "enum": ["discovery", "direction", "system", "concepts", "verify", "audit", "done"] },
@@ -19,7 +19,7 @@
         "version": { "type": "integer", "minimum": 1 },
         "status": { "enum": ["draft", "approved"] },
         "locked": { "type": "boolean" },
-        "approved": { "type": "array", "items": { "type": "object", "required": ["version", "hash", "at"], "properties": { "version": { "type": "string" }, "hash": { "type": "string" }, "at": { "type": "string" }, "note": { "type": "string" } } } },
+        "approved": { "type": "array", "items": { "type": "object", "required": ["version", "hash", "at"], "properties": { "version": { "type": "string" }, "hash": { "type": "string" }, "at": { "type": "string" }, "note": { "type": "string" }, "paths": { "type": "object", "description": "Only when they are not the default: where the design and the documents were", "required": ["design", "docs"], "properties": { "design": { "type": "string" }, "docs": { "enum": [".", "docs", ".agents/context"] } } } } } },
         "open": {
           "type": "object",
           "description": "Only while a locked design is open for some screens (dfw reopen --screens); files and folders relative to the project",
@@ -40,7 +40,7 @@
       "properties": { "G1": { "$ref": "#/$defs/gate" }, "DS": { "$ref": "#/$defs/gate" }, "G2": { "$ref": "#/$defs/gate" }, "G4": { "$ref": "#/$defs/gate" } }
     },
     "waived": { "type": "object", "additionalProperties": { "type": "string" } },
-    "history": { "type": "array", "items": { "type": "object", "required": ["at", "event"], "properties": { "at": { "type": "string" }, "event": { "type": "string" } } } }
+    "history": { "type": "array", "items": { "type": "object", "required": ["at", "event"], "properties": { "at": { "type": "string" }, "event": { "type": "string" }, "catchUp": { "type": "array", "description": "On reopen and widen: the screens whose design follows the app (dfw reopen --catch-up)", "items": { "type": "string" } } } } }
   },
   "$defs": {
     "gate": { "type": ["object", "null"], "required": ["approvedAt"], "properties": { "approvedAt": { "type": "string" }, "note": { "type": "string" } } }

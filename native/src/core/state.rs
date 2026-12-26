@@ -6,10 +6,16 @@ use std::path::Path;
 
 use serde_json::{json, Value};
 
+use crate::core::config::{key, read_places};
 use crate::core::error::DfwError;
 use crate::core::js;
 use crate::core::paths::{dfw_paths, in_design, Places, Project, Recorded};
 use crate::core::util::read_json;
+
+/// The history event of a reopening.
+pub const REOPEN_EVENT: &str = "reopen";
+/// The event of a reopening that opened more of a draft.
+pub const WIDEN_EVENT: &str = "widen";
 
 /// The keys of `.dfw/state.json`, of its gate records (`gates.G1`, ...), of the entries of
 /// `design.approved` and of the history entries. The other workflow files name their own keys:
@@ -59,6 +65,9 @@ pub mod field {
     pub const MANIFEST: &str = "manifest";
     /// `design.approved`: the list of approved versions, `{ version, hash, at, note? }`.
     pub const APPROVED: &str = "approved";
+    /// An entry of `design.approved`: where the design was, `{ design, docs }`, when that is not
+    /// the default.
+    pub const PATHS: &str = "paths";
     /// The hash of a frozen design (an entry of `design.approved`, the G2 record).
     pub const HASH: &str = "hash";
 
@@ -82,6 +91,8 @@ pub mod field {
     pub const REASON: &str = "reason";
     /// A reopen: why git does not hold the version the user gave up.
     pub const LOST: &str = "lost";
+    /// A reopen or an opening further: the screens whose design is drawn again after the app.
+    pub const CATCH_UP: &str = "catchUp";
 }
 
 /// The design version, as a refusal prints it (`String(design.version)`: `undefined` when
@@ -149,7 +160,7 @@ impl OpenPart {
 
     /// Whether the file recorded as `name` is in it. An opened folder itself is not one of its
     /// files: it cannot be removed as a whole.
-    fn holds(&self, name: &Recorded) -> bool {
+    pub fn holds(&self, name: &Recorded) -> bool {
         self.files.contains(name) || self.folders.iter().any(|dir| dir.holds(name))
     }
 
@@ -172,13 +183,7 @@ impl OpenPart {
         } else {
             ""
         };
-        let is_id = |c: char| c.is_alphanumeric() || "-_.".contains(c);
-        let is_id = |name: &String| name.len() <= 64 && name.chars().all(is_id);
-        if self.screens.iter().all(is_id) {
-            format!("{}{shared}", self.screens.join(", "))
-        } else {
-            format!("some screens{shared}")
-        }
+        format!("{}{shared}", screen_names(&self.screens))
     }
 
     /// With all of `other` too; the manifest is compared as `other` says.
@@ -209,6 +214,48 @@ impl OpenPart {
             (field::MANIFEST): self.manifest,
         })
     }
+}
+
+/// The screens `ids` for a text. They can come from another project's files: when one does not read
+/// as an id, none is repeated.
+pub fn screen_names(ids: &[String]) -> String {
+    let is_id = |c: char| c.is_alphanumeric() || "-_.".contains(c);
+    let is_id = |name: &String| name.len() <= 64 && name.chars().all(is_id);
+    if ids.iter().all(is_id) {
+        ids.join(", ")
+    } else {
+        "some screens".into()
+    }
+}
+
+/// The screens whose design follows the app in the draft in work (`dfw reopen --catch-up`), from
+/// the history: it keeps them when more or all of the design is opened later. A merge can leave
+/// two reopenings of one version, so the first of them starts the draft; without any, every event
+/// counts.
+pub fn catching_up(state: &Value) -> Vec<String> {
+    let history = state.get(field::HISTORY).and_then(Value::as_array);
+    let Some(history) = history.filter(|_| !is_approved(state)) else {
+        return Vec::new();
+    };
+    let text = |event: &Value, key: &str| event.get(key)?.as_str().map(str::to_string);
+    let reopens = |event: &Value| text(event, field::EVENT).as_deref() == Some(REOPEN_EVENT);
+    let version = state.get(field::DESIGN).and_then(|d| d.get(field::VERSION));
+    let version = Some(format!("v{}", js::to_string(version)));
+    let first = history
+        .iter()
+        .position(|event| reopens(event) && text(event, field::TO) == version)
+        .or_else(|| history.iter().rposition(reopens))
+        .unwrap_or(0);
+    let mut screens = Vec::new();
+    for event in &history[first..] {
+        let named = event.get(field::CATCH_UP).and_then(Value::as_array);
+        for id in named.into_iter().flatten().filter_map(Value::as_str) {
+            if !screens.iter().any(|known| known == id) {
+                screens.push(id.to_string());
+            }
+        }
+    }
+    screens
 }
 
 /// The version that locks what all screens share, for a command that writes it: `None` when the
@@ -273,6 +320,57 @@ pub fn generated_files_are_frozen(root: &Path) -> Result<bool, DfwError> {
 /// `design.approved` as found: callers check its type with their own error.
 pub fn approved_versions(state: &Value) -> Option<&Value> {
     state.get(field::DESIGN)?.get(field::APPROVED)
+}
+
+/// An approval whose places cannot be used.
+pub struct NotPlaces {
+    pub version: String,
+    pub key: String,
+    pub value: String,
+    pub why: String,
+}
+
+/// Where the entry `approval` of `design.approved` has its design.
+pub fn places_of_approval(approval: &Value) -> Result<Places, NotPlaces> {
+    let Some(paths) = approval.get(field::PATHS) else {
+        return Ok(Places::default());
+    };
+    let version = js::to_string(approval.get(field::VERSION));
+    let broken = |key: String, value: &Value, why: String| NotPlaces {
+        version: version.clone(),
+        key,
+        value: js::to_string(Some(value)),
+        why,
+    };
+    if !paths.is_object() {
+        return Err(broken(
+            field::PATHS.into(),
+            paths,
+            "must be an object".into(),
+        ));
+    }
+    read_places(paths)
+        .map_err(|not| broken(format!("{}.{}", field::PATHS, not.key), &not.value, not.why))
+}
+
+/// Where the last approval has the design; a lock without an approval, of an old state, is at the
+/// default places.
+pub fn approved_places(state: &Value) -> Result<Places, NotPlaces> {
+    let last = approved_versions(state).and_then(|list| list.as_array()?.last());
+    last.map_or_else(|| Ok(Places::default()), places_of_approval)
+}
+
+/// Whether an approval records its places.
+pub fn records_places(state: &Value) -> bool {
+    let list = approved_versions(state).and_then(Value::as_array);
+    list.is_some_and(|list| list.iter().any(|entry| entry.get(field::PATHS).is_some()))
+}
+
+/// `{ design, docs }` of an approval; `None` for the default places.
+pub fn recorded_places(places: &Places) -> Option<Value> {
+    (!places.is_default()).then(
+        || json!({ (key::PATHS_DESIGN): places.folder(), (key::PATHS_DOCS): places.docs_folder() }),
+    )
 }
 
 /// Whether gate `gate` (`G1`, `DS`, ...) holds an approval record: an object with a text
@@ -355,6 +453,56 @@ mod tests {
         state[field::DESIGN][field::STATUS] = "approved".into();
         assert_eq!(OpenPart::of(&state), None);
         assert!(design_lock(&state).is_some());
+    }
+
+    /// The draft of `version` with these history events.
+    fn draft(version: u64, history: Value) -> Value {
+        json!({ (field::DESIGN): { (field::VERSION): version, (field::STATUS): "draft" }, (field::HISTORY): history })
+    }
+
+    /// A reopening that made `to`, with `--catch-up` for `screens`.
+    fn reopened(to: &str, screens: &[&str]) -> Value {
+        json!({ (field::EVENT): REOPEN_EVENT, (field::TO): to, (field::CATCH_UP): screens })
+    }
+
+    #[test]
+    fn what_catches_up_holds_for_the_whole_draft() {
+        const HOME: &str = "home";
+        let other = |event: &str| json!({ (field::EVENT): event });
+        let more = json!({ (field::EVENT): WIDEN_EVENT, (field::CATCH_UP): [HOME, SCREEN] });
+        let of = |version, history| catching_up(&draft(version, history));
+        assert!(of(1, json!([])).is_empty());
+        assert!(of(
+            2,
+            json!([{ (field::EVENT): REOPEN_EVENT, (field::TO): "v2" }])
+        )
+        .is_empty());
+        assert_eq!(
+            of(2, json!([reopened("v2", &[SCREEN]), more.clone()])),
+            [SCREEN, HOME]
+        );
+        // Of the version before, and of a hand that wrote no list.
+        let before = json!([reopened("v2", &[HOME]), reopened("v3", &[SCREEN])]);
+        assert_eq!(of(3, before), [SCREEN]);
+        assert!(of(
+            2,
+            json!([{ (field::EVENT): REOPEN_EVENT, (field::TO): "v2", (field::CATCH_UP): HOME }])
+        )
+        .is_empty());
+        // Two branches reopened v1, and the merge kept both events.
+        let merged = json!([reopened("v2", &[SCREEN]), reopened("v2", &[HOME])]);
+        assert_eq!(of(2, merged.clone()), [SCREEN, HOME]);
+        assert_eq!(of(7, merged), [HOME], "no event fits: the last one");
+        let lost = json!([more]);
+        assert_eq!(of(2, lost), [HOME, SCREEN], "the reopening is not there");
+        // A long draft.
+        let mut long = vec![reopened("v2", &[SCREEN])];
+        long.extend((0..30).map(|_| other(field::PHASE)));
+        assert_eq!(of(2, long.into()), [SCREEN]);
+        let mut approved = draft(2, json!([reopened("v2", &[SCREEN])]));
+        approved[field::DESIGN][field::STATUS] = "approved".into();
+        assert!(catching_up(&approved).is_empty());
+        assert!(catching_up(&Value::Null).is_empty());
     }
 
     #[test]

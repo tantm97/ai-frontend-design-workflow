@@ -224,6 +224,14 @@ impl Git {
         &self.places
     }
 
+    /// The same repository, for commits that have the design at `places`.
+    pub fn with_places(&self, places: &Places) -> Git {
+        Git {
+            places: places.clone(),
+            ..self.clone()
+        }
+    }
+
     /// The same repository, with the project in `folder` of it.
     pub fn in_folder(&self, folder: &str) -> Git {
         Git {
@@ -905,7 +913,7 @@ pub mod tests {
         let git = Git {
             exe: find_executable(PROGRAM).unwrap(),
             root: dir.to_path_buf(),
-            places: Places::default(),
+            places: Places::in_folder(rel::DESIGN),
             prefix: String::new(),
             top: None,
             deadline: None,

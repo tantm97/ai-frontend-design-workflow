@@ -68,6 +68,33 @@ describe('status --json', { skip: skipReason() }, () => {
     }
   });
 
+  test('in a code repository: .dfw/link.json leads to the design project, and a hook does not read it', () => {
+    const state = st({ phase: 'concepts' });
+    const linked = (text) => ({
+      state: null,
+      setup: (root) => {
+        const design = path.join(path.dirname(root), 'shop-design', '.dfw');
+        fs.mkdirSync(design, { recursive: true });
+        fs.writeFileSync(path.join(design, 'state.json'), JSON.stringify(state));
+        fs.mkdirSync(path.join(root, '.dfw'), { recursive: true });
+        fs.writeFileSync(path.join(root, '.dfw', 'link.json'), text);
+      },
+    });
+    const opts = linked('{ "schema": 1, "design": "../shop-design" }');
+    const { json, stderr } = status(opts);
+    assert.equal(json.phase, 'concepts');
+    assert.equal(stderr, 'design project: <tmp>/shop-design (from .dfw/link.json)\n');
+    assert.equal(printed(opts).phase, 'concepts');
+    for (const args of [['handoff', '--screens', 'home'], ['init'], ['pause'], ['check']]) same(args, opts);
+    for (const text of ['{ nope', '{ "schema": 2, "design": "../shop-design" }', '{ "schema": 1, "design": "/srv/shop" }']) {
+      const broken = linked(text);
+      assert.equal(same(['status'], broken).code, 1);
+      const stdin = (file) => JSON.stringify({ tool_name: 'Write', tool_input: { file_path: file } });
+      const write = { ...broken, stdin: stdin('design/screens/home/index.html') };
+      assert.deepEqual(same(['hook', 'pre-tool-use'], write), same(['hook', 'pre-tool-use'], { state: null, stdin: write.stdin }));
+    }
+  });
+
   test('no workflow', () => {
     const { json } = status({ state: null });
     assert.deepEqual([json.phase, json.mode, json.active, json.design, json.next], [null, null, null, null, null]);
@@ -139,6 +166,61 @@ describe('status --json', { skip: skipReason() }, () => {
       const r = same(['status', ...args], { setup });
       assert.deepEqual([r.code, r.stdout], [1, ''], args.join(' '));
       assert.match(r.stderr, message);
+    }
+  });
+
+  test('a project that starts from a document of requirements', () => {
+    const files = (root) => {
+      fs.mkdirSync(path.join(root, 'docs'));
+      fs.writeFileSync(path.join(root, 'docs/prd.md'), '# Shop\n');
+      fs.writeFileSync(path.join(root, 'empty.md'), '');
+      fs.mkdirSync(path.join(root, '../beside'));
+      fs.writeFileSync(path.join(root, '../beside/prd.md'), '# Shop\n');
+    };
+    const from = (...args) => same(['init', '--from', ...args], { state: null, setup: files });
+    const file = (r) => JSON.parse(r.files['.dfw/config.json']).requirements;
+    assert.deepEqual(file(from('docs/prd.md', '--product', 'Shop')), { file: 'docs/prd.md' });
+    assert.deepEqual(file(from('../beside/prd.md', '--mode', 'existing-project')), { file: '../beside/prd.md' });
+    for (const [args, message] of [
+      [['docs/none.md'], /^No file /],
+      [['docs'], /is not a file/],
+      [['empty.md'], /is empty/],
+      [[], /--from needs a value/],
+      [['docs/prd.md', '--from', 'empty.md'], /--from is given twice/],
+      [['docs/prd.md', '--mod', 'design'], /^Unknown option --mod/],
+      [['docs/prd.md', 'more.md'], /^Unexpected word "more\.md"/],
+    ]) {
+      const r = from(...args);
+      assert.deepEqual([r.code, r.files], [1, {}], args.join(' '));
+      assert.match(r.stderr, message);
+    }
+    const named = (value, name = 'config.json') => ({
+      setup: (root) => {
+        files(root);
+        fs.writeFileSync(path.join(root, '.dfw', name), JSON.stringify({ schema: 1, requirements: { file: value } }));
+      },
+    });
+    for (const [value, found, line] of [
+      ['docs/prd.md', true, 'docs/prd.md'],
+      ['../beside/prd.md', true, '../beside/prd.md (outside the project)'],
+      ['docs/moved.md', false, 'docs/moved.md (not found)'],
+    ]) {
+      const { json } = status(named(value));
+      assert.deepEqual(json.requirements, { file: value, found });
+      assert.ok(json.next.includes(`"${value}"`));
+      const { stdout } = same(['status'], named(value));
+      assert.ok(stdout.split('\n').includes(`requirements: ${line}`), stdout);
+    }
+    const odd = 'a.md, then run "x".md';
+    assert.ok(status(named(odd)).json.next.includes(JSON.stringify(odd)));
+    for (const args of [['/etc/passwd'], ['docs/prd.md', '--local']]) {
+      const r = same(['config', 'set', 'requirements.file', ...args], { setup: files });
+      assert.deepEqual([r.code, r.files], [1, {}], args.join(' '));
+    }
+    for (const opts of [named('/srv/prd.md'), named(7), named('docs/prd.md', 'config.local.json')]) {
+      const { json, stderr } = status(opts);
+      assert.ok(!('requirements' in json));
+      assert.match(stderr, /^dfw: ignored requirements\.file in /);
     }
   });
 

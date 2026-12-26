@@ -710,6 +710,13 @@ impl FoldedGlobs {
         })
     }
 
+    /// The ones of `globs` that are among these, not compiled again: a hook has a few
+    /// milliseconds, and most of them go into expressions.
+    pub fn only(&self, globs: &[String]) -> Self {
+        let among = self.0.iter().filter(|(source, _)| globs.contains(source));
+        FoldedGlobs(among.cloned().collect())
+    }
+
     fn compile<G: AsRef<str>>(sources: &[G], pattern: impl Fn(&str) -> String) -> Self {
         FoldedGlobs(
             sources
@@ -823,6 +830,15 @@ impl Args {
     }
 }
 
+/// The words of a list written with commas.
+pub fn listed(text: &str) -> Vec<String> {
+    let words = text.split(',').map(str::trim);
+    words
+        .filter(|w| !w.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
 /// `parseArgs(argv)`: `--k v`, `--k=v`, `--k` alone (true; also when the next argument starts
 /// with `--`), everything else positional. A later flag replaces an earlier one of the same name.
 pub fn parse_args<S: AsRef<str>>(argv: &[S]) -> Args {
@@ -866,8 +882,9 @@ pub fn wants_help(argv: &[String], args: &Args) -> bool {
 
 /// `VALUE_FLAGS` of cli.mjs: flags that take a value. Given without one they would read as `true`:
 /// a level 1 decision, a 1 second timeout, an approval note "true", a TypeError in path.resolve.
-pub const VALUE_FLAGS: [&str; 62] = [
+pub const VALUE_FLAGS: [&str; 63] = [
     "root",
+    "from",
     "app",
     "port",
     "host",
@@ -1094,6 +1111,17 @@ mod tests {
             FoldedGlobs::new(&Vec::<String>::new()).first_match(&[&frozen]),
             None
         );
+    }
+
+    /// The ones taken out match as before, and nothing of the others does.
+    #[test]
+    fn some_of_the_folded_globs() {
+        let design = all_under(rel::DESIGN);
+        let both = FoldedGlobs::new(&[design.clone(), rel::STATE.to_string()]);
+        let one = both.only(&[design, rel::CONFIG.to_string()]);
+        let screen = rel::screen(HTML_FILE).to_uppercase();
+        assert_eq!(one.first_match(&[&screen]), Some(screen.as_str()));
+        assert_eq!(one.first_match(&[rel::STATE, rel::CONFIG]), None);
     }
 
     /// A protected folder matches itself and every folder that holds it, under any case and by

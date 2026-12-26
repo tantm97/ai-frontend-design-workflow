@@ -10,7 +10,7 @@ import { STATUS, COMMENT_FILTER, SECTION_KIND, SYSTEM_SCREEN, PIN_FILTER } from 
  * @typedef {{ id: string, label?: string, short?: string, width: number, height: number }} Breakpoint
  * @typedef {{ id: string, label?: string, file: string, recommended?: boolean }} Variant
  * @typedef {{ id: string, title?: string, description?: string, variants?: Variant[], states?: string[] }} Screen
- * @typedef {{ breakpoints: Breakpoint[], screens?: Screen[], states?: string[], flows?: { from: string, to: string, label?: string }[], themes?: string[] }} Manifest
+ * @typedef {{ breakpoints: Breakpoint[], screens?: Screen[], states?: string[], flows?: { from: string, to: string, label?: string }[], themes?: string[], designFolder?: string }} Manifest
  * @typedef {{ title?: string, items?: string[] }} NoteGroup
  * @typedef {{ id: string, title: string, description?: string, system?: boolean, flow?: boolean, screens?: string[],
  *   notes?: NoteGroup[], sections?: { kind?: string, title?: string, breakpoint?: string, screens?: string[], states?: string[], notes?: NoteGroup[] }[] }} StudioPage
@@ -55,6 +55,9 @@ export const allStates = (/** @type {Manifest} */ manifest) => [
   ...new Set([...(manifest.states || []), ...(manifest.screens || []).flatMap((s) => s.states || [])]),
 ];
 export const screenById = (/** @type {Manifest} */ manifest, /** @type {string} */ id) => (manifest.screens || []).find((s) => s.id === id);
+
+/** The project's design folder; the Studio serves it at `/design/` whatever its name is. */
+export const designFolder = (/** @type {Manifest | null | undefined} */ manifest) => manifest?.designFolder || 'design';
 
 /**
  * URL of a design file in a frame, with the theme and state as query parameters.
@@ -137,10 +140,11 @@ export function refs(manifest, list) {
 export function pageModel(ctx, page) {
   const m = ctx.manifest;
   if (page.system) {
+    const folder = designFolder(m);
     return {
       id: page.id,
       title: page.title,
-      description: page.description || 'Foundations and components, generated from design/tokens and design/system/components.',
+      description: page.description || `Foundations and components, generated from ${folder}/tokens and ${folder}/system/components.`,
       rows: [{ title: null, notes: page.notes || null, frames: [systemSpec()] }],
     };
   }

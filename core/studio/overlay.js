@@ -665,7 +665,8 @@
     layersNone: "No layers (add data-dfw-id to elements).",
     // Inspector (markup: the caller puts it in innerHTML as is)
     inspectorHelpHtml: "Click a frame title to select a frame, click inside a frame to select an element. Double-click text to edit it. Press <kbd>?</kbd> for shortcuts.",
-    systemFrameHtml: "Generated from design/system/ and the tokens. Edit masters in <code>design/system/components/</code>.",
+    /** @type {(folder: string) => string} */
+    systemFrameHtml: (folder) => `Generated from ${folder}/system/ and the tokens. Edit masters in <code>${folder}/system/components/</code>.`,
     /** @param {string} scopeHtml the breakpoint scope, already escaped, or '' */
     layoutHelpHtml: (scopeHtml) => `Layout: drag to reorder among flex/grid siblings or into an empty flex/grid container (<kbd>Alt</kbd>+arrows); drag the handles to resize (<kbd>Alt</kbd><kbd>Shift</kbd>+arrows), snapped to grid columns or tokens${scopeHtml ? `. Resizes here apply at ${scopeHtml}` : ""}. Double-click a handle or press <kbd>Alt</kbd><kbd>Shift</kbd><kbd>0</kbd> to reset.`,
     layoutResetTitle: (scope) => `Remove this element's Studio layout rule${scope ? ` at ${scope}` : ""} (back to the screen's own layout)`,

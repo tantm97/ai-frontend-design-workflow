@@ -10,6 +10,7 @@ mod edit;
 #[cfg(test)]
 mod help_check;
 mod hook;
+mod over_mcp;
 mod penpot;
 mod screen;
 mod studio;
@@ -19,11 +20,14 @@ mod tracking;
 pub use crate::core::word;
 mod workflow;
 
-use std::path::PathBuf;
+use std::cell::Cell;
+use std::path::{Path, PathBuf};
 
 use crate::core::error::DfwError;
-use crate::core::paths::{find_project_root, Project};
+use crate::core::link::{self, Nearest};
+use crate::core::paths::{find_project_root, rel, search_start, Project};
 use crate::core::platform::dfw_version;
+use crate::core::project;
 use crate::core::util::{out, Args};
 use word::{command, sub};
 
@@ -36,6 +40,9 @@ pub(crate) mod flag_key {
     pub const APP: &str = "app";
     pub const SCREENS: &str = "screens";
     pub const SHARED: &str = "shared";
+    pub const CATCH_UP: &str = "catch-up";
+    /// The document of requirements a project starts from (`dfw init`).
+    pub const FROM: &str = "from";
     pub const STRICT: &str = "strict";
     pub const ACCENT: &str = "accent";
     pub const SIGNATURE: &str = "signature";
@@ -47,23 +54,79 @@ pub struct Ctx {
     pub argv: Vec<String>,
     /// The same, parsed (`args.pos(0)` is the command).
     pub args: Args,
+    /// The command asked for a project that has no state of its own.
+    without_state: Cell<bool>,
 }
 
 impl Ctx {
+    pub fn new(argv: Vec<String>, args: Args) -> Self {
+        Ctx {
+            argv,
+            args,
+            without_state: Cell::new(false),
+        }
+    }
+
+    /// The folder of `--root`.
+    fn given(&self) -> Option<&Path> {
+        let root = self.args.text("root").filter(|r| !r.is_empty());
+        root.map(Path::new)
+    }
+
     /// The project the command works on: `--root`, else the search of `find_project_root`.
     pub fn root(&self) -> PathBuf {
-        find_project_root(
-            self.args
-                .text("root")
-                .filter(|r| !r.is_empty())
-                .map(PathBuf::from)
-                .as_deref(),
-        )
+        let root = find_project_root(self.given());
+        self.without_state.set(!root.join(rel::STATE).exists());
+        root
+    }
+
+    /// [`Self::project`] for a command that only reads the design: from a code repository, the
+    /// project its `.dfw/link.json` names, which is said on stderr.
+    pub fn design_project(&self) -> Result<Project, DfwError> {
+        project::at(self.design_root()?)
+    }
+
+    /// The root of [`Self::design_project`].
+    pub fn design_root(&self) -> Result<PathBuf, DfwError> {
+        let Some(folder) = self.linked() else {
+            return Ok(self.root());
+        };
+        let root = link::target(&folder)?;
+        eprintln!("design project: {} (from {})", root.display(), rel::LINK);
+        Ok(root)
+    }
+
+    /// The folder with a link that is nearer than any state.
+    pub fn linked(&self) -> Option<PathBuf> {
+        match link::nearest(&search_start(self.given())) {
+            Nearest::Link(folder) => Some(folder),
+            Nearest::State(_) | Nearest::None => None,
+        }
+    }
+
+    /// After a command that looked for a project and found none: the design project a link here
+    /// names. The command does not follow it.
+    pub fn say_linked(&self) {
+        if !self.without_state.get() {
+            return;
+        }
+        let Some(folder) = self.linked() else {
+            return;
+        };
+        let link = folder.join(rel::LINK);
+        match link::target(&folder) {
+            Ok(root) => eprintln!(
+                "dfw: no workflow is here. {} names the design project {}; this command does not follow it, so run it with --root.",
+                link.display(),
+                root.display()
+            ),
+            Err(err) => eprintln!("dfw: no workflow is here. {}", err.message()),
+        }
     }
 
     /// The same with its places.
     pub fn project(&self) -> Result<Project, DfwError> {
-        Project::at(self.root())
+        project::at(self.root())
     }
 }
 
@@ -187,14 +250,27 @@ fn strict_form(args: &Args) -> Option<(&'static [&'static str], usize)> {
         }
         (command::SCREEN, Some(sub::LINK | sub::UNLINK)) => (&tracking::FLAGS_OF_LINK, 2),
         (command::SCREEN, Some(sub::MARK)) => (&tracking::FLAGS_OF_MARK, 2),
+        (command::INIT, _) if args.get(flag_key::FROM).is_some() => {
+            (&["from", "mode", "product", "canvas", "root"], 0)
+        }
         (command::STATUS, _) if of_screens(args) => (&["screens", "app", "json", "root"], 0),
         (command::VERIFY, _) => (&browser::FLAGS_OF_VERIFY, 0),
         (command::REOPEN, _)
-            if [flag_key::SCREENS, flag_key::SHARED]
+            if [flag_key::SCREENS, flag_key::SHARED, flag_key::CATCH_UP]
                 .iter()
                 .any(|flag| args.get(flag).is_some()) =>
         {
-            (&["screens", "shared", "reason", "accept-lost", "root"], 0)
+            (
+                &[
+                    "screens",
+                    "shared",
+                    "catch-up",
+                    "reason",
+                    "accept-lost",
+                    "root",
+                ],
+                0,
+            )
         }
         (command::HANDOFF, _) if of_screens(args) => (&["screens", "app", "json", "root"], 0),
         _ => return None,
@@ -330,7 +406,7 @@ mod tests {
     fn ctx(argv: &[&str]) -> Ctx {
         let argv: Vec<String> = argv.iter().map(|s| s.to_string()).collect();
         let args = crate::core::util::parse_args(&argv);
-        Ctx { argv, args }
+        Ctx::new(argv, args)
     }
 
     #[test]
@@ -402,6 +478,8 @@ mod tests {
             .starts_with("Unknown option --tickets for \"dfw screen\"."));
         assert!(refused(&[SCREEN, sub::MARK, "a", "b"]).starts_with("Unexpected word \"b\""));
         assert!(refused(&[command::STATUS, flag::SCREENS, "--jsn"]).starts_with("Unknown option"));
+        assert!(refused(&[command::REOPEN, "--catch-up", "--screen", "a"])
+            .starts_with("Unknown option --screen"));
         for good in [
             &[
                 INSTALL,

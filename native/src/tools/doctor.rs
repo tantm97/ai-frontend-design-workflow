@@ -29,6 +29,7 @@ use crate::tools::install::copilot_plugin_state;
 use crate::tools::mcp_install::mcp_installed;
 use crate::workflow::committed::History;
 use crate::workflow::lock::approved_differences;
+use crate::workflow::places::documents_read_first;
 use crate::workflow::state::{field, load_state};
 
 /// One line of the report: what was checked, whether it is fine, and what was found.
@@ -338,6 +339,15 @@ fn check_project(report: &mut Report, root: &Project) -> Result<(), DfwError> {
     let Some(state) = &state else {
         return Ok(());
     };
+    let first = documents_read_first(root);
+    if !first.is_empty() {
+        let detail = format!(
+            "{} is read instead of the one in {}/ by the design checks; keep one",
+            first.join(", "),
+            root.places.docs_folder()
+        );
+        report.add("product documents", false, &detail);
+    }
     if let Some(found) = approved_differences(root, state)? {
         let first: Vec<String> = found.iter().take(5).map(ToString::to_string).collect();
         report.add(

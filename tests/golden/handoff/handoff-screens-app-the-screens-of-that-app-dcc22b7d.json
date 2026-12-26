@@ -42,7 +42,7 @@
     {
       "code": 1,
       "stdout": "",
-      "stderr": "Unexpected word \"v1\" for \"dfw handoff\".\n  dfw handoff [<version>]                       Generate design/handoff/v<N>.md skeleton of an approved version (the last one without a version)\n  dfw handoff --screens <id>[,...]|--app <name> [--json]   Write design/handoff/screens/<id>.md again: what a ticket needs of a screen, only as it was approved\n\nRun \"dfw help\" for every command.\n",
+      "stderr": "Unexpected word \"v1\" for \"dfw handoff\".\n  dfw handoff [<version>]                       Generate design/handoff/v<N>.md skeleton of an approved version (the last one without a version)\n  dfw handoff --screens <id>[,...]|--app <name> [--json]   Write design/handoff/screens/<id>.md again: what a ticket needs of a screen, only as it was approved\n                                                status, handoff and verify in a code repository: .dfw/link.json {\"schema\": 1, \"design\": \"../<design project>\"} leads to the design\n\nRun \"dfw help\" for every command.\n",
       "files": {}
     }
   ]

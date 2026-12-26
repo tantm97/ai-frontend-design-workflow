@@ -15,7 +15,9 @@ use crate::core::error::DfwError;
 use crate::core::js;
 use crate::core::js::regex::fixed_regex;
 use crate::core::lock::{self, LockTimes};
-use crate::core::paths::{dfw_paths, file, project_paths, rel, Project, Recorded, SafeName};
+use crate::core::paths::{
+    dfw_paths, file, project_paths, rel, Places, Project, Recorded, SafeName,
+};
 use crate::core::util::{
     create_first_free, iso_from_millis, now_iso, read_json, to_json_pretty, write_json_inside,
 };
@@ -334,6 +336,39 @@ pub fn locate_source(
         }
     }
     Ok(Some(name.as_str().to_string()))
+}
+
+/// `<file>:<line>` of a place of the project, as a comment records it.
+pub fn recorded_source(places: &Places, source: &str) -> String {
+    let (path, line) = split_line(source);
+    let name = places.recorded(path);
+    let name = name.as_ref().map_or(path, Recorded::as_str);
+    format!("{name}{line}")
+}
+
+/// The path and what follows it: `:<line>`, or nothing.
+fn split_line(source: &str) -> (&str, &str) {
+    let digits = |line: &str| !line.is_empty() && line.bytes().all(|b| b.is_ascii_digit());
+    match source.rsplit_once(':') {
+        Some((path, line)) if digits(line) => source.split_at(path.len()),
+        _ => (source, ""),
+    }
+}
+
+/// A comment as dfw prints it: with the paths its design file and source have in this project.
+pub fn with_paths(places: &Places, comment: &Value) -> Value {
+    let mut shown = comment.clone();
+    // Without a design file it is on the running app, and its source is a file of the app.
+    let Some(file) = comment.get(field::FILE).and_then(Value::as_str) else {
+        return shown;
+    };
+    shown[field::FILE] = places.path_of(&Recorded::read(file)).into();
+    let source = shown.pointer_mut(&format!("/{}/{}", field::TARGET, field::SOURCE));
+    if let Some(Value::String(source)) = source {
+        let (path, line) = split_line(source);
+        *source = format!("{}{line}", places.path_of(&Recorded::read(path)));
+    }
+    shown
 }
 
 /// `addComment(root, input)`: store a new open comment in the current session and return it.

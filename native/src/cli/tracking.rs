@@ -6,7 +6,8 @@ use serde_json::{json, Value};
 use super::word::{command, sub};
 use super::{flag_key, typed_flags, Ctx};
 use crate::core::error::DfwError;
-use crate::core::paths::{in_design, Places};
+use crate::core::paths::{in_design, Places, Project};
+pub use crate::core::util::listed;
 use crate::core::util::{out, to_json_pretty};
 use crate::design::pages::Apps;
 use crate::design::screen_files::Design;
@@ -28,15 +29,6 @@ const NONE: &str = "none";
 pub const FLAGS_OF_LINK: [&str; 5] = ["requirement", "ticket", "change", "json", "root"];
 pub const FLAGS_OF_MARK: [&str; 4] = ["status", "route", "json", "root"];
 
-/// The words of a list written with commas.
-pub fn listed(text: &str) -> Vec<String> {
-    let words = text.split(',').map(str::trim);
-    words
-        .filter(|w| !w.is_empty())
-        .map(str::to_string)
-        .collect()
-}
-
 /// The name given with `--app`; one of spaces is none.
 pub fn app_name(ctx: &Ctx) -> Result<Option<&str>, DfwError> {
     match ctx.args.text(flag_key::APP).map(str::trim) {
@@ -47,7 +39,7 @@ pub fn app_name(ctx: &Ctx) -> Result<Option<&str>, DfwError> {
 
 /// The screens a command names: `--screens <id>[,<id>...]`, or those of the app of `--app <name>`.
 /// None when it names none; both at once are refused.
-pub fn named_screens(ctx: &Ctx) -> Result<Vec<String>, DfwError> {
+pub fn named_screens(ctx: &Ctx, root: &Project) -> Result<Vec<String>, DfwError> {
     let ids = ctx.args.text(flag_key::SCREENS);
     let Some(app) = app_name(ctx)? else {
         return Ok(listed(ids.unwrap_or_default()));
@@ -57,8 +49,7 @@ pub fn named_screens(ctx: &Ctx) -> Result<Vec<String>, DfwError> {
             "--app stands for the screens of the app. Give --app or --screens, not both.",
         ));
     }
-    let root = ctx.project()?;
-    let design = Design::read(&root)?;
+    let design = Design::read(root)?;
     let apps = Apps::read(&root.places, design.manifest())?;
     Ok(apps.screens_of(app)?.to_vec())
 }

@@ -16,10 +16,10 @@ use serde_json::{json, Map, Value};
 
 use super::error::DfwError;
 use super::paths::rel::all_under;
-use super::paths::{dfw_paths, file, global_dir, in_design, rel, Places};
+use super::paths::{allowed, dfw_paths, file, global_dir, in_design, rel, Places};
 use super::util::{
-    deep_merge, get_path, read_json, require_regular, set_path, to_json_compact, write_json,
-    write_json_inside,
+    deep_merge, ensure_inside, get_path, read_json, require_regular, set_path, to_json_compact,
+    write_json, write_json_inside,
 };
 
 /// The sections of the config the code reads by name, and the dotted keys of single values.
@@ -28,6 +28,8 @@ pub mod key {
     pub const SCHEMA: &str = "schema";
     pub const LANGUAGE: &str = "language";
     pub const GATE: &str = "gate";
+    /// Where the design and its two documents are (project config only).
+    pub const PATHS: &str = "paths";
     pub const CHECKS: &str = "checks";
     pub const STUDIO: &str = "studio";
     pub const REVIEW: &str = "review";
@@ -43,6 +45,11 @@ pub mod key {
     pub const REVIEW_SHORTCUT: &str = "review.shortcut";
     /// Where the user reviews the designs: `studio` (the default) or `penpot`.
     pub const REVIEW_CANVAS: &str = "review.canvas";
+    /// The document of requirements the project started from (`dfw init --from`).
+    pub const REQUIREMENTS: &str = "requirements";
+    /// Its path from the project (committed project config only).
+    pub const REQUIREMENTS_FILE: &str = "requirements.file";
+    pub const FILE: &str = "file";
     /// The marketplace clone `dfw install --repo` recorded (global config only).
     pub const MARKETPLACE_REPO: &str = "marketplaceRepo";
 
@@ -59,6 +66,12 @@ pub mod key {
     pub const DESIGN_PATHS: &str = "designPaths";
     /// Globs the agent's own tools may never write.
     pub const IMMUTABLE: &str = "immutable";
+
+    /* `paths` */
+    /// The design folder.
+    pub const PATHS_DESIGN: &str = "design";
+    /// The folder of `PRODUCT.md` and `DESIGN.md`.
+    pub const PATHS_DOCS: &str = "docs";
 
     /* `checks` */
     /// The checks after an edit: `"fast"`, `"full"` or `false`.
@@ -333,6 +346,131 @@ fn project_layer(file: &Path, warn: &mut dyn FnMut(String)) -> Result<Value, Dfw
     Ok(filter_project_global_only(layer, file, warn))
 }
 
+/// A layer that may not say where the design is: places that differ by machine would give one
+/// approval two meanings.
+fn without_paths(mut layer: Value, file: &Path, warn: &mut dyn FnMut(String)) -> Value {
+    if layer
+        .as_object_mut()
+        .is_some_and(|map| map.shift_remove(key::PATHS).is_some())
+    {
+        warn(format!(
+            "dfw: ignored {} in {} (only the project's {} can set it)",
+            key::PATHS,
+            file.display(),
+            rel::CONFIG
+        ));
+    }
+    layer
+}
+
+/// The places a config names; `file` is it, for the error of a value that cannot be used.
+fn places_of(config: &Value, file: &Path) -> Result<Places, DfwError> {
+    let Some(paths) = config.get(key::PATHS) else {
+        return Ok(Places::default());
+    };
+    let refused = |at: &str, value: &Value, why: &str| {
+        DfwError::new(format!(
+            "{}{at} in {}: {} {why}",
+            key::PATHS,
+            file.display(),
+            to_json_compact(value)
+        ))
+    };
+    if !paths.is_object() {
+        let why = format!(
+            "must be an object with \"{}\" and \"{}\"",
+            key::PATHS_DESIGN,
+            key::PATHS_DOCS
+        );
+        return Err(refused("", paths, &why));
+    }
+    read_places(paths)
+        .map_err(|broken| refused(&format!(".{}", broken.key), &broken.value, &broken.why))
+}
+
+/// A value of `paths` that cannot be used.
+pub struct NotAPlace {
+    /// [`key::PATHS_DESIGN`] or [`key::PATHS_DOCS`].
+    pub key: &'static str,
+    pub value: Value,
+    pub why: String,
+}
+
+/// The places `{ design, docs }` names, in the config or in an approval; what is not there is at
+/// its default place.
+pub fn read_places(paths: &Value) -> Result<Places, NotAPlace> {
+    let default = Places::default();
+    let text = |key: &'static str, default: &str| match paths.get(key) {
+        None => Ok(default.to_string()),
+        Some(Value::String(text)) => Ok(text.clone()),
+        Some(value) => Err(NotAPlace {
+            key,
+            value: value.clone(),
+            why: "must be a text".into(),
+        }),
+    };
+    let design = text(key::PATHS_DESIGN, default.folder())?;
+    let docs = text(key::PATHS_DOCS, default.docs_folder())?;
+    Places::named(&design, &docs).map_err(|(which, why)| {
+        let (key, value) = match which {
+            allowed::Key::Design => (key::PATHS_DESIGN, design),
+            allowed::Key::Docs => (key::PATHS_DOCS, docs),
+        };
+        NotAPlace {
+            key,
+            value: value.into(),
+            why,
+        }
+    })
+}
+
+/// The places the config of the project at `root` names.
+pub fn project_places(root: &Path) -> Result<Places, DfwError> {
+    let file = dfw_paths(root).config;
+    places_of(&read_layer(&file)?, &file)
+}
+
+/// The places the config of the project at `root` names, each on its own: one that cannot be used
+/// is at its default place. For the command that sets them.
+pub fn stated_places(root: &Path) -> Result<Places, DfwError> {
+    let layer = read_layer(&dfw_paths(root).config)?;
+    let paths = layer.get(key::PATHS);
+    let set = |places: Places, which: &'static str| {
+        let value = paths.and_then(|paths| paths.get(which));
+        let with = value.and_then(|value| with_place(&places, which, value).ok());
+        with.unwrap_or(places)
+    };
+    // The documents first: a design folder can depend on theirs.
+    Ok(set(
+        set(Places::default(), key::PATHS_DOCS),
+        key::PATHS_DESIGN,
+    ))
+}
+
+/// `places` with `value` as the one `which` of the two.
+pub fn with_place(places: &Places, which: &str, value: &Value) -> Result<Places, NotAPlace> {
+    let mut paths = json!({
+        (key::PATHS_DESIGN): places.folder(),
+        (key::PATHS_DOCS): places.docs_folder(),
+    });
+    paths[which] = value.clone();
+    read_places(&paths)
+}
+
+/// The places a merged config names, for the gate: a value that cannot be used counts as not set
+/// ([`load_config`] said so).
+pub fn merged_places(config: &Value) -> Places {
+    let paths = config.get(key::PATHS);
+    paths
+        .and_then(|paths| read_places(paths).ok())
+        .unwrap_or_default()
+}
+
+/// Whether the project's config file can be read, or is not there.
+pub fn project_config_reads(root: &Path) -> bool {
+    read_layer(&dfw_paths(root).config).is_ok()
+}
+
 /// `readLayer(file)`: a config file's content (`{}` when missing); anything but a JSON object is
 /// the user's error to fix.
 fn read_layer(file: &Path) -> Result<Value, DfwError> {
@@ -360,6 +498,33 @@ pub fn load_config_quietly(root: &Path) -> Result<Value, DfwError> {
     load_config_from(&global_config_path(), Some(root), &mut |_| {})
 }
 
+/// A config file that cannot be read, and why.
+pub struct Unreadable {
+    pub file: PathBuf,
+    pub why: DfwError,
+}
+
+/// [`load_config`] for a gate that must not be off: a file that cannot be read is an empty layer,
+/// and is named.
+pub fn load_readable_config(root: &Path) -> Result<(Value, Vec<Unreadable>), DfwError> {
+    let mut unreadable = Vec::new();
+    let mut leave_out = |file: &Path, why| {
+        unreadable.push(Unreadable {
+            file: file.to_path_buf(),
+            why,
+        });
+        Ok(Value::Object(Map::new()))
+    };
+    let global = global_config_path();
+    let config = merge_layers(
+        &global,
+        Some(root),
+        &mut |m| eprintln!("{m}"),
+        &mut leave_out,
+    )?;
+    Ok((config, unreadable))
+}
+
 /// [`load_config`] with the global file and the warning sink given, so tests need no environment
 /// variable.
 fn load_config_from(
@@ -367,12 +532,30 @@ fn load_config_from(
     root: Option<&Path>,
     warn: &mut dyn FnMut(String),
 ) -> Result<Value, DfwError> {
-    let mut layers = vec![defaults(), read_layer(global_file)?];
+    merge_layers(global_file, root, warn, &mut |_, err| Err(err))
+}
+
+/// The layers of [`load_config`], merged. `broken` gives the layer of a file that cannot be read.
+fn merge_layers(
+    global_file: &Path,
+    root: Option<&Path>,
+    warn: &mut dyn FnMut(String),
+    broken: &mut dyn FnMut(&Path, DfwError) -> Result<Value, DfwError>,
+) -> Result<Value, DfwError> {
+    let global = read_layer(global_file).or_else(|err| broken(global_file, err))?;
+    let mut layers = vec![defaults(), without_paths(global, global_file, warn)];
     // An empty root is falsy in Node: no project layers.
     if let Some(root) = root.filter(|r| !r.as_os_str().is_empty()) {
         let p = dfw_paths(root);
-        layers.push(project_layer(&p.config, warn)?);
-        layers.push(project_layer(&p.config_local, warn)?);
+        let layer = project_layer(&p.config, warn).or_else(|err| broken(&p.config, err))?;
+        match places_of(&layer, &p.config) {
+            Ok(places) => layers[0] = defaults_at(&places),
+            Err(why) => warn(format!("dfw: ignored {why}")),
+        }
+        layers.push(layer);
+        let local = &p.config_local;
+        let layer = project_layer(local, warn).or_else(|err| broken(local, err))?;
+        layers.push(without_paths(layer, local, warn));
     }
     let mut merged = Value::Object(Map::new());
     for layer in &layers {
@@ -453,8 +636,7 @@ pub fn set_config_value(
     value: Value,
 ) -> Result<PathBuf, DfwError> {
     let file = config_file_for(scope, root);
-    let mut data = read_layer(&file)?;
-    set_path(&mut data, key, value)?;
+    let data = layer_with(&file, key, value)?;
     // A project layer is a file of the project: a link must not send the write out of it. The
     // global file may be a link the user made on purpose (a dotfiles folder).
     if scope == Scope::Global {
@@ -463,6 +645,27 @@ pub fn set_config_value(
         write_json_inside(root, &file, &data)?;
     }
     Ok(file)
+}
+
+/// The error [`set_config_value`] would give, before anything is written: a file that cannot be
+/// read or written, or holds something else where the key goes.
+pub fn check_config_value(
+    scope: Scope,
+    root: &Path,
+    key: &str,
+    value: Value,
+) -> Result<(), DfwError> {
+    let file = config_file_for(scope, root);
+    if scope != Scope::Global {
+        ensure_inside(root, &file)?;
+    }
+    layer_with(&file, key, value).map(|_| ())
+}
+
+fn layer_with(file: &Path, key: &str, value: Value) -> Result<Value, DfwError> {
+    let mut data = read_layer(file)?;
+    set_path(&mut data, key, value)?;
+    Ok(data)
 }
 
 /// `allowUnverifiedEngine(globalFile)`: the opt-in to run an Impeccable engine dfw cannot
@@ -1158,6 +1361,33 @@ mod tests {
         );
         assert_eq!(warnings[0], format!("dfw: ignored env.IMPECCABLE_BIN in {project_file} (a project config cannot set it; use the global config: dfw config set env.IMPECCABLE_BIN <value> --global)"));
         fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// A gate that must not be off reads what it can: the protections of the other files stay, and
+    /// the broken file is named. Every other reader gets the error.
+    #[test]
+    fn a_file_that_cannot_be_read_is_left_out_for_the_gate() {
+        const MARKERS: &str = "<<<<<<< HEAD\n{}\n";
+        let root = project(
+            "config-unreadable",
+            Some(MARKERS),
+            Some(r#"{"gate":{"immutable":["local/**"]}}"#),
+        );
+        let global = root.join("home-config.json");
+        fs::write(&global, r#"{"gate":{"immutable":["vendor/**"]}}"#).unwrap();
+        assert!(load_config_from(&global, Some(&root), &mut |_| {}).is_err());
+        let mut broken = Vec::new();
+        let config = merge_layers(&global, Some(&root), &mut |_| {}, &mut |file, _| {
+            broken.push(file.to_path_buf());
+            Ok(json!({}))
+        });
+        let config = config.unwrap();
+        assert_eq!(broken, [root.join(rel::CONFIG)]);
+        let kept = gate_immutable(&config);
+        for glob in ["vendor/**", "local/**", rel::STATE] {
+            assert!(kept.iter().any(|g| g == glob), "{glob}: {kept:?}");
+        }
+        assert_eq!(gate_design_paths(&config), gate_design_paths(&defaults()));
     }
 
     /// A project layer cannot set a global-only section or a key that names what runs or where
