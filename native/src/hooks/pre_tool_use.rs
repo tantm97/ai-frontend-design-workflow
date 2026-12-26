@@ -1,8 +1,10 @@
 //! Ports `preToolUse` and `notePresence` of `core/lib/hooks.mjs`: the write gate on every tool
 //! call, and the note that tells the Studio which element the agent is about to edit.
 
+use std::collections::HashMap;
 use std::env;
 use std::fs;
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value};
@@ -16,7 +18,7 @@ use crate::core::paths::{
 };
 use crate::core::presence::key as presence;
 use crate::core::util::{now_iso, write_json_inside};
-use crate::design::html::{Attr, Quote, Token, Tokenizer};
+use crate::design::html::{Attr, Quote, Tag, Token, Tokenizer, VOID};
 use crate::workflow::gate_command::{self, Answer, Session};
 use crate::workflow::gates::{
     files_from_tool_input, message as gate_message, relative, shell_global_refusal, shell_refusal,
@@ -27,15 +29,6 @@ use crate::workflow::shell::{read as read_shell, Reading, MAX_DEPTH, MAX_TARGETS
 
 use crate::core::host::input as payload;
 
-/// An element id as the regular expression of Node found it
-/// (`(?:data-dfw-id|<dfw-use\b[^>]*?\bid)=(?:"([^"']+)"|'([^"']+)')`): where that match
-/// started and ended, and the id.
-struct IdAt {
-    start: usize,
-    end: usize,
-    id: String,
-}
-
 /// The value of `name="v"` or `name='v'` written without spaces around `=`, when it is not
 /// empty and holds no quote (what `[^"']+` accepted).
 fn quoted_id(src: &str, attr: &Attr) -> Option<String> {
@@ -45,42 +38,87 @@ fn quoted_id(src: &str, attr: &Attr) -> Option<String> {
     (!value.is_empty() && !value.contains(['"', '\''])).then(|| value.to_string())
 }
 
-/// The element ids of a design file in source order, read with the tokenizer: ids in comments
-/// are not elements, and a comment that never closes hides the rest of the file. On a
-/// `<dfw-use>` the first `id` (or `*-id`) attribute names the instance, as the Node pattern
-/// matched from the `<`; on every element `data-dfw-id` names it.
-fn element_ids(src: &str) -> Vec<IdAt> {
-    let mut out = Vec::new();
+/// The id that names the element of `tag`: its `data-dfw-id`, or the first `id` (or `*-id`)
+/// attribute of a `<dfw-use>`, whichever is written first.
+fn element_id(src: &str, tag: &Tag) -> Option<String> {
+    let instance = tag.name(src) == "dfw-use";
+    tag.attrs.iter().find_map(|attr| {
+        let name = &src[attr.name.clone()];
+        let names =
+            name.ends_with("data-dfw-id") || (instance && (name == "id" || name.ends_with("-id")));
+        names.then(|| quoted_id(src, attr)).flatten()
+    })
+}
+
+/// The id of the element an edit of `src[edit]` is about, read with the tokenizer. An edit that
+/// starts in text: the innermost element with an id around it. Else the first element with an id
+/// whose opening tag the edit touches, also when it holds a part of that tag only; else the
+/// innermost one around the start of the edit (its closing tag). White space around the edit is
+/// not part of it. Tags in comments are not elements, and a comment that never closes hides the
+/// rest of the file.
+fn edited_element(src: &str, edit: Range<usize>) -> Option<String> {
+    let text = &src[edit.clone()];
+    let trimmed = text.trim_start();
+    let start = if trimmed.is_empty() {
+        edit.start
+    } else {
+        edit.end - trimmed.len()
+    };
+    let end = start + src[start..edit.end].trim_end().len().max(1);
+    // The elements open at the current token, outermost first: name and id.
+    let mut open: Vec<(&str, Option<String>)> = Vec::new();
+    // How many of each name are open: a closing tag that closes nothing searches nothing.
+    let mut count: HashMap<String, usize> = HashMap::new();
+    let innermost = |open: &[(&str, Option<String>)]| open.iter().rev().find_map(|e| e.1.clone());
+    let mut around = None;
     for token in Tokenizer::new(src) {
-        let tag = match token {
-            Token::Text(range) if src[range.clone()].starts_with("<!--") => break,
-            Token::Open(tag) => tag,
-            _ => continue,
-        };
-        let mut instance = tag.name(src) == "dfw-use";
-        for attr in &tag.attrs {
-            let name = &src[attr.name.clone()];
-            let own = name.ends_with("data-dfw-id");
-            if !(own || (instance && (name == "id" || name.ends_with("-id")))) {
-                continue;
+        let range = token.range();
+        if range.start >= end {
+            break;
+        }
+        if range.contains(&start) {
+            around = innermost(&open);
+            if around.is_some() && matches!(token, Token::Text(_) | Token::RawText(_)) {
+                return around;
             }
-            let Some(id) = quoted_id(src, attr) else {
-                continue;
-            };
-            let start = if own {
-                attr.span.start
-            } else {
-                tag.range.start
-            };
-            instance = false;
-            out.push(IdAt {
-                start,
-                end: attr.span.end,
-                id,
-            });
+        }
+        match token {
+            Token::Text(range) if src[range.clone()].starts_with("<!--") => {
+                return around.or_else(|| innermost(&open));
+            }
+            Token::Open(tag) => {
+                let id = element_id(src, &tag);
+                if id.is_some() && range.end > start {
+                    return id;
+                }
+                let name = tag.name(src);
+                if !tag.self_closing && !VOID.iter().any(|v| name.eq_ignore_ascii_case(v)) {
+                    *count.entry(name.to_ascii_lowercase()).or_default() += 1;
+                    open.push((name, id));
+                }
+            }
+            // A closing tag also ends what was left open inside its element; one that closes
+            // nothing is ignored.
+            Token::Close(tag) => {
+                if count
+                    .get(&tag.name(src).to_ascii_lowercase())
+                    .is_none_or(|n| *n == 0)
+                {
+                    continue;
+                }
+                while let Some((name, _)) = open.pop() {
+                    if let Some(n) = count.get_mut(&name.to_ascii_lowercase()) {
+                        *n -= 1;
+                    }
+                    if tag.is(src, name) {
+                        break;
+                    }
+                }
+            }
+            _ => {}
         }
     }
-    out
+    around
 }
 
 /// The session's working directory from the payload, else the process's. A `cwd` that is not
@@ -363,8 +401,8 @@ fn write_refusal(
 
 /// `notePresence(root, input, absFile)`: tell the Studio what the agent is about to edit
 /// (`.dfw/presence.json`), so it can show a cursor on that element before the change lands.
-/// Only for design files; the element is the `data-dfw-id` inside the text being replaced, or
-/// the nearest one before it. Returns the note written, `None` for a file that is not a design file.
+/// Only for design files; the element is the one [`edited_element`] finds for the text being
+/// replaced. Returns the note written, `None` for a file that is not a design file.
 pub fn note_presence(
     root: &Project,
     tool_input: &Value,
@@ -388,13 +426,7 @@ pub fn note_presence(
     if !old.is_empty() && rel.ends_with(".html") && abs_file.exists() {
         let text = String::from_utf8_lossy(&fs::read(abs_file)?).into_owned();
         if let Some(at) = text.find(&old) {
-            let ids = element_ids(&text);
-            let end = at + old.len();
-            dfw_id = ids
-                .iter()
-                .find(|m| m.start >= at && m.end <= end)
-                .or_else(|| ids.iter().rev().find(|m| m.end <= at))
-                .map(|m| m.id.clone());
+            dfw_id = edited_element(&text, at..at + old.len());
         }
     }
     let note =
@@ -425,16 +457,23 @@ mod tests {
         let at = |old: &str| note(json!({ "old_string": old }), &file).unwrap();
         /// The id of the heading the edits land in.
         const TITLE: &str = "demo.title";
+        /// The id of the element around everything.
+        const MAIN: &str = "demo.main";
         let title = at("<h1 data-dfw-id=\"demo.title\">Hello</h1>");
         assert_eq!(title["file"], "screens/demo/a.html");
         assert_eq!(title[presence::DFW_ID], TITLE);
         assert_eq!(
             at("Plain line")[presence::DFW_ID],
-            TITLE,
-            "nearest id before the text"
+            MAIN,
+            "text of an element without an id: the element around it"
         );
         assert_eq!(
             at("After")[presence::DFW_ID],
+            MAIN,
+            "not the instance before it"
+        );
+        assert_eq!(
+            at("Go")[presence::DFW_ID],
             "demo.cta",
             "an instance id counts"
         );
@@ -486,7 +525,11 @@ mod tests {
             "nav",
             "the commented-out id before it is not an element"
         );
-        assert_eq!(at("</main>"), HERO, "an unclosed comment hides the rest");
+        assert_eq!(
+            at("</main>"),
+            "page",
+            "an unclosed comment hides the rest: its element is around it"
+        );
         // "..x.html" is inside design/ (node-stable d: two leading dots are not "outside").
         const DOTS: &str = "..x.html";
         let dots = root.join(rel::design(DOTS));
@@ -653,14 +696,133 @@ mod tests {
         }
     }
 
-    /// The ids the Node pattern read, now read from tags: the first `id` of an instance, every
-    /// `data-dfw-id`, no empty or quoted values, nothing after an unclosed comment.
+    /// The ids that name an element: the first `id` of an instance, else `data-dfw-id`; no
+    /// empty or quoted values, no space around `=`.
     #[test]
-    fn element_ids_read_like_the_node_pattern() {
-        let src = "<dfw-use c=\"x\" id=\"\" data-id=\"a\" id=\"b\" data-dfw-id='c'><p data-dfw-id=\"it's\" data-dfw-id = \"sp\" data-dfw-id=\"d\">p</p><!-- <i data-dfw-id=\"e\"> --><b data-dfw-id=\"f\"></b><!-- <i data-dfw-id=\"g\">";
-        let ids: Vec<String> = element_ids(src).into_iter().map(|m| m.id).collect();
-        assert_eq!(ids, ["a", "c", "d", "f"]);
-        let first = &element_ids(src)[0];
-        assert_eq!((first.start, &src[first.end - 4..first.end]), (0, "=\"a\""));
+    fn element_id_reads_the_tag() {
+        let id = |src: &str| match Tokenizer::new(src).next() {
+            Some(Token::Open(tag)) => element_id(src, &tag),
+            other => panic!("{src}: {other:?}"),
+        };
+        let some = |id: &str| Some(id.to_string());
+        let instance = "<dfw-use c=\"x\" id=\"\" data-id=\"a\" id=\"b\" data-dfw-id='c'>";
+        assert_eq!(id(instance), some("a"));
+        let element = "<p id=\"n\" data-dfw-id=\"it's\" data-dfw-id = \"sp\" data-dfw-id=\"d\">";
+        assert_eq!(id(element), some("d"));
+        assert_eq!(id("<p id=\"n\">"), None);
+    }
+
+    /// The Studio's box is on the element that is edited, also when the edit holds only a part
+    /// of a tag; before, it was on the element with an id before it.
+    #[test]
+    fn an_edit_of_a_part_of_an_element_names_that_element() {
+        const PAGE: &str = "<main data-dfw-id=\"main\" class=\"m\">\n  <h1 class=\"big\" data-dfw-id=\"title\" title=\"a > b\">Hello <b>you</b></h1>\n  <ul data-dfw-id=\"list\">\n    <li data-dfw-id=\"one\">First</li>\n    <br>\n    Loose\n  </ul>\n  <dfw-use c=\"button\" size=\"lg\" id=\"cta\">Go</dfw-use><p class=\"plain\">Plain</p>\n  <img src=\"x.png\" data-dfw-id=\"pic\" />\n  <footer data-dfw-id=\"foot\">End</footer>\n</main>\n";
+        // The element with this id, for each edit of a part of it.
+        let table: [(&str, &[(&str, &str)]); 7] = [
+            (
+                "title",
+                &[
+                    ("<h1 class=\"big\"", "the start of an opening tag"),
+                    ("h1 class", "inside an opening tag, before its id"),
+                    ("\" title=\"a", "inside an opening tag, after its id"),
+                    ("big", "in the value of an attribute before the id"),
+                    ("a > b", "in the value of an attribute after the id"),
+                    ("data-dfw-id=\"tit", "in the id itself"),
+                    ("Hello", "in the text"),
+                    ("you", "in the text of an element inside without an id"),
+                    ("</h1>", "the closing tag"),
+                ],
+            ),
+            (
+                "cta",
+                &[
+                    ("size=\"lg\"", "in an attribute of an instance"),
+                    ("Go</dfw-use>", "the very end of an instance"),
+                    (
+                        "Go</dfw-use><p",
+                        "an edit over the end of an element is about where it starts",
+                    ),
+                ],
+            ),
+            ("pic", &[("x.png", "in a void element")]),
+            (
+                "list",
+                &[
+                    ("Loose", "in the text after a child with an id"),
+                    ("/ul", "a closing tag after children with ids"),
+                    ("\n  <ul", "the very start, with the white space before it"),
+                    (
+                        "<ul data-dfw-id=\"list\">\n    <li data-dfw-id=\"one\">",
+                        "of two elements the first",
+                    ),
+                ],
+            ),
+            (
+                "main",
+                &[
+                    ("Plain", "in an element without an id"),
+                    ("plain", "in a tag without an id"),
+                    ("</main>", "the closing tag of the outermost element"),
+                    ("<", "the very start of an element"),
+                ],
+            ),
+            (
+                "one",
+                &[("First</li", "from the text into the closing tag")],
+            ),
+            (
+                "foot",
+                &[("</footer>\n", "the very end, with the white space after it")],
+            ),
+        ];
+        for (element, edits) in table {
+            for (edit, why) in edits {
+                let at = PAGE
+                    .find(edit)
+                    .unwrap_or_else(|| panic!("{edit} is not in the page"));
+                assert_eq!(
+                    edited_element(PAGE, at..at + edit.len()).as_deref(),
+                    Some(element),
+                    "{why}: {edit}"
+                );
+            }
+        }
+        let edited = |src: &str, edit: &str| {
+            let at = src.find(edit).unwrap();
+            edited_element(src, at..at + edit.len())
+        };
+        assert_eq!(edited("<p>a</p>", "a"), None, "no element has an id");
+        assert_eq!(
+            edited("<i data-dfw-id=\"a\">x</i> after", "after"),
+            None,
+            "outside every element"
+        );
+        assert_eq!(
+            edited("<li data-dfw-id=\"a\">A<li data-dfw-id=\"b\">B", "B").as_deref(),
+            Some("b"),
+            "elements that are never closed"
+        );
+        assert_eq!(
+            edited("<i data-dfw-id=\"a\"> </i>", " </").as_deref(),
+            Some("a")
+        );
+        assert_eq!(
+            edited("é <i data-dfw-id=\"a\">é</i>", "é <i").as_deref(),
+            Some("a")
+        );
+        // An edit that starts in text is about the element around it, not one inside or after it.
+        let read = "<p data-dfw-id=\"p\">Read <a data-dfw-id=\"link\">this</a> now</p>";
+        let words = "Read <a data-dfw-id=\"link\">this</a> now";
+        assert_eq!(edited(read, words).as_deref(), Some("p"));
+    }
+
+    /// Closing tags that close nothing do not search every open element again: 20,000 of each took
+    /// the 8 s a hook has.
+    #[test]
+    fn the_edited_element_is_found_in_linear_time() {
+        let page = |n: usize| "<li>".repeat(n) + &"</b>".repeat(n) + "end";
+        crate::core::growth::assert_linear("edited_element", 20_000, page, |src| {
+            assert_eq!(edited_element(src, src.len() - 3..src.len()), None);
+        });
     }
 }

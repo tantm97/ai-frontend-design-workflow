@@ -166,7 +166,7 @@ pub fn installed_plugins_file(claude: &Path) -> PathBuf {
     claude.join("plugins").join("installed_plugins.json")
 }
 
-fn known_marketplaces_file(claude: &Path) -> PathBuf {
+pub fn known_marketplaces_file(claude: &Path) -> PathBuf {
     claude.join("plugins").join("known_marketplaces.json")
 }
 
@@ -189,6 +189,12 @@ pub struct Source {
 }
 
 impl Source {
+    /// The branch, tag or commit it is pinned to: the host looks at nothing else for an update.
+    pub fn pinned_to(&self) -> Option<&str> {
+        let pin = self.pin.as_deref().or(self.sha.as_deref());
+        pin.filter(|_| !self.is_folder)
+    }
+
     /// As it is written after `marketplace add`.
     pub fn written(&self) -> String {
         match self.pin.as_ref().or(self.sha.as_ref()) {

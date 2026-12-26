@@ -1387,7 +1387,7 @@ describe('history: an earlier version', { skip: skipReason() }, () => {
           .filter(Boolean)
           .join('\n');
       const input = Array.from({ length: 2000 }, (_, n) => commit(n)).join('\n');
-      execFileSync('git', ['fast-import', '--quiet'], { cwd: root, input });
+      execFileSync('git', ['fast-import', '--quiet'], { cwd: root, input, timeout: 60_000 });
       assert.equal(git(root, 'rev-list', '--count', 'HEAD').trim(), '2002');
     };
     const asked = (setup) => runWith(nativeBinary(), [], ['verify-snapshot', 'v1'], { state, setup });

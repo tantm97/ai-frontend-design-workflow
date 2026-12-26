@@ -39,7 +39,8 @@ use crate::design::style::{
     MOTIF_FILE,
 };
 use crate::design::system::{
-    list_presets, system_choose, system_init, system_options, system_summary, InitOptions,
+    list_presets, other_fonts, system_choose, system_init, system_options, system_summary,
+    InitOptions,
 };
 use crate::design::tokens::{build_tokens, dir_names, relative_path};
 use crate::review::locate::impeccable_engine;
@@ -153,6 +154,21 @@ fn fonts_arg(args: &Args) -> &'static str {
     } else {
         "vi"
     }
+}
+
+/// A line for each option that keeps the fonts it was made with, when `--fonts` asks for others.
+fn kept_fonts(root: &Project, names: &[String], args: &Args) -> Vec<String> {
+    if args.text("fonts").is_none() {
+        return Vec::new();
+    }
+    let asked = fonts_arg(args);
+    let line = |(option, own): (String, String)| {
+        format!("Option \"{option}\" was made with the fonts \"{own}\" and keeps them; --fonts {asked} counts for a new option.")
+    };
+    other_fonts(root, names, asked)
+        .into_iter()
+        .map(line)
+        .collect()
 }
 
 /// `a._[1] || fallback`.
@@ -422,17 +438,17 @@ fn system(ctx: &Ctx) -> Result<i32, DfwError> {
         "ref" => system_ref(a),
         sub::INVENTORY => system_inventory(&root, a),
         "options" => {
+            let kept = kept_fonts(&root, &rest(ctx), a);
             let themes = system_options(&root, &rest(ctx), fonts_arg(a))?;
+            kept.iter().for_each(|line| out(line));
             out(&format!("Option themes: {}. Compare them in the studio (theme menu / \"Themes\" toggle), then: dfw system choose <preset>.", themes.join(", ")));
             Ok(0)
         }
         "choose" => {
-            let chosen = system_choose(
-                &root,
-                a.pos(2).unwrap_or("undefined"),
-                fonts_arg(a),
-                a.truthy("force"),
-            )?;
+            let name = a.pos(2).unwrap_or("undefined");
+            let kept = kept_fonts(&root, &[name.to_string()], a);
+            let chosen = system_choose(&root, name, fonts_arg(a), a.truthy("force"))?;
+            kept.iter().for_each(|line| out(line));
             out(&format!("Tokens now come from \"{chosen}\". Adapt {} to the direction, then review the Design System page.", root.design(in_design::TOKENS_JSON)));
             Ok(0)
         }

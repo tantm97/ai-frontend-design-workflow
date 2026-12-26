@@ -16,6 +16,7 @@ use crate::core::error::DfwError;
 use crate::core::js;
 use crate::core::lock;
 use crate::core::paths::{file, in_design, project_paths, rel, Places, Project};
+use crate::core::shown::is_unseen;
 use crate::core::state::{approved_versions, design_lock, OpenPart};
 use crate::core::util::{now_iso, read_json, write_json_inside, RESERVED_KEYS};
 use crate::design::malformed;
@@ -807,15 +808,6 @@ fn must_be(places: &Places, at: &str, what: &str) -> DfwError {
 /// rule is for what the file holds and for what is asked to go into it.
 pub fn plain(text: &str) -> bool {
     !text.contains(is_unseen)
-}
-
-/// A control character, a line break of Unicode, or one that turns the order of the text round or is
-/// not seen. The joiners U+200C and U+200D belong to words and emoji. The tag characters
-/// (U+E0000 to U+E007F) can carry a sentence only an agent reads, so all of them count, also those
-/// in the flag of a region (England, Scotland, Wales).
-pub fn is_unseen(c: char) -> bool {
-    c.is_control()
-        || matches!(c, '\u{ad}' | '\u{61c}' | '\u{180e}' | '\u{200b}' | '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}' | '\u{e0000}'..='\u{e007f}')
 }
 
 /// Whether the file can hold a screen under this id.

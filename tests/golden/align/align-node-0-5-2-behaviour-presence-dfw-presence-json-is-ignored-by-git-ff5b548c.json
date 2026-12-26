@@ -33,7 +33,7 @@
       "stdout": "",
       "stderr": "",
       "files": {
-        ".dfw/presence.json": "{\n  \"file\": \"screens/items/presence.html\",\n  \"dfwId\": \"hero\",\n  \"at\": \"2026-01-02T03:04:05.678Z\"\n}\n"
+        ".dfw/presence.json": "{\n  \"file\": \"screens/items/presence.html\",\n  \"dfwId\": \"page\",\n  \"at\": \"2026-01-02T03:04:05.678Z\"\n}\n"
       }
     }
   ]

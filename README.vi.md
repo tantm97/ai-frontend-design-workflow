@@ -97,7 +97,7 @@ Khoá giúp tránh sửa nhầm; nó không chặn được một agent cố tì
 - **Mọi người trong một dự án rời bản 0.6 cùng lúc.** Bản 0.6 không biết các tên mới trong `.dfw/state.json`, vẫn tiếp tục từ chối code, và có thể làm mất một phiên bản đã duyệt.
 - **Nếu thiết kế sẽ nằm ở thư mục khác (`paths.design` hoặc `paths.docs`), mọi máy phải có 0.9.0 trước.** Với bản dfw cũ hơn, các lệnh sẽ dừng lại, nhưng **hook của nó không bảo vệ thiết kế ở nơi đó: agent có thể sửa hoặc xoá thiết kế đã duyệt.** Khi đã có một phiên bản được duyệt ở nơi mới thì mọi máy vẫn phải dùng 0.9.0 trở lên, kể cả khi bạn chuyển thư mục về chỗ cũ. [Cách chuyển](guide/versions.md#the-design-in-another-folder).
 - **Commit sau mỗi lần duyệt.** Khoá không sao chép gì cả: git giữ các phiên bản. Squash merge hoặc sửa lại commit (amend) có thể làm mất một phiên bản. [Git giữ những gì](guide/versions.md#approved-versions-and-git).
-- **Cập nhật** bằng cách chạy lại dòng lệnh cài đặt, rồi chạy `dfw doctor` trong terminal: nó báo khi công cụ AI của bạn vẫn chạy phiên bản khác. Nếu trước đây bạn từng cài với `--source ...#v...` thì bạn vẫn ở nguyên phiên bản đó: hãy thêm `--source tantm97/ai-frontend-design-workflow`. Dự án có dfw cài riêng thì cần thêm lại `--scope project`. [Cách cập nhật](guide/install.md#update-and-remove).
+- **Cập nhật** bằng cách chạy lại dòng lệnh cài đặt, rồi chạy `dfw doctor` trong terminal: nó báo khi công cụ AI của bạn vẫn chạy phiên bản khác. Nếu trước đây bạn từng cài với `--source ...#v...` thì bạn vẫn ở nguyên phiên bản đó: `dfw install` báo điều này ở gần cuối, kèm lệnh để rời khỏi nó cho từng công cụ AI. Dự án có dfw cài riêng thì cần thêm lại `--scope project`. [Cách cập nhật](guide/install.md#update-and-remove).
 
 ## Hướng dẫn chi tiết
 

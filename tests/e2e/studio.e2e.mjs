@@ -1023,6 +1023,41 @@ try {
     await ds.waitForSelector('.ds-chip.is-used');
     assert.deepEqual(await boldMono(ds, '--font-family-mono'), [], "no bold text in the Design System page's mono font");
     if (shotsDir) await ds.screenshot({ path: path.join(shotsDir, 'studio-12-ds-palette.png'), fullPage: true });
+    // The page fits a phone: nothing makes it scroll sideways, and what is wider than the phone
+    // (the app-shell frames) scrolls in its own box instead of being cut off. The masters of the
+    // starter kit bring tables, frames and fields.
+    fs.cpSync(path.join(REPO, 'core/kits/base/components'), path.join(dsProject, 'design/system/components'), { recursive: true });
+    // And one with a name and addresses that have no place to break.
+    const longName = 'a'.repeat(53);
+    const address = `https://example.com/${'path'.repeat(30)}`;
+    fs.writeFileSync(
+      path.join(dsProject, `design/system/components/${longName}.html`),
+      `<dfw-component name="${longName}" group="Forms" variants="plain" description="See ${address} first. plain = ${address}. Rule: ${address}."><style>.long { grid-template-columns: ${'1fr'.repeat(40)}; }</style><template><p class="long"><slot></slot></p></template></dfw-component>`,
+    );
+    inDs('build');
+    await ds.reload();
+    await ds.waitForSelector('.ds-frames');
+    for (const width of [320, 390, 768, 1280]) {
+      await ds.setViewportSize({ width, height: 844 });
+      await ds.waitForFunction((w) => innerWidth === w, width);
+      const wide = await ds.evaluate(() => document.documentElement.scrollWidth);
+      assert.equal(wide, width, `the Design System page is as wide as a window of ${width}px`);
+    }
+    await ds.setViewportSize({ width: 390, height: 844 });
+    const frames = await ds.$eval('.ds-frames', (box) => [box.scrollWidth > box.clientWidth, getComputedStyle(box).overflowX]);
+    assert.deepEqual(frames, [true, 'auto'], 'the app-shell frames scroll in their own box');
+    const upDown = await ds.$$eval('.ds-types td.ds-live', (cells) => cells.filter((c) => c.scrollHeight > c.clientHeight).length);
+    assert.equal(upDown, 0, 'no type sample scrolls up and down');
+    if (shotsDir) await ds.screenshot({ path: path.join(shotsDir, 'studio-13-ds-phone.png') });
+    // A4 is about 718px wide: paper cannot scroll, so the frames are whole there.
+    await ds.setViewportSize({ width: 718, height: 1000 });
+    await ds.emulateMedia({ media: 'print' });
+    const paper = await ds.$$eval('.ds-frames', (boxes) =>
+      boxes.map((box) => [getComputedStyle(box).overflowX, ...[...box.children].map((f) => f.offsetWidth)].join(' ')),
+    );
+    for (const box of paper) assert.match(box, /^visible( 61[57])+$/, 'the app-shell frames are not cut off on paper');
+    const right = await ds.$$eval('.ds-frame', (frames) => Math.max(...frames.map((f) => f.getBoundingClientRect().right)));
+    assert.ok(right <= 718, `the frames end on the paper (${right}px)`);
   } finally {
     inDs('studio', 'stop');
     fs.rmSync(dsProject, { recursive: true, force: true });

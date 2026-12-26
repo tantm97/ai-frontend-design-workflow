@@ -628,6 +628,16 @@ pub fn config_file_for(scope: Scope, root: &Path) -> PathBuf {
     }
 }
 
+/// What `value` under the dotted `key` gives the setting `name`: all of it, or its part when `key`
+/// is a section above `name`; `None` when it does not touch it. A check of one setting asks this, not
+/// whether the key is its name: the same value can come in an object.
+pub fn value_for<'a>(name: &str, key: &str, value: &'a Value) -> Option<&'a Value> {
+    if name == key {
+        return Some(value);
+    }
+    get_path(value, name.strip_prefix(key)?.strip_prefix('.')?)
+}
+
 /// `setConfigValue(scope, root, key, value)`: set a dotted key in one layer's file and return the file.
 pub fn set_config_value(
     scope: Scope,

@@ -1498,6 +1498,32 @@ describe('tools: install, uninstall, doctor (fake host CLIs)', { skip: skipReaso
     assert.deepEqual([other.code, other.extra.ref], [0, 'v2'], other.stderr);
   });
 
+  plain('install: without --source a pinned source stays, and the output says how to leave it', () => {
+    const plainInstall = (args, repo, setup = places([['user']])) => {
+      const from = (_, tmp) => {
+        const markets = { 'dfw-marketplace': { source: { source: 'github', repo, ref: 'v1' } } };
+        write(path.join(tmp, 'home', CLAUDE_MARKETS), JSON.stringify(markets));
+      };
+      const r = move(['--host', 'claude', ...args], both(setup, from));
+      assert.equal(r.code, 0, r.stderr);
+      assert.deepEqual([r.extra.from, r.extra.ref], [repo, 'v1']);
+      assert.doesNotMatch(r.extra.calls, /marketplace (add|remove)/);
+      assert.ok(r.stdout.includes(`marketplace dfw-marketplace from ${repo}#v1`), r.stdout);
+      return r.stdout;
+    };
+    const stays = (repo) => `Claude Code: dfw comes from ${repo}#v1 and is pinned to v1;`;
+    const release = plainInstall([], RELEASE);
+    assert.ok(release.includes(`${stays(RELEASE)} to follow the newest version: dfw install --host claude --source ${RELEASE}`), release);
+    const fork = plainInstall([], 'some/where');
+    assert.ok(fork.includes(`${stays('some/where')} to follow the newest version: dfw install --host claude --source some/where`), fork);
+    const project = plainInstall(['--scope', 'project'], RELEASE, places([['project', here]]));
+    assert.ok(project.includes(`dfw install --host claude --scope project --source ${RELEASE}`), project);
+    // That command works, and the source is not pinned any more.
+    const left = move(['--host', 'claude', '--source', RELEASE], both(places([['user']]), claudeFrom(null, 'v1')));
+    assert.deepEqual([left.code, left.extra.from, left.extra.ref], [0, RELEASE, undefined], left.stderr);
+    assert.doesNotMatch(left.stdout, /is pinned to/);
+  });
+
   plain('install --source: the old folder is gone and the new source fails', () => {
     const setup = both(places([['user']]), claudeFrom('deleted'));
     const r = move(['--host', 'claude', '--source', 'some/where'], setup, { FAKE_FAIL: 'marketplace add some/where' });
@@ -1550,8 +1576,11 @@ describe('tools: install, uninstall, doctor (fake host CLIs)', { skip: skipReaso
     assert.equal(r.code, 0, r.stderr);
     assert.deepEqual([r.extra.dfw, r.extra.from], [['user', 'project'], '<tmp>/old']);
     assert.doesNotMatch(r.extra.calls, /marketplace remove|claude plugin marketplace add/);
-    for (const host of ['Claude Code', 'GitHub Copilot'])
-      assert.ok(r.stdout.includes(`${host}: dfw comes from <tmp>/old. For the release: dfw install --source ${RELEASE}`), r.stdout);
+    for (const [host, way] of [
+      ['Claude Code', 'dfw install --host claude'],
+      ['GitHub Copilot', 'dfw uninstall --host copilot, then dfw install --host copilot'],
+    ])
+      assert.ok(r.stdout.includes(`${host}: dfw comes from <tmp>/old. For the release: ${way} --source ${RELEASE}`), r.stdout);
     // A folder that is gone is no source: install.sh ends with this command.
     const gone = move(['--host', 'claude'], both(places([['user']]), claudeFrom('deleted')));
     assert.equal(gone.code, 0, gone.stderr);

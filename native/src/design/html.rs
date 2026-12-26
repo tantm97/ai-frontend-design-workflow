@@ -148,7 +148,6 @@ pub enum Token {
     RawText(Range<usize>),
 }
 
-#[cfg(test)]
 impl Token {
     /// The bytes of the source this token covers.
     pub fn range(&self) -> Range<usize> {

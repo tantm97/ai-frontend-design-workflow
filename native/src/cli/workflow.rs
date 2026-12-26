@@ -14,7 +14,7 @@ use super::{flag_key, of_screens, tracking, typed_flags, Ctx, Handler};
 use crate::browser::a11y::{a11y_check, A11yOptions};
 use crate::core::config::{
     check_config_value, get_config_value, key as config_key, load_config, project_canvas,
-    project_config_reads, set_config_value, Canvas, Scope,
+    project_config_reads, set_config_value, value_for, Canvas, Scope,
 };
 use crate::core::error::exit;
 use crate::core::error::DfwError;
@@ -1134,8 +1134,8 @@ fn config(ctx: &Ctx) -> Result<i32, DfwError> {
                 ));
             };
             let value = parse_value(value);
-            if key == config_key::REQUIREMENTS_FILE {
-                requirements::check_setting(scope, &value)?;
+            if let Some(file) = value_for(config_key::REQUIREMENTS_FILE, key, &value) {
+                requirements::check_setting(scope, file)?;
             }
             let (file, notes) = if places::is_place(key) {
                 places::set_place(&root, key, &value, scope)?
@@ -1595,6 +1595,42 @@ mod tests {
         let step = |phase: &str| discovery_from(&Places::default(), &in_phase(phase), &found);
         assert!(step("discovery").unwrap().starts_with("read \"prd.md\""));
         assert_eq!(step("concepts"), None);
+    }
+
+    /// `dfw config set requirements '{"file":...}'` writes what `requirements.file` does.
+    #[test]
+    fn a_setting_is_checked_also_inside_an_object() {
+        const LOCAL: &str = "--local";
+        let root = test_dir("config-object");
+        let set = |key: &str, value: Value, more: &[&str]| {
+            let value = value.to_string();
+            let mut words = vec![command::CONFIG, sub::SET, key, &value];
+            words.extend(["--root", root.to_str().unwrap()]);
+            words.extend(more);
+            config(&typed(&words))
+        };
+        let (whole, one) = (config_key::REQUIREMENTS, config_key::REQUIREMENTS_FILE);
+        let object = |file: Value| json!({ (config_key::FILE): file });
+        let good = "docs/prd.md";
+        for (file, more) in [
+            (json!("/abs"), &[][..]),
+            (json!(7), &[]),
+            (json!(good), &[LOCAL]),
+        ] {
+            let refusal = |key, value| set(key, value, more).unwrap_err().message().to_string();
+            let why = refusal(one, file.clone());
+            assert_eq!(refusal(whole, object(file)), why);
+        }
+        let reserved = json!({ "b": [{ "constructor": 1 }] });
+        let why = set("a", reserved, &[]).unwrap_err();
+        assert!(why
+            .message()
+            .ends_with("\"constructor\" is a reserved name."));
+        assert!(!root.join(rel::DFW).exists(), "nothing is written");
+        // As with the key of its own: taken away in every layer, and a good path is accepted.
+        set(whole, object(Value::Null), &[LOCAL]).unwrap();
+        set(whole, object(good.into()), &[]).unwrap();
+        assert!(requirements::document(&root, &mut |why| panic!("{why}")).is_some());
     }
 
     /// A config that is a link out of the project is refused before the state is written.
