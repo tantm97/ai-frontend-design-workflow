@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import {
   canReply,
   commentLabel,
+  designFolder,
   esc,
   frameCount,
   frameSrc,
@@ -199,4 +200,13 @@ test('studio-app-model: esc escapes markup and quotes in any value, numbers and 
   assert.equal(esc('1440"><img src=x onerror=alert(1)>'), '1440&quot;&gt;&lt;img src=x onerror=alert(1)&gt;');
   assert.equal(esc(null), '');
   assert.equal(esc(undefined), '');
+});
+
+test("the page names files below the project's design folder, and asks for them at the route", () => {
+  assert.equal(designFolder(manifest), 'design');
+  const moved = { ...manifest, designFolder: 'ui/design' };
+  assert.equal(designFolder(moved), 'ui/design');
+  const page = pageModel(ctx({ manifest: moved }), { id: 'system', title: 'System', system: true });
+  assert.match(page.description, /from ui\/design\/tokens and ui\/design\/system\/components/);
+  assert.equal(frameSrc('screens/home/a.html', null, ''), '/design/screens/home/a.html');
 });

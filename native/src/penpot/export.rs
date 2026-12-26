@@ -639,6 +639,14 @@ fn pages_of_renders(
         .collect()
 }
 
+/// The file of a render as the export has it: by its recorded name, which stays when the design
+/// moves.
+fn recorded_file(root: Option<&Project>, file: &Value) -> Value {
+    let name = root.zip(file.as_str());
+    let name = name.and_then(|(root, path)| root.places.recorded(path));
+    name.map_or_else(|| file.clone(), |name| name.as_str().into())
+}
+
 /// The board of one render: its layers with token links, size and background.
 fn board_of_render(linker: &Linker, r: &Value, components: &mut Vec<(String, Value)>) -> Value {
     let snapshot = r.get(wire::SNAPSHOT);
@@ -681,7 +689,11 @@ fn board_of_render(linker: &Linker, r: &Value, components: &mut Vec<(String, Val
         (wire::SCREEN, r.get(wire::SCREEN).cloned()),
         (wire::VARIANT, r.get(wire::VARIANT).cloned()),
         (wire::BREAKPOINT, bp(key::ID).cloned()),
-        (wire::FILE, r.get(wire::FILE).cloned()),
+        (
+            wire::FILE,
+            r.get(wire::FILE)
+                .map(|file| recorded_file(linker.project_root, file)),
+        ),
         (wire::WIDTH, bp(wire::WIDTH).cloned()),
         (wire::HEIGHT, Some(js::num(height))),
         (wire::VIEWPORT_HEIGHT, bp(wire::HEIGHT).cloned()),

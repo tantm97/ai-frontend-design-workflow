@@ -32,7 +32,7 @@ use super::wire;
 use crate::core::error::DfwError;
 use crate::core::js;
 use crate::core::js::regex::fixed_regex;
-use crate::core::paths::{file, rel, Places, Project, SafeName};
+use crate::core::paths::{file, rel, Places, Project, Recorded, SafeName};
 use crate::core::state::OpenPart;
 use crate::core::util::{
     create_unique, now_iso, read_json, sha256, to_json_compact, to_json_pretty, write_json_inside,
@@ -41,7 +41,7 @@ use crate::design::compose::{load_components, Library};
 use crate::design::edit::id_offset;
 use crate::design::html;
 use crate::design::tokens::relative_path;
-use crate::review::comments::add_comment;
+use crate::review::comments::{add_comment, recorded_source};
 use crate::review::status;
 
 /// The archive name of a change file (its push time, or [`UNSTAMPED`]): letters and digits only.
@@ -216,12 +216,12 @@ struct Pending {
 
 /// `design/<file>:<line>` of the element (`data-dfw-id`) or instance (`<dfw-use id>`) with this
 /// id; the file alone when the id is not found.
-fn source_line(root: &Path, file: Option<&Value>, id: Option<&Value>) -> Value {
+fn source_line(root: &Project, file: Option<&Value>, id: Option<&Value>) -> Value {
     let Some(file) = js::truthy_value(file) else {
         return Value::Null;
     };
     let name = js::to_string(Some(file));
-    let abs = root.join(&name);
+    let abs = root.join(root.places.path_of(&Recorded::read(&name)));
     let Some(id) = js::truthy_value(id).filter(|_| abs.exists()) else {
         return file.clone();
     };
@@ -235,9 +235,10 @@ fn source_line(root: &Path, file: Option<&Value>, id: Option<&Value>) -> Value {
     }
 }
 
-/// `value.replace(/^design\//, '')`.
-fn design_relative<'a>(places: &Places, file: &'a str) -> &'a str {
-    places.below(file).unwrap_or(file)
+/// The name below the design folder of a file an export names. The export has recorded names: the
+/// design may have moved since.
+fn design_relative(file: &str) -> String {
+    Recorded::read(file).below().unwrap_or(file).to_string()
 }
 
 /// `bbox` of a comment target: only a box of four numbers, rounded.
@@ -363,7 +364,7 @@ fn screen_comment(root: &Project, cs: &[Value], gate_note: &str) -> Value {
         (
             status::field::FILE,
             Some(file.map_or(Value::Null, |f| {
-                design_relative(&root.places, &js::to_string(Some(f))).into()
+                design_relative(&js::to_string(Some(f))).into()
             })),
         ),
         (status::field::PROVIDER, Some(comment::PROVIDER.into())),
@@ -458,7 +459,7 @@ fn component_comment(
         (wire::BREAKPOINT, Some(Value::Null)),
         (
             status::field::FILE,
-            Some(design_relative(&root.places, &loc.file).into()),
+            Some(root.places.below(&loc.file).unwrap_or(&loc.file).into()),
         ),
         (status::field::PROVIDER, Some(comment::PROVIDER.into())),
         (
@@ -476,9 +477,7 @@ fn component_comment(
                 (
                     comment::SOURCE,
                     Some(
-                        loc.source
-                            .clone()
-                            .unwrap_or_else(|| loc.file.clone())
+                        recorded_source(&root.places, loc.source.as_ref().unwrap_or(&loc.file))
                             .into(),
                     ),
                 ),

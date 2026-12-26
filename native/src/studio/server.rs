@@ -31,7 +31,7 @@ use crate::design::compose::build_system;
 use crate::design::edit::{apply_edit, undo_edit};
 
 use crate::review::comments::{
-    add_comment, current_session, new_session, send_drafts, update_comment, Update,
+    add_comment, current_session, new_session, send_drafts, update_comment, with_paths, Update,
 };
 use crate::review::inbox::{listener, with_delivery, Listener};
 use crate::studio::paths;
@@ -301,7 +301,9 @@ impl Studio {
             return Ok(Response::ok(&body));
         }
         if p == paths::COMMENTS && method == method::GET {
-            return Ok(Response::ok(&Value::Array(with_delivery(root)?)));
+            let all = with_delivery(root)?;
+            let all = all.iter().map(|c| with_paths(&root.places, c));
+            return Ok(Response::ok(&all.collect()));
         }
         if p == paths::LISTENING && method == method::GET {
             return Ok(Response::ok(&listener_body(root)?));
@@ -320,7 +322,7 @@ impl Studio {
             let c = add_comment(root, &req.json()?)?;
             self.clients
                 .broadcast("comments", &json!({ (data::ID): c.get(key::ID) }));
-            return Ok(Response::created(&c));
+            return Ok(Response::created(&with_paths(&root.places, &c)));
         }
         if let Some(id) = comment_id(p).filter(|_| method == method::PATCH) {
             let b = req.json()?;
@@ -337,7 +339,7 @@ impl Studio {
             let c = update_comment(root, Some(id), &update)?;
             self.clients
                 .broadcast("comments", &json!({ (data::ID): c.get(key::ID) }));
-            return Ok(Response::ok(&c));
+            return Ok(Response::ok(&with_paths(&root.places, &c)));
         }
         if p == paths::SESSIONS && method == method::POST {
             let s = new_session(root, None)?;
@@ -487,6 +489,7 @@ mod tests {
     use crate::core::fixture::rel;
     use crate::core::fixture::{ITEMS_PAGE, REVIEW_SESSION};
     use crate::core::paths::file;
+    use crate::core::project;
     use crate::core::util::test_dir;
     use crate::review::comments::all_comments;
     use crate::studio::http::{header, status_line, END_OF_HEAD};
@@ -603,7 +606,7 @@ mod tests {
     #[test]
     fn foreign_hosts_and_origins_are_refused() {
         let dir = test_dir("studio-foreign");
-        let s = Studio::new(Project::at(dir.root()).unwrap(), Some(PORT)).unwrap();
+        let s = Studio::new(project::at(dir.root()).unwrap(), Some(PORT)).unwrap();
         let own = format!("{LOOPBACK}:{PORT}");
         let get = |host: &str| s.foreign(&head(method::GET, &[(header::HOST, host)]));
         assert_eq!(get(&own), None);
@@ -665,7 +668,7 @@ mod tests {
     fn start(root: &Path) -> (u16, Arc<Studio>) {
         let listener = TcpListener::bind((LOOPBACK, 0)).unwrap();
         let port = listener.local_addr().unwrap().port();
-        let studio = Arc::new(Studio::new(Project::at(root).unwrap(), Some(port)).unwrap());
+        let studio = Arc::new(Studio::new(project::at(root).unwrap(), Some(port)).unwrap());
         let s = Arc::clone(&studio);
         std::thread::spawn(move || {
             for stream in listener.incoming().flatten() {

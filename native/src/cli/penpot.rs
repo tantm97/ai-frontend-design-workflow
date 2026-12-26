@@ -13,6 +13,7 @@ use crate::core::error::DfwError;
 use crate::core::js;
 use crate::core::paths::{dfw_paths, resolve, Project};
 use crate::core::process::{is_alive, Pid};
+use crate::core::project;
 use crate::core::util::{get_path, out, read_json, read_stdin, to_json_compact, to_json_pretty};
 use crate::design::compose::build_system;
 use crate::design::tokens::build_tokens;
@@ -245,7 +246,7 @@ pub(super) fn debug_build_export(ctx: &Ctx) -> Result<i32, DfwError> {
 /// `__debug penpot-sync <root>`: a live payload as JSON on stdin,
 /// `JSON.stringify(syncThreads(root, payload, { state: loadState(root) }))` on stdout.
 pub(super) fn debug_sync(ctx: &Ctx) -> Result<i32, DfwError> {
-    let root = Project::at(resolve(ctx.args.pos(2).unwrap_or_default()))?;
+    let root = project::at(resolve(ctx.args.pos(2).unwrap_or_default()))?;
     let payload: Value = serde_json::from_str(&read_stdin()?)?;
     let state = load_state(&root)?;
     out(&to_json_compact(&sync_threads(

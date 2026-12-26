@@ -321,7 +321,7 @@ fn can_write(files: Option<&Value>, cwd: Option<&Value>) -> Result<ToolResult, T
                     &guard.root,
                     Some(&guard.gate.state),
                     &settings.config,
-                    &guard.protected(),
+                    &settings.places,
                 );
                 gates.push((guard, gate, settings));
             }

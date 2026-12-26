@@ -179,7 +179,10 @@ fn text_of(
         ("tokens", listed(tokens(design.folder(), &own)?.into_iter())),
         ("shared", of_design(&shared)),
     ]);
-    fill(&crate::assets::template_text("handoff-screen.md")?, &values)
+    fill(
+        &crate::assets::template_text(places, "handoff-screen.md")?,
+        &values,
+    )
 }
 
 /// The approved page, or every page and that none is approved.

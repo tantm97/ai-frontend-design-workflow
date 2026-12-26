@@ -177,6 +177,7 @@ pub fn manifest(root: &Project, config: &Value) -> Result<Value, DfwError> {
         out.insert(key::FLOWS.into(), Value::Array(flows));
         let pages = studio_pages(&Value::Object(out.clone()));
         out.insert(key::STUDIO_PAGES.into(), Value::Array(pages));
+        name_folder(root, &mut out);
         return Ok(Value::Object(out));
     }
     let mut screens: Vec<(String, Vec<Value>)> = Vec::new();
@@ -214,7 +215,16 @@ pub fn manifest(root: &Project, config: &Value) -> Result<Value, DfwError> {
     out.insert(key::SCREENS.into(), Value::Array(screens));
     let pages = studio_pages(&Value::Object(out.clone()));
     out.insert(key::STUDIO_PAGES.into(), Value::Array(pages));
+    name_folder(root, &mut out);
     Ok(Value::Object(out))
+}
+
+/// Tell the page the design folder when it has another name than the default: the page names files.
+fn name_folder(root: &Project, out: &mut Map<String, Value>) {
+    out.shift_remove(key::DESIGN_FOLDER);
+    if !root.places.is_default() {
+        out.insert(key::DESIGN_FOLDER.into(), root.places.folder().into());
+    }
 }
 
 /// Add `designedStates` to each variant whose file was read: which of the screen's declared states
@@ -589,6 +599,8 @@ fn local_stamp() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
+    use crate::core::project;
 
     /// a design file or a screenshot reached through a symlink (file or folder) that leads
     /// out of its root is not served
@@ -629,7 +641,7 @@ mod tests {
         assert!(
             safe_join(&design, "../../outside/secret.txt").is_none_or(|p| p.starts_with(&design))
         );
-        let root = Project::at(dir.join("project")).unwrap();
+        let root = project::at(dir.join("project")).unwrap();
         assert_eq!(design_file(&root, LEAK).unwrap(), DesignFile::Missing);
         assert_eq!(
             design_file(&root, LINKED_SECRET).unwrap(),

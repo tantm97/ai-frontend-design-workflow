@@ -34,6 +34,12 @@
       "properties": { "active": { "type": "integer" }, "fixed": { "type": "integer" }, "resolved": { "type": "integer" } }
     },
     "canvas": { "enum": ["studio", "penpot"], "description": "Where the user reviews" },
+    "paths": {
+      "type": "object",
+      "description": "Only when the design or its documents are at other places than the default: the design folder and the folder of PRODUCT.md and DESIGN.md, relative to root. While the design is locked, those of the approval",
+      "required": ["design", "docs"],
+      "properties": { "design": { "type": "string" }, "docs": { "type": "string" } }
+    },
     "requirements": {
       "type": "object",
       "description": "Only when the project's config names its document of requirements (dfw init --from)",

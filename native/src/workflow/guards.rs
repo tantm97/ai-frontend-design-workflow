@@ -10,9 +10,10 @@ use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
-use crate::core::config::{load_config, load_readable_config};
+use crate::core::config::{load_config, load_readable_config, merged_places};
 use crate::core::error::DfwError;
-use crate::core::paths::{file, is_there, real_path, resolve, to_posix, Protected};
+use crate::core::paths::{file, is_there, real_path, resolve, to_posix, Places, Protected};
+use crate::core::state::approved_places;
 use crate::workflow::gate_command::quoted;
 use crate::workflow::gates::message;
 use crate::workflow::state::{design_lock, field, load_gate_state, GateState};
@@ -26,9 +27,27 @@ pub struct Guard {
 }
 
 impl Guard {
-    /// The places the gate protects.
-    pub fn protected(&self) -> Protected {
-        Protected::default()
+    /// The places the gate protects. A locked design is where it was approved, whatever the config
+    /// says by now; what the config names is protected besides, and opens nothing.
+    fn protected(&self, config: &Value) -> Protected {
+        let named = merged_places(config);
+        if design_lock(&self.gate.state).is_none() {
+            return Protected {
+                own: named,
+                also: Vec::new(),
+            };
+        }
+        let own = approved_places(&self.gate.state).unwrap_or_else(|broken| {
+            // The path is not opened: nobody looks for a design at `//host/share`.
+            eprintln!("{}", message::places_of_approval(&broken));
+            Places::default()
+        });
+        let also = if named == own {
+            Vec::new()
+        } else {
+            vec![named]
+        };
+        Protected { own, also }
     }
 
     /// The settings the gate decides with. A file of them that cannot be read is an error, which
@@ -37,6 +56,7 @@ impl Guard {
         if !self.locks() {
             let config = load_config(Some(&self.root))?;
             return Ok(Settings {
+                places: self.protected(&config),
                 config,
                 unreadable: Vec::new(),
                 trouble: Vec::new(),
@@ -48,6 +68,7 @@ impl Guard {
             to_posix(&file.to_string_lossy())
         };
         Ok(Settings {
+            places: self.protected(&config),
             config,
             unreadable: broken.iter().map(|b| name(&b.file)).collect(),
             trouble: broken.into_iter().map(|b| b.why).collect(),
@@ -83,6 +104,7 @@ impl Guard {
 /// The settings of a project's gate.
 pub struct Settings {
     pub config: Value,
+    pub places: Protected,
     /// The files that could not be read, as a refusal names them.
     unreadable: Vec<String>,
     /// Why.

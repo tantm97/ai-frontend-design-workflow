@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use serde_json::json;
 
 use super::*;
+use crate::core::paths::{Places, Project};
 use crate::core::state::{field, REOPEN_EVENT};
 use crate::core::util::test_dir;
 use crate::workflow::shell::read;
@@ -45,7 +46,8 @@ fn kept(line: &str) -> Calls {
 fn project(dir: &Path) -> PathBuf {
     fs::create_dir_all(dir).unwrap();
     let mut state = new_state(mode_name::DESIGN, "".into()).unwrap();
-    save_state(dir, &mut state).unwrap();
+    let there = Project::with(dir, Places::default());
+    save_state(&there, &mut state).unwrap();
     real_path(dir).unwrap()
 }
 
@@ -297,10 +299,11 @@ fn a_catch_up_dfw_refuses_is_not_asked_about() {
 fn the_question_says_that_the_design_follows_the_app() {
     let dir = test_dir("gate-command-follows");
     let root = project(&dir);
+    let there = Project::with(&root, Places::default());
     let set = |edit: &dyn Fn(&mut Value)| {
         let mut state = load_state(&root).unwrap().unwrap();
         edit(&mut state);
-        save_state(&root, &mut state).unwrap();
+        save_state(&there, &mut state).unwrap();
     };
     let without_prompt = Session {
         cwd: &root,
@@ -384,7 +387,8 @@ fn the_question_says_what_is_open_already() {
     let mut state = load_state(&root).unwrap().unwrap();
     state[r#"design"#][r#"locked"#] = true.into();
     state[r#"design"#][r#"open"#] = open.to_json();
-    save_state(&root, &mut state).unwrap();
+    let there = Project::with(&root, Places::default());
+    save_state(&there, &mut state).unwrap();
     let reason = ask_reason(asked(&root, r#"dfw reopen --shared --reason a"#));
     assert!(reason.contains(r#"open already for cart"#), "{reason}");
 }

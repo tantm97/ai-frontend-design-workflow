@@ -69,6 +69,8 @@ pub mod key {
     pub const DESIGNED_STATES: &str = "designedStates";
     /// Added by the Studio's manifest API: the canvas pages.
     pub const STUDIO_PAGES: &str = "studioPages";
+    /// Only in what the Studio serves: the design folder, when it is not `design`.
+    pub const DESIGN_FOLDER: &str = "designFolder";
     /// Added by the Studio's manifest API: `true` when there is no `design.json` and the
     /// screens were read from `design/screens/**`.
     pub const INFERRED: &str = "inferred";

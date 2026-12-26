@@ -562,10 +562,10 @@ describe('hot: workflow commands', { skip: skipReason() }, () => {
   });
 
   test('a state of a later version is refused by a command', () => {
-    const state = { ...FROZEN, schema: 3 };
+    const state = { ...FROZEN, schema: 4 };
     const r = same(['status'], { state });
     assert.equal(r.code, 1);
-    assert.match(r.stderr, /was written by a later dfw \(schema 3; this dfw reads up to 2\)/);
+    assert.match(r.stderr, /was written by a later dfw \(schema 4; this dfw reads up to 3\)/);
     assert.deepEqual(same(['pause'], { state }).files, {});
   });
 
@@ -1181,7 +1181,7 @@ describe('hot: hooks', { skip: skipReason() }, () => {
   const pre = (host, payload, opts = {}) => same(['hook', 'pre-tool-use', ...host], hookOpts(payload, opts));
 
   test('a state of a later version: what it protects stays refused, any other write passes with the reason', () => {
-    const later = { ...FROZEN, schema: 3 };
+    const later = { ...FROZEN, schema: 4 };
     const locked = 'design/screens/home/a.html';
     for (const [state, file, says] of [
       [later, 'design/approved/v1/a.html', /is immutable/],

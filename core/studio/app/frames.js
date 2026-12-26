@@ -2,7 +2,7 @@
 // Frames and pages: builds the canvas of the current page (sections, row gutters, frames), places
 // them, draws the Flow arrows, loads frames lazily, the page list, page and frame selection, and
 // frame reloads (in place when that is safe, studio-ui.md U8).
-import { ACTIVE, esc, frameCount as countOf, notesHtml } from './model.js';
+import { ACTIVE, designFolder, esc, frameCount as countOf, notesHtml } from './model.js';
 import { L, boundsOf, flowArrows, layoutSections } from './geometry.js';
 import { $, $$, ALL, P, S, currentPage, pageModel, post, postAll, store, viewContext, viewport, world, ui } from './state.js';
 import { updateHud } from './hud.js';
@@ -146,6 +146,7 @@ export function buildPage() {
   positionFrames();
   for (const f of S.frames.values()) f.el.classList.remove('selected');
   scheduleLoads();
+  for (const el of $$('#empty [data-below]')) el.textContent = `${designFolder(S.manifest)}/${el.dataset.below}`;
   $('#empty').hidden = S.frames.size > 0;
   renderPages();
   ui.renderLayers();

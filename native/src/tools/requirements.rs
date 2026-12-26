@@ -8,7 +8,7 @@ use serde_json::Value;
 
 use crate::core::config::{config_file_for, key, Scope};
 use crate::core::error::DfwError;
-use crate::core::paths::{canonicalize, inside, same_place, Place};
+use crate::core::paths::{canonicalize, inside, same_place, Place, Places};
 use crate::core::util::read_json;
 use crate::design::tokens::relative_path;
 use crate::tools::tracking::plain;
@@ -167,13 +167,13 @@ fn value_in(config: &Path) -> Option<Value> {
 }
 
 /// `PRODUCT.md` of a project that starts from the document `file`.
-pub fn product_page(file: &str) -> Result<String, DfwError> {
-    Ok(crate::assets::template_text("PRODUCT.from.md")?.replace(PLACE, file))
+pub fn product_page(places: &Places, file: &str) -> Result<String, DfwError> {
+    Ok(crate::assets::template_text(places, "PRODUCT.from.md")?.replace(PLACE, file))
 }
 
 /// `DESIGN.md` of such a project: the usual one with a section for what the document leaves open.
-pub fn design_page(usual: &str, file: &str) -> Result<String, DfwError> {
-    let inputs = crate::assets::template_text("DESIGN.inputs.md")?.replace(PLACE, file);
+pub fn design_page(places: &Places, usual: &str, file: &str) -> Result<String, DfwError> {
+    let inputs = crate::assets::template_text(places, "DESIGN.inputs.md")?.replace(PLACE, file);
     Ok(usual.replacen(DIRECTION, &format!("{inputs}\n{DIRECTION}"), 1))
 }
 
@@ -307,11 +307,13 @@ mod tests {
 
     #[test]
     fn the_pages_name_the_document() {
-        let usual = crate::assets::template_text("DESIGN.md").unwrap();
-        let design = design_page(&usual, PRD).unwrap();
+        let places = Places::in_folder("ui/design");
+        let usual = crate::assets::template_text(&places, "DESIGN.md").unwrap();
+        let design = design_page(&places, &usual, PRD).unwrap();
+        assert!(design.contains("under ui/design/assets/"), "{design}");
         let at = |part: &str| design.find(part).unwrap();
         assert!(at("## Inputs the requirements do not give") < at(DIRECTION));
-        for page in [product_page(PRD).unwrap(), design] {
+        for page in [product_page(&places, PRD).unwrap(), design] {
             assert!(page.contains(PRD) && !page.contains(PLACE), "{page}");
         }
     }
