@@ -1,0 +1,21 @@
+<dfw-component name="app-shell" group="Layout" variants="guest baker" preview="frame" props="day=Saturday"
+  description="The one frame of every screen: the name of the bakery on a crust-brown band and the day it is about. Variant baker is for the tablet beside the oven. Slots: default (content), footer (the bar that ends the screen).">
+<style>
+.shell { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; min-height: 100vh; background: var(--color-canvas); }
+.shell__bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-4); padding: var(--space-3) var(--space-5); background: var(--color-brand); color: var(--color-on-brand); }
+.shell--baker .shell__bar { background: var(--color-accent); }
+.shell__name { font: var(--font-weight-medium) var(--font-size-xl) / var(--font-leading-tight) var(--font-family-display); color: inherit; text-decoration: none; display: inline-flex; align-items: center; min-height: var(--size-target-touch); }
+.shell__name:focus-visible { outline: var(--focus-width) solid currentColor; outline-offset: var(--focus-offset); }
+.shell__day { font: var(--font-weight-medium) var(--font-size-md) / 1.2 var(--font-family-body); white-space: nowrap; }
+.shell__main { width: 100%; max-width: 1040px; margin: 0 auto; padding: var(--space-6) var(--space-5) var(--space-8); }
+.shell__foot:empty { display: none; }
+@media (min-width: 700px) { .shell__bar { padding: var(--space-4) var(--space-10); } .shell__main { padding: var(--space-10); } }
+</style>
+<template>
+<div class="shell shell--{{variant}}"><header class="shell__bar"><a class="shell__name" href="#">Morning Loaf</a><span class="shell__day">{{day}}</span></header><main class="shell__main"><dfw-slot></dfw-slot></main><footer class="shell__foot"><dfw-slot name="footer"></dfw-slot></footer></div>
+</template>
+<dfw-examples>
+<dfw-use c="app-shell" variant="guest" day="For Saturday"><dfw-use c="text" variant="title">Bread for tomorrow</dfw-use></dfw-use>
+<dfw-use c="app-shell" variant="baker" day="Saturday, 4:10"><dfw-use c="text" variant="title">To bake</dfw-use></dfw-use>
+</dfw-examples>
+</dfw-component>

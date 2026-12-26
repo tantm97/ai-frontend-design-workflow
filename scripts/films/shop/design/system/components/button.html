@@ -1,0 +1,25 @@
+<dfw-component name="button" group="Actions" variants="primary secondary" sizes="md lg" props="icon" replaces="button"
+  description="Text button. primary: the one next step of a screen. secondary: anything else. Every size is large enough for a thumb.">
+<style>
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); min-height: var(--size-target-touch); padding: 0 var(--space-5); border: var(--border-width) solid transparent; border-radius: var(--radius-md); font: var(--font-weight-semibold) var(--font-size-md) / 1.1 var(--font-family-body); cursor: pointer; white-space: nowrap; transition: background-color var(--duration-fast) var(--easing-out); }
+.btn .icon { width: var(--size-icon); height: var(--size-icon); flex: none; }
+.btn--lg { min-height: var(--size-control-lg); padding: 0 var(--space-6); }
+.btn--primary { background: var(--color-accent); color: var(--color-on-accent); }
+.btn--primary:hover { background: var(--color-accent-hover); }
+.btn--secondary { background: var(--color-surface); color: var(--color-ink); border-color: var(--color-border); }
+.btn--secondary:hover { background: var(--color-surface-hover); border-color: var(--color-border-strong); }
+.btn:active { transform: translateY(1px); }
+.btn:focus-visible { outline: var(--focus-width) solid var(--color-focus); outline-offset: var(--focus-offset); }
+.btn:disabled { background: var(--color-surface-sunken); color: var(--color-subtle); border-color: var(--color-rule); cursor: not-allowed; }
+.btn[aria-busy="true"] { cursor: progress; opacity: .7; }
+</style>
+<template>
+<button class="btn btn--{{variant}} btn--{{size}}" type="button"><dfw-icon data-dfw-if="icon" name="{{icon}}"></dfw-icon><span><dfw-slot>Button</dfw-slot></span></button>
+</template>
+<dfw-examples>
+<dfw-use c="button" variant="primary" size="lg">Choose a time</dfw-use>
+<dfw-use c="button" variant="secondary">Change the order</dfw-use>
+<dfw-use c="button" variant="primary" disabled>Closed for today</dfw-use>
+<dfw-use c="button" variant="primary" aria-busy="true">Sending…</dfw-use>
+</dfw-examples>
+</dfw-component>

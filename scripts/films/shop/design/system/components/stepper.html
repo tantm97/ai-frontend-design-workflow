@@ -1,0 +1,19 @@
+<dfw-component name="stepper" group="Actions" props="count=0 bread=bread" replaces="input[type=number]"
+  description="How many of one bread: less, the number, more. Zero to six; at the end of the range the button is off.">
+<style>
+.stepper { display: inline-grid; grid-template-columns: auto var(--space-8) auto; align-items: center; border: var(--border-width) solid var(--color-border); border-radius: var(--radius-pill); background: var(--color-surface); }
+.stepper button { display: grid; place-items: center; width: var(--size-target-touch); height: var(--size-target-touch); border: 0; border-radius: var(--radius-pill); background: transparent; color: var(--color-ink); cursor: pointer; }
+.stepper button:hover { background: var(--color-accent-soft); }
+.stepper button:active { background: var(--color-focus-ring); }
+.stepper button:focus-visible { outline: var(--focus-width) solid var(--color-focus); outline-offset: calc(-1 * var(--focus-offset)); }
+.stepper button:disabled { color: var(--color-subtle); opacity: .45; cursor: not-allowed; background: transparent; }
+.stepper output { text-align: center; font: var(--font-weight-semibold) var(--font-size-lg) / 1 var(--font-family-body); font-variant-numeric: tabular-nums; color: var(--color-ink); }
+</style>
+<template>
+<div class="stepper" role="group" aria-label="How many: {{bread}}"><button type="button" aria-label="One {{bread}} less"><dfw-icon name="minus" size="20"></dfw-icon></button><output>{{count}}</output><button type="button" aria-label="One {{bread}} more"><dfw-icon name="plus" size="20"></dfw-icon></button></div>
+</template>
+<dfw-examples>
+<dfw-use c="stepper" count="0" bread="rye"></dfw-use>
+<dfw-use c="stepper" count="2" bread="baguette"></dfw-use>
+</dfw-examples>
+</dfw-component>

@@ -1,0 +1,21 @@
+<dfw-component name="bake-row" group="Content" variants="waiting done" props="count=0, name=Bread, detail=, picture=sourdough"
+  description="One bread of the baker's list, readable from a step away: the number first, then the bread, then one large button. done: it is in the oven.">
+<style>
+.bake { display: grid; grid-template-columns: calc(var(--space-16) + var(--space-4)) minmax(0, 1fr); gap: var(--space-2) var(--space-4); align-items: center; padding: var(--space-4); border-radius: var(--radius-lg); background: var(--color-surface); box-shadow: var(--shadow-sm); }
+.bake__count { font: var(--font-weight-medium) var(--font-size-display-lg) / 1 var(--font-family-display); font-variant-numeric: lining-nums tabular-nums; color: var(--color-ink); text-align: right; }
+.bake__name { margin: 0; font: var(--font-weight-medium) var(--font-size-2xl) / var(--font-leading-tight) var(--font-family-display); color: var(--color-ink); }
+.bake__detail { margin: 0; font: var(--font-weight-regular) var(--font-size-md) / var(--font-leading-snug) var(--font-family-body); color: var(--color-muted); }
+.bake__picture { display: none; width: calc(var(--space-16) + var(--space-8)); height: auto; }
+.bake .btn { grid-column: 1 / -1; }
+.bake--done { background: var(--color-status-ok-tint); box-shadow: none; }
+.bake--done .bake__count, .bake--done .bake__name { color: var(--color-status-ok-text); }
+@media (min-width: 700px) { .bake { grid-template-columns: calc(var(--space-16) + var(--space-8)) auto minmax(0, 1fr) calc(var(--space-16) * 3); gap: var(--space-5); padding: var(--space-3) var(--space-5); } .bake__picture { display: block; } .bake .btn { grid-column: auto; } }
+</style>
+<template>
+<article class="bake bake--{{variant}}"><span class="bake__count">{{count}}</span><img class="bake__picture" src="{{base}}assets/{{picture}}.svg" alt="" width="160" height="160"><div><h2 class="bake__name">{{name}}</h2><p class="bake__detail">{{detail}}</p></div><dfw-slot></dfw-slot></article>
+</template>
+<dfw-examples>
+<div style="width:min(740px, 100%)"><dfw-use c="bake-row" variant="waiting" count="34" name="Baguette" detail="First pick-up 6:30" picture="baguette"><dfw-use c="button" variant="secondary" size="lg">Into the oven</dfw-use></dfw-use></div>
+<div style="width:min(740px, 100%)"><dfw-use c="bake-row" variant="done" count="21" name="Sourdough" detail="In since 4:05" picture="sourdough"><dfw-use c="button" variant="secondary" size="lg" icon="check">In the oven</dfw-use></dfw-use></div>
+</dfw-examples>
+</dfw-component>

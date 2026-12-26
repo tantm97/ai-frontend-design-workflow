@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ordered - Morning Loaf</title>
+  <meta name="description" content="The order is placed: when to come and what is in the bag.">
+  <dfw-head></dfw-head>
+  <style>
+    .stack { display: grid; gap: var(--space-6); max-width: 560px; margin: 0 auto; }
+    .slip { display: grid; gap: var(--space-2); }
+  </style>
+</head>
+<body>
+  <dfw-use c="app-shell" variant="guest" day="For Saturday" id="shell">
+    <div class="stack" data-dfw-id="confirmed">
+      <dfw-use c="text" variant="title" as="h1" id="confirmed.title">See you at 7:00, Mira</dfw-use>
+      <dfw-use c="text" variant="lead" id="confirmed.lead">Your bread goes into the oven at five. Say your name at the counter and pay there.</dfw-use>
+      <dfw-use c="motif" variant="stitch" id="confirmed.slip">
+        <dfw-use c="text" variant="heading" as="h2" id="confirmed.heading">In your bag</dfw-use>
+        <dfw-use c="order-line" count="1" name="Sourdough" price="€5.80" id="confirmed.line1"></dfw-use>
+        <dfw-use c="order-line" count="2" name="Baguette" price="€4.80" id="confirmed.line2"></dfw-use>
+        <dfw-use c="order-line" count="" name="To pay on Saturday" price="€10.60" id="confirmed.sum"></dfw-use>
+      </dfw-use>
+      <dfw-use c="motif" variant="seal" id="confirmed.seal">ML</dfw-use>
+      <div data-dfw-id="confirmed.change"><dfw-use c="button" variant="secondary" data-dfw-goto="breads" id="confirmed.back">Change the order</dfw-use></div>
+    </div>
+  </dfw-use>
+</body>
+</html>

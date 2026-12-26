@@ -1,0 +1,20 @@
+<dfw-component name="text" group="Typography" variants="title heading lead note" props="as=p"
+  description="Every text that is not inside another component. title: one per screen, in the serif. heading: opens a part of a screen. lead: the sentence under the title. note: small print.">
+<style>
+.text { margin: 0; text-wrap: balance; }
+.text--title { font: var(--font-weight-medium) var(--font-size-display-md) / var(--font-leading-display) var(--font-family-display); letter-spacing: var(--font-tracking-display); color: var(--color-ink); }
+.text--heading { font: var(--font-weight-medium) var(--font-size-xl) / var(--font-leading-tight) var(--font-family-display); color: var(--color-ink); }
+.text--lead { font: var(--font-weight-regular) var(--font-size-lg) / var(--font-leading-snug) var(--font-family-body); color: var(--color-muted); text-wrap: pretty; }
+.text--note { font: var(--font-weight-regular) var(--font-size-md) / var(--font-leading-body) var(--font-family-body); color: var(--color-muted); text-wrap: pretty; }
+@media (min-width: 700px) { .text--title { font-size: var(--font-size-display-lg); } }
+</style>
+<template>
+<{{as}} class="text text--{{variant}}"><dfw-slot></dfw-slot></{{as}}>
+</template>
+<dfw-examples>
+<dfw-use c="text" variant="title">Bread for tomorrow</dfw-use>
+<dfw-use c="text" variant="heading">Your order</dfw-use>
+<dfw-use c="text" variant="lead">Order until 20:00 and pick it up from 6:30.</dfw-use>
+<dfw-use c="text" variant="note">You pay at the counter.</dfw-use>
+</dfw-examples>
+</dfw-component>

@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pick-up time - Morning Loaf</title>
+  <meta name="description" content="Choose when to pick up the order and leave a name.">
+  <dfw-head></dfw-head>
+  <style>
+    .stack { display: grid; gap: var(--space-6); }
+    .part { display: grid; gap: var(--space-3); }
+    .slots { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-2); }
+    .send { display: grid; }
+    @media (min-width: 700px) { .cols { display: grid; grid-template-columns: 3fr 2fr; gap: var(--space-10); align-items: start; } }
+    @media (max-width: 699px) { .cols { display: grid; gap: var(--space-8); } }
+  </style>
+</head>
+<body>
+  <dfw-use c="app-shell" variant="guest" day="For Saturday" id="shell">
+    <div class="stack" data-dfw-id="pickup">
+      <dfw-use c="text" variant="title" as="h1" id="pickup.title">When will you come?</dfw-use>
+      <div class="cols" data-dfw-id="pickup.cols">
+        <div class="part" data-dfw-id="pickup.times" role="group" aria-label="Pick-up time">
+          <div class="slots" data-dfw-id="pickup.slots">
+          <dfw-use c="time-slot" variant="free" time="6:30" left="4 left" id="pickup.t630"></dfw-use>
+          <dfw-use c="time-slot" variant="free" time="6:45" left="2 left" id="pickup.t645"></dfw-use>
+          <dfw-use c="time-slot" variant="chosen" time="7:00" left="Your time" id="pickup.t700"></dfw-use>
+          <dfw-use c="time-slot" variant="full" time="7:15" left="Full" disabled id="pickup.t715"></dfw-use>
+          <dfw-use c="time-slot" variant="full" time="7:30" left="Full" disabled id="pickup.t730"></dfw-use>
+          <dfw-use c="time-slot" variant="free" time="7:45" left="6 left" id="pickup.t745"></dfw-use>
+          <dfw-use c="time-slot" variant="free" time="8:00" left="8 left" id="pickup.t800"></dfw-use>
+          <dfw-use c="time-slot" variant="free" time="8:30" left="10 left" id="pickup.t830"></dfw-use>
+          <dfw-use c="time-slot" variant="free" time="9:00" left="10 left" id="pickup.t900"></dfw-use>
+          </div>
+          <dfw-use c="text" variant="note" id="pickup.rule">Ten orders fit into one time.</dfw-use>
+        </div>
+        <div class="stack" data-dfw-id="pickup.side">
+          <div class="unless-error" data-dfw-id="pickup.name-plain"><dfw-use c="field" variant="plain" label="Your name" value="Mira" help="We write it on the bag." for="name" id="pickup.name"></dfw-use></div>
+          <div class="when-error" data-dfw-id="pickup.name-error"><dfw-use c="field" variant="wrong" label="Your name" help="Write a name, so that we find your bag." for="name-missing" id="pickup.name-wrong"></dfw-use></div>
+          <div data-dfw-id="pickup.lines">
+            <dfw-use c="text" variant="heading" as="h2" id="pickup.heading">Your order</dfw-use>
+            <dfw-use c="order-line" count="1" name="Sourdough" price="€5.80" id="pickup.line1"></dfw-use>
+            <dfw-use c="order-line" count="2" name="Baguette" price="€4.80" id="pickup.line2"></dfw-use>
+          </div>
+        </div>
+      </div>
+    </div>
+    <dfw-fill slot="footer">
+      <dfw-use c="order-bar" count="Saturday, 7:00" total="€10.60" id="pickup.order"><dfw-use c="button" variant="primary" size="lg" data-dfw-goto="confirmed" id="pickup.send">Order the bread</dfw-use></dfw-use>
+    </dfw-fill>
+  </dfw-use>
+</body>
+</html>

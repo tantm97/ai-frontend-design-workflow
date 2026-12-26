@@ -1,0 +1,216 @@
+{
+  "$schema": "https://dfw.local/schemas/design-manifest.schema.json",
+  "schema": 1,
+  "product": "Morning Loaf",
+  "surface": "product",
+  "lang": "en",
+  "breakpoints": [
+    {
+      "id": "mobile",
+      "label": "Phone",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "id": "tablet",
+      "label": "Tablet",
+      "width": 834,
+      "height": 1112
+    }
+  ],
+  "themes": [],
+  "states": [],
+  "pages": [
+    {
+      "id": "order",
+      "title": "Order",
+      "description": "A guest orders bread for tomorrow, on a phone, in under a minute.",
+      "screens": ["breads", "pickup", "confirmed"],
+      "notes": [
+        {
+          "title": "Rules",
+          "items": ["At most six of one bread", "A time takes ten orders", "Orders close at 20:00"]
+        }
+      ]
+    },
+    {
+      "id": "bakery",
+      "title": "Bakery",
+      "description": "The baker reads what to bake, on a tablet beside the oven.",
+      "screens": ["baking"],
+      "notes": [
+        {
+          "title": "Reading",
+          "items": ["The number first, 60 px", "One button in a row, 48 px high"]
+        }
+      ]
+    }
+  ],
+  "flows": [],
+  "components": [],
+  "screens": [
+    {
+      "id": "breads",
+      "title": "Bread for tomorrow",
+      "route": "/",
+      "description": "See the breads of tomorrow and choose how many.",
+      "states": [],
+      "variants": [
+        {
+          "id": "a",
+          "label": "A",
+          "file": "screens/breads/a.html"
+        }
+      ],
+      "approvedVariant": "a",
+      "blueprint": {
+        "goal": "Choose breads in under a minute",
+        "primaryAction": "Choose a time",
+        "layout": "flow",
+        "regions": [
+          {
+            "name": "breads",
+            "content": "five cards with price and what is left",
+            "priority": 1
+          },
+          {
+            "name": "order bar",
+            "content": "sum and next step",
+            "priority": 2
+          }
+        ],
+        "aboveFold": ["title", "first two breads", "order bar"],
+        "data": {
+          "empty": "no bread tomorrow",
+          "typical": "5",
+          "max": "9"
+        },
+        "feedback": "the sum in the bar, at once"
+      },
+      "entry": true
+    },
+    {
+      "id": "pickup",
+      "title": "Pick-up time",
+      "route": "/pick-up",
+      "description": "Choose a time, leave a name, order.",
+      "states": ["error"],
+      "variants": [
+        {
+          "id": "a",
+          "label": "A",
+          "file": "screens/pickup/a.html"
+        }
+      ],
+      "approvedVariant": "a",
+      "blueprint": {
+        "goal": "Choose a time and leave a name",
+        "primaryAction": "Order the bread",
+        "layout": "flow",
+        "regions": [
+          {
+            "name": "times",
+            "content": "nine times with the places left",
+            "priority": 1
+          },
+          {
+            "name": "name",
+            "content": "one field",
+            "priority": 2
+          },
+          {
+            "name": "order",
+            "content": "what was chosen",
+            "priority": 3
+          }
+        ],
+        "aboveFold": ["title", "times", "order bar"],
+        "data": {
+          "empty": "every time is full",
+          "typical": "9 times",
+          "max": "9 times"
+        },
+        "feedback": "the chosen time turns brown"
+      }
+    },
+    {
+      "id": "confirmed",
+      "title": "Ordered",
+      "route": "/ordered",
+      "description": "Says when to come and what is in the bag.",
+      "states": [],
+      "variants": [
+        {
+          "id": "a",
+          "label": "A",
+          "file": "screens/confirmed/a.html"
+        }
+      ],
+      "approvedVariant": "a",
+      "blueprint": {
+        "goal": "Know when to come",
+        "primaryAction": "Change the order",
+        "layout": "flow",
+        "regions": [
+          {
+            "name": "when",
+            "content": "the time and the name",
+            "priority": 1
+          },
+          {
+            "name": "bag",
+            "content": "what was ordered",
+            "priority": 2
+          }
+        ],
+        "aboveFold": ["title", "bag"],
+        "data": {
+          "empty": "never",
+          "typical": "2 lines",
+          "max": "9 lines"
+        },
+        "feedback": "none"
+      }
+    },
+    {
+      "id": "baking",
+      "title": "To bake",
+      "route": "/bake",
+      "description": "How many of each bread to bake this morning.",
+      "states": [],
+      "variants": [
+        {
+          "id": "a",
+          "label": "A",
+          "file": "screens/baking/a.html"
+        }
+      ],
+      "approvedVariant": "a",
+      "blueprint": {
+        "goal": "Know what to bake next",
+        "primaryAction": "Into the oven",
+        "layout": "flow",
+        "regions": [
+          {
+            "name": "sum",
+            "content": "all breads together",
+            "priority": 1
+          },
+          {
+            "name": "rows",
+            "content": "one row for each bread, largest number first",
+            "priority": 2
+          }
+        ],
+        "aboveFold": ["sum", "first three breads"],
+        "data": {
+          "empty": "no orders",
+          "typical": "5 rows",
+          "max": "9 rows"
+        },
+        "feedback": "the row turns green"
+      },
+      "entry": true
+    }
+  ]
+}

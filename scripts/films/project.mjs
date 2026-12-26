@@ -1,0 +1,185 @@
+// The project that the films and the demo GIF show: Morning Loaf, an invented bakery (shop/). It is
+// made in a temp folder with the real commands, so what the films show is what dfw does today.
+import fs from 'node:fs';
+import http from 'node:http';
+import net from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+export const REPO = path.resolve(HERE, '..', '..');
+const SHOP = path.join(HERE, 'shop');
+const PRODUCT = 'Morning Loaf';
+const STYLE = 'warm-craft';
+const EXE = process.platform === 'win32' ? 'dfw.exe' : 'dfw';
+/** The binary: $DFW_BIN, else the debug build of this repository. */
+export const DFW = path.resolve(REPO, process.env.DFW_BIN || path.join('native', 'target', 'debug', EXE));
+/** The product's own words for the palette of the style guide. */
+const PALETTE = [
+  ['dat-nung', 'crust'],
+  ['lanh', 'flour'],
+  ['oliu', 'sage'],
+];
+
+/** Playwright from this repository or $DFW_RUNTIME_DIR, as the Studio e2e test finds it. */
+export function loadPlaywright() {
+  for (const base of [REPO, process.env.DFW_RUNTIME_DIR].filter(Boolean)) {
+    try {
+      return createRequire(path.join(base, 'package.json'))('playwright');
+    } catch {}
+  }
+  throw new Error('playwright not found (npm i -D playwright, or set DFW_RUNTIME_DIR)');
+}
+
+/** A port nothing listens on now. */
+export function freePort() {
+  return new Promise((resolve, reject) => {
+    const server = net.createServer();
+    server.on('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      const address = server.address();
+      server.close(() => resolve(typeof address === 'object' && address ? address.port : 0));
+    });
+  });
+}
+
+/** Replace each `from` in a file; a text that is not there is an error, not a silent no-op. */
+export function edit(file, ...changes) {
+  let text = fs.readFileSync(file, 'utf8');
+  for (const [from, to] of changes) {
+    if (!text.includes(from)) throw new Error(`${file} has no ${JSON.stringify(from)}`);
+    text = text.replaceAll(from, to);
+  }
+  fs.writeFileSync(file, text);
+}
+
+export class Project {
+  /** An empty folder with a home of its own: no setting of the machine changes the result. */
+  constructor() {
+    if (!fs.existsSync(DFW)) throw new Error(`no dfw binary at ${DFW}: cd native && cargo build, or set DFW_BIN`);
+    this.temp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dfw-films-')));
+    this.dir = path.join(this.temp, 'morning-loaf');
+    fs.mkdirSync(this.dir);
+    const home = path.join(this.temp, 'home');
+    fs.mkdirSync(home);
+    this.env = { ...process.env, HOME: home, DFW_HOME: path.join(home, '.config', 'dfw'), DO_NOT_TRACK: '1' };
+    for (const name of ['CLAUDE_PROJECT_DIR', 'DFW_PROJECT_DIR']) delete this.env[name];
+  }
+
+  /** Run a dfw command in the project; its output, both streams. */
+  dfw = (...args) => {
+    const done = spawnSync(DFW, args, { cwd: this.dir, env: this.env, encoding: 'utf8' });
+    if (done.status !== 0) throw new Error(`dfw ${args.join(' ')} (exit ${done.status})\n${done.stdout}${done.stderr}`);
+    return `${done.stdout}${done.stderr}`.trim();
+  };
+
+  /** What the hook answers when the agent uses a tool. */
+  hook(tool_name, tool_input) {
+    const input = JSON.stringify({
+      session_id: 'film',
+      cwd: this.dir,
+      hook_event_name: 'PreToolUse',
+      permission_mode: 'default',
+      tool_name,
+      tool_input,
+    });
+    const out = execFileSync(DFW, ['hook', 'pre-tool-use'], { cwd: this.dir, env: this.env, input, encoding: 'utf8' });
+    return out.trim() ? JSON.parse(out).hookSpecificOutput : null; // silent: allowed
+  }
+
+  file = (...parts) => path.join(this.dir, ...parts);
+
+  commit(message) {
+    const git = (...args) => execFileSync('git', args, { cwd: this.dir, env: this.env });
+    git('add', '-A');
+    git('-c', 'user.name=Demo', '-c', 'user.email=demo@example.com', 'commit', '-qm', message);
+  }
+
+  /** The requirements, the tokens of the style guide in the product's words, the components and the screens. */
+  design() {
+    execFileSync('git', ['init', '-q'], { cwd: this.dir, env: this.env });
+    fs.cpSync(path.join(SHOP, 'docs'), this.file('docs'), { recursive: true });
+    this.dfw('init', '--mode', 'design', '--product', PRODUCT, '--from', 'docs/prd.md');
+    this.dfw('system', 'init', '--style', STYLE, '--fonts', 'latin');
+    fs.cpSync(SHOP, this.dir, { recursive: true });
+    const tokens = this.file('design', 'tokens', 'tokens.json');
+    edit(tokens, ...PALETTE);
+    edit(this.file('design', 'system', 'style.json'), ...PALETTE);
+    const all = JSON.parse(fs.readFileSync(tokens, 'utf8'));
+    all.color['brand-soft'] = {
+      $value: '{color.palette.crust-100}',
+      $description: 'The tile behind the picture of a bread; never behind text.',
+    };
+    for (const name of ['on-accent', 'on-fill']) all.color[name].$value = '{color.palette.flour-50}';
+    fs.writeFileSync(tokens, JSON.stringify(all, null, 2));
+    this.dfw('icons', 'add', 'minus', 'plus', 'check');
+    this.dfw('build');
+  }
+
+  /** The first screen in several styles, as the direction phase shows it. Before design() goes on. */
+  directions(...styles) {
+    const key = this.file('design', 'screens', '_directions', 'key.html');
+    fs.mkdirSync(path.dirname(key), { recursive: true });
+    fs.copyFileSync(this.file('design', 'screens', 'breads', 'a.html'), key);
+    edit(key, [' data-dfw-goto="pickup"', '']);
+    const file = this.file('design', 'design.json');
+    const before = fs.readFileSync(file, 'utf8');
+    const manifest = JSON.parse(before);
+    manifest.screens.push({ id: '_directions', title: 'Directions', variants: [{ id: 'key', file: 'screens/_directions/key.html' }] });
+    fs.writeFileSync(file, JSON.stringify(manifest, null, 2));
+    this.dfw('system', 'options', ...styles, '--fonts', 'latin');
+    this.dfw('shoot', '--screen', '_directions', '--bp', 'mobile', '--themes', '--viewport');
+    const shots = styles.map((s) => fs.readFileSync(this.file('.dfw', 'shots', 'v1', `_directions__key__mobile__opt-${s}.png`)));
+    fs.writeFileSync(file, before);
+    for (const s of styles) fs.rmSync(this.file('design', 'tokens', 'themes', `opt-${s}.json`));
+    fs.rmSync(path.dirname(key), { recursive: true });
+    this.dfw('build');
+    return shots;
+  }
+
+  /** The approvals of the direction and the design system; the screens are open for review. */
+  review() {
+    this.dfw('setup', '--a11y'); // axe-core and the Impeccable engine: G2 wants every check to have run
+    this.dfw('check', '--setup');
+    this.dfw('approve', 'G1', '--note', 'Warm craft: a crust-brown band, flour, dark buttons');
+    this.dfw('phase', 'system');
+    this.dfw('approve', 'DS', '--note', 'Tokens and eleven components');
+    this.dfw('phase', 'concepts');
+    this.commit('design: four screens, ready for review');
+  }
+
+  async studio() {
+    return this.dfw('studio', 'start', '--port', String(await freePort())).match(/http:\/\/\S+/)[0];
+  }
+
+  /**
+   * An app that somebody built from the approved screens, with one mistake: the bread that is sold
+   * out is missing. The pages are the composed ones that dfw rendered.
+   */
+  async app(port) {
+    const page = (id) => fs.readFileSync(this.file('.dfw', 'build', 'design', 'screens', id, 'a.html'), 'utf8');
+    const server = http.createServer((request, answer) => {
+      const { pathname } = new URL(request.url, 'http://localhost');
+      if (pathname === '/') {
+        const html = page('breads')
+          .replace(/<base [^>]*>/, '<base href="/design/screens/breads/">')
+          .replace(/<li>(?:(?!<\/li>)[\s\S])*bread--sold-out[\s\S]*?<\/li>/, '');
+        answer.writeHead(200, { 'content-type': 'text/html' }).end(html);
+      } else if (/^\/design\/assets\/[a-z]+\.svg$/.test(pathname)) {
+        answer.writeHead(200, { 'content-type': 'image/svg+xml' }).end(fs.readFileSync(this.file(pathname)));
+      } else answer.writeHead(404).end();
+    });
+    await new Promise((resolve) => server.listen(port, 'localhost', () => resolve(undefined)));
+    return server;
+  }
+
+  remove() {
+    try {
+      this.dfw('studio', 'stop');
+    } catch {}
+    fs.rmSync(this.temp, { recursive: true, force: true });
+  }
+}

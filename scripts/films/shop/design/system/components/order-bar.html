@@ -1,0 +1,16 @@
+<dfw-component name="order-bar" group="Actions" props="count=0 breads, total=€0.00"
+  description="Ends the screen: how many breads, what they cost, and the next step in the slot.">
+<style>
+.order { background: var(--color-surface); border-top: var(--border-width) solid var(--color-rule); }
+.order__in { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); max-width: 1040px; margin: 0 auto; flex-wrap: wrap; padding: var(--space-3) var(--space-5); }
+.order__sum { display: grid; font: var(--font-weight-regular) var(--font-size-md) / var(--font-leading-snug) var(--font-family-body); color: var(--color-muted); }
+.order__sum strong { font: var(--font-weight-medium) var(--font-size-xl) / var(--font-leading-tight) var(--font-family-display); font-variant-numeric: tabular-nums; color: var(--color-ink); }
+@media (min-width: 700px) { .order__in { padding: var(--space-4) var(--space-10); } }
+</style>
+<template>
+<div class="order"><div class="order__in"><span class="order__sum" aria-live="polite">{{count}}<strong>{{total}}</strong></span><dfw-slot></dfw-slot></div></div>
+</template>
+<dfw-examples>
+<div style="width:390px"><dfw-use c="order-bar" count="3 breads" total="€14.00"><dfw-use c="button" variant="primary" size="lg">Choose a time</dfw-use></dfw-use></div>
+</dfw-examples>
+</dfw-component>

@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Bread for tomorrow - Morning Loaf</title>
+  <meta name="description" content="Choose the breads to pick up tomorrow.">
+  <dfw-head></dfw-head>
+  <style>
+    .stack { display: grid; gap: var(--space-6); }
+    .intro { display: grid; gap: var(--space-2); }
+    .breads { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-3); }
+    @media (min-width: 700px) { .breads { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-5); } }
+  </style>
+</head>
+<body>
+  <dfw-use c="app-shell" variant="guest" day="For Saturday" id="shell">
+    <div class="stack" data-dfw-id="breads">
+      <div class="intro" data-dfw-id="breads.intro">
+        <dfw-use c="text" variant="title" as="h1" id="breads.title">Bread for tomorrow</dfw-use>
+        <dfw-use c="text" variant="lead" id="breads.lead">Order until 20:00. Pick it up from 6:30, and pay at the counter.</dfw-use>
+      </div>
+      <ul class="breads" data-dfw-id="breads.list">
+      <li><dfw-use c="bread-card" variant="open" name="Sourdough" price="€5.80" left="9 left" picture="sourdough" count="1" id="breads.sourdough">Wheat, 24 hours of rest</dfw-use></li>
+      <li><dfw-use c="bread-card" variant="open" name="Baguette" price="€2.40" left="31 left" picture="baguette" count="2" id="breads.baguette">Thin crust, for the same day</dfw-use></li>
+      <li><dfw-use c="bread-card" variant="open" name="Dark rye" price="€6.20" left="6 left" picture="rye" count="0" id="breads.rye">Rye, sunflower seeds, keeps a week</dfw-use></li>
+      <li><dfw-use c="bread-card" variant="open" name="Breakfast roll" price="€0.90" left="40 left" picture="roll" count="0" id="breads.roll">Milk, wheat, soft inside</dfw-use></li>
+      <li><dfw-use c="bread-card" variant="sold-out" name="Cinnamon knot" price="€3.20" left="Sold out" picture="knot" count="0" id="breads.knot">Butter and brown sugar</dfw-use></li>
+      </ul>
+    </div>
+    <dfw-fill slot="footer">
+      <dfw-use c="order-bar" count="3 breads" total="€10.60" id="breads.order"><dfw-use c="button" variant="primary" size="lg" data-dfw-goto="pickup" id="breads.next">Choose a time</dfw-use></dfw-use>
+    </dfw-fill>
+  </dfw-use>
+</body>
+</html>
