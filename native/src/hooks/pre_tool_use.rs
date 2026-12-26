@@ -53,8 +53,9 @@ fn element_id(src: &str, tag: &Tag) -> Option<String> {
 /// The id of the element an edit of `src[edit]` is about, read with the tokenizer. An edit that
 /// starts in text: the innermost element with an id around it. Else the first element with an id
 /// whose opening tag the edit touches, also when it holds a part of that tag only; else the
-/// innermost one around the start of the edit (its closing tag). White space around the edit is not part of it. Tags in comments are not
-/// elements, and a comment that never closes hides the rest of the file.
+/// innermost one around the start of the edit (its closing tag). White space around the edit is
+/// not part of it. Tags in comments are not elements, and a comment that never closes hides the
+/// rest of the file.
 fn edited_element(src: &str, edit: Range<usize>) -> Option<String> {
     let text = &src[edit.clone()];
     let trimmed = text.trim_start();

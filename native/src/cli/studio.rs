@@ -323,6 +323,15 @@ fn settled(file: &Path, root: &Path, kind: &Kind) -> Result<Option<Value>, DfwEr
     Ok((state == State::Serves).then_some(info))
 }
 
+/// Whether the recorded process is this project's server by its command line, asked before it is
+/// ended: the server can answer on the recorded port while the id is another program's. Where the
+/// system does not say it, the answer on the port decides.
+fn is_ours(info: &Value, root: &Path, kind: &Kind) -> bool {
+    Pid::of(info.get(record::PID))
+        .and_then(command_line)
+        .is_none_or(|line| serves_by_command(&line, root, kind))
+}
+
 fn kill_recorded(info: &Value) {
     if let Some(pid) = Pid::of(info.get(record::PID)) {
         kill(pid);
@@ -333,7 +342,7 @@ fn kill_recorded(info: &Value) {
 /// nothing to stop and no start on its way nothing is written.
 ///
 /// # Errors
-/// When the lock cannot be taken: the server is ended all the same.
+/// When the lock cannot be taken or the record not removed: the server is ended all the same.
 fn stop_server(root: &Project, file: &Path, kind: &Kind) -> Result<(), DfwError> {
     let used = file.exists() || kind.lock_path(root).exists();
     let held = used.then(|| hold(root, kind)).transpose();
@@ -341,7 +350,7 @@ fn stop_server(root: &Project, file: &Path, kind: &Kind) -> Result<(), DfwError>
     if state == State::Unknown {
         state = answered(file, root, kind)?.1;
     }
-    let ours = matches!(state, State::Serves | State::Silent);
+    let ours = matches!(state, State::Serves | State::Silent) && is_ours(&info, root, kind);
     if ours {
         kill_recorded(&info);
     }
@@ -350,18 +359,17 @@ fn stop_server(root: &Project, file: &Path, kind: &Kind) -> Result<(), DfwError>
     } else {
         Ok(())
     };
-    if let Err(err) = held {
-        return Err(if ours {
-            DfwError::new(format!(
-                "{} stopped, but its lock could not be taken: {}",
-                kind.name,
-                err.message()
-            ))
-        } else {
-            err
-        });
-    }
-    Ok(removed?)
+    let why = match (held, removed) {
+        (Err(err), _) if ours => format!("its lock could not be taken: {}", err.message()),
+        (Err(err), _) => return Err(err),
+        (Ok(_), Err(err)) => format!("{} could not be removed: {err}", file.display()),
+        (Ok(_), Ok(())) => return Ok(()),
+    };
+    Err(DfwError::new(if ours {
+        format!("{} stopped, but {why}", kind.name)
+    } else {
+        why
+    }))
 }
 
 /// Start a server and give its first answer; `None` when it did not answer for this project: it is
@@ -496,17 +504,31 @@ fn review(ctx: &Ctx) -> Result<i32, DfwError> {
     // Comment-mode key: --shortcut, else "dfw config set review.shortcut <combo>", else
     // Alt/Option+C ("off": button only).
     let shortcut = configured_shortcut(&root, shortcut_flag(a).as_deref())?;
-    // One start at a time, as for the Studio.
-    let _held = hold(&root, &REVIEW)?;
-    if let Some(info) = settled(&file, &root, &REVIEW)? {
-        if info.get(record::TARGET).and_then(Value::as_str) == Some(target.as_str()) {
-            out(&format!(
-                "review already running: {} -> {target}",
-                text(&info, record::URL)
-            ));
+    let already = |info: &Value| {
+        let same = info.get(record::TARGET).and_then(Value::as_str) == Some(target.as_str());
+        if same {
+            let url = text(info, record::URL);
+            out(&format!("review already running: {url} -> {target}"));
+        }
+        same
+    };
+    // One start at a time, as for the Studio. Only a start that gets no lock looks without it: until
+    // the start that holds it is done, the record has no more than a provisional address.
+    let held = hold(&root, &REVIEW);
+    if held.is_err() {
+        let (info, state) = look()?;
+        if state == State::Serves && already(&info) {
             return Ok(0);
         }
-        kill_recorded(&info);
+    }
+    let _held = held?;
+    if let Some(info) = settled(&file, &root, &REVIEW)? {
+        if already(&info) {
+            return Ok(0);
+        }
+        if is_ours(&info, &root, &REVIEW) {
+            kill_recorded(&info);
+        }
     }
     let port = free_from(port_arg(a, 4700)?);
     fs::create_dir_all(&p.dfw)?;
