@@ -343,13 +343,11 @@ export function runWith(cmd, cmdArgs, args, opts = {}) {
   }
 }
 
-/** The release version in output ("dfw 0.6.0", `"version": "0.6.0"`) as `<version>`. "removed in dfw 0.7.0" names
- * a release for good and stays. */
+/** The release version in output ("dfw 0.6.0", `"version": "0.6.0"`) as `<version>`. "removed in dfw 0.7.0" and
+ * "needs dfw 0.9.0" name a release for good and stay. */
 export function maskVersion(text) {
   return String(text)
-    .split(`removed in dfw ${VERSION}`)
-    .map((part) => part.split(`dfw ${VERSION}`).join('dfw <version>'))
-    .join(`removed in dfw ${VERSION}`)
+    .replace(/(removed in |needs )?dfw (\d+\.\d+\.\d+)/g, (all, fixed, version) => (fixed || version !== VERSION ? all : 'dfw <version>'))
     .split(`"version": "${VERSION}"`)
     .join('"version": "<version>"')
     .split(`"version":"${VERSION}"`)
