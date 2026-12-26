@@ -342,34 +342,91 @@ fn stop_ends_a_silent_server_of_this_project_only() {
     }
 }
 
-/// `stop` ends the server also when it cannot make its lock, and says what is in the way.
+/// `path` with these rights while `work` runs.
+#[cfg(unix)]
+fn with_mode<T>(path: &Path, mode: u32, work: impl FnOnce() -> T) -> T {
+    use std::os::unix::fs::PermissionsExt;
+    let set = |mode| fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
+    set(mode);
+    let done = work();
+    set(0o755);
+    done
+}
+
+/// Without the right to write in the project `stop` ends the server all the same, and says what is
+/// in the way; a start that finds the server running needs no lock to say so.
 #[cfg(unix)]
 #[test]
-fn stop_ends_the_server_when_the_lock_cannot_be_made() {
-    use std::os::unix::fs::PermissionsExt;
-    for (server, route, _) in SERVERS {
-        let root = TestDir::new("stop-locked");
+fn a_running_server_is_found_and_ended_in_a_project_that_cannot_be_written() {
+    let cases = [
+        (rel::CACHE, "its lock could not be taken"),
+        (rel::DFW, "could not be removed"),
+    ];
+    for (server, route, record) in SERVERS {
+        for (folder, why) in cases {
+            let root = TestDir::new("stop-locked");
+            let port = free_port();
+            let start = || start_command(&root, server, port).status().unwrap();
+            assert!(start().success());
+            let (again, (code, _, stderr)) = with_mode(&root.join(folder), 0o555, || {
+                (start(), cli(&root, &[server, sub::STOP]))
+            });
+            wait_gone(port, route);
+            let running = status_of(port, route).is_some();
+            cli(&root, &[server, sub::STOP]);
+            assert!(!running, "{server} stopped");
+            assert!(again.success(), "{server}: already running");
+            assert_eq!(code, 1, "{stderr}");
+            assert!(
+                stderr.contains(&format!("{server} stopped, but ")) && stderr.contains(why),
+                "{stderr}"
+            );
+            assert!(folder != rel::DFW || stderr.contains(record), "{stderr}");
+        }
+    }
+}
+
+/// A record whose id is another program's, while this project's server answers on its port: that
+/// program is not ended, by `stop` nor by a review of another app.
+#[cfg(unix)]
+#[test]
+fn the_process_of_another_program_is_never_ended() {
+    for (server, route, record) in SERVERS {
+        let root = TestDir::new("foreign-pid");
         let port = free_port();
         assert!(start_command(&root, server, port)
             .status()
             .unwrap()
             .success());
-        let cache = root.join(rel::CACHE);
-        let allow = |mode| fs::set_permissions(&cache, fs::Permissions::from_mode(mode)).unwrap();
-        allow(0o555);
-        let (code, _, stderr) = cli(&root, &[server, sub::STOP]);
-        allow(0o755);
-        wait_gone(port, route);
-        let running = status_of(port, route).is_some();
+        let file = root.join(rel::join(rel::DFW, record));
+        let ours = fs::read_to_string(&file).unwrap();
+        let mut foreign = home::start(Command::new("sleep").arg("60"));
+        let mut info: serde_json::Value = serde_json::from_str(&ours).unwrap();
+        info["pid"] = foreign.id().into();
+        let mut ended = Vec::new();
+        let mut run = |args: &[&str]| {
+            fs::write(&file, info.to_string()).unwrap();
+            cli(&root, args);
+            std::thread::sleep(Duration::from_millis(200));
+            if foreign.try_wait().unwrap().is_some() {
+                ended.push(args.join(" "));
+            }
+        };
+        if server == command::REVIEW {
+            let other = free_port().to_string();
+            let app = "http://localhost:10";
+            run(&[server, sub::START, "--port", &other, "--url", app]);
+            cli(&root, &[server, sub::STOP]);
+        }
+        run(&[server, sub::STOP]);
+        // Cleanup: the program, and the server by its own record.
+        let _ = foreign.kill();
+        let _ = foreign.wait();
+        fs::write(&file, &ours).unwrap();
         cli(&root, &[server, sub::STOP]);
-        assert!(!running, "{server} stopped");
-        assert_eq!(code, 1, "{stderr}");
-        assert!(
-            stderr.contains(&format!(
-                "{server} stopped, but its lock could not be taken"
-            )),
-            "{stderr}"
-        );
+        wait_gone(port, route);
+        assert_eq!(status_of(port, route), None, "{server}: its own record");
+        assert_eq!(ended, Vec::<String>::new(), "the other program was ended");
     }
 }
 
