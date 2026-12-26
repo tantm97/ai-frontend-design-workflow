@@ -399,11 +399,12 @@ export function after(film) {
   film.rise('#log', t('change', 1, 0.05));
 
   // The app that somebody built, and the command that compares it.
-  const shot = t('app', 1, 0.7);
+  const shot = t('app', 1, 0.5);
+  const typing = t('app', 1, 0, -1.4);
   film.scene(
     'app',
     `<div class="window" id="app" style="${at(130, 60, 'width:660px;height:880px')}"><div style="height:58px;background:#cfd6ee;color:#101a3c;font:600 26px/58px 'JetBrains Mono',monospace;padding-left:28px">localhost:3000</div><img alt="" style="width:100%;display:block" src="${film.image('verify-app.png')}"></div>
-     <div class="term" style="${at(850, 230, 'width:960px;height:400px;font-size:29px')}">${command('verify-command', 'dfw verify --screens breads \\', t('app', 1, 0, -0.2), 0.8)}<div><b>${film.typed('verify-more', '  --url http://localhost:3000', t('app', 1, 0, 0.6), 0.7)}</b></div>\n<div id="verify-out">${lines(texts.verify, 1)}\n<s>${escape(texts.verify.split('\n').find((l) => l.includes('tablet:')))}</s></div></div>
+     <div class="term" style="${at(850, 230, 'width:960px;height:400px;font-size:29px')}">${command('verify-command', 'dfw verify --screens breads \\', typing, 0.8)}<div><b>${film.typed('verify-more', '  --url http://localhost:3000', typing + 0.8, 0.7)}</b></div>\n<div id="verify-out">${lines(texts.verify, 1)}\n<s>${escape(texts.verify.split('\n').find((l) => l.includes('tablet:')))}</s></div></div>
      <div id="flash" style="inset:0;background:#fff"></div>`,
     { blue: true, from: 'right' },
   );
