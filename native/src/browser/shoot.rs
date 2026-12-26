@@ -194,6 +194,7 @@ pub fn url_jobs(
             // A file the user named with --out is theirs to place; the default is in the project.
             inside: opts.out.is_none().then(|| root.to_path_buf()),
             stays: false,
+            settles: None,
         });
     }
     Ok(jobs)
@@ -325,6 +326,7 @@ pub fn studio_jobs(
                 scale: 1.0,
                 inside: Some(root.to_path_buf()),
                 stays: false,
+                settles: None,
             });
         }
     }
@@ -384,6 +386,7 @@ pub fn studio_jobs(
                             scale: 1.0,
                             inside: Some(root.to_path_buf()),
                             stays: false,
+                            settles: None,
                         });
                     }
                 }

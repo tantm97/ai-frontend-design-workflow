@@ -5,11 +5,13 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 use std::thread;
+use std::time::Duration;
 
 use serde_json::{json, Value};
 
 use super::cdp::{lock, ShotOptions};
 use super::launch::{fonts_ready, open_renderer_with, LaunchOptions, Renderer};
+use super::settle::{Busy, Traffic};
 use crate::core::error::DfwError;
 
 /// Pages rendered at the same time unless the caller says otherwise.
@@ -35,6 +37,9 @@ pub struct Job {
     /// The page has to be the one that was asked for: an answer of 400 and above, and a page that
     /// ended at another address (a sign-in page), are failures.
     pub stays: bool,
+    /// How long to wait at most until the page is quiet (`browser::settle`): an app goes on
+    /// loading after its load event. `None` for a page dfw draws, which is complete then.
+    pub settles: Option<Duration>,
 }
 
 /// The outcome of one job (`{ out, ok, error }`).
@@ -43,6 +48,9 @@ pub struct ShotResult {
     pub out: PathBuf,
     pub ok: bool,
     pub error: Option<String>,
+    /// What the page was still doing when the wait ended (`Job::settles`): it may show an
+    /// unfinished page.
+    pub busy: Option<Busy>,
 }
 
 /// `screenshot(jobs, { concurrency })`: results in the order of the jobs. A job that fails is
@@ -67,11 +75,15 @@ pub fn screenshot_with(
                 let Some(job) = jobs.get(i) else {
                     break;
                 };
-                let error = shoot(&renderer, job).err().map(|e| e.message().to_string());
+                let (busy, error) = match shoot(&renderer, job) {
+                    Ok(busy) => (busy, None),
+                    Err(e) => (None, Some(e.message().to_string())),
+                };
                 lock(&results)[i] = Some(ShotResult {
                     out: job.out.clone(),
                     ok: error.is_none(),
                     error,
+                    busy,
                 });
             });
         }
@@ -89,16 +101,24 @@ pub fn screenshot_with(
                 out: job.out.clone(),
                 ok: false,
                 error: Some("screenshot worker stopped".to_string()),
+                busy: None,
             })
         })
         .collect())
 }
 
-fn shoot(renderer: &Renderer, job: &Job) -> Result<(), DfwError> {
+/// Take the picture; what the page was still doing then, if anything.
+fn shoot(renderer: &Renderer, job: &Job) -> Result<Option<Busy>, DfwError> {
     let page = renderer.page(job.width, job.height, job.scale)?;
     let shot = (|| {
         // "load" + fonts, not "network idle": the studio keeps a live-reload connection open.
+        let traffic = job
+            .settles
+            .map(|limit| Traffic::of(&page).map(|t| (t, limit)));
+        let traffic = traffic.transpose()?;
         page.goto(&job.url, 30_000)?;
+        // The page of an app is not there yet: its route and its data come after "load".
+        let busy = traffic.and_then(|(mut traffic, limit)| traffic.settle(&page, limit));
         fonts_ready(&page, 3000)?;
         page.wait_for_timeout(60);
         page.screenshot(&ShotOptions {
@@ -111,7 +131,7 @@ fn shoot(renderer: &Renderer, job: &Job) -> Result<(), DfwError> {
         if job.stays {
             stayed(&page.evaluate(WHERE, Some(&json!(job.url)))?)?;
         }
-        Ok(())
+        Ok(busy)
     })();
     page.close();
     shot
@@ -165,7 +185,7 @@ mod tests {
     use crate::core::util::test_dir;
     use std::path::Path;
     use std::process::Command;
-    use std::time::{Duration, Instant};
+    use std::time::Instant;
 
     #[test]
     fn a_page_that_was_not_seen_is_named() {
@@ -214,7 +234,151 @@ mod tests {
             scale: 1.0,
             inside: None,
             stays: false,
+            settles: None,
         }
+    }
+
+    /// A small app: `/<name>` shows a white placeholder and loads its page, which is green, with
+    /// `import()`. `/events` never ends.
+    fn app() -> String {
+        const LATE: &str = "import('/late.js');";
+        let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let address = format!("http://{}", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            for stream in listener.incoming().map_while(Result::ok) {
+                std::thread::spawn(move || answer(stream));
+            }
+        });
+        fn answer(mut stream: std::net::TcpStream) {
+            use std::io::{BufRead, BufReader, Write};
+            let mut lines = BufReader::new(stream.try_clone().unwrap()).lines();
+            let first = lines.next().and_then(Result::ok).unwrap_or_default();
+            while lines
+                .next()
+                .and_then(Result::ok)
+                .is_some_and(|l| !l.is_empty())
+            {}
+            let path = first.split(' ').nth(1).unwrap_or_default().to_string();
+            let script = match path.as_str() {
+                "/module" => LATE.to_string(),
+                "/timer" => "setTimeout(() => import('/now.js'), 450);".to_string(),
+                "/stream" => format!("new EventSource('/events');{LATE}"),
+                "/fetched-stream" => format!("fetch('/events');{LATE}"),
+                "/polls" => format!("setInterval(() => fetch('/poll'), 100);{LATE}"),
+                "/worker" => format!("new Worker('/late.js');new SharedWorker('/late.js');{LATE}"),
+                "/leads-on" => {
+                    "fetch('/events-later');setTimeout(() => location.href = '/module', 100);".to_string()
+                }
+                "/sprite" => {
+                    "setTimeout(() => document.body.innerHTML = '<svg width=\"100%\" height=\"200\"><use href=\"/late.svg#a\"/></svg>', 100);".to_string()
+                }
+                "/hangs" => "fetch('/events-later');".to_string(),
+                "/animates" => format!(
+                    "let i = 0; setInterval(() => (document.body.dataset.at = i++), 50);{LATE}"
+                ),
+                _ => String::new(),
+            };
+            if path == "/events-later" {
+                std::thread::sleep(Duration::from_secs(60));
+            }
+            let (kind, body) = match path.as_str() {
+                "/late.js" | "/now.js" => {
+                    if path == "/late.js" {
+                        std::thread::sleep(Duration::from_millis(400));
+                    }
+                    let page = "document.body.innerHTML = '<div style=\"height:200px;background:#00c800\"></div>';";
+                    ("text/javascript", page.to_string())
+                }
+                "/late.svg" => {
+                    std::thread::sleep(Duration::from_millis(1500));
+                    let green = "<rect id='a' width='9999' height='200' fill='#00c800'/>";
+                    ("image/svg+xml", format!("<svg xmlns='http://www.w3.org/2000/svg'>{green}</svg>"))
+                }
+                "/events" => ("text/event-stream", ": open\n\n".to_string()),
+                "/poll" => ("text/plain", "nothing new".to_string()),
+                _ => ("text/html", format!("<body style='margin:0;background:#fff'>Loading<script type=module>{script}</script>")),
+            };
+            let head = format!(
+                "HTTP/1.1 200 OK\r\ncontent-type: {kind}\r\nconnection: close\r\n\r\n{body}"
+            );
+            let _ = stream.write_all(head.as_bytes());
+            if path == "/events" {
+                std::thread::sleep(Duration::from_secs(60));
+            }
+        }
+        address
+    }
+
+    /// The page of an app is shot when it is there, not its placeholder; one that never comes to
+    /// rest is shot at the limit and says so.
+    #[test]
+    #[ignore = "needs Chrome"]
+    fn a_page_that_loads_after_its_load_event_is_waited_for() {
+        const LIMIT: Duration = Duration::from_secs(6);
+        const STILL: &str = "still";
+        const GREEN: [u8; 3] = [0, 200, 0];
+        let dir = test_dir("settle");
+        let app = app();
+        let shoot = |names: &[&str], settles: Option<Duration>| {
+            let jobs: Vec<Job> = names
+                .iter()
+                .map(|name| Job {
+                    settles,
+                    ..job(&format!("{app}/{name}"), dir.join(format!("{name}.png")))
+                })
+                .collect();
+            let started = Instant::now();
+            let results = screenshot(&jobs, CONCURRENCY).unwrap();
+            (results, started.elapsed())
+        };
+        let loaded = |name: &str, result: &ShotResult| {
+            assert!(result.ok, "{result:?}");
+            let image = decode_rgba(&result.out).unwrap();
+            let middle = (image.w * 100 + image.w / 2) as usize * 4;
+            let shown = [0, 1, 2].map(|i| image.rgba[middle + i]);
+            assert_eq!(shown, GREEN, "{name}: the placeholder was shot");
+        };
+        let quiet = [
+            "module",
+            "timer",
+            "stream",
+            "fetched-stream",
+            "worker",
+            "leads-on",
+            "sprite",
+        ];
+        let (results, _) = shoot(&quiet, Some(LIMIT));
+        for (name, result) in quiet.iter().zip(&results) {
+            loaded(name, result);
+            assert_eq!(result.busy, None, "{name}");
+        }
+        let restless = ["polls", "animates"];
+        let (results, took) = shoot(&restless, Some(LIMIT));
+        for (name, result) in restless.iter().zip(&results) {
+            loaded(name, result);
+            let changing = matches!(result.busy, Some(Busy::Changing { .. }));
+            assert!(changing, "{name}: {:?}", result.busy);
+        }
+        // An answer that never comes.
+        let (results, _) = shoot(&["hangs"], Some(LIMIT));
+        let busy = results[0].busy.as_ref();
+        let hangs =
+            matches!(busy, Some(Busy::Loading { open, .. }) if open[0].ends_with("/events-later"));
+        assert!(hangs, "{busy:?}");
+        assert!(took < LIMIT * 5, "{took:?}");
+        // The price for a page that is complete with its load event; the best of three, since a
+        // browser starts for each.
+        let price = |settles| {
+            let once = |_| {
+                let (results, took) = shoot(&[STILL], settles);
+                assert_eq!(results[0].busy, None);
+                took
+            };
+            (0..3).map(once).min().unwrap()
+        };
+        let (plain, waited) = (price(None), price(Some(LIMIT)));
+        println!("a page at rest: {plain:?} without the wait, {waited:?} with it");
+        assert!(waited < plain + LIMIT / 2, "{plain:?} {waited:?}");
     }
 
     /// The processes of the browser with its profile in `tmp` that stay. A killed process is still

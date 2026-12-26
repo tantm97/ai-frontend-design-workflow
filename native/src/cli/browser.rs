@@ -17,7 +17,7 @@ use crate::core::error::exit;
 use crate::core::error::DfwError;
 use crate::core::level::result as result_key;
 use crate::core::level::Level;
-use crate::core::paths::resolve;
+use crate::core::paths::{in_design, resolve, Places};
 use crate::core::util::{out, sha256, to_json_pretty, Args};
 use crate::design::layout_cache::{changed_screens, record_checked};
 use crate::design::tokens::relative_path as relative;
@@ -256,9 +256,10 @@ fn verify(ctx: &Ctx) -> Result<i32, DfwError> {
         let all: Vec<Value> = all.iter().map(Compared::to_json).collect();
         out(&to_json_pretty(&json!({ (tracking_key::SCREENS): all })));
     } else {
-        out(&verify_report(&all).join("\n"));
+        out(&verify_report(&root.places, &all).join("\n"));
     }
-    Ok(if all.iter().all(|screen| screen.outcome.is_ok()) {
+    let kept = |screen: &Compared| screen.outcome.is_ok() && screen.not_recorded().is_none();
+    Ok(if all.iter().all(kept) {
         exit::OK
     } else {
         exit::PROBLEMS
@@ -266,7 +267,7 @@ fn verify(ctx: &Ctx) -> Result<i32, DfwError> {
 }
 
 /// The lines of `dfw verify`.
-fn verify_report(all: &[Compared]) -> Vec<String> {
+fn verify_report(places: &Places, all: &[Compared]) -> Vec<String> {
     let mut lines = Vec::new();
     for screen in all {
         let id = &screen.id;
@@ -291,9 +292,20 @@ fn verify_report(all: &[Compared]) -> Vec<String> {
                 shot.breakpoint,
                 percent(shot.differs)
             ));
+            if let Some(busy) = &shot.busy {
+                lines.push(format!(
+                    "    NOT SETTLED: the app was {busy}, so the image may show an unfinished page and the share says little"
+                ));
+            }
             for file in [&shot.design, &shot.app, &shot.diff] {
                 lines.push(format!("    {file}"));
             }
+        }
+        if let Some(why) = screen.not_recorded() {
+            lines.push(format!(
+                "  NOT RECORDED in {}: {why}. Find out what does not answer, or look at the images and mark the screen.",
+                places.design(in_design::TRACKING)
+            ));
         }
         let rest: Vec<String> = [("states", &screen.states), ("themes", &screen.themes)]
             .iter()
