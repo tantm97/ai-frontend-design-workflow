@@ -20,20 +20,34 @@ function write(file, text, mode = 0o644) {
 
 /**
  * A home where Claude Code has dfw `plugin`, dfw's folder has the binaries `bins`, and
- * `~/.local/bin/dfw` is a link to the binary `link`, or the sh script `script`.
+ * `~/.local/bin/dfw` is a link to the binary `link`, or the sh script `script`. The marketplace
+ * `market` comes from `source`, the plugin is installed for `scope`; `copilot` has it, not Claude Code.
  */
-function withHome({ plugin = VERSION, bins = [plugin], link, script, name = 'home', first = '' }, use) {
+function withHome(home, use) {
+  const { plugin = VERSION, bins = [plugin], link, script, name = 'home', first = '' } = home;
+  const { market = 'market', source, scope = 'user', copilot = false } = home;
   const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dfw-path-')));
   try {
     const home = path.join(tmp, name);
+    const known = source && { [market]: { source: { source: 'github', ...source } } };
     const root = path.join(tmp, 'project');
-    const dir = path.join(home, '.claude/plugins/cache/market/dfw', plugin);
-    write(path.join(dir, '.claude-plugin/plugin.json'), JSON.stringify({ name: 'dfw', version: plugin }));
+    const dir = copilot
+      ? path.join(home, '.copilot/installed-plugins', market, 'dfw')
+      : path.join(home, '.claude/plugins/cache', market, 'dfw', plugin);
+    write(path.join(dir, copilot ? 'plugin.json' : '.claude-plugin/plugin.json'), JSON.stringify({ name: 'dfw', version: plugin }));
     write(path.join(dir, 'dfw.json'), '{}');
-    write(
-      path.join(home, '.claude/plugins/installed_plugins.json'),
-      JSON.stringify({ version: 2, plugins: { 'dfw@market': [{ scope: 'user', installPath: dir, version: plugin }] } }),
-    );
+    if (copilot) {
+      write(path.join(dir, 'bin/dfw'), '#!/bin/sh\n', 0o755);
+      const enabledPlugins = { [`dfw@${market}`]: true };
+      write(path.join(home, '.copilot/settings.json'), JSON.stringify({ enabledPlugins, extraKnownMarketplaces: known }));
+    } else {
+      const entry = { scope, installPath: dir, version: plugin, ...(scope !== 'user' && { projectPath: root }) };
+      write(
+        path.join(home, '.claude/plugins/installed_plugins.json'),
+        JSON.stringify({ version: 2, plugins: { [`dfw@${market}`]: [entry] } }),
+      );
+      if (known) write(path.join(home, '.claude/plugins/known_marketplaces.json'), JSON.stringify(known));
+    }
     for (const v of bins) write(path.join(home, 'dfw-home/bin', v, 'dfw'), 'binary', 0o755);
     const onPath = path.join(home, '.local/bin/dfw');
     fs.mkdirSync(path.dirname(onPath), { recursive: true });
@@ -96,6 +110,29 @@ describe('the dfw on PATH against the hooks', { skip: skipReason() || posix }, (
 
   test('a newer link: dfw install', () => {
     assert.equal(row({ bins: [VERSION, '9.0.0'], link: '9.0.0' }), `${differ('9.0.0', VERSION)}dfw install`);
+  });
+
+  test('a newer link and a plugin from a pinned source: the command that leaves the pin', () => {
+    const newer = { bins: [VERSION, '9.0.0'], link: '9.0.0', market: 'dfw-marketplace' };
+    const pinned = { ...newer, source: { repo: 'some/where', ref: `v${VERSION}` } };
+    const line = (/** @type {string} */ command) => `${differ('9.0.0', VERSION)}${command}`;
+    const leaves = 'dfw install --source some/where';
+    assert.equal(row(pinned), line(leaves));
+    assert.deepEqual(start(pinned), [`dfw on PATH: ${line(leaves)}`]);
+    assert.equal(row({ ...newer, source: { repo: 'some/where', sha: 'c0ffee' } }), line(leaves));
+    assert.equal(row({ ...pinned, scope: 'project' }), line('dfw install --scope project --source some/where'));
+    // Copilot keeps a source while plugins from it are installed.
+    assert.equal(row({ ...pinned, copilot: true }), line(`dfw uninstall --host copilot, then ${leaves}`));
+    // One word for the shell, whatever the file of the host says.
+    const odd = { ...newer, source: { url: 'https://host/a b;id', ref: 'v1' } };
+    assert.equal(row(odd), line("dfw install --source 'https://host/a b;id'"));
+    // Not pinned, or not dfw's own marketplace, whose source dfw does not change: as before.
+    for (const other of [
+      { ...newer, source: { repo: 'some/where' } },
+      { ...newer, source: { source: 'directory', path: '/a#v1' } },
+      { ...pinned, market: 'market' },
+    ])
+      assert.equal(row(other), line('dfw install'));
   });
 
   test('nothing to say when both run the same version', () => {

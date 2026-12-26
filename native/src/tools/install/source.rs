@@ -15,6 +15,7 @@ use crate::core::marketplace::{
 use crate::core::paths::{claude_dir, resolve, same_place};
 use crate::core::util::out;
 use crate::tools::binary::RELEASE_REPO;
+use crate::workflow::gate_command::quoted;
 
 use super::stays::{folder, listed, other_dfw, shown};
 use super::{norm, warn, Runner, MARKET, OLD_FOLDER};
@@ -25,7 +26,8 @@ pub enum Plan {
     Unknown,
     /// It is the source that is asked for.
     Same,
-    /// No source is asked for, and it is from somewhere else than the release repository.
+    /// No source is asked for, and it is from somewhere else than the release repository, or from one
+    /// version of that.
     Keep(Source),
     Change(Box<Change>),
 }
@@ -76,9 +78,8 @@ impl Asked<'_> {
                 || old.is_folder && same_place(Path::new(&old.place), &resolve(asked));
         }
         let (place, pin) = self.pinned();
-        // Without --source, the release that somebody pinned to a version is the release.
         let is_pin = pin == old.pin.as_deref().or(old.sha.as_deref());
-        norm(&old.place) == norm(place) && (self.source.is_none() || is_pin)
+        norm(&old.place) == norm(place) && is_pin
     }
 }
 
@@ -344,13 +345,32 @@ pub fn cannot_tell(host: &str, asked: &Asked) -> String {
     )
 }
 
-/// Where dfw comes from, when that is not the release repository.
-pub fn kept_line(h: &Host, old: &Source) -> String {
-    format!(
-        "{}: dfw comes from {}. For the release: dfw install --source {RELEASE_REPO}",
-        h.name,
-        described(old)
-    )
+/// Where dfw comes from, when that is not the release repository as it is now.
+pub fn kept_line(h: &Host, old: &Source, scope: &str) -> String {
+    let from = format!("{}: dfw comes from {}", h.name, described(old));
+    match (old.pinned_to(), leave_pin(h.id, old, scope)) {
+        (Some(pin), Some(command)) => {
+            format!(
+                "{from} and stays on {}. For the newest version: {command}",
+                shown(pin)
+            )
+        }
+        _ => format!("{from}. For the release: dfw install --source {RELEASE_REPO}"),
+    }
+}
+
+/// What the user runs so that `host`, which has dfw from `source` for `scope`, gets the newest version
+/// from there; `None` when the source is not pinned, since `dfw install` does it then.
+pub fn leave_pin(host: &str, source: &Source, scope: &str) -> Option<String> {
+    source.pinned_to()?;
+    // Copilot has no scopes, and keeps a source while plugins from it are installed.
+    let (first, options) = if host == id::COPILOT {
+        ("dfw uninstall --host copilot, then ", String::new())
+    } else {
+        ("", super::stays::options(scope, MARKET))
+    };
+    let place = quoted(&shown(&source.place));
+    Some(format!("{first}dfw install{options} --source {place}"))
 }
 
 impl Change {
@@ -505,6 +525,7 @@ struct Call {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::host::get_host;
     use crate::core::marketplace::{installed, installed_plugins_file, ENABLED_PLUGINS};
     use crate::core::test_dir::TestDir;
     use crate::core::util::test_dir;
@@ -635,9 +656,16 @@ mod tests {
         let branch = "ref";
         for (key, pin) in [(branch, "v1"), ("sha", "c0ffee")] {
             known(key, pin);
-            for same in [None, Some(at(pin)), Some(at(pin).replace('#', "@"))] {
-                assert!(matches!(s.claude(same.as_deref()), Ok(Plan::Same)));
+            for same in [at(pin), at(pin).replace('#', "@")] {
+                assert!(matches!(s.claude(Some(&same)), Ok(Plan::Same)));
             }
+            let Ok(Plan::Keep(old)) = s.claude(None) else {
+                panic!("{pin}: it stays")
+            };
+            let said = kept_line(get_host(None).unwrap(), &old, scope::LOCAL);
+            let leave = format!("dfw install --scope local --source {RELEASE_REPO}");
+            assert!(said.contains(&format!("stays on {pin}.")), "{said}");
+            assert!(said.ends_with(&leave), "{said}");
             for other in [RELEASE_REPO.to_string(), at("v2")] {
                 let asked = s.asked(Some(&other), scope::USER);
                 let change = change(s.claude(Some(&other)));

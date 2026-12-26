@@ -12,6 +12,7 @@ use serde_json::Value;
 
 mod source;
 mod stays;
+pub use source::leave_pin;
 use source::{Asked, Plan};
 use stays::Registration;
 
@@ -922,7 +923,7 @@ pub fn install(opts: &InstallOptions) -> Result<(), DfwError> {
         }
         next.push(install_in_host(h, &run, &wanted, market, plan)?);
         if let Plan::Keep(old) = plan {
-            out(&warn(&source::kept_line(h, old)));
+            out(&warn(&source::kept_line(h, old, &opts.scope)));
         }
     }
     let me = self_command()?;

@@ -160,9 +160,9 @@ fn from_other(market: &str) -> String {
 
 /// The `dfw` on PATH, only when a command typed in a shell runs another version than the hooks.
 fn check_path_dfw(report: &mut Report, root: &Path) {
-    use crate::tools::path_dfw::{hook_versions, on_path, relative_first, PathDfw, LABEL};
-    let wanted = hook_versions(root);
-    if wanted.is_empty() {
+    use crate::tools::path_dfw::{hooks_of, on_path, relative_first, Hooks, PathDfw, LABEL};
+    let plugins = hooks_of(root);
+    if plugins.is_empty() {
         return;
     }
     if let Some(line) = relative_first() {
@@ -172,7 +172,8 @@ fn check_path_dfw(report: &mut Report, root: &Path) {
     let Some(found) = on_path().map(PathDfw::ask) else {
         return;
     };
-    if let Some(line) = wanted.iter().find_map(|v| found.differs_from(v)) {
+    let differs = |hooks: &Hooks| found.differs_from(&hooks.version, || hooks.update());
+    if let Some(line) = plugins.iter().find_map(differs) {
         report.add(LABEL, false, &line);
     }
 }

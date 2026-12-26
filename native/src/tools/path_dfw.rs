@@ -11,15 +11,17 @@ use std::time::Duration;
 use serde_json::Value;
 
 use super::binary::{binary_path, RELEASE_REPO};
+use super::install::leave_pin;
 use super::tracking::is_unseen;
-use crate::core::host::{Host, HOSTS};
+use crate::core::copilot;
+use crate::core::host::{id, Host};
 use crate::core::js;
-use crate::core::marketplace::{installed, ENABLED_PLUGINS, PLUGIN};
+use crate::core::marketplace::{installed, marketplace_source, scope, ENABLED_PLUGINS, PLUGIN};
 use crate::core::paths::{
     canonicalize, claude_dir, file as names, global_dir, same_place, MANIFEST_VERSION,
 };
 use crate::core::process::{find_executable, is_program, plan_for, run_timed, PATH_VAR};
-use crate::core::util::plugin_manifest;
+use crate::core::util::{plugin_manifest, MARKETPLACE_NAME};
 use crate::core::word::command;
 
 /// The second line of the script `install.sh` writes where it cannot make a link (Windows).
@@ -182,21 +184,82 @@ pub fn manifest_version(root: &Path) -> Option<String> {
     is_version(text(MANIFEST_VERSION)?)
 }
 
-/// The versions that the hooks of the installed dfw plugins run: Claude Code's for the project at
-/// `root`, from any marketplace, and Copilot's.
-pub fn hook_versions(root: &Path) -> Vec<String> {
+/// An installed dfw plugin.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Plugin {
+    host: &'static str,
+    dir: PathBuf,
+    market: String,
+    scope: String,
+}
+
+/// An installed dfw plugin and the version its hooks run.
+pub struct Hooks {
+    plugin: Plugin,
+    pub version: String,
+}
+
+/// The installed dfw plugins whose hooks run: Claude Code's for the project at `root`, from any
+/// marketplace, and Copilot's.
+pub fn hooks_of(root: &Path) -> Vec<Hooks> {
     let bins = global_dir().join(names::BIN);
-    let copilot = HOSTS.iter().filter_map(Host::dfw_plugin_dir);
+    let copilot = copilot::installed();
+    let copilot = Plugin {
+        host: id::COPILOT,
+        dir: copilot.dir,
+        market: copilot.market,
+        scope: scope::USER.into(),
+    };
     claude_plugins(&claude_dir(), root)
         .into_iter()
-        .chain(copilot)
-        .filter_map(|dir| Some(runs(manifest_version(&dir)?, &bins)))
+        .chain([copilot])
+        .filter_map(|plugin| {
+            let version = runs(manifest_version(&plugin.dir)?, &bins);
+            Some(Hooks { plugin, version })
+        })
         .collect()
 }
 
-/// The folders of the dfw plugins Claude Code has for `project` and does not have turned off.
-/// `dfw.json` tells dfw's from another plugin of that name.
-fn claude_plugins(claude: &Path, project: &Path) -> Vec<PathBuf> {
+/// What brings plugins to the newest version, unless their source is pinned to one.
+fn install() -> String {
+    format!("{PLUGIN} {}", command::INSTALL)
+}
+
+impl Hooks {
+    /// What brings this plugin to the newest version.
+    pub fn update(&self) -> String {
+        let Plugin {
+            host,
+            market,
+            scope,
+            ..
+        } = &self.plugin;
+        // dfw changes the source of its own marketplace only, and no install of an organization.
+        if market != MARKETPLACE_NAME || !scope::OF_A_USER.contains(&scope.as_str()) {
+            return install();
+        }
+        let source = if *host == id::COPILOT {
+            copilot::source_in(&copilot::home(), market)
+        } else {
+            marketplace_source(&claude_dir(), market)
+        };
+        source
+            .and_then(|source| leave_pin(host, &source, scope))
+            .unwrap_or_else(install)
+    }
+}
+
+/// [`Hooks::update`] for the plugin of `host` whose hooks run `version` in the project at `root`.
+pub fn update_of(host: &Host, version: &str, root: &Path) -> String {
+    hooks_of(root)
+        .iter()
+        .find(|hooks| hooks.plugin.host == host.id && hooks.version == version)
+        .map_or_else(install, Hooks::update)
+}
+
+/// The dfw plugins Claude Code has for `project` and does not have turned off. `dfw.json` tells
+/// dfw's from another plugin of that name.
+fn claude_plugins(claude: &Path, project: &Path) -> Vec<Plugin> {
     let json = |file: PathBuf| -> Value {
         fs::read_to_string(file)
             .ok()
@@ -223,17 +286,25 @@ fn claude_plugins(claude: &Path, project: &Path) -> Vec<PathBuf> {
         .into_iter()
         .flatten()
         .filter(|(id, _)| id.split('@').next() == Some(PLUGIN) && !off(id))
-        .filter_map(|(_, entries)| entries.as_array())
-        .flatten()
-        .filter(|entry| {
+        .filter_map(|(id, entries)| Some((id.split_once('@')?.1, entries.as_array()?)))
+        .flat_map(|(market, entries)| entries.iter().map(move |entry| (market, entry)))
+        .filter(|(_, entry)| {
             let place = entry.get(installed::PROJECT_PATH).filter(|p| js::truthy(p));
             place.is_none_or(|p| {
                 p.as_str()
                     .is_some_and(|p| same_place(Path::new(p), project))
             })
         })
-        .filter_map(|entry| Some(PathBuf::from(entry.get(installed::INSTALL_PATH)?.as_str()?)))
-        .filter(|dir| dir.join("dfw.json").is_file())
+        .filter_map(|(market, entry)| {
+            let text = |key: &str| entry.get(key).and_then(Value::as_str);
+            Some(Plugin {
+                host: id::CLAUDE,
+                dir: PathBuf::from(text(installed::INSTALL_PATH)?),
+                market: market.to_string(),
+                scope: text(installed::SCOPE).unwrap_or(scope::USER).to_string(),
+            })
+        })
+        .filter(|plugin| plugin.dir.join("dfw.json").is_file())
         .collect()
 }
 
@@ -276,8 +347,9 @@ impl PathDfw {
     }
 
     /// One line when this `dfw` has another version than the one the hooks run, `wanted`: the file,
-    /// both versions and what mends it; also when it was asked and gave no version.
-    pub fn differs_from(&self, wanted: &str) -> Option<String> {
+    /// both versions and what mends it; also when it was asked and gave no version. `update` says what
+    /// brings the hooks to the newest version, and is asked only when they are the older ones.
+    pub fn differs_from(&self, wanted: &str, update: impl FnOnce() -> String) -> Option<String> {
         if let Some(failed) = &self.failed {
             return Some(format!(
                 "{} {failed} to \"{PLUGIN} {}\", so a {PLUGIN} command typed in a shell may not run what the hooks run (remove or replace it)",
@@ -293,16 +365,15 @@ impl PathDfw {
         Some(format!(
             "{} runs {version}, the hooks run {wanted}: commands typed in a shell run another version than the hooks and may record approvals in another form. To mend it: {}",
             self.file.display(),
-            self.fix(order, wanted)
+            self.fix(order, wanted, update)
         ))
     }
 
-    fn fix(&self, order: Ordering, wanted: &str) -> String {
+    fn fix(&self, order: Ordering, wanted: &str, update: impl FnOnce() -> String) -> String {
         let file = self.file.display();
         let binary = binary_path(wanted);
         if order == Ordering::Greater {
-            // Brings the plugins to the newest version.
-            format!("{PLUGIN} {}", command::INSTALL)
+            update()
         } else if self.kind == Kind::Stranger {
             format!("remove or replace {file}")
         } else if self.kind == Kind::Link && binary.is_file() {
@@ -375,7 +446,7 @@ mod tests {
         let launcher = version(&own);
         assert_eq!(launcher.version.as_deref(), Some(TENTH));
         assert!(launcher
-            .differs_from(PLUGIN_VERSION)
+            .differs_from(PLUGIN_VERSION, install)
             .unwrap()
             .contains("install.sh | sh"));
         let script = tmp.join("dfw");
@@ -388,7 +459,7 @@ mod tests {
         // Another program called dfw: unknown until it is asked, and never called dfw's own.
         fs::write(&script, "#!/bin/sh\necho hi\n").unwrap();
         assert_eq!(version(&script).version, None);
-        assert_eq!(version(&script).differs_from(PLUGIN_VERSION), None);
+        assert_eq!(version(&script).differs_from(PLUGIN_VERSION, install), None);
         #[cfg(unix)]
         {
             let link = tmp.join("link");
@@ -407,16 +478,19 @@ mod tests {
             version: Some(version.into()),
             failed: None,
         };
-        assert_eq!(dfw(PLUGIN_VERSION).differs_from(PLUGIN_VERSION), None);
+        assert_eq!(
+            dfw(PLUGIN_VERSION).differs_from(PLUGIN_VERSION, install),
+            None
+        );
         assert!(dfw("0.6.9")
-            .differs_from(PLUGIN_VERSION)
+            .differs_from(PLUGIN_VERSION, install)
             .unwrap()
             .ends_with("remove or replace /x/dfw"));
         assert!(dfw("0.10.0")
-            .differs_from("0.9.1")
+            .differs_from("0.9.1", install)
             .unwrap()
             .ends_with("To mend it: dfw install"));
-        assert_eq!(dfw("dev").differs_from(PLUGIN_VERSION), None);
+        assert_eq!(dfw("dev").differs_from(PLUGIN_VERSION, install), None);
     }
 
     #[test]
@@ -463,7 +537,10 @@ mod tests {
             fs::create_dir_all(claude.join("plugins")).unwrap();
             fs::write(claude.join("plugins/installed_plugins.json"), text).unwrap();
         };
-        let found = || claude_plugins(&claude, &here);
+        let found = || {
+            let plugins = claude_plugins(&claude, &here).into_iter();
+            plugins.map(|plugin| plugin.dir).collect::<Vec<_>>()
+        };
         assert!(found().is_empty());
         list(ID, None, &ours);
         assert_eq!(found(), std::slice::from_ref(&ours));
