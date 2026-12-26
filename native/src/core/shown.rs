@@ -6,8 +6,14 @@ use regex::{Captures, Regex};
 
 use super::js::regex::fixed_regex;
 
-static USER: LazyLock<Regex> = LazyLock::new(|| fixed_regex(r#"(://)([^/\s?#"']*)@"#));
-static QUERY: LazyLock<Regex> = LazyLock::new(|| fixed_regex(r#"(://[^\s?#"']*\?)[^\s#"']+"#));
+static USER: LazyLock<Regex> = LazyLock::new(|| fixed_regex(r"(://)([^/\s?#]*)@"));
+/// `user:password@host:path`, the short form of ssh.
+static SHORT: LazyLock<Regex> =
+    LazyLock::new(|| fixed_regex(r#"(^|[\s"'])[^\s:/@"']+:[^\s/]+@([^\s:/@]+:)"#));
+static QUERY: LazyLock<Regex> = LazyLock::new(|| fixed_regex(r#"(://[^\s?#]*\?)[^\s#]*[^\s#"']"#));
+
+/// What stands for a secret of an address.
+pub const HIDDEN: &str = "***";
 
 /// A control character, a line break of Unicode, or one that turns the order of the text round or is
 /// not seen. The joiners U+200C and U+200D belong to words and emoji. The tag characters
@@ -24,13 +30,15 @@ pub fn shown(text: &str) -> String {
     without_secrets(&text.replace(is_unseen, "\u{fffd}"))
 }
 
-/// `text` with `***` for the user, password and query of every address in it. A user alone can be a
-/// token too; only `git`, the user of every repository over ssh, is none.
+/// `text` with [`HIDDEN`] for the user, password and query of every address in it. A user alone can be
+/// a token too; only `git`, the user of every repository over ssh, is none. Not found: a password
+/// with white space or an unescaped `/`, `?` or `#`, and a user alone in the short form of ssh.
 pub fn without_secrets(text: &str) -> String {
     let text = USER.replace_all(text, |found: &Captures| {
-        let name = if &found[2] == "git" { "git" } else { "***" };
+        let name = if &found[2] == "git" { "git" } else { HIDDEN };
         format!("{}{name}@", &found[1])
     });
+    let text = SHORT.replace_all(&text, "${1}***@${2}");
     QUERY.replace_all(&text, "${1}***").into_owned()
 }
 
@@ -48,6 +56,10 @@ mod tests {
             ("https://SECRET@host/b", "https://***@host/b"),
             ("https://u:SEC@RET@host/a", "https://***@host/a"),
             ("https://host/a?token=SECRET#v1", "https://host/a?***#v1"),
+            ("https://u:SEC'RET@host/c", "https://***@host/c"),
+            ("'https://host/a?t=SEC'RET' no", "'https://host/a?***' no"),
+            ("from u:SEC'RET@host:a/b.git#v1", "from ***@host:a/b.git#v1"),
+            ("git:SECRET@host:a/b.git", "***@host:a/b.git"),
             (
                 "add 'https://u:SECRET@host/a' failed: https://SECRET@b/",
                 "add 'https://***@host/a' failed: https://***@b/",
@@ -59,6 +71,7 @@ mod tests {
             "ssh://git@host/a.git#v1",
             "git@host:a/b.git",
             "owner/repo@v1",
+            "dfw@dfw-marketplace: no",
             "https://host/@scope/a@1",
             "See https://host/a?",
         ] {

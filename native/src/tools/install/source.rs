@@ -9,10 +9,11 @@ use crate::core::error::DfwError;
 use crate::core::host::{id, Host};
 use crate::core::host_settings::{Dialect, Settings};
 use crate::core::marketplace::{
-    folder_in, is_path, marketplace_source, name_of_folder, plugins_from, scope, settings_files,
-    Reach, Source, Used, EXTRA_KNOWN_MARKETPLACES, PLUGIN,
+    folder_in, is_path, known_marketplaces_file, marketplace_source, name_of_folder, plugins_from,
+    scope, settings_files, Reach, Source, Used, EXTRA_KNOWN_MARKETPLACES, PLUGIN,
 };
 use crate::core::paths::{claude_dir, resolve, same_place};
+use crate::core::shown::HIDDEN;
 use crate::core::util::out;
 use crate::tools::binary::{installer, RELEASE_REPO};
 
@@ -95,6 +96,19 @@ fn described(source: &Source) -> String {
         ""
     };
     format!("{}{gone}", shown(&source.written()))
+}
+
+/// After commands with the address of `source`: what is not in them.
+fn hidden_note(source: &Source) -> String {
+    if !hides(source) {
+        return String::new();
+    }
+    format!("\n{HIDDEN} stands for the user, password or query of the address, which dfw does not print: put it in yourself.")
+}
+
+/// Whether the address of `source` is not shown as it is.
+fn hides(source: &Source) -> bool {
+    shown(&source.place).contains(HIDDEN)
 }
 
 /// The old source as text when `now` is it again. A host may write the commit it was pinned to as a
@@ -324,8 +338,9 @@ pub fn after_copilot(
                 )
             } else {
                 format!(
-                    "The old source is not back either. By hand:\n  copilot {}",
-                    shown(&args.join(" "))
+                    "The old source is not back either. By hand:\n  copilot {}{}",
+                    shown(&args.join(" ")),
+                    hidden_note(&change.old)
                 )
             };
             Err(DfwError::new(format!(
@@ -388,6 +403,12 @@ impl Change {
                 folder(file)
             )
         }));
+        if hides(&self.old) {
+            lines.push(format!(
+                "Claude Code: the old address has a user, password or query that dfw does not print. {} has it until now; if you want to go back later, look for it in your own notes or a backup of that file.",
+                folder(&known_marketplaces_file(&claude_dir()))
+            ));
+        }
         if !self.installed.is_empty() {
             lines.push(format!(
                 "Claude Code: dfw and its skills are uninstalled from {} and installed again; options saved for them are lost.",
@@ -501,7 +522,16 @@ impl Change {
             )
         };
         if !commands.is_empty() {
-            return format!("{from}. What is missing, by hand:\n{}", commands.join("\n"));
+            // Only a command that adds the source has its address.
+            let note = if commands.iter().any(|c| c.contains(HIDDEN)) {
+                hidden_note(&self.old)
+            } else {
+                String::new()
+            };
+            return format!(
+                "{from}. What is missing, by hand:\n{}{note}",
+                commands.join("\n")
+            );
         }
         let dfw = if self.installed.is_empty() {
             ""

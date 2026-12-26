@@ -166,7 +166,7 @@ pub fn installed_plugins_file(claude: &Path) -> PathBuf {
     claude.join("plugins").join("installed_plugins.json")
 }
 
-fn known_marketplaces_file(claude: &Path) -> PathBuf {
+pub fn known_marketplaces_file(claude: &Path) -> PathBuf {
     claude.join("plugins").join("known_marketplaces.json")
 }
 

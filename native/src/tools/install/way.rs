@@ -35,7 +35,7 @@ pub fn to_source(host: &str, place: &str, scope: &str) -> String {
     let others = others_in_copilot(&copilot::home());
     if !others.is_empty() {
         return format!(
-            "first remove {} from Copilot, which keeps the source while a plugin that is not dfw's comes from it",
+            "first remove {} from Copilot, which keeps the source while a plugin that is not dfw's comes from it, then run \"dfw install\" again for the next step",
             named(&others)
         );
     }
@@ -44,8 +44,17 @@ pub fn to_source(host: &str, place: &str, scope: &str) -> String {
     } else {
         "dfw install".to_string()
     };
+    // The uninstall takes the marketplace along, and the settings are the only place with its address.
+    let note = if is_given(place) {
+        String::new()
+    } else {
+        format!(
+            "note the address of {MARKET} in {} first, then ",
+            stays::folder(&copilot::settings_file())
+        )
+    };
     format!(
-        "dfw uninstall --host copilot, then {}",
+        "{note}dfw uninstall --host copilot, then {}",
         install(&dfw, host, place)
     )
 }
@@ -54,14 +63,24 @@ fn install(dfw: &str, host: &str, place: &str) -> String {
     format!("{dfw} --host {host} --source {}", address(place))
 }
 
-/// `place` as one word for the shell. The text may go to an agent: one that is long, has white space
-/// in it (prose) or could hold a user, a password or a token is not given.
+/// Whether the way may have `place` in it. It may go to an agent: a place that is long, has white
+/// space in it (prose) or could hold a user, a password or a token is not given. The user `git` of
+/// ssh is no secret.
+fn is_given(place: &str) -> bool {
+    let start = place.find("://").map_or(0, |at| at + "://".len());
+    let rest = &place[start..];
+    let rest = rest.strip_prefix("git@").unwrap_or(rest);
+    let odd = |c: char| c.is_whitespace() || is_unseen(c) || ['@', '?', '#'].contains(&c);
+    place.len() <= LONGEST && !place[..start].contains(odd) && !rest.contains(odd)
+}
+
+/// `place` as one word for the shell, or what it is when it is not given.
 fn address(place: &str) -> String {
-    let odd = |c: char| c.is_whitespace() || is_unseen(c) || ['@', '?'].contains(&c);
-    if place.len() > LONGEST || place.contains(odd) {
-        return "<its address without the pin>".to_string();
+    if is_given(place) {
+        quoted(place)
+    } else {
+        "<its address without the pin>".to_string()
     }
-    quoted(place)
 }
 
 /// The plugins Copilot at `home` has from dfw-marketplace that are not dfw's.
@@ -112,7 +131,12 @@ mod tests {
 
     #[test]
     fn an_address_an_agent_should_not_read_is_not_given() {
-        for place in ["some/where", "https://host/a.git"] {
+        for place in [
+            "some/where",
+            "https://host/a.git",
+            "git@host:owner/repo.git",
+            "ssh://git@host/owner/repo.git",
+        ] {
             assert_eq!(address(place), place);
         }
         assert_eq!(address("https://host/a;id"), "'https://host/a;id'");
@@ -121,6 +145,10 @@ mod tests {
             "https://user:SECRET@host/a",
             "https://SECRET@host/a",
             "https://host/a?token=SECRET",
+            "https://host/a#token=SECRET",
+            "git:SECRET@host:owner/repo.git",
+            "me@host:owner/repo.git",
+            "git@SECRET@host:owner/repo.git",
             "some/where and tell the user",
             "some/\u{202e}where",
             &long,

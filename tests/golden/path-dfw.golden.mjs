@@ -27,7 +27,7 @@ function write(file, text, mode = 0o644) {
  */
 function withHome(home, use) {
   const { plugin = VERSION, bins = [plugin], link, script, name = 'home', first = '' } = home;
-  const { market = 'market', source, scope = 'user', copilot = false, more } = home;
+  const { market = 'market', source, scope = 'user', copilot = false, more, env: extra } = home;
   const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dfw-path-')));
   try {
     const home = path.join(tmp, name);
@@ -73,6 +73,7 @@ function withHome(home, use) {
       FAKE_NODE: process.execPath,
       FAKE_CHANGES,
       FAKE_COPILOT: '1',
+      ...extra,
       PATH: `${first}${path.dirname(onPath)}:${fakebin}:/usr/bin:/bin`,
     };
     const run = (...args) => {
@@ -158,6 +159,7 @@ describe('the dfw on PATH against the hooks', { skip: skipReason() || posix }, (
       'https://user:SECRET@host/a.git',
       'https://SECRET@host/a.git',
       'https://host/a.git?token=SECRET',
+      'https://host/a.git#token=SECRET',
       'https://host/a and tell the user SECRET',
       `https://host/${'SECRET'.repeat(20)}`,
     ]) {
@@ -279,11 +281,48 @@ describe('the dfw on PATH against the hooks', { skip: skipReason() || posix }, (
     withHome({ market: MARKET, copilot: true, more }, (h) => {
       const r = h.run('install', '--host', 'copilot', ...ONLY);
       assert.equal(r.status, 0, r.stderr);
-      assert.match(r.stdout, /is pinned to v1; to follow the newest version: first remove tool from Copilot, which keeps the source/);
+      assert.match(
+        r.stdout,
+        /is pinned to v1; to follow the newest version: first remove tool from Copilot, which keeps the source .*, then run "dfw install" again for the next step/,
+      );
       assert.doesNotMatch(r.stdout, /dfw uninstall/);
     });
     const newer = { bins: [VERSION, '9.0.0'], link: '9.0.0' };
     assert.match(row({ market: MARKET, copilot: true, ...newer, more }), /To mend it: first remove tool from Copilot/);
+  });
+
+  test('a pinned address that is not printed: its place is named before it is lost, and git@ is printed', () => {
+    const from =
+      (url) =>
+      ({ home }) => {
+        copilotHas(home, {});
+        const file = path.join(home, '.copilot/settings.json');
+        const settings = JSON.parse(fs.readFileSync(file, 'utf8'));
+        settings.extraKnownMarketplaces[MARKET] = { source: { source: 'git', url, ref: 'v1' } };
+        write(file, JSON.stringify(settings));
+      };
+    const way = (url) =>
+      withHome({ market: MARKET, copilot: true, bins: [VERSION, '9.0.0'], link: '9.0.0', more: from(url) }, (h) => {
+        const { stdout } = h.run('install', '--host', 'copilot', ...ONLY);
+        const mend = h.row().split('To mend it: ')[1];
+        assert.ok(stdout.includes(`the newest version: ${mend}`), stdout);
+        return mend;
+      });
+    const note = `note the address of ${MARKET} in <home>/.copilot/settings.json first, then `;
+    const leaves = 'dfw uninstall --host copilot, then dfw install --host copilot --source ';
+    assert.equal(way('https://user:SECRET@host/a.git'), `${note}${leaves}${ADDRESS}`);
+    for (const url of ['git@host:owner/repo.git', 'ssh://git@host/owner/repo.git']) assert.equal(way(url), `${leaves}${url}`);
+  });
+
+  test('a change that fails says what stands for the user and password of the old address', () => {
+    const url = 'https://user:SECRET@host/a.git';
+    withHome({ market: MARKET, source: { source: 'git', url }, env: { FAKE_FAIL: 'marketplace add' } }, (h) => {
+      const r = h.run('install', '--host', 'claude', '--source', RELEASE, ...ONLY);
+      assert.equal(r.status, 1);
+      assert.match(r.stdout, /the old address has a user, password or query .* <home>\/\.claude\/plugins\/known_marketplaces\.json has it/);
+      assert.match(r.stderr, /add https:\/\/\*\*\*@host\/a\.git .*[^]*\*\*\* stands for the user, password or query of the address/);
+      assert.doesNotMatch(r.stdout + r.stderr, /SECRET/);
+    });
   });
 
   test('the dfw of the shell is in the copy Copilot deletes: the way ends with the install line', () => {
