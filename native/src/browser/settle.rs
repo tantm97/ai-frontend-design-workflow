@@ -92,8 +92,16 @@ struct Request {
     loader: String,
 }
 
-/// `url` without user, password, query and fragment, which can hold what nobody should read.
+/// `url` without user, password, query and fragment, which can hold what nobody should read. Of an
+/// address that is its own content only the scheme.
 fn plain_address(url: &str) -> String {
+    const DATA: &str = "data:";
+    if url
+        .get(..DATA.len())
+        .is_some_and(|scheme| scheme.eq_ignore_ascii_case(DATA))
+    {
+        return DATA.to_string();
+    }
     let url = url.split(['?', '#']).next().unwrap_or_default();
     let Some((scheme, rest)) = url.split_once("://") else {
         return url.to_string();
@@ -262,6 +270,10 @@ mod tests {
             ("https://u@host", "https://host"),
         ] {
             assert_eq!(plain_address(url), shown);
+        }
+        // Such an address holds the content itself.
+        for data in ["data:text/html,<p>s3cret</p>", "data:,a://b/c", "DATA:,x"] {
+            assert_eq!(plain_address(data), "data:");
         }
         for plain in ["https://host/@scope/x.js", "blob:x"] {
             assert_eq!(plain_address(plain), plain);
