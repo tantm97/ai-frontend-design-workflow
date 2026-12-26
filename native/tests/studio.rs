@@ -197,6 +197,53 @@ fn starts_at_the_same_time_share_one_studio() {
     assert_eq!(running(), Vec::<u16>::new(), "stop reached it");
 }
 
+/// The same for `dfw review start`: one proxy for several starts at once, and `review stop`
+/// reaches it.
+#[test]
+fn review_starts_at_the_same_time_share_one_proxy() {
+    let root = TestDir::new("review-race");
+    let _stop = StopOnDrop(command::REVIEW, vec![root.to_path_buf()]);
+    // The app is never reached: the proxy connects to it only for a page request.
+    let app = format!("http://localhost:{}", free_port());
+    let ports: Vec<u16> = (0..4).map(|_| free_port()).collect();
+    let start = |port: u16| {
+        let port = port.to_string();
+        let args = [
+            command::REVIEW,
+            sub::START,
+            "--url",
+            &app,
+            "--port",
+            &port,
+            "--no-shots",
+        ];
+        let (code, stdout, stderr) = cli(&root, &args);
+        let log = server_log(&root, file::REVIEW_LOG);
+        assert_eq!(code, 0, "{stdout}{stderr}{log}");
+        let (_, rest) = stdout.split_once("running: ").unwrap_or_default();
+        rest.split(' ').next().unwrap_or_default().to_string()
+    };
+    let addresses: Vec<String> = std::thread::scope(|scope| {
+        let start = &start;
+        let starts: Vec<_> = ports
+            .iter()
+            .map(|port| scope.spawn(move || start(*port)))
+            .collect();
+        starts.into_iter().map(|s| s.join().unwrap()).collect()
+    });
+    let running = || -> Vec<u16> {
+        let answers = |port: &u16| status_of(*port, LIVE).is_some();
+        ports.iter().copied().filter(answers).collect()
+    };
+    let one = running();
+    assert_eq!(one.len(), 1, "one proxy for all: {addresses:?}");
+    let address = format!("http://localhost:{}/", one[0]);
+    assert_eq!(addresses, vec![address; ports.len()]);
+    cli(&root, &[command::REVIEW, sub::STOP]);
+    wait_gone(one[0], LIVE);
+    assert_eq!(running(), Vec::<u16>::new(), "stop reached it");
+}
+
 fn copy_dir(from: &Path, to: &Path) {
     fs::create_dir_all(to).unwrap();
     for entry in fs::read_dir(from).unwrap() {

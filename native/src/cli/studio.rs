@@ -156,7 +156,7 @@ fn studio(ctx: &Ctx) -> Result<i32, DfwError> {
             // Nothing to stop and no start on its way: nothing is written either.
             let lock = studio_lock(&root);
             let _held = if p.studio.exists() || lock.exists() {
-                Some(hold_studio(&root, &lock)?)
+                Some(hold(&root, &lock)?)
             } else {
                 None
             };
@@ -191,7 +191,7 @@ fn studio(ctx: &Ctx) -> Result<i32, DfwError> {
     }
     // One start at a time, until its studio.json is there. Two at once each started a server or
     // took the other's answer for their own, and studio.json then named one that was gone.
-    let _held = hold_studio(&root, &studio_lock(&root))?;
+    let _held = hold(&root, &studio_lock(&root))?;
     if already()? {
         return Ok(0);
     }
@@ -238,7 +238,12 @@ fn studio_lock(root: &Path) -> PathBuf {
     root.join(rel::CACHE).join("studio.lock")
 }
 
-fn hold_studio(root: &Project, lock: &Path) -> Result<lock::Lock, DfwError> {
+/// The same for `.dfw/review.json`. No command holds both locks, so they cannot wait for each other.
+fn review_lock(root: &Path) -> PathBuf {
+    root.join(rel::CACHE).join("review.lock")
+}
+
+fn hold(root: &Project, lock: &Path) -> Result<lock::Lock, DfwError> {
     ignore_cache(root)?;
     lock::acquire(lock, &lock::STANDARD)
 }
@@ -318,19 +323,23 @@ fn review(ctx: &Ctx) -> Result<i32, DfwError> {
     let p = dfw_paths(&root);
     let file = p.dfw.join(file::REVIEW);
     let sub = a.pos(1).filter(|s| !s.is_empty()).unwrap_or(sub::STATUS);
-    let info = read_json(&file, Some(Value::Null))?;
     // A copied project brings the original's review.json: only a proxy that answers for this
     // folder is "running" here, and only that one is reused or stopped.
-    let running = serves_project(&info, &root, paths::LIVE, review_root);
-    let text = |k: &str| crate::core::js::to_string(info.get(k));
+    let look = || -> Result<(Value, bool), DfwError> {
+        let info = read_json(&file, Some(Value::Null))?;
+        let running = serves_project(&info, &root, paths::LIVE, review_root);
+        Ok((info, running))
+    };
+    let text = |info: &Value, k: &str| crate::core::js::to_string(info.get(k));
     match sub {
         sub::STATUS => {
+            let (info, running) = look()?;
             out(&if running {
                 format!(
                     "review running: {} -> {} (pid {})",
-                    text(record::URL),
-                    text(record::TARGET),
-                    text(record::PID)
+                    text(&info, record::URL),
+                    text(&info, record::TARGET),
+                    text(&info, record::PID)
                 )
             } else {
                 "review not running".into()
@@ -338,6 +347,11 @@ fn review(ctx: &Ctx) -> Result<i32, DfwError> {
             return Ok(0);
         }
         sub::STOP => {
+            // As `studio stop`: with nothing to stop nothing is written.
+            let lock = review_lock(&root);
+            let used = file.exists() || lock.exists();
+            let _held = used.then(|| hold(&root, &lock)).transpose()?;
+            let (info, running) = look()?;
             if running {
                 if let Some(pid) = Pid::of(info.get(record::PID)) {
                     kill(pid);
@@ -362,11 +376,14 @@ fn review(ctx: &Ctx) -> Result<i32, DfwError> {
     // Comment-mode key: --shortcut, else "dfw config set review.shortcut <combo>", else
     // Alt/Option+C ("off": button only).
     let shortcut = configured_shortcut(&root, shortcut_flag(a).as_deref())?;
+    // One start at a time, until its review.json is there, as for the Studio.
+    let _held = hold(&root, &review_lock(&root))?;
+    let (info, running) = look()?;
     if running {
         if info.get(record::TARGET).and_then(Value::as_str) == Some(target.as_str()) {
             out(&format!(
                 "review already running: {} -> {target}",
-                text(record::URL)
+                text(&info, record::URL)
             ));
             return Ok(0);
         }
