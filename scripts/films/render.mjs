@@ -12,6 +12,8 @@ const FPS = 30;
 const PAGES = 4;
 const VOICE_LUFS = -16;
 const MUSIC_LUFS = -27;
+/** The part of the music between its silent start and its last notes, and how long its end and its start overlap when it repeats. */
+const MUSIC = { from: 2, to: 104, overlap: 4 };
 /** Smaller is better and larger; the first one that fits is taken. */
 const QUALITIES = [21, 23, 25, 27, 29];
 const FFMPEG = process.env.FFMPEG || 'ffmpeg';
@@ -37,14 +39,21 @@ export function sound(film, voices, music, target) {
   const gain = VOICE_LUFS - Number([...loud.matchAll(/I:\s+(-[\d.]+) LUFS/g)].at(-1)[1]);
   const form = 'aformat=sample_rates=48000:channel_layouts=stereo';
   const end = film.seconds;
+  const rounds = Math.max(2, Math.ceil(end / (MUSIC.to - MUSIC.from - MUSIC.overlap)));
+  const songs = Array.from({ length: rounds }, () => ['-ss', `${MUSIC.from}`, '-to', `${MUSIC.to}`, '-i', music]).flat();
   const steps = [
     ...cues.map(([, { at }], i) => `[${i}]${form},adelay=${Math.round(at * 1000)}:all=1[v${i}]`),
     `${cues.map((_, i) => `[v${i}]`).join('')}amix=inputs=${cues.length}:normalize=0,volume=${gain}dB,apad=whole_dur=${end},asplit[voice][key]`,
-    `[${cues.length}]${form},atrim=0:${end},loudnorm=I=${MUSIC_LUFS}:TP=-3,aresample=48000,afade=t=in:d=0.8,afade=t=out:st=${end - 2.4}:d=2.4[bed]`,
+    ...Array.from({ length: rounds }, (_, i) => `[${cues.length + i}]${form}[m${i}]`),
+    ...Array.from(
+      { length: rounds - 1 },
+      (_, i) => `[${i ? `s${i}` : 'm0'}][m${i + 1}]acrossfade=d=${MUSIC.overlap}:c1=qsin:c2=qsin[s${i + 1}]`,
+    ),
+    `[s${rounds - 1}]atrim=0:${end},loudnorm=I=${MUSIC_LUFS}:TP=-3,aresample=48000,afade=t=in:d=0.8,afade=t=out:st=${end - 2.4}:d=2.4[bed]`,
     '[bed][key]sidechaincompress=threshold=0.03:ratio=4:attack=80:release=800[low]',
     `[voice][low]amix=inputs=2:normalize=0,alimiter=limit=0.8:level=false,atrim=0:${end}[out]`,
   ];
-  ffmpeg('-v', 'error', ...inputs, '-ss', '2', '-i', music, '-filter_complex', steps.join(';'), '-map', '[out]', target);
+  ffmpeg('-v', 'error', ...inputs, ...songs, '-filter_complex', steps.join(';'), '-map', '[out]', target);
 }
 
 /**
