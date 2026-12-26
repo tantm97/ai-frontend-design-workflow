@@ -443,6 +443,29 @@ pub fn started_at(pid: Pid) -> Option<String> {
     (!said.is_empty()).then_some(said)
 }
 
+/// The command line of a running process, its parts separated by spaces. `None`: there is no such
+/// process, or the system does not say it cheaply (Windows).
+pub fn command_line(pid: Pid) -> Option<String> {
+    if cfg!(windows) {
+        return None;
+    }
+    if cfg!(target_os = "linux") {
+        let raw = std::fs::read(format!("/proc/{pid}/cmdline")).ok()?;
+        let said = String::from_utf8_lossy(&raw).replace('\0', " ");
+        return Some(said.trim().to_string());
+    }
+    let asked = Command::new("ps")
+        .args(["-ww", "-o", "command=", "-p", &pid.to_string()])
+        // In the C locale `ps` writes letters that are not ASCII as escapes.
+        .env("LC_ALL", "en_US.UTF-8")
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
+    let said = String::from_utf8_lossy(&asked.stdout).trim().to_string();
+    (!said.is_empty()).then_some(said)
+}
+
 /// `process.kill(pid)`: SIGTERM (a forced end on Windows).
 pub fn kill(pid: Pid) {
     let mut c = if cfg!(windows) {

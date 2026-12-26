@@ -155,6 +155,259 @@ fn studio_start_with_a_broken_design_json_can_be_stopped() {
     assert_eq!(status_of(port, PING), None, "the server is gone");
 }
 
+/// Several `dfw studio start` of one project at once: one server runs, every start prints its
+/// address, it answers when they return, and `studio stop` reaches it. Before, each start could
+/// leave a server of its own, or studio.json named a process that was gone.
+#[test]
+fn starts_at_the_same_time_share_one_studio() {
+    let root = TestDir::new("studio-race");
+    fs::create_dir_all(root.join(rel::screen(SCREEN))).unwrap();
+    fs::write(root.join(rel::screen(SCREEN_PAGE)), "<p>a</p>").unwrap();
+    let _stop = StopOnDrop(command::STUDIO, vec![root.to_path_buf()]);
+    // A port of its own for each: two servers cannot hide behind one port.
+    let ports: Vec<u16> = (0..4).map(|_| free_port()).collect();
+    let addresses: Vec<String> = std::thread::scope(|scope| {
+        let starts: Vec<_> = ports
+            .iter()
+            .map(|port| {
+                let root: &Path = &root;
+                scope.spawn(move || {
+                    let port = port.to_string();
+                    let args = [command::STUDIO, sub::START, "--port", &port];
+                    let (code, stdout, stderr) = cli(root, &args);
+                    let log = server_log(root, file::STUDIO_LOG);
+                    assert_eq!(code, 0, "{stdout}{stderr}{log}");
+                    let line = stdout.lines().next().unwrap_or_default();
+                    line.rsplit(' ').next().unwrap_or_default().to_string()
+                })
+            })
+            .collect();
+        starts.into_iter().map(|s| s.join().unwrap()).collect()
+    });
+    let running = || -> Vec<u16> {
+        let answers = |port: &u16| status_of(*port, PING).is_some();
+        ports.iter().copied().filter(answers).collect()
+    };
+    let one = running();
+    assert_eq!(one.len(), 1, "one server for all: {addresses:?}");
+    let address = format!("http://127.0.0.1:{}/", one[0]);
+    assert_eq!(addresses, vec![address; ports.len()]);
+    cli(&root, &[command::STUDIO, sub::STOP]);
+    wait_gone(one[0], PING);
+    assert_eq!(running(), Vec::<u16>::new(), "stop reached it");
+}
+
+/// The same for `dfw review start`: one proxy for several starts at once, and `review stop`
+/// reaches it.
+#[test]
+fn review_starts_at_the_same_time_share_one_proxy() {
+    let root = TestDir::new("review-race");
+    let _stop = StopOnDrop(command::REVIEW, vec![root.to_path_buf()]);
+    // The app is never reached: the proxy connects to it only for a page request.
+    let app = format!("http://localhost:{}", free_port());
+    let ports: Vec<u16> = (0..4).map(|_| free_port()).collect();
+    let start = |port: u16| {
+        let port = port.to_string();
+        let args = [
+            command::REVIEW,
+            sub::START,
+            "--url",
+            &app,
+            "--port",
+            &port,
+            "--no-shots",
+        ];
+        let (code, stdout, stderr) = cli(&root, &args);
+        let log = server_log(&root, file::REVIEW_LOG);
+        assert_eq!(code, 0, "{stdout}{stderr}{log}");
+        let (_, rest) = stdout.split_once("running: ").unwrap_or_default();
+        rest.split(' ').next().unwrap_or_default().to_string()
+    };
+    let addresses: Vec<String> = std::thread::scope(|scope| {
+        let start = &start;
+        let starts: Vec<_> = ports
+            .iter()
+            .map(|port| scope.spawn(move || start(*port)))
+            .collect();
+        starts.into_iter().map(|s| s.join().unwrap()).collect()
+    });
+    let running = || -> Vec<u16> {
+        let answers = |port: &u16| status_of(*port, LIVE).is_some();
+        ports.iter().copied().filter(answers).collect()
+    };
+    let one = running();
+    assert_eq!(one.len(), 1, "one proxy for all: {addresses:?}");
+    let address = format!("http://localhost:{}/", one[0]);
+    assert_eq!(addresses, vec![address; ports.len()]);
+    cli(&root, &[command::REVIEW, sub::STOP]);
+    wait_gone(one[0], LIVE);
+    assert_eq!(running(), Vec::<u16>::new(), "stop reached it");
+}
+
+/// `dfw <command> start` on `port`, as a process of its own.
+fn start_command(root: &Path, server: &str, port: u16) -> Command {
+    let mut cmd = home::command(DFW, root, &root.join(".home"), &root.join(".home/dfw"));
+    cmd.args([server, sub::START, "--port", &port.to_string()])
+        .env("DFW_TELEMETRY", "off")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    if server == command::REVIEW {
+        cmd.args(["--url", "http://localhost:9", "--no-shots"]);
+    }
+    cmd
+}
+
+/// The commands that start a server, each with the route it answers and the file of its record.
+const SERVERS: [(&str, &str, &str); 2] = [
+    (command::STUDIO, PING, file::STUDIO),
+    (command::REVIEW, LIVE, file::REVIEW),
+];
+
+/// Until the server answers `path` on `port`, at most 10 s.
+fn wait_up(port: u16, path: &str) {
+    let end = Instant::now() + Duration::from_secs(10);
+    while status_of(port, path).is_none() {
+        assert!(Instant::now() < end, "no server on {port}");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
+/// A start that is killed (kill -9, a time limit) while it waits for its server leaves a server
+/// that `stop` ends: the record is there before the server answers. Before, stop said "stopped"
+/// and the server ran on.
+#[test]
+fn a_server_whose_start_was_killed_can_be_stopped() {
+    std::thread::scope(|scope| {
+        for (server, route, record) in SERVERS {
+            scope.spawn(move || {
+                let root = TestDir::new("start-killed");
+                let port = free_port();
+                let mut start = home::start(&mut start_command(&root, server, port));
+                // The start looks every 120 ms: at the first answer it still waits.
+                wait_up(port, route);
+                start.kill().unwrap();
+                start.wait().unwrap();
+                assert!(
+                    root.join(rel::join(rel::DFW, record)).exists(),
+                    "{server}: the record comes before the answer"
+                );
+                let (code, stdout, stderr) = cli(&root, &[server, sub::STOP]);
+                assert_eq!(code, 0, "{stdout}{stderr}");
+                wait_gone(port, route);
+                assert_eq!(status_of(port, route), None, "{server}: stop reached it");
+            });
+        }
+    });
+}
+
+/// `stop` ends a recorded server that does not answer (it starts, or it hangs) when its command
+/// line is that of this project's server, and leaves another program with that id alone.
+#[cfg(unix)]
+#[test]
+fn stop_ends_a_silent_server_of_this_project_only() {
+    let root = TestDir::new("silent");
+    fs::create_dir_all(root.join(rel::DFW)).unwrap();
+    let other = TestDir::new("silent-other");
+    for (project, ended) in [(root.to_path_buf(), true), (other.to_path_buf(), false)] {
+        // A shell that waits, with the arguments of a Studio server.
+        let mut silent = home::start(
+            Command::new("sh")
+                .args(["-c", "sleep 60 & wait", "dfw", command::STUDIO_SERVER])
+                .args(["--root", &project.display().to_string(), "--port", "9"]),
+        );
+        let info = serde_json::json!({ "pid": silent.id(), "port": free_port() });
+        fs::write(
+            root.join(rel::join(rel::DFW, file::STUDIO)),
+            info.to_string(),
+        )
+        .unwrap();
+        let (code, stdout, stderr) = cli(&root, &[command::STUDIO, sub::STOP]);
+        assert_eq!(code, 0, "{stdout}{stderr}");
+        let end = Instant::now() + Duration::from_secs(if ended { 5 } else { 1 });
+        while silent.try_wait().unwrap().is_none() && Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let gone = silent.try_wait().unwrap().is_some();
+        // Cleanup: the shell that was left alone.
+        let _ = silent.kill();
+        let _ = silent.wait();
+        assert_eq!(gone, ended, "the server of {}", project.display());
+    }
+}
+
+/// `stop` ends the server also when it cannot make its lock, and says what is in the way.
+#[cfg(unix)]
+#[test]
+fn stop_ends_the_server_when_the_lock_cannot_be_made() {
+    use std::os::unix::fs::PermissionsExt;
+    for (server, route, _) in SERVERS {
+        let root = TestDir::new("stop-locked");
+        let port = free_port();
+        assert!(start_command(&root, server, port)
+            .status()
+            .unwrap()
+            .success());
+        let cache = root.join(rel::CACHE);
+        let allow = |mode| fs::set_permissions(&cache, fs::Permissions::from_mode(mode)).unwrap();
+        allow(0o555);
+        let (code, _, stderr) = cli(&root, &[server, sub::STOP]);
+        allow(0o755);
+        wait_gone(port, route);
+        let running = status_of(port, route).is_some();
+        cli(&root, &[server, sub::STOP]);
+        assert!(!running, "{server} stopped");
+        assert_eq!(code, 1, "{stderr}");
+        assert!(
+            stderr.contains(&format!(
+                "{server} stopped, but its lock could not be taken"
+            )),
+            "{stderr}"
+        );
+    }
+}
+
+/// A linked `.dfw` gets no folder outside the project, and a file or a dead link where the cache
+/// belongs is named.
+#[cfg(unix)]
+#[test]
+fn a_start_says_what_is_in_the_way_of_its_lock() {
+    use std::os::unix::fs::symlink;
+    for (server, _, _) in SERVERS {
+        let start = |root: &Path| {
+            let port = free_port().to_string();
+            let mut args = vec![server, sub::START, "--port", &port];
+            if server == command::REVIEW {
+                args.extend(["--url", "http://localhost:9"]);
+            }
+            let (code, _, stderr) = cli(root, &args);
+            cli(root, &[server, sub::STOP]);
+            (code, stderr)
+        };
+        let (linked, outside) = (TestDir::new("linked"), TestDir::new("outside"));
+        symlink(&*outside, linked.join(rel::DFW)).unwrap();
+        let (code, stderr) = start(&linked);
+        assert_eq!(code, 1, "{stderr}");
+        assert!(stderr.contains("leads outside the project"), "{stderr}");
+        let made: Vec<_> = fs::read_dir(&*outside).unwrap().collect();
+        assert!(made.is_empty(), "nothing is made outside: {made:?}");
+
+        for dead_link in [false, true] {
+            let root = TestDir::new("no-cache");
+            fs::create_dir_all(root.join(rel::DFW)).unwrap();
+            let cache = root.join(rel::CACHE);
+            if dead_link {
+                symlink(root.join("nowhere"), &cache).unwrap();
+            } else {
+                fs::write(&cache, "").unwrap();
+            }
+            let (code, stderr) = start(&root);
+            assert_eq!(code, 1, "{stderr}");
+            assert!(stderr.contains("dfw needs a folder there"), "{stderr}");
+        }
+    }
+}
+
 fn copy_dir(from: &Path, to: &Path) {
     fs::create_dir_all(to).unwrap();
     for entry in fs::read_dir(from).unwrap() {
