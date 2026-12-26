@@ -1,0 +1,13 @@
+<dfw-component name="order-line" group="Content" props="count=1, name=Bread, price=€0.00"
+  description="One line of an order that is already chosen: how many, which bread, what it costs.">
+<style>
+.oline { display: grid; grid-template-columns: var(--space-8) minmax(0, 1fr) auto; gap: var(--space-2); padding: var(--space-3) 0; border-bottom: var(--border-width) solid var(--color-rule); font: var(--font-weight-regular) var(--font-size-md) / var(--font-leading-snug) var(--font-family-body); color: var(--color-ink); font-variant-numeric: tabular-nums; }
+.oline b { font-weight: var(--font-weight-semibold); }
+</style>
+<template>
+<div class="oline"><b>{{count}}</b><span>{{name}}</span><span>{{price}}</span></div>
+</template>
+<dfw-examples>
+<div style="width:320px"><dfw-use c="order-line" count="2" name="Baguette" price="€4.80"></dfw-use></div>
+</dfw-examples>
+</dfw-component>

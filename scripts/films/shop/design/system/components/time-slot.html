@@ -1,0 +1,21 @@
+<dfw-component name="time-slot" group="Forms" variants="free chosen full" props="time=7:00, left="
+  description="One pick-up time. A full one stays in its place, says so and cannot be chosen.">
+<style>
+.slot { display: grid; gap: var(--space-half); align-content: center; justify-items: center; width: 100%; min-height: var(--space-16); padding: var(--space-2); border: var(--border-width) solid var(--color-border); border-radius: var(--radius-md); background: var(--color-surface); color: var(--color-ink); font: var(--font-weight-regular) var(--font-size-sm) / 1.2 var(--font-family-body); cursor: pointer; }
+.slot__time { font: var(--font-weight-semibold) var(--font-size-lg) / 1.1 var(--font-family-body); font-variant-numeric: tabular-nums; }
+.slot:hover { background: var(--color-surface-hover); border-color: var(--color-border-strong); }
+.slot:active { transform: translateY(1px); }
+.slot:focus-visible { outline: var(--focus-width) solid var(--color-focus); outline-offset: var(--focus-offset); }
+.slot--chosen, .slot--chosen:hover { background: var(--color-brand); border-color: var(--color-brand); color: var(--color-on-brand); }
+.slot--full, .slot--full:hover, .slot:disabled { background: transparent; border-color: var(--color-rule); border-style: dashed; color: var(--color-subtle); cursor: not-allowed; }
+.slot--full .slot__time { text-decoration: line-through; font-weight: var(--font-weight-regular); }
+</style>
+<template>
+<button class="slot slot--{{variant}}" type="button" aria-pressed="{{variant==chosen?true}}"><span class="slot__time">{{time}}</span><span>{{left}}</span></button>
+</template>
+<dfw-examples>
+<div style="width:110px"><dfw-use c="time-slot" variant="free" time="6:30" left="4 left"></dfw-use></div>
+<div style="width:110px"><dfw-use c="time-slot" variant="chosen" time="7:00" left="Your time"></dfw-use></div>
+<div style="width:110px"><dfw-use c="time-slot" variant="full" time="7:30" left="Full" disabled></dfw-use></div>
+</dfw-examples>
+</dfw-component>

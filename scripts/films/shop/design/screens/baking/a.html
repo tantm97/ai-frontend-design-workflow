@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>To bake - Morning Loaf</title>
+  <meta name="description" content="How many of each bread to bake this morning.">
+  <dfw-head></dfw-head>
+  <style>
+    .stack { display: grid; gap: var(--space-6); }
+    .intro { display: grid; gap: var(--space-2); }
+    .rows { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-3); }
+  </style>
+</head>
+<body>
+  <dfw-use c="app-shell" variant="baker" day="Saturday, 4:10" id="shell">
+    <div class="stack" data-dfw-id="baking">
+      <div class="intro" data-dfw-id="baking.intro">
+        <dfw-use c="text" variant="title" as="h1" id="baking.title">109 to bake</dfw-use>
+        <dfw-use c="text" variant="lead" id="baking.lead">37 orders. The first guest comes at 6:30.</dfw-use>
+      </div>
+      <ul class="rows" data-dfw-id="baking.rows">
+        <li><dfw-use c="bake-row" variant="waiting" count="34" name="Baguette" detail="First pick-up 6:30" picture="baguette" id="baking.baguette"><dfw-use c="button" variant="secondary" size="lg" id="baking.baguette-tick">Into the oven</dfw-use></dfw-use></li>
+        <li><dfw-use c="bake-row" variant="waiting" count="28" name="Breakfast roll" detail="First pick-up 6:30" picture="roll" id="baking.roll"><dfw-use c="button" variant="secondary" size="lg" id="baking.roll-tick">Into the oven</dfw-use></dfw-use></li>
+        <li><dfw-use c="bake-row" variant="done" count="21" name="Sourdough" detail="In since 4:05" picture="sourdough" id="baking.sourdough"><dfw-use c="button" variant="secondary" size="lg" icon="check" id="baking.sourdough-tick">In the oven</dfw-use></dfw-use></li>
+        <li><dfw-use c="bake-row" variant="waiting" count="14" name="Dark rye" detail="First pick-up 7:00" picture="rye" id="baking.rye"><dfw-use c="button" variant="secondary" size="lg" id="baking.rye-tick">Into the oven</dfw-use></dfw-use></li>
+        <li><dfw-use c="bake-row" variant="waiting" count="12" name="Cinnamon knot" detail="First pick-up 7:45" picture="knot" id="baking.knot"><dfw-use c="button" variant="secondary" size="lg" id="baking.knot-tick">Into the oven</dfw-use></dfw-use></li>
+      </ul>
+    </div>
+  </dfw-use>
+</body>
+</html>

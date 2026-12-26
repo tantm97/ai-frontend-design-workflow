@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 250" role="img" aria-labelledby="t d" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, Helvetica, Arial, sans-serif">
+<title id="t">From a requirement to approved screens and to code</title>
+<desc id="d">Requirements, direction, design system, screens, your code, compare. You approve the direction, the design system and the screens. The approved screens are locked. Your code is built from them, and dfw compares the running app with them when you ask.</desc>
+<rect width="1200" height="250" rx="16" fill="#e4e9f6"/>
+<rect x="11" y="58" width="178" height="104" rx="10" fill="#ffffff"/>
+<text x="25" y="88" font-size="18" font-weight="700" fill="#10193a">Requirements</text>
+<text x="25" y="116" font-size="13" fill="#3a4468">a page, a picture,</text>
+<text x="25" y="135" font-size="13" fill="#3a4468">a few answers</text>
+<path d="M194 110h11m-5-5l5 5-5 5" fill="none" stroke="#2036b8" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="211" y="58" width="178" height="104" rx="10" fill="#ffffff"/>
+<text x="225" y="88" font-size="18" font-weight="700" fill="#10193a">Direction</text>
+<text x="225" y="116" font-size="13" fill="#3a4468">2 or 3 looks on a</text>
+<text x="225" y="135" font-size="13" fill="#3a4468">real screen</text>
+<rect x="211" y="176" width="178" height="32" rx="16" fill="#1c7c3c"/><text x="300" y="197" font-size="14" font-weight="600" text-anchor="middle" fill="#ffffff">you choose (G1)</text>
+<path d="M394 110h11m-5-5l5 5-5 5" fill="none" stroke="#2036b8" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="411" y="58" width="178" height="104" rx="10" fill="#ffffff"/>
+<text x="425" y="88" font-size="18" font-weight="700" fill="#10193a">Design system</text>
+<text x="425" y="116" font-size="13" fill="#3a4468">colours, type, every</text>
+<text x="425" y="135" font-size="13" fill="#3a4468">component and state</text>
+<rect x="411" y="176" width="178" height="32" rx="16" fill="#1c7c3c"/><text x="500" y="197" font-size="14" font-weight="600" text-anchor="middle" fill="#ffffff">you approve (DS)</text>
+<path d="M594 110h11m-5-5l5 5-5 5" fill="none" stroke="#2036b8" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="611" y="58" width="178" height="104" rx="10" fill="#ffffff"/>
+<text x="625" y="88" font-size="18" font-weight="700" fill="#10193a">Screens</text>
+<text x="625" y="116" font-size="13" fill="#3a4468">made of components,</text>
+<text x="625" y="135" font-size="13" fill="#3a4468">checked, commented on</text>
+<rect x="611" y="176" width="178" height="32" rx="16" fill="#1c7c3c"/><text x="700" y="197" font-size="14" font-weight="600" text-anchor="middle" fill="#ffffff">you approve (G2)</text>
+<path d="M794 110h11m-5-5l5 5-5 5" fill="none" stroke="#2036b8" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="811" y="58" width="178" height="104" rx="10" fill="#ffd75e"/>
+<text x="825" y="88" font-size="18" font-weight="700" fill="#10193a">Your code</text>
+<text x="825" y="116" font-size="13" fill="#3a4468">any stack, from</text>
+<text x="825" y="135" font-size="13" fill="#3a4468">the handoff</text>
+<path d="M994 110h11m-5-5l5 5-5 5" fill="none" stroke="#2036b8" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="1011" y="58" width="178" height="104" rx="10" fill="#ffffff"/>
+<text x="1025" y="88" font-size="18" font-weight="700" fill="#10193a">Compare</text>
+<text x="1025" y="116" font-size="13" fill="#3a4468">the running app beside</text>
+<text x="1025" y="135" font-size="13" fill="#3a4468">the approved screens</text>
+<rect x="1011" y="176" width="178" height="32" rx="16" fill="#1c7c3c"/><text x="1100" y="197" font-size="14" font-weight="600" text-anchor="middle" fill="#ffffff">you decide (G4)</text>
+<text x="11" y="38" font-size="14" font-weight="600" fill="#2036b8">dfw designs it with you</text><text x="789" y="38" font-size="14" font-weight="600" text-anchor="end" fill="#2036b8">locked after G2</text><text x="811" y="38" font-size="14" font-weight="600" fill="#2036b8">your project builds it</text><text x="1189" y="38" font-size="14" font-weight="600" text-anchor="end" fill="#2036b8">when you ask</text>
+</svg>

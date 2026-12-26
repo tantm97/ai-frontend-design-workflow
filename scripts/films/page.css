@@ -1,0 +1,48 @@
+/* The look of the films. The stage is 1920 x 1080; everything ends above 945, where the captions begin. */
+:root { --blue: #1d3bc4; --ink: #101a3c; --pale: #e4e9fa; --white: #fff; --red: #e5484d; --green: #15803d; --lamp: #ffd166; }
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { width: 1920px; height: 1080px; overflow: hidden; background: var(--blue); color: var(--ink); font-family: "Bricolage Grotesque", sans-serif; }
+section { position: absolute; inset: 0; overflow: hidden; background: var(--pale); }
+section.blue { background: var(--blue); color: var(--white); }
+section > *, .phone, .tablet, .tag, .ring { position: absolute; }
+.mono, .term { font-family: "JetBrains Mono", monospace; }
+h1 { font-size: 104px; line-height: 1.04; font-weight: 700; letter-spacing: -.02em; text-wrap: balance; }
+#stacks h2 { padding: 26px 44px 34px; border-radius: 14px; border: 5px solid #fff; }
+h2 { font-size: 54px; line-height: 1.12; font-weight: 700; letter-spacing: -.01em; }
+.window { left: 160px; top: 40px; width: 1600px; height: 900px; overflow: hidden; border-radius: 18px; background: #fff; box-shadow: 0 30px 80px rgba(16, 26, 60, .3); }
+.cam { position: absolute; inset: 0; transform-origin: 0 0; will-change: transform; }
+.cam img { width: 100%; height: 100%; display: block; }
+.phone { width: 400px; border-radius: 34px; overflow: hidden; border: 9px solid var(--ink); background: var(--ink); box-shadow: 0 24px 60px rgba(16, 26, 60, .35); }
+.phone img, .tablet img { width: 100%; display: block; }
+.tablet { width: 560px; border-radius: 22px; overflow: hidden; border: 9px solid var(--ink); background: #fff; }
+.term { background: var(--ink); color: #c9d2f2; border-radius: 18px; padding: 36px 44px; font-size: 31px; line-height: 1.5; white-space: pre-wrap; }
+.term b { color: #fff; font-weight: 700; }
+.term u { text-decoration: none; color: var(--lamp); }
+.term em { font-style: normal; color: #ff9c9f; }
+.term s { text-decoration: none; color: #7ee0a5; }
+.term > div { min-height: 1.5em; }
+.type i { font-style: normal; visibility: hidden; }
+.paper { background: #fff; color: var(--ink); border-radius: 8px; padding: 64px 70px; box-shadow: 0 40px 90px rgba(0, 0, 0, .35); }
+.paper h3 { font-size: 46px; line-height: 1.15; margin-bottom: 26px; }
+.paper h4 { font-size: 32px; margin: 26px 0 10px; }
+.paper p, .paper li { font-size: 27px; line-height: 1.45; }
+.paper ul { padding-left: 30px; }
+.stamp { padding: 14px 38px 18px; border-radius: 14px; background: var(--green); color: #fff; font-size: 60px; font-weight: 700; box-shadow: 0 16px 40px rgba(16, 26, 60, .35); white-space: nowrap; }
+.key { min-width: 112px; height: 112px; padding: 0 20px; display: grid; place-items: center; border-radius: 20px; background: #fff; border: 5px solid var(--ink); border-bottom-width: 14px; font-size: 54px; font-weight: 700; }
+.tag { padding: 6px 22px 9px; border-radius: 10px; background: var(--ink); color: #fff; font-size: 32px; font-weight: 600; white-space: nowrap; }
+.row { display: grid; grid-template-columns: 330px 1fr; gap: 30px; align-items: baseline; padding: 24px 40px 28px; border-radius: 16px; background: #fff; color: var(--ink); font-size: 38px; }
+.row strong { font-weight: 700; }
+.lock { width: 120px; }
+.lock path { transform-origin: 26px 40px; }
+.tick { display: flex; gap: 26px; align-items: center; font-size: 50px; font-weight: 600; }
+.tick svg { width: 58px; flex: none; }
+.pointer { width: 62px; z-index: 9; }
+.ring { border: 9px solid var(--red); border-radius: 22px; }
+.choice { width: 780px; padding: 44px 50px 50px; border-radius: 22px; background: #fff; color: var(--ink); }
+.choice p { margin-top: 18px; font-size: 32px; }
+.road { display: flex; align-items: center; }
+.road span { font-size: 38px; font-weight: 600; white-space: nowrap; padding: 14px 26px 18px; border-radius: 12px; background: #fff; color: var(--ink); }
+.road span.now { background: var(--lamp); }
+.road i { flex: none; width: 34px; height: 6px; background: #fff; }
+#captions { position: absolute; left: 0; right: 0; bottom: 34px; text-align: center; z-index: 99; }
+#captions span { display: inline-block; max-width: 1640px; padding: 9px 30px 13px; border-radius: 12px; background: rgba(9, 14, 36, .93); color: #fff; font-size: 44px; font-weight: 600; line-height: 1.2; }

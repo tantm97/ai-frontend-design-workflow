@@ -1,0 +1,14 @@
+{
+  "context": {
+    "users": "guests on a phone; the baker on a tablet",
+    "environment": "a sofa in the evening; a bakery at four in the morning, flour on the hands",
+    "frequency": "guests once or twice a week, the baker every morning",
+    "stakes": "a wrong order is bread that nobody takes home",
+    "surface": "product"
+  },
+  "brand": { "existing": "the name Morning Loaf", "assets": "design/assets/", "mustAvoid": ["emoji as icons"] },
+  "personality": { "formality": 2, "energy": 3, "era": 2, "warmth": 5, "density": 2, "richness": 3, "seriousness": 2 },
+  "weights": {},
+  "constraints": { "dark": false },
+  "keywords": ["bakery", "bread", "warm", "craft"]
+}

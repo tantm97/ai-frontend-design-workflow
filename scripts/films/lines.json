@@ -1,0 +1,173 @@
+{
+  "overview": {
+    "brief": [
+      {
+        "en": "A small bakery wants its guests to order bread the evening before.",
+        "vi": "Một tiệm bánh nhỏ muốn khách đặt bánh từ tối hôm trước.",
+        "pause": 0.4
+      },
+      {
+        "en": "The requirements fit on one page. But what should it look like?",
+        "vi": "Yêu cầu gói gọn trong một trang. Nhưng giao diện sẽ trông thế nào?",
+        "pause": 0.8
+      }
+    ],
+    "ask": [
+      {
+        "en": "Tell your coding agent, in one line, and name the document.",
+        "vi": "Bạn nói với trợ lý lập trình một câu, và chỉ cho nó tài liệu đó.",
+        "pause": 0.5
+      },
+      { "en": "It asks you only for what the page doesn't say.", "vi": "Nó chỉ hỏi những gì tài liệu chưa nói.", "pause": 0.8 }
+    ],
+    "directions": [
+      {
+        "en": "First come three directions, on a real screen.",
+        "vi": "Đầu tiên là ba hướng thiết kế, trên một màn hình thật.",
+        "pause": 0.7
+      },
+      { "en": "You pick one.", "vi": "Bạn chọn một.", "pause": 0.9 }
+    ],
+    "system": [
+      {
+        "en": "Then the design system: the colours, the type, and every component in all its states.",
+        "vi": "Rồi đến hệ thống thiết kế: màu sắc, kiểu chữ, và từng thành phần với đủ trạng thái.",
+        "pause": 0.6
+      },
+      { "en": "You read it on one page, and you approve it.", "vi": "Bạn xem tất cả trên một trang, rồi duyệt.", "pause": 0.8 }
+    ],
+    "screens": [
+      {
+        "en": "Only now come the screens, for the phone, and for the baker's tablet.",
+        "vi": "Giờ mới tới các màn hình: cho điện thoại, và cho máy tính bảng của thợ bánh.",
+        "pause": 0.6
+      },
+      {
+        "en": "They're all built from the same components, so they belong together.",
+        "vi": "Tất cả ghép từ cùng một bộ thành phần, nên trông thống nhất.",
+        "pause": 0.8
+      }
+    ],
+    "check": [
+      {
+        "en": "Before you see them, dfw looks for weak contrast, for overlaps, and for missing states.",
+        "vi": "Trước khi bạn xem, công cụ đã tìm chữ khó đọc, chỗ chồng lên nhau, và trạng thái còn thiếu.",
+        "pause": 0.8
+      }
+    ],
+    "approve": [
+      { "en": "You approve, and the design is locked.", "vi": "Bạn duyệt, và thiết kế được khoá lại.", "pause": 0.5 },
+      { "en": "From now on, a change needs your yes.", "vi": "Từ đây, muốn sửa gì cũng phải có bạn đồng ý.", "pause": 0.9 }
+    ],
+    "end": [
+      {
+        "en": "Then your project builds it, its own way, with any framework.",
+        "vi": "Sau đó dự án của bạn viết mã theo cách của mình, với framework nào cũng được.",
+        "pause": 0.5
+      },
+      { "en": "Design first. Then code.", "vi": "Thiết kế trước. Viết mã sau.", "pause": 2.4 }
+    ]
+  },
+  "studio": {
+    "canvas": [
+      {
+        "en": "This is the Studio. Every screen of your product, on one canvas.",
+        "vi": "Đây là Studio. Mọi màn hình của sản phẩm nằm trên một khung vẽ.",
+        "pause": 0.5
+      },
+      { "en": "It runs on your own machine.", "vi": "Nó chạy ngay trên máy của bạn.", "pause": 0.7 }
+    ],
+    "play": [
+      { "en": "Press P, and click through it, like a real app.", "vi": "Nhấn phím P, rồi bấm thử như một ứng dụng thật.", "pause": 1.6 }
+    ],
+    "inspect": [
+      {
+        "en": "Click on anything. You see which component it is, and which colours and sizes it uses.",
+        "vi": "Bấm vào bất cứ đâu. Bạn thấy đó là thành phần nào, dùng màu và cỡ chữ nào.",
+        "pause": 0.8
+      }
+    ],
+    "edit": [
+      { "en": "Is a word wrong? Double-click it, and type.", "vi": "Có chữ nào chưa ổn? Bấm đúp vào, rồi gõ.", "pause": 1.2 },
+      {
+        "en": "It's saved in the design file, and you can undo it.",
+        "vi": "Nó được lưu vào tệp thiết kế, và bạn hoàn tác được.",
+        "pause": 0.8
+      }
+    ],
+    "comment": [
+      {
+        "en": "For anything bigger, leave a comment. Press C, click, and say what you want.",
+        "vi": "Muốn sửa nhiều hơn thì để lại nhận xét. Nhấn phím C, bấm vào chỗ đó, và viết điều bạn muốn.",
+        "pause": 1.6
+      },
+      { "en": "Then send it to the AI.", "vi": "Rồi gửi cho AI.", "pause": 0.9 }
+    ],
+    "answer": [
+      {
+        "en": "The agent gets it at once, and you see that it's working on it.",
+        "vi": "Trợ lý nhận được ngay, và bạn thấy nó đang làm.",
+        "pause": 0.7
+      },
+      { "en": "The screen changes in front of you.", "vi": "Màn hình đổi ngay trước mắt bạn.", "pause": 1.0 }
+    ],
+    "verify": [
+      {
+        "en": "It tells you what it did. You look, and you decide if it's right.",
+        "vi": "Nó cho biết đã sửa gì. Bạn xem lại, và quyết định đã đúng chưa.",
+        "pause": 0.9
+      }
+    ],
+    "end": [{ "en": "Look, click, say it. That's the whole review.", "vi": "Nhìn, bấm, nói ra. Duyệt thiết kế chỉ có vậy.", "pause": 2.4 }]
+  },
+  "after": {
+    "locked": [
+      {
+        "en": "You approved the design. So what if the agent edits it anyway?",
+        "vi": "Bạn đã duyệt thiết kế. Nếu trợ lý vẫn cứ sửa thì sao?",
+        "pause": 0.5
+      },
+      { "en": "dfw refuses, and tells it to ask you.", "vi": "Công cụ từ chối, và bảo nó phải hỏi bạn.", "pause": 0.9 }
+    ],
+    "reopen": [
+      {
+        "en": "Now guests want to come later. One screen has to change.",
+        "vi": "Giờ khách muốn đến lấy muộn hơn. Phải sửa một màn hình.",
+        "pause": 0.5
+      },
+      { "en": "Open just that one. The other three stay locked.", "vi": "Chỉ mở đúng màn hình đó. Ba màn hình kia vẫn khoá.", "pause": 0.9 }
+    ],
+    "change": [
+      { "en": "Three more times, and you approve again.", "vi": "Thêm ba khung giờ, rồi bạn duyệt lại.", "pause": 0.6 },
+      {
+        "en": "The change log says what's new, and git keeps the version before.",
+        "vi": "Nhật ký ghi rõ có gì mới, còn git giữ phiên bản trước.",
+        "pause": 0.9
+      }
+    ],
+    "app": [
+      {
+        "en": "Meanwhile, somebody built the app. Is it what you approved?",
+        "vi": "Trong lúc đó, ứng dụng đã viết xong. Nó có giống bản bạn duyệt không?",
+        "pause": 0.6
+      },
+      { "en": "One command takes a picture of both.", "vi": "Một lệnh chụp lại cả hai.", "pause": 1.0 }
+    ],
+    "compare": [
+      {
+        "en": "Here's the design. Here's the app. And what differs is red.",
+        "vi": "Đây là thiết kế. Đây là ứng dụng. Chỗ khác nhau có màu đỏ.",
+        "pause": 0.7
+      },
+      { "en": "The bread that's sold out is missing.", "vi": "Thiếu mất loại bánh đã bán hết.", "pause": 0.9 }
+    ],
+    "decide": [
+      {
+        "en": "dfw only shows you where to look. You decide: mend the app, or change the design.",
+        "vi": "Công cụ chỉ cho bạn chỗ cần nhìn. Bạn quyết định: sửa ứng dụng, hay đổi thiết kế.",
+        "pause": 0.9
+      }
+    ],
+    "end": [{ "en": "What you approved stays what you approved.", "vi": "Bản bạn đã duyệt vẫn là bản bạn đã duyệt.", "pause": 2.4 }]
+  }
+}

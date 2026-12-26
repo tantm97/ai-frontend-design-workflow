@@ -1,0 +1,71 @@
+{
+  "$comment": "Component inventory (dfw system phase). One entry per component the product needs, derived from PRODUCT.md workflows and the screen blueprints, never from a kit list. name = master file name; purpose = the job it does in THIS product; usedBy = pages/screens that need it; states = every state its CSS must cover; ref = optional kit reference consulted with \"dfw system ref <name>\" (a checklist, never copied).",
+  "components": [
+    {
+      "name": "app-shell",
+      "purpose": "The one frame: the name of the bakery and the day it is about; for guests and for the baker",
+      "usedBy": ["breads", "pickup", "confirmed", "baking"],
+      "states": ["guest", "baker"]
+    },
+    {
+      "name": "text",
+      "purpose": "Titles, headings and sentences outside of other components",
+      "usedBy": ["breads", "pickup", "confirmed", "baking"],
+      "states": ["title", "heading", "lead", "note"]
+    },
+    {
+      "name": "button",
+      "purpose": "The one next step of a screen, and anything beside it",
+      "usedBy": ["breads", "pickup", "confirmed", "baking"],
+      "states": ["hover", "focus", "active", "disabled", "busy"]
+    },
+    {
+      "name": "bread-card",
+      "purpose": "One bread of tomorrow with its price, what is left, and how many you take",
+      "usedBy": ["breads"],
+      "states": ["open", "sold-out"]
+    },
+    {
+      "name": "stepper",
+      "purpose": "How many of one bread, zero to six",
+      "usedBy": ["breads"],
+      "states": ["hover", "focus", "active", "disabled"]
+    },
+    {
+      "name": "order-bar",
+      "purpose": "What the order costs so far, and the next step",
+      "usedBy": ["breads", "pickup"],
+      "states": ["default"]
+    },
+    {
+      "name": "time-slot",
+      "purpose": "One pick-up time with the places left",
+      "usedBy": ["pickup"],
+      "states": ["free", "chosen", "full", "hover", "focus"]
+    },
+    {
+      "name": "field",
+      "purpose": "The name that goes on the bag",
+      "usedBy": ["pickup"],
+      "states": ["plain", "wrong", "focus", "disabled"]
+    },
+    {
+      "name": "order-line",
+      "purpose": "One line of an order",
+      "usedBy": ["pickup", "confirmed"],
+      "states": ["default"]
+    },
+    {
+      "name": "bake-row",
+      "purpose": "One bread of the baker's list: the number first, then one large button",
+      "usedBy": ["baking"],
+      "states": ["waiting", "done"]
+    },
+    {
+      "name": "motif",
+      "purpose": "The seal of the bakery and the stitched slip, on the screen that says the bread is ordered",
+      "usedBy": ["confirmed"],
+      "states": ["seal", "stitch"]
+    }
+  ]
+}

@@ -1,0 +1,25 @@
+<dfw-component name="bread-card" group="Content" variants="open sold-out" props="name=Bread, price=€0.00, left=12 left, picture=sourdough, count=0, chosen="
+  description="One bread of tomorrow: its picture, name, price, how many are left, and how many you take. sold-out stays on the list and says so. The slot says in one line what kind of bread it is.">
+<style>
+.bread { display: grid; grid-template-columns: calc(var(--space-16) + var(--space-8)) minmax(0, 1fr); gap: var(--space-1) var(--space-4); align-items: center; padding: var(--space-3); border-radius: var(--radius-lg); background: var(--color-surface); box-shadow: var(--shadow-sm); }
+.bread__picture { grid-row: span 2; display: grid; place-items: center; align-self: stretch; border-radius: var(--radius-md); background: var(--color-brand-soft); }
+.bread__picture img { width: 100%; height: auto; display: block; }
+.bread__words { display: grid; gap: var(--space-half); padding-top: var(--space-1); }
+.bread__name { margin: 0; font: var(--font-weight-medium) var(--font-size-xl) / var(--font-leading-tight) var(--font-family-display); color: var(--color-ink); }
+.bread__what { margin: 0; font: var(--font-weight-regular) var(--font-size-md) / var(--font-leading-snug) var(--font-family-body); color: var(--color-muted); }
+.bread__take { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); }
+.bread__price { font: var(--font-weight-semibold) var(--font-size-md) / 1.25 var(--font-family-body); font-variant-numeric: tabular-nums; color: var(--color-ink); }
+.bread__left { display: block; font-weight: var(--font-weight-regular); color: var(--color-muted); }
+.bread--sold-out { background: transparent; box-shadow: none; outline: var(--border-width) solid var(--color-rule); outline-offset: calc(-1 * var(--border-width)); }
+.bread--sold-out .bread__picture { filter: grayscale(.9); opacity: .6; }
+.bread--sold-out .stepper { display: none; }
+@media (min-width: 700px) { .bread { grid-template-columns: calc(var(--space-16) * 2) minmax(0, 1fr); padding: var(--space-4); } }
+</style>
+<template>
+<article class="bread bread--{{variant}}"><div class="bread__picture"><img src="{{base}}assets/{{picture}}.svg" alt="" width="160" height="160"></div><div class="bread__words"><h2 class="bread__name">{{name}}</h2><p class="bread__what"><dfw-slot></dfw-slot></p></div><div class="bread__take"><span class="bread__price">{{price}}<span class="bread__left">{{left}}</span></span><dfw-use c="stepper" count="{{count}}" bread="{{name}}"></dfw-use></div></article>
+</template>
+<dfw-examples>
+<div style="width:350px"><dfw-use c="bread-card" variant="open" name="Sourdough" price="€5.80" left="12 left" picture="sourdough" count="1">Wheat, 24 hours of rest</dfw-use></div>
+<div style="width:350px"><dfw-use c="bread-card" variant="sold-out" name="Cinnamon knot" price="€3.20" left="Sold out" picture="knot">Butter, brown sugar</dfw-use></div>
+</dfw-examples>
+</dfw-component>
