@@ -155,6 +155,48 @@ fn studio_start_with_a_broken_design_json_can_be_stopped() {
     assert_eq!(status_of(port, PING), None, "the server is gone");
 }
 
+/// Several `dfw studio start` of one project at once: one server runs, every start prints its
+/// address, it answers when they return, and `studio stop` reaches it. Before, each start could
+/// leave a server of its own, or studio.json named a process that was gone.
+#[test]
+fn starts_at_the_same_time_share_one_studio() {
+    let root = TestDir::new("studio-race");
+    fs::create_dir_all(root.join(rel::screen(SCREEN))).unwrap();
+    fs::write(root.join(rel::screen(SCREEN_PAGE)), "<p>a</p>").unwrap();
+    let _stop = StopOnDrop(command::STUDIO, vec![root.to_path_buf()]);
+    // A port of its own for each: two servers cannot hide behind one port.
+    let ports: Vec<u16> = (0..4).map(|_| free_port()).collect();
+    let addresses: Vec<String> = std::thread::scope(|scope| {
+        let starts: Vec<_> = ports
+            .iter()
+            .map(|port| {
+                let root: &Path = &root;
+                scope.spawn(move || {
+                    let port = port.to_string();
+                    let args = [command::STUDIO, sub::START, "--port", &port];
+                    let (code, stdout, stderr) = cli(root, &args);
+                    let log = server_log(root, file::STUDIO_LOG);
+                    assert_eq!(code, 0, "{stdout}{stderr}{log}");
+                    let line = stdout.lines().next().unwrap_or_default();
+                    line.rsplit(' ').next().unwrap_or_default().to_string()
+                })
+            })
+            .collect();
+        starts.into_iter().map(|s| s.join().unwrap()).collect()
+    });
+    let running = || -> Vec<u16> {
+        let answers = |port: &u16| status_of(*port, PING).is_some();
+        ports.iter().copied().filter(answers).collect()
+    };
+    let one = running();
+    assert_eq!(one.len(), 1, "one server for all: {addresses:?}");
+    let address = format!("http://127.0.0.1:{}/", one[0]);
+    assert_eq!(addresses, vec![address; ports.len()]);
+    cli(&root, &[command::STUDIO, sub::STOP]);
+    wait_gone(one[0], PING);
+    assert_eq!(running(), Vec::<u16>::new(), "stop reached it");
+}
+
 fn copy_dir(from: &Path, to: &Path) {
     fs::create_dir_all(to).unwrap();
     for entry in fs::read_dir(from).unwrap() {

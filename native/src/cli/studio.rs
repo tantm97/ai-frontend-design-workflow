@@ -14,7 +14,8 @@ use super::{Ctx, Handler};
 use crate::core::config::{load_config, studio_port};
 use crate::core::error::DfwError;
 use crate::core::js;
-use crate::core::paths::{dfw_paths, file, resolve, same_place};
+use crate::core::lock;
+use crate::core::paths::{dfw_paths, file, rel, resolve, same_place, Project};
 use crate::core::process::{is_alive, kill, spawn_detached, Pid};
 use crate::core::project;
 use crate::core::util::{ensure_inside, now_iso, out, read_json, write_json_inside, Args};
@@ -24,6 +25,7 @@ use crate::studio::live_proxy::{
 };
 use crate::studio::paths;
 use crate::studio::server::{self, ping};
+use crate::workflow::approved_tree::ignore_cache;
 /// The keys of `.dfw/studio.json` and `.dfw/review.json`, which this module writes.
 use crate::workflow::server::field as record;
 
@@ -127,19 +129,23 @@ fn studio(ctx: &Ctx) -> Result<i32, DfwError> {
     let root = ctx.project()?;
     let p = dfw_paths(&root);
     let sub = a.pos(1).filter(|s| !s.is_empty()).unwrap_or(sub::STATUS);
-    let info = read_json(&p.studio, Some(Value::Null))?;
     // A copied project brings the original's studio.json: only a Studio that answers for this
     // folder is "running" here, and only that one is stopped.
-    let alive = serves_project(&info, &root, paths::PING, studio_root);
-    let text = |k: &str| crate::core::js::to_string(info.get(k));
+    let look = || -> Result<(Value, bool), DfwError> {
+        let info = read_json(&p.studio, Some(Value::Null))?;
+        let alive = serves_project(&info, &root, paths::PING, studio_root);
+        Ok((info, alive))
+    };
+    let text = |info: &Value, k: &str| crate::core::js::to_string(info.get(k));
     match sub {
         sub::STATUS => {
+            let (info, alive) = look()?;
             out(&if alive {
                 format!(
                     "studio running: {} (pid {})\n{}",
-                    text(record::URL),
-                    text(record::PID),
-                    system_line(&text(record::URL))
+                    text(&info, record::URL),
+                    text(&info, record::PID),
+                    system_line(&text(&info, record::URL))
                 )
             } else {
                 "studio not running".into()
@@ -147,6 +153,14 @@ fn studio(ctx: &Ctx) -> Result<i32, DfwError> {
             return Ok(0);
         }
         sub::STOP => {
+            // Nothing to stop and no start on its way: nothing is written either.
+            let lock = studio_lock(&root);
+            let _held = if p.studio.exists() || lock.exists() {
+                Some(hold_studio(&root, &lock)?)
+            } else {
+                None
+            };
+            let (info, alive) = look()?;
             if alive {
                 if let Some(pid) = Pid::of(info.get(record::PID)) {
                     kill(pid);
@@ -161,12 +175,24 @@ fn studio(ctx: &Ctx) -> Result<i32, DfwError> {
         sub::START => {}
         _ => return Err(DfwError::new("Usage: dfw studio start|stop|status")),
     }
-    if alive {
-        out(&format!(
-            "studio already running: {}\n{}",
-            text(record::URL),
-            system_line(&text(record::URL))
-        ));
+    let already = || -> Result<bool, DfwError> {
+        let (info, alive) = look()?;
+        if alive {
+            out(&format!(
+                "studio already running: {}\n{}",
+                text(&info, record::URL),
+                system_line(&text(&info, record::URL))
+            ));
+        }
+        Ok(alive)
+    };
+    if already()? {
+        return Ok(0);
+    }
+    // One start at a time, until its studio.json is there. Two at once each started a server or
+    // took the other's answer for their own, and studio.json then named one that was gone.
+    let _held = hold_studio(&root, &studio_lock(&root))?;
+    if already()? {
         return Ok(0);
     }
     let config = load_config(Some(&root))?;
@@ -205,6 +231,16 @@ fn studio(ctx: &Ctx) -> Result<i32, DfwError> {
     )?;
     out(&format!("studio running: {url}\n{}", system_line(&url)));
     Ok(0)
+}
+
+/// The lock of `.dfw/studio.json`, from the look whether a Studio runs to the record of the new one.
+fn studio_lock(root: &Path) -> PathBuf {
+    root.join(rel::CACHE).join("studio.lock")
+}
+
+fn hold_studio(root: &Project, lock: &Path) -> Result<lock::Lock, DfwError> {
+    ignore_cache(root)?;
+    lock::acquire(lock, &lock::STANDARD)
 }
 
 /// The project folder a Studio's ping answer names; `None` for anything but a Studio.
