@@ -8,7 +8,7 @@ When an agent builds screens straight from a requirement, every screen looks a l
 
 It is a plugin for **Claude Code** and **GitHub Copilot**. OpenCode, Codex and Cursor can use it through MCP, with [fewer guarantees](guide/install.md#opencode-codex-and-cursor).
 
-FILM:overview.en
+https://github.com/user-attachments/assets/3074c941-d78f-4d4d-9ddf-fd6de465e9c2
 
 *GitHub starts the film muted: press the speaker to hear it.*
 
@@ -27,7 +27,7 @@ FILM:overview.en
 
 ## Your first run
 
-FILM:start.en
+https://github.com/user-attachments/assets/3c7f3de5-5489-41b6-baf7-607c5d9ca952
 
 The film goes through these steps with an invented bakery, Morning Loaf. To repeat it, take [its page of requirements](scripts/films/shop/docs/prd.md) as your `docs/prd.md`.
 
@@ -61,7 +61,7 @@ gates: G1=approved DS=approved G2=approved G4=open
 
 ## Review in the Studio
 
-FILM:studio.en
+https://github.com/user-attachments/assets/25d35995-956c-4aa4-859c-462ed0d3d287
 
 - **One canvas** has every screen, on every breakpoint and in every state. **P** shows them full-window, to click through.
 - **Click** on an element and see its component and its tokens. **Double-click** a text to change it: that is saved in the design file, and you can undo it.
@@ -71,7 +71,7 @@ FILM:studio.en
 
 ## After the approval
 
-FILM:after.en
+https://github.com/user-attachments/assets/55b9e74a-4224-4e73-a0fd-ac2cdef857ac
 
 The lock catches mistakes; it does not stop a determined agent: [what gets past it](guide/locks.md).
 

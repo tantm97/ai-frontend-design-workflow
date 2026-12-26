@@ -8,7 +8,7 @@ Khi agent dựng màn hình thẳng từ yêu cầu, mỗi màn hình trông m�
 
 dfw là plugin cho **Claude Code** và **GitHub Copilot**. OpenCode, Codex và Cursor dùng được qua MCP, với [ít bảo đảm hơn](guide/install.md#opencode-codex-and-cursor).
 
-FILM:overview.vi
+https://github.com/user-attachments/assets/c8f7b8ee-e4fe-44ae-b8c3-c682d939647f
 
 *GitHub mở phim ở chế độ tắt tiếng: bấm vào biểu tượng loa để nghe.*
 
@@ -27,7 +27,7 @@ FILM:overview.vi
 
 ## Lần chạy đầu tiên
 
-FILM:start.vi
+https://github.com/user-attachments/assets/54879671-d653-416e-87db-770bf9bb4f15
 
 Phim đi qua các bước này với một tiệm bánh tưởng tượng, Morning Loaf. Muốn làm lại y như phim, hãy dùng [trang yêu cầu của tiệm](scripts/films/shop/docs/prd.md) làm `docs/prd.md` của bạn.
 
@@ -61,7 +61,7 @@ gates: G1=approved DS=approved G2=approved G4=open
 
 ## Xem và góp ý trong Studio
 
-FILM:studio.vi
+https://github.com/user-attachments/assets/b8194797-c974-44a4-acbb-0dbb81580b12
 
 - **Một khung vẽ** có mọi màn hình, ở mọi breakpoint và mọi trạng thái. **P** mở chúng toàn cửa sổ để bấm thử như app thật.
 - **Bấm** vào một phần tử để thấy component và các token của nó. **Bấm đúp** vào chữ để sửa: thay đổi được lưu vào file thiết kế, và bạn hoàn tác được.
@@ -71,7 +71,7 @@ FILM:studio.vi
 
 ## Sau khi duyệt
 
-FILM:after.vi
+https://github.com/user-attachments/assets/4977ba67-4497-4b2b-87ea-9a8fe14d20f5
 
 Khoá giúp tránh sửa nhầm; nó không chặn được một agent cố tình: [những gì vượt qua được khoá](guide/locks.md).
 
