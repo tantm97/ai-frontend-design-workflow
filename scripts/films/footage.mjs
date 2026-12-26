@@ -2,6 +2,7 @@
 // the commands print. Everything is real; only the part of the AI agent is played by this script,
 // which runs the same dfw commands and makes the same edits as an agent.
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { edit, loadPlaywright, Project } from './project.mjs';
@@ -11,12 +12,23 @@ const VIEW = { width: 1440, height: 810 };
 const SCALE = 2;
 const BROWSER_BAR = 87; // what headless Chrome keeps of --window-size for a bar that nobody sees
 const APP_PORT = 3000;
+/** A phone page that differs by more than this (%) is no picture of the app of the example, which differs by 4 at most. */
+const REPEATED = 10;
 const STYLES = ['warm-craft', 'nature-organic', 'playful-bold'];
 const PHONE = { breads: 'breads::a::mobile', pickup: 'pickup::a::mobile' };
 const NEW_TITLE = 'Tomorrow’s bread';
 const COMMENT = 'Say when it is back';
 const ANSWER = 'It now says "Sold out, back on Sunday".';
 const REASON = 'Guests want to come later';
+const APPROVALS = {
+  direction: 'dfw approve G1 --note "Warm craft"',
+  system: 'dfw approve DS --note "Colours, type, eleven components"',
+  screens: 'dfw approve G2 --note "Four screens, phone and tablet"',
+  reopen: `dfw reopen --screens pickup --reason "${REASON}"`,
+  follow: 'dfw reopen --screens breads --catch-up --reason "The list shows only what is left"',
+  again: 'dfw approve G2 --note "Three later pick-up times"',
+};
+export const INSTALL = 'curl -fsSL https://raw.githubusercontent.com/tantm97/ai-frontend-design-workflow/main/install.sh | sh';
 const LATER = ['9:30', '10:00', '10:30'];
 
 /** One clip: frames as the browser paints them, and the moments and places that a film refers to. */
@@ -70,6 +82,36 @@ async function openStudio(browser, url, page) {
   return { tab, hand };
 }
 
+/** The line of the README that installs dfw, run in the home of the project, and what the tools answer. */
+function installation(project, texts) {
+  texts.install = project.shell(INSTALL);
+  if (!texts.install.includes('Done.')) throw new Error(`the installer did not end\n${texts.install}`);
+  texts.doctor = project.shell('dfw doctor');
+  for (const tool of ['claude', 'git', 'python3']) texts[tool] = project.shell(`${tool} --version`);
+}
+
+/** Nobody listens: what the Studio says, and the button that helps. */
+async function idle(browser, url, out) {
+  const { tab, hand } = await openStudio(browser, url, 'order');
+  const clip = new Clip(tab, path.join(out, 'idle'));
+  await tab.context().grantPermissions(['clipboard-write', 'clipboard-read']);
+  await hand.press(KEY.fit);
+  await tab.locator('.ptabs button[data-tab="comments"]').click();
+  await tab.locator('#listen-copy').waitFor();
+  await delay(500);
+  await clip.start();
+  await clip.mark('idle');
+  await delay(1500);
+  await hand.click(tab.locator('#listen-copy'));
+  await tab.waitForSelector(SEL.toast);
+  await clip.mark('copied');
+  await delay(1500);
+  await clip.stop();
+  const request = await tab.evaluate(() => /** @type {any} */ (globalThis).navigator.clipboard.readText());
+  await tab.context().close();
+  return request;
+}
+
 /** The overview: the Design System page, then all screens. */
 async function tour(browser, url, out) {
   const { tab, hand } = await openStudio(browser, url, 'system');
@@ -107,10 +149,17 @@ async function review(browser, url, out, project) {
     await clip.start();
     await clip.mark('canvas');
     await hand.pointAt(tab.locator(SEL.frameBox(PHONE.breads)), 0.6, 0.2);
+    await delay(500);
+    await clip.mark('move');
+    await hand.pan(0, 260, 900);
+    await hand.pan(0, -260, 900);
+    await delay(300);
+    await clip.mark('zoom');
     await hand.zoom(-190);
     await delay(500);
     await hand.pan(500, 0, 1200);
     await delay(500);
+    await clip.mark('fit');
     await hand.press(KEY.fit);
     await delay(900);
 
@@ -128,7 +177,8 @@ async function review(browser, url, out, project) {
     }
     await clip.mark('played');
     await hand.press('Escape');
-    await delay(400);
+    await delay(700);
+    await clip.mark('back');
 
     await hand.click(tab.locator(SEL.frameTitle(PHONE.breads)));
     await hand.press(KEY.toSelection);
@@ -202,37 +252,53 @@ async function review(browser, url, out, project) {
 
 /** The approved design: a refused edit, one screen that changes, and the app that somebody built. */
 async function after(out, project, texts) {
-  const picture = (id) => {
-    project.dfw('shoot', '--screen', id, '--bp', 'mobile', '--viewport');
-    const shots = project.file('.dfw', 'shots');
-    const [last] = fs
-      .readdirSync(shots)
-      .filter((v) => /^v\d+$/.test(v))
-      .sort()
-      .reverse();
-    return path.join(shots, last, `${id}__a__mobile.png`);
-  };
+  const picture = (id) => project.shoot(id, [`${id}__a__mobile`])[0];
   for (const id of ['breads', 'pickup', 'confirmed', 'baking']) fs.copyFileSync(picture(id), path.join(out, `${id}.png`));
   const file = project.file('design', 'screens', 'pickup', 'a.html');
+  texts.asksReopen = project.asks(APPROVALS.reopen);
   texts.refused = project.hook('Edit', { file_path: file }).permissionDecisionReason;
   texts.reopen = project.dfw('reopen', '--screens', 'pickup', '--reason', REASON);
   const last = '<dfw-use c="time-slot" variant="free" time="9:00" left="10 left" id="pickup.t900"></dfw-use>';
   const slot = (time) => last.replace('9:00', time).replace('t900', `t${time.replace(':', '')}`);
   edit(file, [last, [last, ...LATER.map(slot)].join('\n          ')]);
   fs.copyFileSync(picture('pickup'), path.join(out, 'pickup-later.png'));
+  texts.asksAgain = project.asks(APPROVALS.again);
   texts.approve2 = project.dfw('approve', 'G2', '--note', 'Three later pick-up times');
   texts.changes = fs.readFileSync(project.file('design', 'CHANGELOG.md'), 'utf8');
+  texts.handoff2 = project.dfw('handoff');
   project.commit('design: three later pick-up times, v2');
-  const app = await project.app(APP_PORT);
-  // Not project.dfw: that one blocks, and the app is served by this process.
-  const verify = project.start(['verify', '--screens', 'breads', '--url', `http://localhost:${APP_PORT}`]);
-  texts.verify = '';
-  for (const stream of [verify.stdout, verify.stderr]) stream.on('data', (part) => (texts.verify += part));
-  const code = await new Promise((resolve) => verify.on('close', resolve));
-  app.close();
-  if (code !== 0) throw new Error(`dfw verify (exit ${code})\n${texts.verify}`);
+  texts.verify = await compare(project, false);
   for (const kind of ['design', 'app', 'diff'])
     fs.copyFileSync(project.file('.dfw', 'shots', 'verify', 'breads', `tablet-${kind}.png`), path.join(out, `verify-${kind}.png`));
+  texts.verified = await compare(project, true);
+  for (const kind of ['app', 'diff'])
+    fs.copyFileSync(project.file('.dfw', 'shots', 'verify', 'breads', `tablet-${kind}.png`), path.join(out, `verified-${kind}.png`));
+}
+
+/**
+ * What "dfw verify" says about the app, with its mistake or mended. Now and then the browser gives a
+ * long phone page that repeats its first part, as in Project.shoot: such a run is made again, so
+ * that the film does not show a difference that the app does not have.
+ */
+async function compare(project, mended) {
+  for (let i = 0; i < 6; i++) {
+    const said = await verifyOnce(project, mended);
+    if (Number(said.match(/mobile: ([\d.]+)%/)[1]) < REPEATED) return said;
+    console.error('films: the phone page repeats itself; once more');
+  }
+  throw new Error('dfw verify gave no whole picture of the phone page in six runs');
+}
+
+async function verifyOnce(project, mended) {
+  const app = await project.app(APP_PORT, mended);
+  // Not project.dfw: that one blocks, and the app is served by this process.
+  const verify = project.start(['verify', '--screens', 'breads', '--url', `http://localhost:${APP_PORT}`]);
+  let said = '';
+  for (const stream of [verify.stdout, verify.stderr]) stream.on('data', (part) => (said += part));
+  const code = await new Promise((resolve) => verify.on('close', resolve));
+  app.close();
+  if (code !== 0) throw new Error(`dfw verify (exit ${code})\n${said}`);
+  return project.plain(said.trim());
 }
 
 /** Record everything into `out`. */
@@ -243,22 +309,37 @@ export async function record(out) {
   const args = [`--force-device-scale-factor=${SCALE}`, `--window-size=${VIEW.width},${VIEW.height + BROWSER_BAR}`];
   const browser = await loadPlaywright().chromium.launch({ executablePath, args });
   try {
-    const texts = {};
+    const texts = { commands: { ...APPROVALS, install: INSTALL } };
+    installation(project, texts);
     project.design();
+    texts.init = project.plain(project.initialized);
+    texts.asksDirection = project.asks(APPROVALS.direction);
+    texts.asksSystem = project.asks(APPROVALS.system);
     const url = await project.studio();
+    texts.studio = project.studioSaid;
     project.directions(...STYLES).forEach((png, i) => fs.writeFileSync(path.join(out, `direction-${i}.png`), png));
     project.review();
     texts.check = project.dfw('check', '--states');
     texts.layout = project.dfw('layout', 'check', '--states', '--no-system');
     await tour(browser, url, out);
+    texts.request = await idle(browser, url, out);
     const file = project.file('design', 'screens', 'breads', 'a.html');
     const approved = fs.readFileSync(file);
     await review(browser, url, out, project);
     fs.writeFileSync(file, approved);
+    texts.asksScreens = project.asks(APPROVALS.screens);
     texts.approve = project.dfw('approve', 'G2', '--note', 'Four screens, phone and tablet');
-    texts.status = project.dfw('status');
+    texts.handoff = project.dfw('handoff');
+    texts.sections = fs.readFileSync(project.file('design', 'handoff', 'v1.md'), 'utf8').match(/^## .+$/gm);
     project.commit('design: v1 approved');
+    texts.status = project.dfw('status');
     await after(out, project, texts);
+    texts.follow = project.shell(APPROVALS.follow);
+    texts.stop = project.dfw('studio', 'stop');
+    const all = JSON.stringify(texts);
+    for (const own of [os.homedir(), os.userInfo().username, project.temp])
+      if (new RegExp(`(?<![\\w-])${own.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')}(?![\\w-])`).test(all))
+        throw new Error(`a text of the films names this machine: ${own}`);
     fs.writeFileSync(path.join(out, 'texts.json'), JSON.stringify(texts, null, 2));
   } finally {
     await browser.close();

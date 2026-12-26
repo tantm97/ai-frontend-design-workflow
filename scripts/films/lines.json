@@ -1,5 +1,156 @@
 {
+  "start": {
+    "what": [
+      {
+        "en": "With dfw you design an app together with your coding agent, before anyone writes code.",
+        "vi": "Với dfw, bạn thiết kế ứng dụng cùng trợ lý lập trình, trước khi viết mã.",
+        "spoken": {
+          "vi": "Với đê ép vê kép, bạn thiết kế ứng dụng cùng trợ lý lập trình, trước khi viết mã."
+        },
+        "pause": 0.4
+      },
+      {
+        "en": "Our example is Morning Loaf, a small bakery. Its guests order bread for tomorrow.",
+        "vi": "Ví dụ của chúng ta là Morning Loaf, một tiệm bánh nhỏ. Khách đặt bánh cho ngày mai.",
+        "pause": 0.8
+      }
+    ],
+    "need": [
+      {
+        "en": "You need four things: Claude Code with a Claude subscription, git, Python 3, and a browser like Chrome.",
+        "vi": "Bạn cần bốn thứ. Claude Code, có gói thuê bao. Git. Python 3. Và một trình duyệt như Chrome.",
+        "pause": 0.5
+      },
+      {
+        "en": "Ask for the versions in a terminal. If all three answer, you're ready.",
+        "vi": "Hãy hỏi phiên bản trong terminal. Cả ba lệnh đều trả lời là được.",
+        "pause": 1.6
+      }
+    ],
+    "install": [
+      {
+        "en": "Now paste this line into the terminal. It's in the README, ready to copy.",
+        "vi": "Giờ dán dòng này vào terminal. Nó có sẵn trong README để bạn chép.",
+        "pause": 1.6
+      },
+      {
+        "en": "It installs one program, and adds the plugin to Claude Code. Wait until it says Done.",
+        "vi": "Lệnh này cài một chương trình, và thêm nó vào Claude Code. Hãy chờ tới khi hiện chữ Done.",
+        "pause": 1.4
+      },
+      {
+        "en": "For GitHub Copilot it's the same line. It finds the tools you have.",
+        "vi": "Với GitHub Copilot cũng là dòng này. Nó tự tìm công cụ có trên máy.",
+        "pause": 1.0
+      }
+    ],
+    "doctor": [
+      {
+        "en": "Then run dfw doctor. Every line should begin with ok.",
+        "vi": "Rồi chạy dfw doctor. Dòng nào cũng phải bắt đầu bằng chữ ok.",
+        "spoken": {
+          "vi": "Rồi chạy đê ép vê kép doctor. Dòng nào cũng phải bắt đầu bằng chữ ok."
+        },
+        "pause": 1.8
+      },
+      {
+        "en": "Command not found? Then run this line first, and try again.",
+        "vi": "Máy báo không tìm thấy lệnh? Hãy chạy dòng này trước, rồi thử lại.",
+        "pause": 2.0
+      }
+    ],
+    "project": [
+      {
+        "en": "Next, a folder for the bakery, as a git repository.",
+        "vi": "Tiếp theo, tạo thư mục cho tiệm bánh, là một git repository.",
+        "pause": 1.6
+      },
+      {
+        "en": "And the requirements, one page. For your own app, put your own document here.",
+        "vi": "Và bản yêu cầu, dài một trang. Với ứng dụng của bạn, hãy đặt tài liệu của bạn vào đây.",
+        "pause": 2.4
+      }
+    ],
+    "prompt": [
+      {
+        "en": "Start Claude Code in this folder. If it was open already, restart it.",
+        "vi": "Mở Claude Code trong thư mục này. Nếu nó đang mở sẵn, hãy khởi động lại.",
+        "pause": 0.6
+      },
+      {
+        "en": "Type slash dfw, say what you want, and name the document.",
+        "vi": "Gõ gạch chéo dfw, nói điều bạn muốn, và chỉ ra tài liệu.",
+        "spoken": {
+          "vi": "Gõ gạch chéo đê ép vê kép, nói điều bạn muốn, và chỉ ra tài liệu."
+        },
+        "pause": 3.0
+      }
+    ],
+    "answer": [
+      {
+        "en": "It asks you a few things: which language, where you want to review, and what the page doesn't say.",
+        "vi": "Nó hỏi bạn vài điều: dùng ngôn ngữ nào, xem thiết kế ở đâu, và những gì tài liệu chưa nói.",
+        "pause": 0.8
+      },
+      {
+        "en": "Then it sets up the project, and starts to design. You type nothing for this.",
+        "vi": "Rồi nó tạo dự án và bắt đầu thiết kế. Bước này bạn không phải gõ gì.",
+        "pause": 1.6
+      }
+    ],
+    "look": [
+      {
+        "en": "When there's something to see, it gives you a link. Open it: this is the Studio.",
+        "vi": "Khi có gì để xem, nó đưa bạn một liên kết. Mở ra: đây là Studio.",
+        "pause": 1.0
+      },
+      {
+        "en": "Here you look at the screens, and say what should change.",
+        "vi": "Ở đây bạn xem các màn hình, và nói điều cần đổi.",
+        "pause": 1.2
+      }
+    ],
+    "stop": [
+      {
+        "en": "Done for today? Stop the Studio, in the folder of the project.",
+        "vi": "Hôm nay xong rồi? Tắt Studio, ngay trong thư mục dự án.",
+        "pause": 1.2
+      },
+      {
+        "en": "Your design is in files, so nothing is lost. Tomorrow, start it again.",
+        "vi": "Thiết kế nằm trong các tệp, nên không mất gì. Mai bạn bật lại.",
+        "pause": 1.6
+      }
+    ],
+    "update": [
+      {
+        "en": "To update dfw, run the install line again. Restart Claude Code, and ask the doctor once more.",
+        "vi": "Muốn cập nhật dfw, chạy lại dòng cài đặt. Khởi động lại Claude Code, rồi chạy dfw doctor lần nữa.",
+        "spoken": {
+          "vi": "Muốn cập nhật đê ép vê kép, chạy lại dòng cài đặt. Khởi động lại Claude Code, rồi chạy đê ép vê kép doctor lần nữa."
+        },
+        "pause": 1.8
+      }
+    ],
+    "end": [
+      {
+        "en": "Here's all of it, in order. The next film takes the bakery to approved screens.",
+        "vi": "Đây là tất cả, theo thứ tự. Phim tiếp theo đưa tiệm bánh tới các màn hình đã duyệt.",
+        "pause": 4.0
+      }
+    ]
+  },
   "overview": {
+    "what": [
+      {
+        "en": "dfw takes you from a page of requirements to screens you've approved, before anyone writes code.",
+        "vi": "dfw đưa bạn từ một trang yêu cầu tới các màn hình đã duyệt, trước khi viết mã.",
+        "spoken": {
+          "vi": "đê ép vê kép đưa bạn từ một trang yêu cầu tới các màn hình đã duyệt, trước khi viết mã."
+        },
+        "pause": 0.6
+      }
+    ],
     "brief": [
       {
         "en": "A small bakery wants its guests to order bread the evening before.",
@@ -12,13 +163,27 @@
         "pause": 0.8
       }
     ],
+    "need": [
+      {
+        "en": "Before you begin: dfw is installed, and the page lies in a git repository. The film about the first run shows how.",
+        "vi": "Trước khi bắt đầu: dfw đã cài xong, và tài liệu nằm trong một git repository. Phim về lần chạy đầu tiên chỉ cách làm.",
+        "spoken": {
+          "vi": "Trước khi bắt đầu: đê ép vê kép đã cài xong, và tài liệu nằm trong một git repository. Phim về lần chạy đầu tiên chỉ cách làm."
+        },
+        "pause": 1.4
+      }
+    ],
     "ask": [
       {
-        "en": "Tell your coding agent, in one line, and name the document.",
-        "vi": "Bạn nói với trợ lý lập trình một câu, và chỉ cho nó tài liệu đó.",
-        "pause": 0.5
+        "en": "Open Claude Code in that folder. Say what you want, and name the document.",
+        "vi": "Mở Claude Code trong thư mục đó. Nói điều bạn muốn, và chỉ ra tài liệu.",
+        "pause": 2.2
       },
-      { "en": "It asks you only for what the page doesn't say.", "vi": "Nó chỉ hỏi những gì tài liệu chưa nói.", "pause": 0.8 }
+      {
+        "en": "It asks you only for what the page doesn't say.",
+        "vi": "Nó chỉ hỏi những gì tài liệu chưa nói.",
+        "pause": 2.0
+      }
     ],
     "directions": [
       {
@@ -26,7 +191,18 @@
         "vi": "Đầu tiên là ba hướng thiết kế, trên một màn hình thật.",
         "pause": 0.7
       },
-      { "en": "You pick one.", "vi": "Bạn chọn một.", "pause": 0.9 }
+      {
+        "en": "You pick one.",
+        "vi": "Bạn chọn một.",
+        "pause": 0.9
+      }
+    ],
+    "pick": [
+      {
+        "en": "Just type which one. Claude Code asks before it records your decision. Say yes.",
+        "vi": "Chỉ cần gõ hướng bạn chọn. Claude Code hỏi lại trước khi ghi quyết định của bạn. Hãy trả lời Yes.",
+        "pause": 2.0
+      }
     ],
     "system": [
       {
@@ -34,7 +210,18 @@
         "vi": "Rồi đến hệ thống thiết kế: màu sắc, kiểu chữ, và từng thành phần với đủ trạng thái.",
         "pause": 0.6
       },
-      { "en": "You read it on one page, and you approve it.", "vi": "Bạn xem tất cả trên một trang, rồi duyệt.", "pause": 0.8 }
+      {
+        "en": "You read it on one page, and you approve it.",
+        "vi": "Bạn xem tất cả trên một trang, rồi duyệt.",
+        "pause": 0.8
+      }
+    ],
+    "agree": [
+      {
+        "en": "Again you type it, and say yes. Is something not right? Then type that instead.",
+        "vi": "Bạn lại gõ, rồi trả lời Yes. Có gì chưa ổn? Thì gõ điều đó.",
+        "pause": 2.0
+      }
     ],
     "screens": [
       {
@@ -56,16 +243,64 @@
       }
     ],
     "approve": [
-      { "en": "You approve, and the design is locked.", "vi": "Bạn duyệt, và thiết kế được khoá lại.", "pause": 0.5 },
-      { "en": "From now on, a change needs your yes.", "vi": "Từ đây, muốn sửa gì cũng phải có bạn đồng ý.", "pause": 0.9 }
+      {
+        "en": "You look at them in the Studio, and comment. When all is good, say so.",
+        "vi": "Bạn xem trong Studio và góp ý. Khi mọi thứ đã ổn, hãy nói với nó.",
+        "pause": 2.4
+      }
     ],
-    "end": [
+    "locked": [
+      {
+        "en": "You approve, and the design is locked.",
+        "vi": "Bạn duyệt, và thiết kế được khoá lại.",
+        "pause": 0.5
+      },
+      {
+        "en": "From now on, a change needs your yes.",
+        "vi": "Từ đây, muốn sửa gì cũng phải có bạn đồng ý.",
+        "pause": 0.9
+      }
+    ],
+    "handoff": [
+      {
+        "en": "Ask for the handoff: one document, for whoever builds it.",
+        "vi": "Hãy yêu cầu bản bàn giao: một tài liệu cho người sẽ viết mã.",
+        "pause": 1.8
+      }
+    ],
+    "commit": [
+      {
+        "en": "Now commit it, in the terminal: git keeps each version you approve.",
+        "vi": "Giờ commit trong terminal: git giữ từng phiên bản bạn đã duyệt.",
+        "pause": 2.2
+      },
+      {
+        "en": "Not sure where you are? Ask dfw status.",
+        "vi": "Không chắc mình đang ở đâu? Hãy chạy dfw status.",
+        "spoken": {
+          "vi": "Không chắc mình đang ở đâu? Hãy chạy đê ép vê kép status."
+        },
+        "pause": 2.2
+      }
+    ],
+    "build": [
       {
         "en": "Then your project builds it, its own way, with any framework.",
         "vi": "Sau đó dự án của bạn viết mã theo cách của mình, với framework nào cũng được.",
-        "pause": 0.5
+        "pause": 0.8
+      }
+    ],
+    "end": [
+      {
+        "en": "Here's all you type, in order.",
+        "vi": "Đây là mọi điều bạn cần gõ, theo thứ tự.",
+        "pause": 3.0
       },
-      { "en": "Design first. Then code.", "vi": "Thiết kế trước. Viết mã sau.", "pause": 2.4 }
+      {
+        "en": "Design first. Then code.",
+        "vi": "Thiết kế trước. Viết mã sau.",
+        "pause": 2.4
+      }
     ]
   },
   "studio": {
@@ -73,12 +308,44 @@
       {
         "en": "This is the Studio. Every screen of your product, on one canvas.",
         "vi": "Đây là Studio. Mọi màn hình của sản phẩm nằm trên một khung vẽ.",
+        "pause": 0.4
+      },
+      {
+        "en": "Here you look at the design, change it, and tell the AI what to change.",
+        "vi": "Ở đây bạn xem thiết kế, sửa nó, và nói cho AI biết cần đổi gì.",
+        "pause": 0.8
+      }
+    ],
+    "open": [
+      {
+        "en": "You need a project with a design; ours is the bakery. Usually the agent gives you the link.",
+        "vi": "Bạn cần một dự án đã có thiết kế; ở đây là tiệm bánh. Thường thì trợ lý đưa bạn liên kết.",
         "pause": 0.5
       },
-      { "en": "It runs on your own machine.", "vi": "Nó chạy ngay trên máy của bạn.", "pause": 0.7 }
+      {
+        "en": "Or start the Studio yourself, in the folder of the project, and open the address in a browser.",
+        "vi": "Hoặc bạn tự bật Studio trong thư mục dự án, rồi mở địa chỉ này trong trình duyệt.",
+        "pause": 2.0
+      }
+    ],
+    "move": [
+      {
+        "en": "Scroll to move. Hold Command, or Control, and scroll to zoom. Shift 1 shows everything.",
+        "vi": "Cuộn để di chuyển. Giữ phím Command hoặc Control rồi cuộn để phóng to. Shift 1 hiện tất cả.",
+        "pause": 1.2
+      }
     ],
     "play": [
-      { "en": "Press P, and click through it, like a real app.", "vi": "Nhấn phím P, rồi bấm thử như một ứng dụng thật.", "pause": 1.6 }
+      {
+        "en": "Press P, and click through it, like a real app.",
+        "vi": "Nhấn phím P, rồi bấm thử như một ứng dụng thật.",
+        "pause": 1.6
+      },
+      {
+        "en": "Escape brings you back.",
+        "vi": "Nhấn Escape để trở lại.",
+        "pause": 0.6
+      }
     ],
     "inspect": [
       {
@@ -88,11 +355,15 @@
       }
     ],
     "edit": [
-      { "en": "Is a word wrong? Double-click it, and type.", "vi": "Có chữ nào chưa ổn? Bấm đúp vào, rồi gõ.", "pause": 1.2 },
+      {
+        "en": "Is a word wrong? Double-click it, and type.",
+        "vi": "Có chữ nào chưa ổn? Bấm đúp vào, rồi gõ.",
+        "pause": 1.2
+      },
       {
         "en": "It's saved in the design file, and you can undo it.",
         "vi": "Nó được lưu vào tệp thiết kế, và bạn hoàn tác được.",
-        "pause": 0.8
+        "pause": 1.2
       }
     ],
     "comment": [
@@ -101,7 +372,23 @@
         "vi": "Muốn sửa nhiều hơn thì để lại nhận xét. Nhấn phím C, bấm vào chỗ đó, và viết điều bạn muốn.",
         "pause": 1.6
       },
-      { "en": "Then send it to the AI.", "vi": "Rồi gửi cho AI.", "pause": 0.9 }
+      {
+        "en": "It stays a draft, so you can write more of them.",
+        "vi": "Nó còn là bản nháp, nên bạn cứ viết thêm.",
+        "pause": 0.5
+      },
+      {
+        "en": "Then send it to the AI.",
+        "vi": "Rồi gửi cho AI.",
+        "pause": 0.9
+      }
+    ],
+    "listen": [
+      {
+        "en": "Does it say that the AI isn't listening? Copy the request, and paste it into Claude Code.",
+        "vi": "Studio báo AI không lắng nghe? Bấm Copy request, rồi dán vào Claude Code.",
+        "pause": 2.0
+      }
     ],
     "answer": [
       {
@@ -109,40 +396,110 @@
         "vi": "Trợ lý nhận được ngay, và bạn thấy nó đang làm.",
         "pause": 0.7
       },
-      { "en": "The screen changes in front of you.", "vi": "Màn hình đổi ngay trước mắt bạn.", "pause": 1.0 }
+      {
+        "en": "The screen changes in front of you.",
+        "vi": "Màn hình đổi ngay trước mắt bạn.",
+        "pause": 1.0
+      }
     ],
     "verify": [
       {
         "en": "It tells you what it did. You look, and you decide if it's right.",
         "vi": "Nó cho biết đã sửa gì. Bạn xem lại, và quyết định đã đúng chưa.",
+        "pause": 1.2
+      }
+    ],
+    "approve": [
+      {
+        "en": "Is every screen right? Then go back to Claude Code, and say that you approve.",
+        "vi": "Mọi màn hình đều ổn? Hãy quay lại Claude Code, và nói rằng bạn duyệt.",
+        "pause": 2.4
+      }
+    ],
+    "stop": [
+      {
+        "en": "When you're done, stop the Studio in the terminal.",
+        "vi": "Xem xong thì tắt Studio trong terminal.",
+        "pause": 1.6
+      }
+    ],
+    "end": [
+      {
+        "en": "Here are the keys and the commands.",
+        "vi": "Đây là các phím và các lệnh.",
+        "pause": 2.8
+      },
+      {
+        "en": "Look, click, say it. That's the whole review.",
+        "vi": "Nhìn, bấm, nói ra. Duyệt thiết kế chỉ có vậy.",
+        "pause": 2.4
+      }
+    ]
+  },
+  "after": {
+    "what": [
+      {
+        "en": "After you approve a design, dfw guards it, lets you change it on purpose, and compares your app with it.",
+        "vi": "Sau khi bạn duyệt, dfw giữ thiết kế, cho bạn sửa khi thật sự muốn, và so ứng dụng với nó.",
+        "spoken": {
+          "vi": "Sau khi bạn duyệt, đê ép vê kép giữ thiết kế, cho bạn sửa khi thật sự muốn, và so ứng dụng với nó."
+        },
+        "pause": 0.6
+      },
+      {
+        "en": "We go on with the bakery. Its four screens are approved, and committed.",
+        "vi": "Ta tiếp tục với tiệm bánh. Bốn màn hình đã duyệt, và đã commit.",
         "pause": 0.9
       }
     ],
-    "end": [{ "en": "Look, click, say it. That's the whole review.", "vi": "Nhìn, bấm, nói ra. Duyệt thiết kế chỉ có vậy.", "pause": 2.4 }]
-  },
-  "after": {
     "locked": [
       {
         "en": "You approved the design. So what if the agent edits it anyway?",
         "vi": "Bạn đã duyệt thiết kế. Nếu trợ lý vẫn cứ sửa thì sao?",
         "pause": 0.5
       },
-      { "en": "dfw refuses, and tells it to ask you.", "vi": "Công cụ từ chối, và bảo nó phải hỏi bạn.", "pause": 0.9 }
+      {
+        "en": "dfw refuses, and tells it to ask you.",
+        "vi": "Công cụ từ chối, và bảo nó phải hỏi bạn.",
+        "pause": 1.4
+      }
     ],
-    "reopen": [
+    "wish": [
       {
         "en": "Now guests want to come later. One screen has to change.",
         "vi": "Giờ khách muốn đến lấy muộn hơn. Phải sửa một màn hình.",
         "pause": 0.5
       },
-      { "en": "Open just that one. The other three stay locked.", "vi": "Chỉ mở đúng màn hình đó. Ba màn hình kia vẫn khoá.", "pause": 0.9 }
+      {
+        "en": "Tell Claude Code what you want. It runs dfw reopen, and you say yes.",
+        "vi": "Hãy nói với Claude Code điều bạn muốn. Nó xin mở lại màn hình đó, và bạn trả lời Yes.",
+        "pause": 2.6
+      }
+    ],
+    "reopen": [
+      {
+        "en": "Open just that one. The other three stay locked.",
+        "vi": "Chỉ mở đúng màn hình đó. Ba màn hình kia vẫn khoá.",
+        "pause": 1.2
+      }
     ],
     "change": [
-      { "en": "Three more times, and you approve again.", "vi": "Thêm ba khung giờ, rồi bạn duyệt lại.", "pause": 0.6 },
+      {
+        "en": "Three more times, and you approve again.",
+        "vi": "Thêm ba khung giờ, rồi bạn duyệt lại.",
+        "pause": 0.6
+      },
       {
         "en": "The change log says what's new, and git keeps the version before.",
         "vi": "Nhật ký ghi rõ có gì mới, còn git giữ phiên bản trước.",
         "pause": 0.9
+      }
+    ],
+    "commit": [
+      {
+        "en": "So commit it, as after each approval.",
+        "vi": "Vì vậy hãy commit, như sau mỗi lần duyệt.",
+        "pause": 2.4
       }
     ],
     "app": [
@@ -151,7 +508,18 @@
         "vi": "Trong lúc đó, ứng dụng đã viết xong. Nó có giống bản bạn duyệt không?",
         "pause": 0.6
       },
-      { "en": "One command takes a picture of both.", "vi": "Một lệnh chụp lại cả hai.", "pause": 1.0 }
+      {
+        "en": "Start it the way your project does. Ours answers on port 3000.",
+        "vi": "Hãy chạy nó theo cách của dự án bạn. Ở đây là cổng 3000.",
+        "pause": 0.8
+      }
+    ],
+    "verify": [
+      {
+        "en": "Then go to a second terminal, in the same folder. Start the Studio, which draws the design, and compare.",
+        "vi": "Rồi mở terminal thứ hai, cùng thư mục. Bật Studio để vẽ bản thiết kế, rồi so sánh.",
+        "pause": 3.2
+      }
     ],
     "compare": [
       {
@@ -159,15 +527,37 @@
         "vi": "Đây là thiết kế. Đây là ứng dụng. Chỗ khác nhau có màu đỏ.",
         "pause": 0.7
       },
-      { "en": "The bread that's sold out is missing.", "vi": "Thiếu mất loại bánh đã bán hết.", "pause": 0.9 }
+      {
+        "en": "The bread that's sold out is missing.",
+        "vi": "Thiếu mất loại bánh đã bán hết.",
+        "pause": 1.2
+      }
     ],
     "decide": [
       {
         "en": "dfw only shows you where to look. You decide: mend the app, or change the design.",
         "vi": "Công cụ chỉ cho bạn chỗ cần nhìn. Bạn quyết định: sửa ứng dụng, hay đổi thiết kế.",
-        "pause": 0.9
+        "pause": 2.4
       }
     ],
-    "end": [{ "en": "What you approved stays what you approved.", "vi": "Bản bạn đã duyệt vẫn là bản bạn đã duyệt.", "pause": 2.4 }]
+    "again": [
+      {
+        "en": "Here the app was wrong. Once it's mended, compare again. Now nothing differs.",
+        "vi": "Ở đây ứng dụng sai. Sửa xong thì so lại. Giờ không còn gì khác nhau.",
+        "pause": 2.0
+      }
+    ],
+    "end": [
+      {
+        "en": "Here are the commands, in order.",
+        "vi": "Đây là các lệnh, theo thứ tự.",
+        "pause": 3.2
+      },
+      {
+        "en": "What you approved stays what you approved.",
+        "vi": "Bản bạn đã duyệt vẫn là bản bạn đã duyệt.",
+        "pause": 2.4
+      }
+    ]
   }
 }

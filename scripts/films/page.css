@@ -46,3 +46,23 @@ h2 { font-size: 54px; line-height: 1.12; font-weight: 700; letter-spacing: -.01e
 .road i { flex: none; width: 34px; height: 6px; background: #fff; }
 #captions { position: absolute; left: 0; right: 0; bottom: 34px; text-align: center; z-index: 99; }
 #captions span { display: inline-block; max-width: 1640px; padding: 9px 30px 13px; border-radius: 12px; background: rgba(9, 14, 36, .93); color: #fff; font-size: 44px; font-weight: 600; line-height: 1.2; }
+/* The windows of a terminal and of Claude Code, the numbered steps, and the last picture with the commands. */
+.panel { font-size: 34px; border-radius: 18px; background: var(--ink); box-shadow: 0 24px 60px rgba(16, 26, 60, .35); overflow: hidden; }
+.bar { height: 62px; display: flex; align-items: center; gap: 24px; padding: 0 22px; background: #26345f; color: #c9d2f2; font: 400 26px "JetBrains Mono", monospace; }
+.panel .term { border-radius: 0; padding: 26px 34px 30px; font-size: inherit; }
+.where { padding: 4px 18px 7px; border-radius: 9px; font: 600 28px "Bricolage Grotesque", sans-serif; color: var(--ink); white-space: nowrap; }
+.where.terminal { background: #7ee0a5; }
+.where.claude { background: #ffb38a; }
+.where.browser { background: #9fd0ff; }
+.where.studio { background: #ffd166; }
+.question { margin-top: 20px; padding: 20px 26px; border: 3px solid var(--lamp); border-radius: 12px; }
+.question b { border-radius: 6px; }
+.step { left: 130px; top: 34px; display: flex; align-items: center; gap: 18px; font-size: 46px; font-weight: 700; white-space: nowrap; }
+.step b { width: 62px; height: 62px; display: grid; place-items: center; border-radius: 50%; background: var(--lamp); color: var(--ink); font-size: 38px; }
+.note { font-size: 42px; line-height: 1.3; font-weight: 600; }
+.card { display: grid; gap: 10px; }
+.card > div { display: grid; grid-template-columns: 180px 1fr; gap: 24px; align-items: center; padding: 11px 22px; border-radius: 12px; background: var(--ink); }
+.card .where { justify-self: start; font-size: 25px; }
+.card code { font: 400 1em/1.4 "JetBrains Mono", monospace; color: #fff; white-space: pre-wrap; }
+.keys { display: flex; gap: 14px; align-items: center; z-index: 5; }
+.keys .key { position: static; min-width: 84px; height: 84px; font-size: 38px; border-bottom-width: 11px; }

@@ -8,6 +8,7 @@ import path from 'node:path';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
+import { stripVTControlCharacters } from 'node:util';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const REPO = path.resolve(HERE, '..', '..');
@@ -56,6 +57,15 @@ export function edit(file, ...changes) {
   fs.writeFileSync(file, text);
 }
 
+/** Whether a phone picture shows its first 120 rows, the header and the title, once more below: see Project.shoot. */
+export function repeats(png) {
+  const width = 390;
+  const args = `-v error -i ${png} -vf scale=${width}:-1 -f rawvideo -pix_fmt gray -`.split(' ');
+  const { stdout, status } = spawnSync(process.env.FFMPEG || 'ffmpeg', args, { maxBuffer: 1 << 26 });
+  if (status !== 0) throw new Error(`ffmpeg cannot read ${png}`);
+  return stdout.indexOf(stdout.subarray(0, 120 * width), width) > 0;
+}
+
 export class Project {
   /** An empty folder with a home of its own: no setting of the machine changes the result. */
   constructor() {
@@ -65,8 +75,17 @@ export class Project {
     fs.mkdirSync(this.dir);
     const home = path.join(this.temp, 'home');
     fs.mkdirSync(home);
-    this.env = { ...process.env, HOME: home, DFW_HOME: path.join(home, '.config', 'dfw'), DO_NOT_TRACK: '1' };
-    for (const name of ['CLAUDE_PROJECT_DIR', 'DFW_PROJECT_DIR']) delete this.env[name];
+    this.env = {
+      ...process.env,
+      HOME: home,
+      XDG_CONFIG_HOME: path.join(home, '.config'),
+      DFW_HOME: path.join(home, '.config', 'dfw'),
+      CLAUDE_CONFIG_DIR: path.join(home, '.claude'),
+      COPILOT_HOME: path.join(home, '.copilot'),
+      DO_NOT_TRACK: '1',
+    };
+    for (const name of ['CLAUDE_PROJECT_DIR', 'DFW_PROJECT_DIR', 'DFW_VERSION', 'CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT'])
+      delete this.env[name];
     /** What start() started. */
     this.started = [];
     // The Studio and what start() starts are processes of their own: without this they would outlive
@@ -88,6 +107,18 @@ export class Project {
     if (done.status !== 0) throw new Error(`dfw ${args.join(' ')} (exit ${done.status})\n${done.stdout}${done.stderr}`);
     return `${done.stdout}${done.stderr}`.trim();
   };
+
+  /** Run a line of a shell in the project, as a user types it; its output, both streams, without colours and paths of this machine. */
+  shell(line) {
+    const env = { ...this.env, PATH: `${path.join(this.env.HOME, '.local', 'bin')}${path.delimiter}${process.env.PATH}` };
+    for (const name of ['DFW_BROWSER', 'CHROME_PATH', 'DFW_BIN']) delete env[name]; // a user has none of them
+    const done = spawnSync('sh', ['-c', line], { cwd: this.dir, env, encoding: 'utf8' });
+    if (done.status !== 0) throw new Error(`${line} (exit ${done.status})\n${done.stdout}${done.stderr}`);
+    return this.plain(`${done.stdout}${done.stderr}`.trim());
+  }
+
+  /** A text of a command as it looks on the machine of a user, whose project is in the home folder. */
+  plain = (text) => stripVTControlCharacters(text).replaceAll(this.env.HOME, '~').replaceAll(this.dir, '~/morning-loaf');
 
   /** Start a dfw command that goes on beside the script; remove() ends it. */
   start(args, options) {
@@ -122,7 +153,7 @@ export class Project {
   design() {
     execFileSync('git', ['init', '-q'], { cwd: this.dir, env: this.env });
     fs.cpSync(path.join(SHOP, 'docs'), this.file('docs'), { recursive: true });
-    this.dfw('init', '--mode', 'design', '--product', PRODUCT, '--from', 'docs/prd.md');
+    this.initialized = this.dfw('init', '--mode', 'design', '--product', PRODUCT, '--from', 'docs/prd.md');
     this.dfw('system', 'init', '--style', STYLE, '--fonts', 'latin');
     fs.cpSync(SHOP, this.dir, { recursive: true });
     const tokens = this.file('design', 'tokens', 'tokens.json');
@@ -139,6 +170,23 @@ export class Project {
     this.dfw('build');
   }
 
+  /**
+   * Pictures of a screen on the phone. Now and then the browser gives a picture that repeats its first
+   * part (seen with Chrome 156 and 159, dfw 0.9.0 and later): then all are taken again.
+   */
+  shoot(screen, names, ...options) {
+    for (let i = 0; i < 6; i++) {
+      this.dfw('shoot', '--screen', screen, '--bp', 'mobile', '--viewport', ...options);
+      const shots = this.file('.dfw', 'shots');
+      const versions = fs.readdirSync(shots).filter((v) => /^v\d+$/.test(v));
+      const last = versions.sort((a, b) => Number(b.slice(1)) - Number(a.slice(1)))[0];
+      const files = names.map((name) => path.join(shots, last, `${name}.png`));
+      if (!files.some(repeats)) return files;
+      console.error(`films: a picture of ${screen} repeats itself; once more`);
+    }
+    throw new Error(`dfw shoot gave no whole picture of ${screen} in six runs`);
+  }
+
   /** The first screen in several styles, as the direction phase shows it. Before design() goes on. */
   directions(...styles) {
     const key = this.file('design', 'screens', '_directions', 'key.html');
@@ -151,13 +199,20 @@ export class Project {
     manifest.screens.push({ id: '_directions', title: 'Directions', variants: [{ id: 'key', file: 'screens/_directions/key.html' }] });
     fs.writeFileSync(file, JSON.stringify(manifest, null, 2));
     this.dfw('system', 'options', ...styles, '--fonts', 'latin');
-    this.dfw('shoot', '--screen', '_directions', '--bp', 'mobile', '--themes', '--viewport');
-    const shots = styles.map((s) => fs.readFileSync(this.file('.dfw', 'shots', 'v1', `_directions__key__mobile__opt-${s}.png`)));
+    const names = styles.map((s) => `_directions__key__mobile__opt-${s}`);
+    const shots = this.shoot('_directions', names, '--themes').map((shot) => fs.readFileSync(shot));
     fs.writeFileSync(file, before);
     for (const s of styles) fs.rmSync(this.file('design', 'tokens', 'themes', `opt-${s}.json`));
     fs.rmSync(path.dirname(key), { recursive: true });
     this.dfw('build');
     return shots;
+  }
+
+  /** What Claude Code shows before it runs a command that records the user's decision. */
+  asks(command) {
+    const { permissionDecision, permissionDecisionReason } = this.hook('Bash', { command });
+    if (permissionDecision !== 'ask') throw new Error(`the hook does not ask before ${command}`);
+    return this.plain(permissionDecisionReason);
   }
 
   /** The approvals of the direction and the design system; the screens are open for review. */
@@ -171,23 +226,26 @@ export class Project {
     this.commit('design: four screens, ready for review');
   }
 
+  /** Start the Studio; `studioSaid` is what it says, with the port that a user sees (4600). */
   async studio() {
-    return this.dfw('studio', 'start', '--port', String(await freePort())).match(/http:\/\/\S+/)[0];
+    const port = String(await freePort());
+    const said = this.dfw('studio', 'start', '--port', port);
+    this.studioSaid = said.replaceAll(port, '4600');
+    return said.match(/http:\/\/\S+/)[0];
   }
 
   /**
-   * An app that somebody built from the approved screens, with one mistake: the bread that is sold
-   * out is missing. The pages are the composed ones that dfw rendered.
+   * An app that somebody built from the approved screens, with one mistake until it is mended: the
+   * bread that is sold out is missing. The pages are the composed ones that dfw rendered.
    */
-  async app(port) {
+  async app(port, mended = false) {
     const page = (id) => fs.readFileSync(this.file('.dfw', 'build', 'design', 'screens', id, 'a.html'), 'utf8');
     const server = http.createServer((request, answer) => {
       const { pathname } = new URL(request.url, 'http://localhost');
       if (pathname === '/') {
-        const html = page('breads')
-          .replace(/<base [^>]*>/, '<base href="/design/screens/breads/">')
-          .replace(/<li>(?:(?!<\/li>)[\s\S])*bread--sold-out[\s\S]*?<\/li>/, '');
-        answer.writeHead(200, { 'content-type': 'text/html' }).end(html);
+        const html = page('breads').replace(/<base [^>]*>/, '<base href="/design/screens/breads/">');
+        const shown = mended ? html : html.replace(/<li>(?:(?!<\/li>)[\s\S])*bread--sold-out[\s\S]*?<\/li>/, '');
+        answer.writeHead(200, { 'content-type': 'text/html' }).end(shown);
       } else if (/^\/design\/assets\/[a-z]+\.svg$/.test(pathname)) {
         answer.writeHead(200, { 'content-type': 'image/svg+xml' }).end(fs.readFileSync(this.file(pathname)));
       } else answer.writeHead(404).end();
