@@ -11,10 +11,10 @@
 // bakery) in a temp folder; it is removed at the end, and the Studio is stopped.
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
 import { Hand, KEY, SAVE_KEY, SEL, SELECT_ALL } from './films/hand.mjs';
-import { DFW, loadPlaywright, Project, REPO } from './films/project.mjs';
+import { loadPlaywright, Project, REPO } from './films/project.mjs';
 
 const FFMPEG = process.env.FFMPEG || 'ffmpeg';
 const OUT = path.join(REPO, 'media', 'demo.gif');
@@ -101,12 +101,11 @@ const videoDir = path.join(project.temp, 'video');
 const executablePath = process.env.DFW_BROWSER || process.env.CHROME_PATH || undefined;
 const browser = await pw.chromium.launch({ executablePath });
 let failed = false;
-let agent;
 try {
   project.design();
   const url = await project.studio();
   // The agent of the demo: it listens, so that the comment reaches it at once.
-  agent = spawn(DFW, ['comments', 'wait'], { cwd: project.dir, env: project.env, stdio: 'ignore' });
+  project.start(['comments', 'wait'], { stdio: 'ignore' });
   const context = await browser.newContext({ viewport: VIEWPORT, recordVideo: { dir: videoDir, size: VIEWPORT } });
   const page = await context.newPage();
   const opened = Date.now();
@@ -140,7 +139,6 @@ try {
   failed = true;
   console.error('demo-gif:', e.message);
 } finally {
-  agent?.kill();
   await browser.close();
   project.remove();
 }
