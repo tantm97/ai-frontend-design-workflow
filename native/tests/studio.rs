@@ -264,9 +264,9 @@ const SERVERS: [(&str, &str, &str); 2] = [
     (command::REVIEW, LIVE, file::REVIEW),
 ];
 
-/// Until the server answers `path` on `port`, at most 10 s.
+/// Until the server answers `path` on `port`, at most 30 s (Windows: PowerShell starts it).
 fn wait_up(port: u16, path: &str) {
-    let end = Instant::now() + Duration::from_secs(10);
+    let end = Instant::now() + Duration::from_secs(30);
     while status_of(port, path).is_none() {
         assert!(Instant::now() < end, "no server on {port}");
         std::thread::sleep(Duration::from_millis(1));
@@ -276,6 +276,10 @@ fn wait_up(port: u16, path: &str) {
 /// A start that is killed (kill -9, a time limit) while it waits for its server leaves a server
 /// that `stop` ends: the record is there before the server answers. Before, stop said "stopped"
 /// and the server ran on.
+///
+/// On Windows the record can come after the first answer: PowerShell makes the process, and dfw
+/// knows its id only when PowerShell has found it and ended. There the start is killed as soon as
+/// the record is there; one killed earlier can leave a server that no record names.
 #[test]
 fn a_server_whose_start_was_killed_can_be_stopped() {
     std::thread::scope(|scope| {
@@ -286,12 +290,14 @@ fn a_server_whose_start_was_killed_can_be_stopped() {
                 let mut start = home::start(&mut start_command(&root, server, port));
                 // The start looks every 120 ms: at the first answer it still waits.
                 wait_up(port, route);
+                let record = root.join(rel::join(rel::DFW, record));
+                let end = Instant::now() + Duration::from_secs(30);
+                while cfg!(windows) && !record.exists() && Instant::now() < end {
+                    std::thread::sleep(Duration::from_millis(1));
+                }
                 start.kill().unwrap();
                 start.wait().unwrap();
-                assert!(
-                    root.join(rel::join(rel::DFW, record)).exists(),
-                    "{server}: the record comes before the answer"
-                );
+                assert!(record.exists(), "{server}: no record of the server");
                 let (code, stdout, stderr) = cli(&root, &[server, sub::STOP]);
                 assert_eq!(code, 0, "{stdout}{stderr}");
                 wait_gone(port, route);
