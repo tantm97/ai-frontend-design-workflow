@@ -1,6 +1,7 @@
 //! Ports `preToolUse` and `notePresence` of `core/lib/hooks.mjs`: the write gate on every tool
 //! call, and the note that tells the Studio which element the agent is about to edit.
 
+use std::collections::HashMap;
 use std::env;
 use std::fs;
 use std::ops::Range;
@@ -49,10 +50,10 @@ fn element_id(src: &str, tag: &Tag) -> Option<String> {
     })
 }
 
-/// The id of the element an edit of `src[edit]` is about, read with the tokenizer: the first
-/// element with an id whose opening tag the edit touches, also when it holds a part of that tag
-/// only; else the innermost element with an id around the start of the edit (its text, its
-/// closing tag). White space around the edit is not part of it. Tags in comments are not
+/// The id of the element an edit of `src[edit]` is about, read with the tokenizer. An edit that
+/// starts in text: the innermost element with an id around it. Else the first element with an id
+/// whose opening tag the edit touches, also when it holds a part of that tag only; else the
+/// innermost one around the start of the edit (its closing tag). White space around the edit is not part of it. Tags in comments are not
 /// elements, and a comment that never closes hides the rest of the file.
 fn edited_element(src: &str, edit: Range<usize>) -> Option<String> {
     let text = &src[edit.clone()];
@@ -65,6 +66,8 @@ fn edited_element(src: &str, edit: Range<usize>) -> Option<String> {
     let end = start + src[start..edit.end].trim_end().len().max(1);
     // The elements open at the current token, outermost first: name and id.
     let mut open: Vec<(&str, Option<String>)> = Vec::new();
+    // How many of each name are open: a closing tag that closes nothing searches nothing.
+    let mut count: HashMap<String, usize> = HashMap::new();
     let innermost = |open: &[(&str, Option<String>)]| open.iter().rev().find_map(|e| e.1.clone());
     let mut around = None;
     for token in Tokenizer::new(src) {
@@ -74,6 +77,9 @@ fn edited_element(src: &str, edit: Range<usize>) -> Option<String> {
         }
         if range.contains(&start) {
             around = innermost(&open);
+            if around.is_some() && matches!(token, Token::Text(_) | Token::RawText(_)) {
+                return around;
+            }
         }
         match token {
             Token::Text(range) if src[range.clone()].starts_with("<!--") => {
@@ -86,14 +92,26 @@ fn edited_element(src: &str, edit: Range<usize>) -> Option<String> {
                 }
                 let name = tag.name(src);
                 if !tag.self_closing && !VOID.iter().any(|v| name.eq_ignore_ascii_case(v)) {
+                    *count.entry(name.to_ascii_lowercase()).or_default() += 1;
                     open.push((name, id));
                 }
             }
             // A closing tag also ends what was left open inside its element; one that closes
             // nothing is ignored.
             Token::Close(tag) => {
-                if let Some(at) = open.iter().rposition(|(name, _)| tag.is(src, name)) {
-                    open.truncate(at);
+                if count
+                    .get(&tag.name(src).to_ascii_lowercase())
+                    .is_none_or(|n| *n == 0)
+                {
+                    continue;
+                }
+                while let Some((name, _)) = open.pop() {
+                    if let Some(n) = count.get_mut(&name.to_ascii_lowercase()) {
+                        *n -= 1;
+                    }
+                    if tag.is(src, name) {
+                        break;
+                    }
                 }
             }
             _ => {}
@@ -791,5 +809,19 @@ mod tests {
             edited("é <i data-dfw-id=\"a\">é</i>", "é <i").as_deref(),
             Some("a")
         );
+        // An edit that starts in text is about the element around it, not one inside or after it.
+        let read = "<p data-dfw-id=\"p\">Read <a data-dfw-id=\"link\">this</a> now</p>";
+        let words = "Read <a data-dfw-id=\"link\">this</a> now";
+        assert_eq!(edited(read, words).as_deref(), Some("p"));
+    }
+
+    /// Closing tags that close nothing do not search every open element again: 20,000 of each took
+    /// the 8 s a hook has.
+    #[test]
+    fn the_edited_element_is_found_in_linear_time() {
+        let page = |n: usize| "<li>".repeat(n) + &"</b>".repeat(n) + "end";
+        crate::core::growth::assert_linear("edited_element", 20_000, page, |src| {
+            assert_eq!(edited_element(src, src.len() - 3..src.len()), None);
+        });
     }
 }
