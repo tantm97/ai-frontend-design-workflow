@@ -75,7 +75,7 @@ Khoá giúp tránh sửa nhầm; nó không chặn được một agent cố tì
 |---|---|
 | Đổi một màn hình | `dfw reopen --screens breads --reason "Khách hỏi khi nào có bánh lại"` mở màn hình đó; phần còn lại vẫn khoá. Duyệt lại là có phiên bản tiếp theo |
 | Đổi tất cả | `dfw reopen --reason "<lý do>"` |
-| Đưa thiết kế cho người code | `dfw handoff` |
+| Đưa thiết kế cho người hoặc agent sẽ code | `dfw handoff` |
 | So app đang chạy với thiết kế | `dfw studio start`, rồi `dfw verify --screens breads --url http://localhost:3000` |
 | Cho thiết kế đi theo một sửa đổi nhỏ đã làm trong app | `dfw reopen --screens breads --catch-up --reason "<lý do>"` |
 
@@ -85,17 +85,17 @@ Khoá giúp tránh sửa nhầm; nó không chặn được một agent cố tì
 
 | | |
 |---|---|
-| **Bị từ chối** | Các công cụ sửa file của agent không ghi được vào thiết kế đã duyệt, vào khoá và nhật ký thay đổi của nó, vào các bản ghi riêng của dfw, vào cài đặt Claude Code của dự án, hay vào kho dữ liệu của git. Không cài đặt nào trong `.dfw/config.json` mở được thiết kế đã duyệt; chỉ `dfw reopen` và `dfw pause` mở được |
+| **Bị từ chối** | Các công cụ sửa file của agent không ghi được vào thiết kế đã duyệt, vào khoá và nhật ký thay đổi của nó, vào các bản ghi riêng của dfw, vào phần thiết lập (settings) Claude Code của dự án, hay vào kho dữ liệu của git. Không thiết lập nào trong `.dfw/config.json` mở được thiết kế đã duyệt; muốn mở phải dùng `dfw reopen` hoặc `dfw pause` |
 | **Được hỏi trước** | Trong Claude Code, bạn được hỏi trước khi agent chạy một lệnh ghi lại quyết định của bạn (`dfw approve`, `dfw reopen`, `dfw pause` và các lệnh khác). Trong Copilot, và khi Claude Code chạy ở chế độ không hỏi, dfw từ chối lệnh đó và bạn tự chạy nó trong terminal. Các dạng lệnh shell ở hàng dưới cũng vượt qua được câu hỏi này |
-| **Chỉ chặn được phần thường gặp** | Lệnh shell. dfw từ chối những cách ghi file thông thường, nhưng không thấy được script, `python -c`, `git checkout <branch>`, `git reset`, công cụ định dạng code và nhiều thứ khác. **Đây là lan can, không phải lớp bảo vệ trước một agent cố tình.** Muốn chặn thật sự thì cần sandbox của hệ điều hành |
-| **Không được bảo vệ** | OpenCode, Codex và Cursor: MCP không chặn được việc ghi file của chính các công cụ đó, nên ở đó các cổng duyệt chỉ là lời khuyên. Code của app: dfw không bao giờ từ chối |
+| **Chỉ chặn được phần thường gặp** | Lệnh shell. dfw từ chối những cách ghi file thông thường, nhưng không thấy được script, `python -c`, `git checkout <branch>`, `git reset`, công cụ định dạng code và nhiều thứ khác. **Đây chỉ là hàng rào ngăn nhầm lẫn, không phải lớp bảo vệ trước một agent cố tình.** Muốn chặn thật sự thì cần sandbox của hệ điều hành |
+| **Không được bảo vệ** | OpenCode, Codex và Cursor: MCP không chặn được việc ghi file của chính các công cụ đó, nên ở đó các cổng duyệt chỉ mang tính nhắc nhở. Code của app: dfw không bao giờ từ chối |
 
 [Danh sách đầy đủ](guide/locks.md) những gì khoá đọc được và những gì vượt qua được nó.
 
 ## Trước khi làm việc cùng người khác
 
 - **Mọi người trong một dự án rời bản 0.6 cùng lúc.** Bản 0.6 không biết các tên mới trong `.dfw/state.json`, vẫn tiếp tục từ chối code, và có thể làm mất một phiên bản đã duyệt.
-- **Nếu thiết kế sẽ nằm ở thư mục khác (`paths.design` hoặc `paths.docs`), mọi máy phải có 0.9.0 trước.** Với bản dfw cũ hơn, các lệnh sẽ dừng lại, nhưng **hook của nó không bảo vệ thiết kế ở nơi đó: agent có thể sửa hoặc xoá thiết kế đã duyệt.** Khi đã có một phiên bản được duyệt ở nơi mới thì điều này vẫn đúng, kể cả khi bạn chuyển thư mục về chỗ cũ. [Cách chuyển](guide/versions.md#the-design-in-another-folder).
+- **Nếu thiết kế sẽ nằm ở thư mục khác (`paths.design` hoặc `paths.docs`), mọi máy phải có 0.9.0 trước.** Với bản dfw cũ hơn, các lệnh sẽ dừng lại, nhưng **hook của nó không bảo vệ thiết kế ở nơi đó: agent có thể sửa hoặc xoá thiết kế đã duyệt.** Khi đã có một phiên bản được duyệt ở nơi mới thì mọi máy vẫn phải dùng 0.9.0 trở lên, kể cả khi bạn chuyển thư mục về chỗ cũ. [Cách chuyển](guide/versions.md#the-design-in-another-folder).
 - **Commit sau mỗi lần duyệt.** Khoá không sao chép gì cả: git giữ các phiên bản. Squash merge hoặc sửa lại commit (amend) có thể làm mất một phiên bản. [Git giữ những gì](guide/versions.md#approved-versions-and-git).
 - **Cập nhật** bằng cách chạy lại dòng lệnh cài đặt, rồi chạy `dfw doctor` trong terminal: nó báo khi công cụ AI của bạn vẫn chạy phiên bản khác. Nếu trước đây bạn từng cài với `--source ...#v...` thì bạn vẫn ở nguyên phiên bản đó: hãy thêm `--source tantm97/ai-frontend-design-workflow`. Dự án có dfw cài riêng thì cần thêm lại `--scope project`. [Cách cập nhật](guide/install.md#update-and-remove).
 
@@ -136,7 +136,7 @@ design/                      design.json (danh sách trang, nhóm, màn hình), 
                              góp ý), shots/ (ảnh chụp màn hình), penpot/ (file xuất)
 ```
 
-**Phần nào của `.dfw/` đưa vào git.** `dfw init` ghi `.dfw/.gitignore` với những file chỉ thuộc về một máy: cấu hình local, bản ghi và log của các server đang chạy, ảnh chụp màn hình, kết quả kiểm tra, trang đã dựng, nhật ký hoàn tác, bộ nhớ đệm layout và các file khoá. Hãy commit phần còn lại: trạng thái, `config.json`, các quyết định, stack, các góp ý và `written.json` (nó cho dfw biết bạn đã sửa file sinh ra nào, kể cả trong bản clone). Dự án đã có sẵn `.dfw/.gitignore` thì giữ nguyên file của mình; đây là các dòng hiện nay để bạn tự thêm (và chạy `git rm --cached <file>` cho file nào git đang theo dõi): `config.local.json`, `studio.json`, `studio.log`, `review.json`, `review.log`, `presence.json`, `shots/`, `checks/`, `layout-cache.json`, `layout-cache.lock`, `build/`, `edits/`, `reviews/.lock`, `reviews/.listening.json`, `reviews/.delivered.json`, `penpot/.lock`, `penpot/.export.lock`, `*.tmp`. `history` trong `state.json` giữ 10 sự kiện gần nhất và những sự kiện dfw còn cần, để các nhánh ít xung đột hơn; toàn bộ câu chuyện nằm trong `design/CHANGELOG.md` và `dfw decisions`.
+**Phần nào của `.dfw/` đưa vào git.** `dfw init` ghi `.dfw/.gitignore` với những file chỉ thuộc về một máy: cấu hình local, bản ghi và log của các server đang chạy, ảnh chụp màn hình, kết quả kiểm tra, trang đã dựng, nhật ký hoàn tác, bộ nhớ đệm layout và các file khoá. Hãy commit phần còn lại: trạng thái, `config.json`, các quyết định, stack, các góp ý và `written.json` (nó cho dfw biết bạn đã sửa những file nào do dfw sinh ra, kể cả trong bản clone). Dự án đã có sẵn `.dfw/.gitignore` thì giữ nguyên file của mình; đây là các dòng hiện nay để bạn tự thêm (và chạy `git rm --cached <file>` cho file nào git đang theo dõi): `config.local.json`, `studio.json`, `studio.log`, `review.json`, `review.log`, `presence.json`, `shots/`, `checks/`, `layout-cache.json`, `layout-cache.lock`, `build/`, `edits/`, `reviews/.lock`, `reviews/.listening.json`, `reviews/.delivered.json`, `penpot/.lock`, `penpot/.export.lock`, `*.tmp`. `history` trong `state.json` giữ 10 sự kiện gần nhất và những sự kiện dfw còn cần, để các nhánh ít xung đột hơn; toàn bộ câu chuyện nằm trong `design/CHANGELOG.md` và `dfw decisions`.
 
 Thiết kế ở [thư mục khác](guide/versions.md#the-design-in-another-folder), code ở [repository khác](guide/versions.md#code-in-another-repository), và [các phiên bản đã duyệt trong git](guide/versions.md#approved-versions-and-git) có trang riêng.
 
@@ -144,14 +144,14 @@ Thiết kế ở [thư mục khác](guide/versions.md#the-design-in-another-fold
 
 dfw có thể gửi số liệu sử dụng ẩn danh để giúp quyết định nên cải thiện điều gì. Tính năng này tắt trong mọi bản build cho tới khi bạn chạy `dfw telemetry on`.
 
-- **Tắt cho tới khi bạn bật.** Trước đó dfw không ghi nhận, không lưu và không gửi gì. `dfw telemetry on` in ra những gì sẽ được gửi và bật cho người dùng của bạn trên máy này; nó cần một địa chỉ nhận. Bản bạn tự build, và mọi bản fork, không có địa chỉ đó (`dfw telemetry status` cho biết điều này); bản phát hành có thể có: quy trình phát hành đưa địa chỉ vào từ các secret của repository (`DFW_OTLP_ENDPOINT`, `DFW_OTLP_HEADERS`), nên nó không nằm trong mã nguồn.
-- **Những gì được gửi:** một mã cài đặt ngẫu nhiên, phiên bản dfw, hệ điều hành và loại CPU, công cụ đang dùng (Claude Code, Copilot...), tên lệnh và hook, khoảng thời gian chạy, mã thoát, chế độ và giai đoạn của quy trình, mã các cổng đã duyệt, và tên các bước kiểm tra kèm số lỗi tìm thấy. Mọi trường chữ đều là một tên trong danh sách có sẵn trong chương trình.
+- **Tắt cho tới khi bạn bật.** Trước đó dfw không ghi nhận, không lưu và không gửi gì. `dfw telemetry on` in ra những gì sẽ được gửi và bật cho tài khoản của bạn trên máy này; nó cần một địa chỉ nhận. Bản bạn tự build, và mọi bản fork, không có địa chỉ đó (`dfw telemetry status` cho biết điều này); bản phát hành có thể có: quy trình phát hành đưa địa chỉ vào từ các secret của repository (`DFW_OTLP_ENDPOINT`, `DFW_OTLP_HEADERS`), nên nó không nằm trong mã nguồn.
+- **Những gì được gửi:** một mã cài đặt ngẫu nhiên, phiên bản dfw, hệ điều hành và loại CPU, công cụ đang dùng (Claude Code, Copilot...), tên lệnh và hook, thời gian chạy (chỉ ở dạng khoảng, không phải con số chính xác), mã thoát, chế độ và giai đoạn của quy trình, mã các cổng đã duyệt, và tên các bước kiểm tra kèm số lỗi tìm thấy. Mọi trường chữ đều là một tên trong danh sách có sẵn trong chương trình.
 - **Không bao giờ được gửi:** tên dự án, đường dẫn, tên hoặc nội dung file, góp ý, design token, URL, tên người dùng, biến môi trường.
 - **Khi nào:** sau `dfw telemetry on`, mỗi lệnh và hook đều ghi nhận. Các sự kiện chờ trong `~/.config/dfw/telemetry/spool.jsonl` (tối đa 1 MB) và được gửi nhiều nhất mỗi phút một lần, chạy nền, với thời hạn 3 giây.
 - **Xem và kiểm soát:** `dfw telemetry show` in ra những gì đang chờ gửi; `dfw telemetry off` tắt và xoá mã cài đặt; `DO_NOT_TRACK=1` hoặc `DFW_TELEMETRY=off` tắt cho một phiên, và nó luôn tắt khi có biến `CI`. `dfw telemetry endpoint <url>` gửi tới máy nhận của riêng bạn (lệnh này không bật thống kê).
 - **Nếu bạn từng dùng 0.6 hoặc cũ hơn:** bản phát hành khi đó tự bật thống kê sau khi in thông báo. Từ 0.7.0 điều đó không còn hiệu lực: thống kê tắt, mã cài đặt và các sự kiện đang chờ bị xoá mà không gửi. Nếu chính bạn đã chạy `dfw telemetry on` thì nó vẫn bật.
 
-Studio và proxy xem app chỉ lắng nghe ở 127.0.0.1, và không phần nào khác của dfw tự gọi ra ngoài. Những thứ nó tải về là chương trình dfw, Chrome (chỉ khi máy chưa có), axe-core và engine của Impeccable, mỗi thứ từ một máy chủ cố định và được kiểm tra trước khi dùng.
+Studio và proxy xem app chỉ lắng nghe ở 127.0.0.1, và không phần nào khác của dfw gửi thông tin về cho ai. Những thứ nó tải về là chương trình dfw, Chrome (chỉ khi máy chưa có), axe-core và engine của Impeccable, mỗi thứ từ một máy chủ cố định và được kiểm tra trước khi dùng.
 
 ## Những giới hạn đã biết
 
@@ -166,7 +166,7 @@ Giới hạn thuộc về chủ đề nào thì nằm ở trang của chủ đ�
   - Đọc được: `fonts.googleapis.com` từ các trang engine tự dựng để chụp màn hình của nó (`comp-*`, `component-review`).
   - Đọc được: `api.impeccable.style` cho các tính năng tài khoản (`login`, `health`, `critiques`, `setup`, `loop connect`), có thể tải lên số lần quét và các bài nhận xét đã lưu khi đã đăng nhập; gói skill từ `impeccable.style` khi chạy `impeccable install`/`update`; một file zip phát hành trên GitHub khi chạy `impeccable loop install`.
   - Chỉ trên máy: các lệnh `live` và bước phủ hình của `critique` mở một server trên `localhost`; `detect <url>` (`dfw check --url`) mở dev server của chính bạn.
-- Engine của Impeccable là chương trình đóng, chạy với quyền của người dùng, không nằm trong sandbox. dfw chỉ chạy nó từ `~/.impeccable/bin/<version>/` và chỉ khi sha256 khớp với `engine-checksums.txt`. Để chạy engine bạn tự build (`IMPECCABLE_BIN`, `~/.impeccable/bin/impeccable`, hoặc `impeccable` trên `PATH`), hãy tự cho phép cho người dùng của bạn: `dfw config set impeccable.allowUnverifiedEngine true --global`. Cấu hình của dự án không cấp được quyền này.
+- Engine của Impeccable là chương trình không công khai mã nguồn, chạy với quyền của người dùng, không nằm trong sandbox. dfw chỉ chạy nó từ `~/.impeccable/bin/<version>/` và chỉ khi sha256 khớp với `engine-checksums.txt`. Để chạy engine bạn tự build (`IMPECCABLE_BIN`, `~/.impeccable/bin/impeccable`, hoặc `impeccable` trên `PATH`), hãy tự cho phép cho tài khoản của bạn: `dfw config set impeccable.allowUnverifiedEngine true --global`. Cấu hình của dự án không cấp được quyền này.
 
 ## Trong repository này có gì
 
@@ -189,7 +189,7 @@ Cũng được dùng, ghim phiên bản và không sửa đổi:
 | Công cụ | [axe-core](https://github.com/dequelabs/axe-core) 4.14.0 (MPL-2.0) | `dfw setup --a11y` tải một lần, có kiểm tra mã toàn vẹn của npm; `dfw check` chèn vào các màn hình đã dựng |
 | Code | [pixelmatch](https://github.com/mapbox/pixelmatch) 8.0.0 (ISC) | Được viết lại trong chương trình cho `dfw diff` (`native/src/browser/pixeldiff.rs`); bản gốc được giữ ở `core/assets/vendor/pixelmatch.js` |
 | Dữ liệu | Icon [Lucide](https://github.com/lucide-icons/lucide) (ISC) | Bộ icon của `dfw icons`, nằm sẵn trong chương trình (`core/assets/icons/`) |
-| Công cụ, tuỳ chọn | [Lighthouse](https://github.com/GoogleChrome/lighthouse) 13.6.0 (Apache-2.0) | `dfw check --url <u> --lighthouse` chỉ ở G4, chạy qua npx, tắt báo lỗi |
+| Công cụ, tuỳ chọn | [Lighthouse](https://github.com/GoogleChrome/lighthouse) 13.6.0 (Apache-2.0) | `dfw check --url <u> --lighthouse` chỉ ở G4, chạy qua npx, đã tắt việc gửi báo cáo lỗi ra ngoài |
 
 Các plugin lấy từ bên ngoài được build từ những commit đã ghim (`registry/skills.lock.json`) với các lớp chỉnh sửa dạng khai báo (`overlays/`); file gốc không bao giờ bị sửa tay. Mỗi plugin có lớp chỉnh sửa đều liệt kê mọi file đã đổi và lý do trong `plugins/<plugin>/MODIFICATIONS.md`, và mỗi file Markdown đã đổi kết thúc bằng một dòng ghi chú trỏ tới đó. Chỉ những skill mà quy trình dfw nhắc tới mới được kèm theo. Xem `THIRD_PARTY_NOTICES.md`.
 

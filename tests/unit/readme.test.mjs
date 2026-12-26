@@ -45,7 +45,10 @@ test('README names every public command of the command table', () => {
   assert.deepEqual(missingCommands(read(README), names), []);
 });
 
-/** What a translation must keep: the level of each heading, the links but the films, the code that is no sample text. */
+/** The addresses of the films in a page. */
+const films = (/** @type {string} */ readme) => readme.match(/^https:\/\/github\.com\/user-attachments\/assets\/\S+$/gm) ?? [];
+
+/** What a translation must keep: the headings, links, commands, tables, bullets and bold parts; sample texts and comments may differ. */
 export function skeleton(/** @type {string} */ readme) {
   const text = readme.replace(/^```[\s\S]*?^```$/gm, '');
   return {
@@ -53,11 +56,21 @@ export function skeleton(/** @type {string} */ readme) {
     links: [...text.matchAll(/\]\(([^)\s]+)\)/g)].map((m) => m[1]).filter((target) => !/^README(\.vi)?\.md$/.test(target)),
     code: [...text.matchAll(/`([^`]+)`/g)].map((m) => m[1].replace(/--reason "[^"]*"/, '--reason')).sort(),
     rows: text.match(/^\|/gm)?.length ?? 0,
+    bullets: text.match(/^ *- /gm)?.length ?? 0,
+    bold: text.match(/\*\*[^*]+\*\*/g)?.length ?? 0,
+    films: films(readme).length,
+    shell: [...readme.matchAll(/^```bash\n([\s\S]*?)^```$/gm)].map((m) => m[1].replace(/ +#.*$/gm, '')),
   };
 }
 
 test('the Vietnamese README has the sections, links, commands and tables of the English one', () => {
   assert.deepEqual(skeleton(read(README_VI)), skeleton(read(README)));
+  const english = films(read(README));
+  assert.deepEqual(
+    films(read(README_VI)).filter((film) => english.includes(film)),
+    [],
+    'the Vietnamese page shows the Vietnamese films',
+  );
 });
 
 /** The link targets of `page` (a repository path) that point into the repository, as [file, heading]. */

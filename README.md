@@ -10,6 +10,8 @@ It is a plugin for **Claude Code** and **GitHub Copilot**. OpenCode, Codex and C
 
 https://github.com/user-attachments/assets/62bd9353-f569-41a1-8bc1-311d8cf6e8a0
 
+*GitHub starts the film muted: press the speaker to hear it.*
+
 ![The way of a design: requirements, direction (you choose, G1), design system (you approve, DS), screens (you approve, G2, then they are locked), your code in any stack, and a comparison of the running app with the approved screens (you decide, G4)](media/workflow.svg)
 
 | Step | What happens | What you do |
