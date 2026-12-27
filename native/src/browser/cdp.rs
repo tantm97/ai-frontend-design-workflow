@@ -1,15 +1,14 @@
-//! Ports the protocol half of `core/lib/cdp.mjs`: one browser-level WebSocket with flattened
-//! sessions (`Connection`), browser contexts and pages, and the web font disk cache.
-//! Finding and starting the browser is `browser/launch`; the one-time download is `browser/download`.
+//! One browser-level WebSocket with flattened sessions (`Connection`), browser contexts and pages,
+//! and the web font disk cache. Finding and starting the browser is `browser/launch`; the one-time
+//! download is `browser/download`.
 //!
 //! Synchronous design, no async runtime: one reader thread per connection reads every message
 //! and hands it over a channel to whoever waits for it. A reply goes to the command that asked,
 //! an event to every listener of its session. Writes go through a second protocol state on a
 //! clone of the socket, so a caller never waits for the reader.
 //!
-//! Over 800 lines: it is the whole protocol layer of cdp.mjs (connection, font cache, context,
-//! page) and also holds the base64 and SHA-1 the crate list lacks (`encoding`), which move out
-//! when the integrator gives them a shared home.
+//! Over 800 lines: it is the whole protocol layer (connection, font cache, context, page), whose
+//! parts share the wire names and the connection.
 
 use std::collections::HashMap;
 use std::fs;
@@ -216,7 +215,7 @@ struct Shared {
 }
 
 impl Shared {
-    /// `onMessage(raw)`: route one message from the browser.
+    /// Route one message from the browser.
     fn on_message(&self, raw: &str) {
         let Ok(m) = serde_json::from_str::<Value>(raw) else {
             return;
@@ -366,7 +365,7 @@ impl Connection {
     ) -> Result<Connection, DfwError> {
         let started = Instant::now();
         let timeout = Duration::from_millis(timeout_ms);
-        // Node told the two apart by which fired first, its timer or the socket error.
+        // The message says whether the time ran out or the browser refused.
         let failed = || {
             DfwError::internal(if started.elapsed() >= timeout {
                 format!("cannot connect to the browser within {timeout_ms} ms")
@@ -483,7 +482,7 @@ impl Connection {
         lock(&self.shared.pending).remove(&id);
     }
 
-    /// `send(method, params, sessionId)`: send a command and wait for its result.
+    /// Send a command and wait for its result.
     pub fn send(
         &self,
         method: &str,
@@ -522,7 +521,7 @@ impl Connection {
         }
     }
 
-    /// `on(sessionId, fn)`: the events of a session from now on.
+    /// The events of a session from now on.
     pub fn subscribe(&self, session: &str) -> Subscription {
         let (tx, rx) = mpsc::channel();
         Subscription {
@@ -564,12 +563,12 @@ const FONT_PATTERNS: [&str; 2] = [
     "https://fonts.gstatic.com/*",
 ];
 
-/// `fontCacheDir()`.
+/// Where downloaded web fonts are kept between runs.
 fn font_cache_dir() -> PathBuf {
     global_dir().join("cache").join("fonts")
 }
 
-/// `serveFont`: answer one paused font request from the disk cache, filling it on a miss.
+/// Answer one paused font request from the disk cache, filling it on a miss.
 fn serve_font(conn: &Connection, session: &str, dir: &Path, params: &Value) {
     let request_id = params.get(key::REQUEST_ID).cloned().unwrap_or(Value::Null);
     if cached_or_fetched(conn, session, dir, &request_id, params.get(key::REQUEST)).is_err() {
@@ -650,7 +649,7 @@ fn cached_or_fetched(
             ),
         )?;
     }
-    // As in Node, a failed upstream answer is still handed to the page as a 200.
+    // A failed upstream answer is still handed to the page as a 200.
     fulfill(&buf, &content_type)
 }
 
@@ -727,7 +726,7 @@ impl Page {
         self.conn.listen(&self.session_id, tx)
     }
 
-    /// `setViewportSize({ width, height })`.
+    /// Resize the page.
     pub fn set_viewport_size(&mut self, width: u32, height: u32) -> Result<(), DfwError> {
         self.width = width;
         self.height = height;
@@ -738,7 +737,7 @@ impl Page {
         Ok(())
     }
 
-    /// `goto(url, { timeout })`: navigate and wait for the load event.
+    /// Navigate and wait for the load event.
     pub fn goto(&self, url: &str, timeout_ms: u64) -> Result<(), DfwError> {
         let started = Instant::now();
         let load_by = started + Duration::from_millis(timeout_ms);
@@ -789,9 +788,8 @@ impl Page {
         }
     }
 
-    /// `evaluate(fn, arg)`: call a self-contained JavaScript function (its source text) in the
-    /// page with one JSON argument; a returned promise is awaited. Returns the value (null for
-    /// undefined).
+    /// Call a self-contained JavaScript function (its source text) in the page with one JSON
+    /// argument; a returned promise is awaited. Returns the value (null for undefined).
     pub fn evaluate(&self, function: &str, arg: Option<&Value>) -> Result<Value, DfwError> {
         let arg = arg.map(to_json_compact).unwrap_or_default();
         let r = self.send(
@@ -819,12 +817,12 @@ impl Page {
             .unwrap_or(Value::Null))
     }
 
-    /// `waitForTimeout(ms)`.
+    /// Let the page run for `ms` milliseconds.
     pub fn wait_for_timeout(&self, ms: u64) {
         thread::sleep(Duration::from_millis(ms));
     }
 
-    /// `screenshot({ path, fullPage, selector })`: the PNG bytes, also written to `path`.
+    /// The PNG bytes, also written to `path`.
     pub fn screenshot(&self, opts: &ShotOptions) -> Result<Vec<u8>, DfwError> {
         let mut clip: Option<Value> = None;
         if let Some(selector) = opts.selector.filter(|s| !s.is_empty()) {
@@ -878,7 +876,7 @@ impl Page {
         Ok(buf)
     }
 
-    /// `close()`: close the tab; a failure is ignored (the browser may be gone already).
+    /// Close the tab; a failure is ignored (the browser may be gone already).
     pub fn close(&self) {
         self.stop_fonts();
         let _ = self.conn.send(
@@ -902,7 +900,7 @@ impl Drop for Page {
     }
 }
 
-/// Options of a browser context (`newContext(opts)`).
+/// Options of a browser context.
 #[derive(Debug, Clone)]
 pub struct ContextOptions {
     pub device_scale_factor: f64,
@@ -944,7 +942,7 @@ impl Context {
         })
     }
 
-    /// `newPage()`: a blank page in a window of its own, 1280x800 until `set_viewport_size`.
+    /// A blank page in a window of its own, 1280x800 until `set_viewport_size`.
     ///
     /// As a tab it would be covered by the next page of the context. Chrome then stops drawing it
     /// and keeps its last frame from before the size was set, and a screenshot could catch that one:
@@ -994,9 +992,9 @@ fn text(v: &Value, key: &str) -> String {
 
 /* ---------------------------------------------------------------- base64, SHA-1 */
 
-/// Base64 (protocol payloads) and SHA-1 (font cache keys, shared with the Node cache on disk).
-/// Both crates are in the lock file only through tungstenite, so they cannot be used from here.
-/// Moved to `core::encoding` (layer 0); kept here as a path so the CDP code reads as before.
+/// Base64 (protocol payloads) and SHA-1 (font cache keys). Both crates are in the lock file only
+/// through tungstenite, so they cannot be used from here. Moved to `core::encoding` (layer 0); kept
+/// here as a path so the CDP code reads as before.
 pub(crate) use crate::core::encoding;
 
 #[cfg(test)]
@@ -1143,7 +1141,7 @@ mod tests {
             (&second[METHOD], &second[fulfill::BODY]),
             (&json!(method::FETCH_FULFILL_REQUEST), &first[fulfill::BODY])
         );
-        // A 404 is passed on (as in Node, with code 200) but never cached.
+        // A 404 is passed on (with code 200) but never cached.
         let third = next();
         assert_eq!(
             (&third[fulfill::RESPONSE_CODE], &third[fulfill::BODY]),

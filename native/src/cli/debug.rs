@@ -87,7 +87,8 @@ fn host_format(ctx: &Ctx) -> Result<i32, DfwError> {
     Ok(0)
 }
 
-/// `__debug host-render <host>`: text on stdin, `renderText(text, host)` and a newline on stdout.
+/// `__debug host-render <host>`: text on stdin, the text rendered for the host and a newline on
+/// stdout.
 fn host_render(ctx: &Ctx) -> Result<i32, DfwError> {
     out(&render_text(
         &read_stdin()?,

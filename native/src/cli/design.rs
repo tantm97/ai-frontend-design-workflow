@@ -1,7 +1,7 @@
 //! Design commands: build, tokens, lint, check, system, style, type, palette, icons, fonts,
 //! blueprint. `tokens extract` renders through `browser`, `tokens export|import` are in
 //! `cli/penpot.rs`, and the accessibility part of `check` is `browser::a11y`.
-// Over 800 lines: one arm of the cli.mjs switch per function, plus the `__debug` helpers.
+// Over 800 lines: one function per command of the group, plus the `__debug` helpers.
 
 use std::path::Path;
 
@@ -127,7 +127,7 @@ pub fn commands() -> Vec<(&'static str, Handler)> {
     ]
 }
 
-// ---------------------------------------------------------------- arguments as cli.mjs read them
+// ---------------------------------------------------------------- reading the arguments
 
 /// A value flag's text; `None` when it is missing or empty (`a.x || fallback`). Given alone it
 /// never gets here (`require_flag_values`).
@@ -428,7 +428,7 @@ pub(super) fn debug_lint(ctx: &Ctx) -> Result<i32, DfwError> {
 
 // ---------------------------------------------------------------- system
 
-/// `dfw system <subcommand>`: one function per subcommand, as the `system` case of cli.mjs.
+/// `dfw system <subcommand>`: one function per subcommand.
 fn system(ctx: &Ctx) -> Result<i32, DfwError> {
     let root = ctx.project()?;
     let a = &ctx.args;

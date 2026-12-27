@@ -1,6 +1,5 @@
-//! Child processes: how to start one the way Node's `spawn` does (on Windows through cmd.exe when
-//! asked), how to run one with a deadline, whether a recorded pid is still alive, and whether
-//! Node.js is on PATH.
+//! Child processes: how to start one (on Windows through cmd.exe when asked), how to run one with a
+//! deadline, whether a recorded pid is still alive, and whether Node.js is on PATH.
 //!
 //! std has no kill(2) or OpenProcess, and this crate has no `unsafe`: the system tools (`kill`,
 //! `tasklist`, `taskkill`) answer those questions instead.
@@ -27,7 +26,7 @@ pub struct Spawn {
     pub cmd: String,
     pub args: Vec<String>,
     /// On Windows, run `cmd.exe /d /s /c "<cmd> <args...>"` with `cmd` and `args` already quoted
-    /// for cmd.exe (Node's `shell: true`). Ignored elsewhere.
+    /// for cmd.exe. Ignored elsewhere.
     pub shell: bool,
 }
 
@@ -78,10 +77,10 @@ pub struct Ran {
     pub error: Option<String>,
 }
 
-/// `spawnSync(cmd, args, { cwd, env: { ...process.env, ...env }, timeout })` with the output as
-/// text: the one way dfw runs an external program and waits for it. A program that runs past
-/// `timeout` is killed together with its children (its process group on Unix, its process tree
-/// on Windows), so a browser that `npx` started does not outlive it.
+/// Run a program with `env` on top of this process's environment and take its output as text: the
+/// one way dfw runs an external program and waits for it. A program that runs past `timeout` is
+/// killed together with its children (its process group on Unix, its process tree on Windows), so a
+/// browser that `npx` started does not outlive it.
 pub fn run_timed(
     plan: &Spawn,
     cwd: Option<&Path>,
@@ -343,9 +342,9 @@ fn quiet(command: &mut Command) {
         .status();
 }
 
-/// An argument for a cmd.exe command line. `always`: wrapped in quotes as it is (the
-/// executable's path in [`plan_for`]). Otherwise quoted, with inner
-/// quotes doubled, only when cmd.exe would split or interpret it (`spawnPlan` of install.mjs).
+/// An argument for a cmd.exe command line. `always`: wrapped in quotes as it is (the executable's
+/// path in [`plan_for`]). Otherwise quoted, with inner quotes doubled, only when cmd.exe would
+/// split or interpret it.
 pub fn quote_for_cmd(arg: &str, always: bool) -> String {
     if always {
         return format!("\"{arg}\"");
@@ -391,7 +390,7 @@ impl std::fmt::Display for Pid {
     }
 }
 
-/// `isAlive(pid)`: whether a process with this id exists and may be signalled.
+/// Whether a process with this id exists and may be signalled.
 pub fn is_alive(pid: Pid) -> bool {
     let mut probe = if cfg!(windows) {
         let mut c = Command::new("tasklist");
@@ -601,9 +600,8 @@ pub fn plan_for(exe: &str, args: Vec<String>, windows: bool) -> Spawn {
     Spawn::direct(exe, args)
 }
 
-/// `nodeExecutable()` of util.mjs inside the dfw binary: the absolute path of the Node.js on
-/// PATH ([`find_executable`]), else nothing. It is not started to ask: a hook pays for every
-/// process it starts.
+/// The absolute path of the Node.js on PATH ([`find_executable`]), else nothing. It is not started
+/// to ask: a hook pays for every process it starts.
 pub fn node_executable() -> Option<PathBuf> {
     find_executable("node")
 }

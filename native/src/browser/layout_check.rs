@@ -1,11 +1,12 @@
-//! Ports `core/lib/layout.mjs`: the rendered layout check (`layout_check`, `find_voids`).
-//! What a reviewer sees, not what the HTML says: every screen is rendered (composed, CSS
-//! inlined) at each breakpoint and state in headless Chrome and measured for
+//! The rendered layout check (`layout_check`, `find_voids`). What a reviewer sees, not what the
+//! HTML says: every screen is rendered (composed, CSS inlined) at each breakpoint and state in
+//! headless Chrome and measured for
 //!   overlap, h-overflow, anchor (MUST); clipped, overflow (a part past its component's box),
 //!   void, consistency, reflow, variant-cosmetic, touch-target (SHOULD).
-//! The measuring itself is JavaScript that runs in the page: `layout_measure.js`, the same text
-//! as `measure` in layout.mjs. Thresholds are applied here.
-// Over 800 lines with its tests: the check and its message texts are one Node file.
+//! The measuring itself is JavaScript that runs in the page: `layout_measure.js`. Thresholds are
+//! applied here.
+// Over 800 lines with its tests: each rule sits next to its message text and the cases that prove
+// it.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -35,7 +36,7 @@ use crate::design::manifest::{self, key};
 use crate::design::system_page::render_system_page;
 use crate::design::tokens::relative_path;
 
-/// `measure` of layout.mjs, byte for byte: it runs in the page and returns raw measurements.
+/// Runs in the page and returns raw measurements.
 const MEASURE: &str = include_str!("layout_measure.js");
 const SET_STATE: &str = "(st) => document.documentElement.setAttribute('data-state', st)";
 const ENLARGE_TEXT: &str = "() => (document.documentElement.style.fontSize = '125%')";
@@ -80,7 +81,7 @@ pub struct Finding {
 }
 
 impl Finding {
-    /// The finding as layout.mjs writes it (`line` is always 1).
+    /// The finding as JSON (`line` is always 1).
     pub fn to_json(&self) -> Value {
         json!({ (finding::LEVEL): self.level, (finding::RULE): self.rule, (finding::FILE): self.file, (finding::LINE): 1, (finding::MESSAGE): self.message, (finding::SOURCE): self.source })
     }
@@ -198,8 +199,8 @@ pub enum Void {
     Sparse { fill: f64 },
 }
 
-/// `findVoids(m, { minBand })`: whitespace analysis on measured blocks (pure). Node's default
-/// for `min_band` is 0.22.
+/// Whitespace analysis on measured blocks (pure). `min_band` is the smallest empty share of the
+/// height that counts.
 pub fn find_voids(m: &Measure, min_band: f64) -> Vec<Void> {
     let mut res = Vec::new();
     let Some(Content { x, w, top, task }) = m.content else {
@@ -506,7 +507,7 @@ fn build_system_page(root: &Project) -> Result<PathBuf, DfwError> {
     Ok(sys_out)
 }
 
-/// What to check (`opts` of `layoutCheck`).
+/// What to check.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LayoutOptions {
     /// Only these screen ids; `None` is every screen of the design.
@@ -515,9 +516,9 @@ pub struct LayoutOptions {
     pub bp: Option<Vec<String>>,
     /// Also every state of each screen.
     pub states: bool,
-    /// Also with long lists and at 320px with text at 125% (the default in Node).
+    /// Also with long lists and at 320px with text at 125%.
     pub stress: bool,
-    /// Also the generated Design System page (the default in Node).
+    /// Also the generated Design System page.
     pub system: bool,
 }
 
@@ -546,7 +547,7 @@ pub enum LayoutResult {
     },
 }
 
-/// `layoutCheck(root, opts)`: run the rendered layout check.
+/// Run the rendered layout check.
 pub fn layout_check(root: &Project, opts: &LayoutOptions) -> Result<LayoutResult, DfwError> {
     layout_check_with(root, opts, &LaunchOptions::default())
 }
@@ -588,7 +589,7 @@ pub fn layout_check_with(
             root.design(in_design::SYSTEM_PAGE).to_string(),
             build_system_page(root)?,
         ));
-        // Node renders nothing without a breakpoint and then fails on `r.bp.id`.
+        // The page is rendered at a breakpoint: without any there is nothing to measure.
         jobs.push(system_job(&root.places, &bps).ok_or_else(|| {
             DfwError::internal("Cannot read properties of undefined (reading 'id')")
         })?);
@@ -731,8 +732,8 @@ fn more_instances(more: usize) -> String {
 }
 
 /// Apply the thresholds to what each render measured.
-// Over 120 lines, as in layoutCheck: the per-render rules, then the two cross-screen
-// comparisons, in the order Node reports them, each next to its message text.
+// Over 120 lines: the per-render rules, then the two cross-screen comparisons, in the order they
+// are reported, each next to its message text.
 #[rustfmt::skip]
 fn findings_of(places: &Places, results: &[(RenderJob, Result<Measure, String>)]) -> Vec<Finding> {
     let n = js::number;

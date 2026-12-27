@@ -1,6 +1,6 @@
-//! What this build is and runs on: the dfw version, the platform and architecture as Node
-//! names them (`process.platform`, `process.arch`), which release asset names, browser downloads
-//! and messages use, and the C library of the running Linux system.
+//! What this build is and runs on: the dfw version, the platform and architecture under the names
+//! that release assets, browser downloads and messages use (`darwin`, `win32`, `x64`: Node.js's
+//! names), and the C library of the running Linux system.
 
 use std::path::Path;
 
@@ -24,21 +24,21 @@ pub fn dfw_version() -> String {
     }
 }
 
-/// Platforms as Node names them (`process.platform`).
+/// Platforms, as release assets name them.
 pub mod os {
     pub const DARWIN: &str = "darwin";
     pub const LINUX: &str = "linux";
     pub const WIN32: &str = "win32";
 }
 
-/// Architectures as Node names them (`process.arch`).
+/// Architectures, as release assets name them.
 pub mod arch {
     pub const ARM64: &str = "arm64";
     pub const X64: &str = "x64";
     pub const IA32: &str = "ia32";
 }
 
-/// `process.platform` as Node names it.
+/// The platform of this build, as in [`os`].
 pub fn node_platform() -> &'static str {
     match std::env::consts::OS {
         "macos" => os::DARWIN,
@@ -47,7 +47,7 @@ pub fn node_platform() -> &'static str {
     }
 }
 
-/// `process.arch` as Node names it.
+/// The architecture of this build, as in [`arch`].
 pub fn node_arch() -> &'static str {
     match std::env::consts::ARCH {
         "aarch64" => arch::ARM64,

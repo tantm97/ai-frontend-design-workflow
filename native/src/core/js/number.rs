@@ -1,6 +1,6 @@
-//! `String(number)`: a number printed the way JavaScript prints it. A leaf module (it uses nothing
-//! of the crate), so `core::util` can format JSON numbers without depending on the rest of
-//! `core::js`, which reads JSON through `core::util`.
+//! A number printed the way JavaScript prints it. A leaf module (it uses nothing of the crate), so
+//! `core::util` can format JSON numbers without depending on the rest of `core::js`, which reads
+//! JSON through `core::util`.
 
 /// `String(number)`, including `NaN` and `Infinity`.
 pub fn number(v: f64) -> String {

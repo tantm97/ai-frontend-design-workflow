@@ -1,9 +1,9 @@
 //! JavaScript regular expressions for the `regex` crate.
 //!
-//! lint.mjs is a list of regular expressions, and its findings are compared with Node's on
-//! hostile input, so each expression is kept as written and translated here instead of being
-//! reworded by hand. The translation covers what JavaScript (without the `u` flag) reads
-//! differently:
+//! The lint is a list of regular expressions in JavaScript's syntax, and its findings are compared
+//! with recorded ones on hostile input, so each expression is kept as written and translated here
+//! instead of being reworded by hand. The translation covers what JavaScript (without the `u` flag)
+//! reads differently:
 //! - `\d`, `\w` and `\b` are ASCII only;
 //! - `\s` is JavaScript's white space (U+FEFF is in, U+0085 is out);
 //! - `.` stops at `\n`, `\r`, U+2028 and U+2029;
@@ -166,8 +166,8 @@ pub fn js_regex(source: &str, flags: &str) -> Result<Regex, DfwError> {
 }
 
 /// A `regex` crate expression whose `\s`, `\d` and `\w` mean what they mean in JavaScript (the
-/// crate reads them as Unicode properties). Unlike [`js_regex`], the rest is the crate's own
-/// syntax (inline flags such as `(?i)` or `(?s)`): for expressions the port wrote by hand.
+/// crate reads them as Unicode properties). Unlike [`js_regex`], the rest is the crate's own syntax
+/// (inline flags such as `(?i)` or `(?s)`): for expressions written for the crate.
 pub fn with_js_classes(pattern: &str) -> Result<Regex, DfwError> {
     let pattern = pattern
         .replace(r"\s", super::SPACE_CLASS)

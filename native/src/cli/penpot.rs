@@ -1,5 +1,5 @@
-//! The `penpot` command of `core/lib/cli.mjs` (`cmdPenpot`), and the two Penpot branches of the
-//! `tokens` command (`tokens export`, `tokens import`), which `cli/design.rs` hands over.
+//! The `penpot` command, and the two Penpot branches of the `tokens` command (`tokens export`,
+//! `tokens import`), which `cli/design.rs` hands over.
 
 use std::path::Path;
 
@@ -43,8 +43,8 @@ pub fn commands() -> Vec<(&'static str, Handler)> {
     vec![(command::PENPOT, run as Handler)]
 }
 
-/// A value flag as the Node CLI read it in `a.flag || null`: its text, nothing when it is
-/// missing or empty. Given alone it never gets here (`require_flag_values`).
+/// A value flag: its text, nothing when it is missing or empty. Given alone it never gets here
+/// (`require_flag_values`).
 fn flag_text(ctx: &Ctx, key: &str) -> Option<String> {
     ctx.args
         .text(key)
