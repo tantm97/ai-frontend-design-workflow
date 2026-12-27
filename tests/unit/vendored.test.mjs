@@ -38,6 +38,7 @@ import {
   CONFLICT_BASELINE,
 } from '../../scripts/lib/checks.mjs';
 import { applyOverlay } from '../../scripts/lib/overlay.mjs';
+import { fetchAt } from '../../scripts/lib/git.mjs';
 import {
   applySkill,
   rollbackSkill,
@@ -1457,4 +1458,34 @@ test('skills: the command line exits 2 for a blocked proposal and 1 for a rollba
   } finally {
     f.cleanup();
   }
+});
+
+test('version: upstream files are read with their own line ends, whatever git is set to', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dfw-eol-'));
+  const upstream = path.join(dir, 'up');
+  const before = process.env.GIT_CONFIG_GLOBAL;
+  t.after(() => {
+    if (before === undefined) delete process.env.GIT_CONFIG_GLOBAL;
+    else process.env.GIT_CONFIG_GLOBAL = before;
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  const config = path.join(dir, 'gitconfig');
+  fs.writeFileSync(
+    config,
+    '[user]\n  name = t\n  email = t@example.invalid\n[uploadpack]\n  allowAnySHA1InWant = true\n  allowFilter = true\n',
+  );
+  process.env.GIT_CONFIG_GLOBAL = config;
+  const git = (...args) => execFileSync('git', args, { cwd: upstream, encoding: 'utf8' }).trim();
+  fs.mkdirSync(upstream);
+  git('init', '-q');
+  const files = { '.gitattributes': 'auto.md text=auto\n', 'a.md': 'one\ntwo\n', 'auto.md': 'one\ntwo\n' };
+  for (const [name, text] of Object.entries(files)) fs.writeFileSync(path.join(upstream, name), text);
+  git('add', ...Object.keys(files));
+  git('commit', '-qm', 'one');
+  // As Git for Windows is installed.
+  fs.appendFileSync(config, '[core]\n  autocrlf = true\n  eol = crlf\n');
+  const out = fetchAt(upstream, git('rev-parse', 'HEAD'), path.join(dir, 'cache'), ['.gitattributes', 'a.md']);
+  assert.equal(fs.readFileSync(path.join(out, 'a.md'), 'utf8'), files['a.md']);
+  fetchAt(upstream, git('rev-parse', 'HEAD'), path.join(dir, 'cache'), ['auto.md']);
+  assert.equal(fs.readFileSync(path.join(out, 'auto.md'), 'utf8'), files['auto.md'], 'a file added to the same checkout');
 });

@@ -151,7 +151,7 @@
     {
       "op": "replace",
       "file": "skills/hallmark/references/gates.md",
-      "why": "R4, R8: the house rules were absolute."
+      "why": "R4, R8: the bans on style were absolute."
     },
     {
       "op": "replace",
@@ -167,6 +167,11 @@
       "op": "replace",
       "file": "skills/hallmark/scripts/sloplint.mjs",
       "why": "R2: Hallmark writes no design.md."
+    },
+    {
+      "op": "replace",
+      "file": "skills/hallmark/scripts/theme.mjs",
+      "why": "R3: the output told the agent to pick the theme."
     }
   ],
   "mode": "plugin"

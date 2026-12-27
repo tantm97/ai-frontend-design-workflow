@@ -47,6 +47,9 @@ export function fetchAt(repo, sha, cacheRoot, paths = null) {
   fs.rmSync(dir, { recursive: true, force: true });
   fs.mkdirSync(dir, { recursive: true });
   git(['init', '-q'], { cwd: dir });
+  // The files as upstream wrote them: Git for Windows would write CRLF, and the version of a built plugin is a digest of them.
+  git(['config', 'core.autocrlf', 'false'], { cwd: dir });
+  git(['config', 'core.eol', 'lf'], { cwd: dir });
   git(['remote', 'add', 'origin', repoUrl(repo)], { cwd: dir });
   if (want) {
     git(['config', 'extensions.partialClone', 'origin'], { cwd: dir });

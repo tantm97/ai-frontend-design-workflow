@@ -148,6 +148,8 @@ test('rulings: a ban of taste yields to a recorded decision and to the approved 
   assert.doesNotMatch(impeccable('reference/craft-floor.md'), /no brief earns it back/);
   const gates = hallmark('references/gates.md');
   assert.match(lineOf(gates, '- **Floor.**'), where);
+  const words = "wins over a ban on style, the user's own copy over the word budget (dfw policy R4, dfw policy R8)";
+  assert.ok(blockOf(hallmark('SKILL.md')).includes(words) && lineOf(gates, '- **Floor.**').includes(words), 'the same words in both');
   assert.match(lineOf(gates, '- **Reflex.**'), /dfw's design system \(dfw policy R2\)/);
   assert.doesNotMatch(hallmark('scripts/sloplint.mjs'), /Lock it into a design\.md/);
 });
@@ -156,6 +158,8 @@ test('rulings: the user picks among the themes Hallmark deals', () => {
   const line = lineOf(hallmark('SKILL.md'), 'It deals three themes');
   assert.match(line, /Show the user the three pictures.*the user picks \(dfw policy R3\)/);
   assert.doesNotMatch(line, /pick the one whose material/);
+  assert.match(hallmark('scripts/theme.mjs'), /next: show the user the pictures, the user picks \(dfw policy R3\)/);
+  assert.doesNotMatch(hallmark('scripts/theme.mjs'), /pick the material this prompt wants/);
 });
 
 test('rulings: the pages of Impeccable flows dfw does not run start with a note that names the ruling', () => {

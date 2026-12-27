@@ -30,7 +30,8 @@ This plugin is a copy of https://github.com/nutlope/hallmark at commit `04977e15
 - `skills/hallmark/references/imagery.md`: text replaced. R9: a paid image could start without the user's request.
 - `skills/hallmark/SKILL.md`: text replaced. R3: the agent picked the theme.
 - `skills/hallmark/SKILL.md`: text replaced. R3: the agent picked the theme.
-- `skills/hallmark/references/gates.md`: text replaced. R4, R8: the house rules were absolute.
+- `skills/hallmark/references/gates.md`: text replaced. R4, R8: the bans on style were absolute.
 - `skills/hallmark/references/gates.md`: text replaced. R2: Hallmark writes no design.md.
 - `skills/hallmark/references/redesign.md`: text replaced. R2: there is no design.md of Hallmark.
 - `skills/hallmark/scripts/sloplint.mjs`: text replaced. R2: Hallmark writes no design.md.
+- `skills/hallmark/scripts/theme.mjs`: text replaced. R3: the output told the agent to pick the theme.

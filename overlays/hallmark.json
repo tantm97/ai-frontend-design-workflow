@@ -241,9 +241,9 @@
       "file": "skills/hallmark/references/gates.md",
       "pattern": "- \\*\\*Floor\\.\\*\\* Never waivable\\.",
       "flags": "",
-      "with": "- **Floor.** Never waivable, except that under dfw-marketplace a decision the user recorded or the approved design system wins over a house rule, and the user's own copy over 58 (dfw policy R4, dfw policy R8).",
+      "with": "- **Floor.** Never waivable, except that under dfw-marketplace a decision the user recorded or the approved design system wins over a ban on style, the user's own copy over the word budget (dfw policy R4, dfw policy R8); correctness, access and honesty are not a matter of style.",
       "count": 1,
-      "why": "R4, R8: the house rules were absolute."
+      "why": "R4, R8: the bans on style were absolute."
     },
     {
       "op": "replace",
@@ -271,6 +271,15 @@
       "with": "      // dfw-marketplace overlay: DESIGN.md is dfw's (dfw policy R2).\n      fix: 'Record it in the design system of the dfw workflow, so later pages inherit it instead of re-arguing it',\n",
       "count": 1,
       "why": "R2: Hallmark writes no design.md."
+    },
+    {
+      "op": "replace",
+      "file": "skills/hallmark/scripts/theme.mjs",
+      "pattern": "  console\\.log\\(`next: look at the pictures, pick the material this prompt wants, read ",
+      "flags": "",
+      "with": "  // dfw-marketplace overlay: the user picks (dfw policy R3).\n  console.log(`next: show the user the pictures, the user picks (dfw policy R3), read ",
+      "count": 1,
+      "why": "R3: the output told the agent to pick the theme."
     }
   ]
 }
