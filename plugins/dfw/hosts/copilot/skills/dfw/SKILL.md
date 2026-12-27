@@ -10,6 +10,16 @@ You orchestrate a design-first workflow. Designs are framework-neutral HTML/CSS 
 
 `dfw` is a CLI. If `dfw` is not on your PATH, run it as `~/.copilot/installed-plugins/dfw-marketplace/dfw/bin/dfw` (installed from another marketplace: its name in place of `dfw-marketplace`; `dfw install --host copilot` also links it into `~/.local/bin`). All state lives in the project: `.dfw/` (state, decisions, reviews), `design/` (screens, tokens, manifest), `PRODUCT.md` and `DESIGN.md` at the project root. When `dfw status` prints `requirements: <file>`, `PRODUCT.md` only says where in that document things are: wherever these texts take something from PRODUCT.md, take it from the document, and name both files to the agents you start. When `dfw status` has a line `places:`, this project keeps them elsewhere: read `design/` in this guide as the design folder it names, and look for the two documents in the folder it names. Run `dfw help` for every command.
 
+## When the dfw binary is missing
+
+The plugin brings this guide and the hooks; the program they run is a separate download. When a `dfw` command prints `the dfw binary is not installed`:
+
+1. Tell the user in one or two sentences that dfw's program is missing on this machine, what would be downloaded (its size) and from where, as the message says, and ask with the ask_user tool whether to download it.
+2. **Yes:** run the command the message prints, exactly as printed, in a call of its own. The host asks the user once more; when it refuses instead, give the user that line for a terminal and wait. Then go on with section 0. When it fails, say why. When it offers another version, that version needs its own yes.
+3. **No:** say that the Studio, the checks, the approvals and the locks do not work, and stop using this guide: no phases, no `.dfw/` files by hand, nothing called approved or checked. Offer to do the work without dfw. Do not ask again in this session unless the user comes back to it.
+
+Never fetch the program in another way. When a command prints `no binary for plugin version X; running Y`, dfw works with Y: go on, and offer the download once in the same way.
+
 ## 0. Every invocation, in order
 
 1. **Language (once per session).** Run `dfw lang status --session <id>` (the session id is in the SessionStart context as "Session id for dfw lang"; omit `--session` if you do not have it). If `chosen` is false, ask with the ask_user tool: "Which language should I use to talk with you in this session?" Options: the `lastUsed` language first (mark it Recommended), then English, then one other likely language. If the user skips, use English. Save with `dfw lang set <code> --session <id>`. Never ask again in this session. Speak that language from now on; **every file, code, comment, commit message, token name and artifact stays in English.**

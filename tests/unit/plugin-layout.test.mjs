@@ -68,6 +68,9 @@ test('layout: the Claude Code manifest names only hosts/claude/, agents file by 
   const cmds = Object.values(hooks.hooks).flatMap((list) => list.flatMap((m) => m.hooks.map((h) => h.command)));
   assert.equal(cmds.length, 5);
   for (const c of cmds) assert.match(c, /^"\$\{CLAUDE_PLUGIN_ROOT\}\/bin\/dfw" hook [a-z-]+$/);
+  // Both shell tools of Claude Code: on Windows PowerShell is on beside Git Bash.
+  for (const tool of ['Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'Bash', 'PowerShell'])
+    assert.ok(hooks.hooks.PreToolUse[0].matcher.split('|').includes(tool), tool);
   const skill = fs.readFileSync(path.join(DFW, 'hosts', 'claude', 'skills', 'dfw', 'SKILL.md'), 'utf8');
   assert.match(skill, /AskUserQuestion/);
   assert.match(skill, /\$\{CLAUDE_SKILL_DIR\}/);

@@ -25,6 +25,9 @@ pub mod tool {
     pub const WRITES: [&str; 5] = [EDIT, WRITE, MULTI_EDIT, NOTEBOOK_EDIT, APPLY_PATCH];
     /// A shell command; the write gate reads its text (`workflow::shell`).
     pub const SHELL: &str = "Shell";
+    /// A PowerShell command, by Claude Code's own name; only the dfw commands in it are read
+    /// (`workflow::powershell`).
+    pub const POWERSHELL: &str = "PowerShell";
 
     /// A host's own name for a tool that writes files, as the host sends it (GitHub Copilot's
     /// camelCase payloads).

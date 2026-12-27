@@ -11,7 +11,9 @@ use std::path::{Path, PathBuf};
 use serde_json::Value;
 
 use crate::core::js;
-use crate::core::paths::{env_nonempty, find_project_root, project_env, real_path, resolve};
+use crate::core::paths::{
+    env_nonempty, file, find_project_root, plugin_root, project_env, real_path, resolve,
+};
 use crate::core::state::catching_up;
 use crate::core::util::{listed, parse_args, require_flag_values, wants_help, Args};
 use crate::core::word::command;
@@ -31,6 +33,7 @@ mod key {
     pub const SCREENS: &str = "screens";
     pub const SHARED: &str = "shared";
     pub const CATCH_UP: &str = "catch-up";
+    pub const BINARY: &str = "binary";
 }
 
 /// Whether a `dfw reopen` with these arguments gives the approved version up when git does not
@@ -127,6 +130,8 @@ pub struct Calls {
     pub init: bool,
     /// A `dfw hook` or `dfw __*` is in the call.
     pub internal: bool,
+    /// A `dfw setup --binary` is in the call, or a `dfw setup` with a word that hides it.
+    pub download: bool,
     /// A part of the call that was not read names one of these commands ([`mentions`]).
     pub unread: bool,
     /// The call holds a command that is neither dfw nor a change of folder, or writes a file: it
@@ -157,7 +162,7 @@ pub fn mentions(text: &str) -> bool {
 impl Calls {
     /// Whether the hook has nothing to answer for.
     pub fn is_empty(&self) -> bool {
-        self.list.is_empty() && !self.internal && !self.unread
+        self.list.is_empty() && !self.internal && !self.unread && !self.download
     }
 
     /// Take note of a dfw call with these arguments; `call` builds the rest when it is kept.
@@ -172,6 +177,11 @@ impl Calls {
             self.internal = true;
         } else if runs(&words, &parsed) == Some(command::INIT) {
             self.init = true;
+        } else if runs(&words, &parsed) == Some(command::SETUP) {
+            self.download |= parsed.truthy(key::BINARY) || args.iter().any(|a| !a.literal);
+        } else if runs(&words, &parsed) == Some(HIDDEN) && parsed.truthy(key::BINARY) {
+            // No other command has `--binary`.
+            self.download = true;
         } else if possible(&args, &words, &parsed) {
             if self.list.len() >= MAX_CALLS {
                 self.more = true;
@@ -366,7 +376,14 @@ pub fn answer(calls: &Calls, session: &Session) -> Answer {
         return Answer::Deny(message::unread());
     }
     if calls.list.is_empty() {
-        return Answer::Nothing;
+        return match (calls.download, session.prompts) {
+            (false, _) => Answer::Nothing,
+            (true, true) => Answer::Ask(message::download()),
+            (true, false) => Answer::Deny(message::download_in_a_terminal()),
+        };
+    }
+    if calls.download {
+        return Answer::Deny(message::download_alone());
     }
     if calls.init {
         return Answer::Deny(message::init_first());
@@ -600,10 +617,27 @@ fn shown(words: &[String]) -> String {
         .join(" ")
 }
 
+/// The command that downloads the plugin's binary, through the launcher that started this one: a
+/// user's terminal has no `dfw` of the plugin, and another `dfw` would fetch its own version.
+pub fn setup_line() -> String {
+    let (name, call) = if cfg!(windows) {
+        ("dfw.cmd", "& ")
+    } else {
+        ("dfw", "")
+    };
+    plugin_root()
+        .map(|root| root.join(file::BIN).join(name))
+        .filter(|launcher| launcher.is_file())
+        .map_or("dfw setup --binary".into(), |launcher| {
+            format!("{call}\"{}\" setup --binary", launcher.display())
+        })
+}
+
 /// What the hook says. Each refusal names the next step.
 mod message {
-    use super::{command, GateCommand, Now};
-    use crate::core::paths::rel;
+    use super::{command, setup_line, GateCommand, Now};
+    use crate::core::paths::{env_nonempty, file, global_dir, rel};
+    use crate::core::platform::{dfw_version, RELEASE_REPO};
     use crate::core::state::screen_names;
     use crate::workflow::state::{gate, OpenPart};
 
@@ -723,6 +757,28 @@ mod message {
     pub fn in_a_terminal(shown: &str, folder: &str, gate: &GateCommand, now: &Now) -> String {
         let (loss, model) = (loss(gate), model(gate, now));
         format!("dfw: this command records the user's decision, and dfw cannot ask them here. {loss}{model}Ask the user to run it themselves in a terminal, from {folder}: {shown}")
+    }
+
+    /// The launcher says the same where the binary is missing (`core/bin/dfw`).
+    fn downloads() -> String {
+        // The environment names another version than the plugin's.
+        let version = env_nonempty("DFW_VERSION").unwrap_or_else(dfw_version);
+        format!("downloads the dfw binary (version {version}, or the one the command names; 8 to 10 MB) from github.com/{RELEASE_REPO}, checks it against the SHA256SUMS of the release and puts it into {}", global_dir().join(file::BIN).display())
+    }
+
+    pub fn download() -> String {
+        format!(
+            "dfw: this {}. Allow it only if you agreed to the download.",
+            downloads()
+        )
+    }
+
+    pub fn download_in_a_terminal() -> String {
+        format!("dfw: this {}, and dfw cannot ask the user here. Ask the user to run it themselves in a terminal: {}", downloads(), setup_line())
+    }
+
+    pub fn download_alone() -> String {
+        "dfw: this call downloads the dfw binary and holds a command that records the user's decision. Run each in a call of its own, so the user answers for each.".into()
     }
 
     pub fn missing(gate: &GateCommand, flag: &str, folder: &str) -> String {

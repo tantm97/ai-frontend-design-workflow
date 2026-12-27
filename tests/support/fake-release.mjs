@@ -40,13 +40,18 @@ export function writeRelease(release, name, binary) {
 
 /**
  * A fake `curl -fsSL <url>` in `bin` that prints the file named like the URL's last part from
- * `release`.
+ * `release`; a file that is not there is a 404, as curl reports it.
  * @param {string} bin
  * @param {string} release
  */
 export function writeFakeCurl(bin, release) {
   fs.mkdirSync(bin, { recursive: true });
-  const body = `#!/bin/sh\nfor a; do u=$a; done\ncat "${shPath(release)}/$(basename "$u")"\n`;
+  const body = `#!/bin/sh
+for a; do u=$a; done
+f="${shPath(release)}/$(basename "$u")"
+[ -f "$f" ] || { echo "curl: (22) The requested URL returned error: 404" >&2; exit 22; }
+cat "$f"
+`;
   fs.writeFileSync(path.join(bin, 'curl'), body, { mode: 0o755 });
 }
 

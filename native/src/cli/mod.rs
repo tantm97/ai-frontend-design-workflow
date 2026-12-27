@@ -26,7 +26,7 @@ use std::path::{Path, PathBuf};
 use crate::core::error::DfwError;
 use crate::core::link::{self, Nearest};
 use crate::core::paths::{find_project_root, rel, search_start, Project};
-use crate::core::platform::dfw_version;
+use crate::core::platform::PROGRAM_VERSION;
 use crate::core::project;
 use crate::core::util::{out, Args};
 use word::{command, sub};
@@ -159,7 +159,7 @@ pub fn commands() -> Vec<(&'static str, Handler)> {
 
 /// `dfw version`: `dfw <version> (native)`.
 fn version(_ctx: &Ctx) -> Result<i32, DfwError> {
-    out(&format!("dfw {} (native)", dfw_version()));
+    out(&format!("dfw {PROGRAM_VERSION} (native)"));
     Ok(0)
 }
 
@@ -435,6 +435,21 @@ mod tests {
         for (name, _) in commands() {
             if !name.starts_with("__") && name != command::HELP {
                 assert!(command_help(name).is_some(), "{name}");
+            }
+        }
+    }
+
+    /// The other direction: the help names no command that is gone, and none that is internal.
+    #[test]
+    fn the_help_names_only_public_commands_of_the_table() {
+        let known: HashSet<&str> = commands().iter().map(|(name, _)| *name).collect();
+        assert!(!HELP.contains("dfw __"));
+        for usage in HELP.lines().filter_map(|l| l.strip_prefix("  dfw ")) {
+            let words: Vec<&str> = usage.split_whitespace().collect();
+            // "dfw pause | resume" names two commands.
+            let second = (words.get(1) == Some(&"|")).then(|| words[2]);
+            for name in words.first().copied().into_iter().chain(second) {
+                assert!(known.contains(name), "{name} is in the help only: {usage}");
             }
         }
     }

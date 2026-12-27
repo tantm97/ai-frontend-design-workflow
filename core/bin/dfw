@@ -1,9 +1,11 @@
 #!/bin/sh
 # dfw launcher (Claude Code puts plugin bin/ on PATH; hooks of every host call it too).
 # Runs the native dfw binary installed for this plugin version: <dfw home>/bin/<version>/dfw,
-# where <dfw home> is DFW_HOME, else $XDG_CONFIG_HOME/dfw, else ~/.config/dfw ("dfw install",
-# install.sh or "npx github:tantm97/ai-frontend-design-workflow" put it there).
+# where <dfw home> is DFW_HOME, else $XDG_CONFIG_HOME/dfw, else ~/.config/dfw. Without it,
+# "dfw setup --binary" downloads it (fetch.sh, the text install.sh has too); nothing else does, and
+# the pre-tool-use hook has the host ask the user before that command runs.
 # DFW_BIN=<executable> runs that binary instead (tests and development).
+REPO="tantm97/ai-frontend-design-workflow"
 # Resolve symlinks (e.g. ~/.local/bin/dfw -> <plugin>/bin/dfw) to find the plugin directory.
 SELF=$0
 while [ -L "$SELF" ]; do
@@ -30,13 +32,108 @@ if [ -n "$VER" ]; then
     fi
   done
 fi
-# No binary for this plugin version (the plugin was updated before the matching release was
-# installed): run the newest installed binary rather than losing every hook.
+
+# The binary of this plugin version is missing.
+CALL="${1:-} ${2:-}"
+# By its path: a "dfw" earlier on PATH may be another version, which would fetch its own.
+# Through dfw.cmd (DFW_BY_CMD) the lines are for PowerShell.
+SETUP="\"$DIR/dfw\" setup --binary"
+[ "${DFW_BY_CMD:-}" = 1 ] && CMD=$(cygpath -w "$DIR/dfw.cmd" 2>/dev/null) && SETUP="& \"$CMD\" setup --binary"
+
+if [ "$CALL" = "setup --binary" ] && [ $# = 2 ]; then
+  . "$DIR/fetch.sh"
+  TAKE=${DFW_VERSION:-$VER}
+  CODE=0
+  dfw_fetch "$TAKE" "$HOME_DIR" || CODE=$?
+  if [ "$CODE" = 4 ]; then
+    echo "dfw: release v$TAKE has no files yet; nothing installed. A plugin can be some minutes ahead of its release: try again later." >&2
+    if dfw_newest && [ "$NEWEST" != "$TAKE" ] && dfw_listed "$NEWEST"; then
+      case "$SETUP" in "&"*) WITH="\$env:DFW_VERSION='$NEWEST'; $SETUP" ;; *) WITH="DFW_VERSION=$NEWEST $SETUP" ;; esac
+      echo "  The newest release with files is v$NEWEST. After the user's yes to that version, this takes it until then: $WITH" >&2
+    fi
+  fi
+  [ "$CODE" = 0 ] || exit 1
+  [ "$TAKE" = "$VER" ] || echo "  This plugin is $VER: run the command without DFW_VERSION once that release has its files."
+  echo "dfw works now; nothing else was changed. Optional, only when the user wants it:"
+  echo "  dfw doctor            what is there and what is missing"
+  echo "  dfw check --setup     the Impeccable engine, for more design checks"
+  echo "  dfw setup --a11y      axe-core, for the accessibility check"
+  echo "  dfw setup --browser   a headless Chrome, only when there is no Chrome, Edge or Chromium"
+  exit 0
+fi
+
+# A text inside a JSON string.
+json() { printf '%s' "$1" | tr -d '\000-\037' | sed 's/\\/\\\\/g; s/"/\\"/g'; }
+
+# Whether the payload of a tool call ($P) is a shell call that downloads the binary, in the spelling
+# of sh or of PowerShell. Read loosely, the words in any order (a variable can hold one): rather one
+# question too many than a download without one. Each search is one pass: a hook that takes longer
+# than its limit lets the call go on.
+downloads() {
+  printf '%s' "$P" | grep -Eq '[{,][[:space:]]*"(tool_name|toolName)"[[:space:]]*:[[:space:]]*"(Edit|Write|MultiEdit|NotebookEdit|edit|create|str_replace_editor|apply_patch)"' && return 1
+  T=$(printf '%s' "$P" | tr -d "\\\\\"'\`" | tr 'A-Z' 'a-z')
+  has dfw_fetch || { has dfw && has setup && has --binary; }
+}
+
+# Whether $T holds this text.
+has() { printf '%s' "$T" | grep -Fq -e "$1"; }
+
+# The answer to such a call: a question to the user, or, where the host shows none, a refusal with
+# the line for a terminal (the same modes and hosts as the binary's own answers).
+ask() {
+  WHAT="downloads the dfw binary (version ${DFW_VERSION:-$VER}, or the one the command names; 8 to 10 MB) from github.com/$REPO, checks it against the SHA256SUMS of the release and puts it into $HOME_DIR/bin"
+  case " $* " in *" --host copilot "*) ASKS=no ;; *) ASKS=yes ;; esac
+  printf '%s' "$P" | grep -Eq '"permission_mode"[[:space:]]*:[[:space:]]*"(default|acceptEdits|plan|auto)"' || ASKS=no
+  if [ "$ASKS" = yes ]; then
+    printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":"%s"}}\n' "$(json "dfw: this $WHAT. Allow it only if you agreed to the download.")"
+    return
+  fi
+  WHY=$(json "dfw: this $WHAT, and dfw cannot ask the user here. Ask the user to run it themselves in a terminal: $SETUP")
+  case " $* " in
+    *" --host copilot "*) printf '{"permissionDecision":"deny","permissionDecisionReason":"%s"}\n' "$WHY" ;;
+    *) printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"%s"}}\n' "$WHY" ;;
+  esac
+}
+
+# Whether the session is in a project with a dfw workflow that is not paused.
+guarded() {
+  D=${DFW_PROJECT_DIR:-${CLAUDE_PROJECT_DIR:-$PWD}}
+  while [ ! -f "$D/.dfw/state.json" ]; do
+    UP=$(dirname -- "$D")
+    [ "$UP" != "$D" ] || return 1
+    D=$UP
+  done
+  ! grep -Eq '^(  |\{)?"active"[[:space:]]*:[[:space:]]*false' "$D/.dfw/state.json"
+}
+
+# The start of a session in such a project: the user hears that nothing guards the design. Copilot has
+# no message for the user, so its agent is told to pass it on.
+notice() {
+  guarded || return 0
+  SAY="the dfw binary is not installed on this machine, so the approval locks of this project's design do not work: an approved design can be changed without a question. To mend it, type /dfw and agree to the download, or run in a terminal: $SETUP"
+  DO="dfw: no dfw command and no hook of dfw works in this session, because the dfw binary is not installed. Before any work on the UI or the design, follow \"When the dfw binary is missing\" in the dfw skill."
+  case " $* " in
+    *" --host copilot "*) printf '{"additionalContext":"%s"}\n' "$(json "$DO Begin your first reply by telling the user: $SAY")" ;;
+    *) printf '{"systemMessage":"%s","hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"%s"}}\n' "$(json "dfw: $SAY")" "$(json "$DO")" ;;
+  esac
+}
+
+# The plugin was updated before the matching release was installed: run the newest installed binary
+# rather than losing every hook.
 if [ -d "$HOME_DIR/bin" ]; then
   for V in $(ls -1 "$HOME_DIR/bin" 2>/dev/null | sort -t. -k1,1nr -k2,2nr -k3,3nr); do
     for B in "$HOME_DIR/bin/$V/dfw" "$HOME_DIR/bin/$V/dfw.exe"; do
       if [ -f "$B" ] && [ -x "$B" ]; then
-        echo "dfw: no binary for plugin version ${VER:-unknown}; running $V. Update: curl -fsSL https://raw.githubusercontent.com/tantm97/ai-frontend-design-workflow/main/install.sh | sh" >&2
+        echo "dfw: no binary for plugin version ${VER:-unknown}; running $V. After the user's yes, this downloads it: $SETUP" >&2
+        case "$CALL $V" in
+          "hook pre-tool-use 0."[0-9].* | "hook pre-tool-use 0.10."*)
+            # A binary before 0.11.0 does not ask about the download.
+            P=$(cat)
+            if downloads; then ask "$@"; exit 0; fi
+            printf '%s' "$P" | DFW_PLUGIN_ROOT="$ROOT" "$B" "$@"
+            exit $?
+            ;;
+        esac
         DFW_PLUGIN_ROOT="$ROOT" exec "$B" "$@"
       fi
     done
@@ -44,10 +141,14 @@ if [ -d "$HOME_DIR/bin" ]; then
 fi
 # Nothing installed. A hook must not block the session (hooks fail open): one line, exit 0.
 if [ "${1:-}" = hook ]; then
-  echo "dfw: hook skipped, the dfw binary is not installed. Install it: curl -fsSL https://raw.githubusercontent.com/tantm97/ai-frontend-design-workflow/main/install.sh | sh" >&2
+  case "${2:-}" in
+    session-start) notice "$@" ;;
+    pre-tool-use) P=$(cat); if downloads; then ask "$@"; exit 0; fi ;;
+  esac
+  echo "dfw: hook skipped, the dfw binary is not installed. Install it: $SETUP" >&2
   exit 0
 fi
 echo "dfw: the dfw binary is not installed (looked in $HOME_DIR/bin/${VER:-<version>}/)." >&2
-echo "  Install it: curl -fsSL https://raw.githubusercontent.com/tantm97/ai-frontend-design-workflow/main/install.sh | sh" >&2
-echo "  (with DFW_VERSION=${VER:-<version>} for this plugin's version; on Windows see the README)" >&2
+echo "  After the user's yes, this downloads it (8 to 10 MB) from https://github.com/$REPO/releases/tag/v${VER:-<version>}, checks it against SHA256SUMS and changes nothing else:" >&2
+echo "  $SETUP" >&2
 exit 127

@@ -58,7 +58,7 @@ test('launcher: no exact binary -> newest installed binary, one stderr line', po
   assert.equal(r.status, 0);
   assert.match(r.stdout, /^fake 0\.10\.0 /); // numeric order, not 0.9.3
   assert.equal(r.stderr.trim().split('\n').length, 1);
-  assert.match(r.stderr, /^dfw: no binary for plugin version 9\.9\.9; running 0\.10\.0\. Update: curl .*install\.sh \| sh\n$/);
+  assert.match(r.stderr, /^dfw: no binary for plugin version 9\.9\.9; running 0\.10\.0\. .*: ".*\/plugin\/bin\/dfw" setup --binary\n$/);
 });
 
 test('launcher: nothing installed -> 127 and how to install, never Node', posix, () => {
@@ -73,7 +73,7 @@ test('launcher: nothing installed -> 127 and how to install, never Node', posix,
   assert.match(r.stderr, /^dfw: the dfw binary is not installed \(looked in .*\/home\/bin\/9\.9\.9\/\)\.\n/);
   assert.match(
     r.stderr,
-    /Install it: curl -fsSL https:\/\/raw\.githubusercontent\.com\/tantm97\/ai-frontend-design-workflow\/main\/install\.sh \| sh/,
+    /https:\/\/github\.com\/tantm97\/ai-frontend-design-workflow\/releases\/tag\/v9\.9\.9.*\n {2}".*\/plugin\/bin\/dfw" setup --binary\n$/,
   );
   // A version folder without an executable is not a binary.
   fs.mkdirSync(path.join(home, 'bin', '9.9.9'));
@@ -87,7 +87,7 @@ test('launcher: nothing installed -> a hook fails open: exit 0, one stderr line,
     const r = run({}, ['hook', hook]);
     assert.equal(r.status, 0, hook);
     assert.equal(r.stdout, '');
-    assert.match(r.stderr, /^dfw: hook skipped, the dfw binary is not installed\. Install it: curl -fsSL \S+install\.sh \| sh\n$/);
+    assert.match(r.stderr, /^dfw: hook skipped, the dfw binary is not installed\. Install it: ".*\/plugin\/bin\/dfw" setup --binary\n$/);
   }
   // Any other command still says it cannot run.
   assert.equal(run({}, ['hooks']).status, 127);
@@ -146,4 +146,9 @@ test('launcher (Windows): dfw.cmd has CRLF lines and the same order: DFW_BIN, th
   // A hook without a binary fails open: exit 0 before the 127 of every other command.
   assert.ok(at('if /i "%~1"=="hook" goto hook_without_binary') < at('exit /b 127'));
   assert.match(text, /:hook_without_binary\r\necho dfw: hook skipped[^\r]*>&2\r\nexit \/b 0\r\n/);
+  // The download and the hooks that speak of it go to the sh launcher, before an older binary runs;
+  // a "git" of the current folder is not started for it.
+  for (const call of ['setup --binary', 'hook pre-tool-use', 'hook session-start'])
+    assert.ok(at('goto run_exact') < at(`"%~1 %~2"=="${call}" goto by_sh`) && at(`"${call}" goto by_sh`) < at('goto run_newest'), call);
+  assert.ok(at('set "NoDefaultCurrentDirectoryInExePath=1"') < at('git --exec-path'));
 });

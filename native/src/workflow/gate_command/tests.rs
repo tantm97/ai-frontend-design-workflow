@@ -635,6 +635,38 @@ fn what_one_call_may_hold() {
 }
 
 #[test]
+fn the_download_of_the_binary_is_asked_about_in_every_folder() {
+    let dir = test_dir("gate-ask-download");
+    let web = project(&dir.join("web"));
+    for cwd in [dir.as_path(), web.as_path()] {
+        for command in [
+            r#"dfw setup --binary"#,
+            r#"DFW_HOME=/x dfw "setup" --bin"ary""#,
+            r#"dfw status && dfw setup --binary"#,
+            r#"dfw setup $WHAT"#,
+            r#"S=setup; dfw $S --binary"#,
+            r#"B=--binary; dfw setup $B"#,
+        ] {
+            let reason = ask_reason(asked(cwd, command));
+            assert!(reason.contains("downloads the dfw binary"), "{reason}");
+        }
+        for command in [r#"dfw setup --browser"#, r#"dfw setup --binary --help"#] {
+            assert_eq!(asked(cwd, command), Answer::Nothing, "{command}");
+        }
+    }
+    let alone = asked(&web, r#"dfw setup --binary && dfw pause"#);
+    assert!(deny_reason(alone).contains("Run each in a call of its own"));
+    let session = Session {
+        cwd: &dir,
+        project_dir: None,
+        prompts: false,
+        windows: false,
+    };
+    let refused = deny_reason(in_session(&session, r#"dfw setup --binary"#));
+    assert!(refused.contains("themselves in a terminal: "), "{refused}");
+}
+
+#[test]
 fn a_command_dfw_would_refuse_or_cannot_read_is_denied() {
     let web = test_dir("gate-ask-args");
     project(&web);
@@ -752,4 +784,25 @@ fn a_state_that_cannot_be_read_is_a_refusal() {
         assert!(reason.contains(&bad.display().to_string()), "{reason}");
     }
     assert_eq!(asked(&bad, r#"dfw status"#), Answer::Nothing);
+}
+
+/// The host ends a hook after ten seconds and then lets the call go on.
+#[test]
+fn a_long_repeated_command_is_read_in_time() {
+    for piece in [
+        r#"dfw setup --binary "#,
+        r#"dfw approve; "#,
+        r#"dfw 'x "#,
+        r#"$(dfw "#,
+    ] {
+        let text = piece.repeat(1_000_000 / piece.len());
+        let start = std::time::Instant::now();
+        let _ = crate::workflow::shell::read(&text, r#"/home/u"#);
+        let _ = mentions(&text);
+        assert!(
+            start.elapsed().as_secs() < 5,
+            "{piece}: {:?}",
+            start.elapsed()
+        );
+    }
 }

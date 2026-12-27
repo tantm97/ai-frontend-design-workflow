@@ -76,14 +76,15 @@ function withHome(home, use) {
       ...extra,
       PATH: `${first}${path.dirname(onPath)}:${fakebin}:/usr/bin:/bin`,
     };
-    const run = (...args) => {
-      const r = spawnSync(nativeBinary(), args, { cwd: root, env, input: '{}', encoding: 'utf8', timeout: 60_000 });
+    const runWith = (more, ...args) => {
+      const r = spawnSync(nativeBinary(), args, { cwd: root, env: { ...env, ...more }, input: '{}', encoding: 'utf8', timeout: 60_000 });
       if (r.error) throw r.error;
       const [stdout, stderr] = [r.stdout, r.stderr].map((t) => t.split(home).join('<home>'));
       return { status: r.status, stdout, stderr };
     };
+    const run = (...args) => runWith({}, ...args);
     const dfw = (...args) => run(...args).stdout;
-    return use({ home, root, onPath, dfw, run, row: () => dfw('doctor').match(/^.*dfw on PATH - (.*)$/m)?.[1] });
+    return use({ home, root, onPath, dfw, run, runWith, row: () => dfw('doctor').match(/^.*dfw on PATH - (.*)$/m)?.[1] });
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
@@ -351,6 +352,29 @@ describe('the dfw on PATH against the hooks', { skip: skipReason() || posix }, (
     // The plugin's binary is not there: its launcher runs the newest one, as the shell does.
     assert.equal(row({ plugin: '9.0.0', bins: ['0.1.0', VERSION], link: VERSION }), undefined);
     assert.deepEqual(start({ plugin: '9.0.0', bins: ['0.1.0', VERSION], link: VERSION }), []);
+  });
+
+  test('a dfw that gives the version of the plugin that started it is asked for its own', () => {
+    const script = 'echo "dfw ${DFW_PLUGIN_ROOT:-0.6.11} (native)"';
+    assert.match(row({ script }), / runs 0\.6\.11, the hooks run /);
+  });
+
+  test('a plugin that was updated without its binary: dfw names its own version, the session the download', () => {
+    withHome({ bins: [VERSION] }, (h) => {
+      const plugin = path.join(h.home, 'updated');
+      write(path.join(plugin, 'plugin.json'), JSON.stringify({ name: 'dfw', version: '99.0.0' }));
+      write(path.join(plugin, 'bin/dfw'), '');
+      const env = { DFW_PLUGIN_ROOT: plugin };
+      assert.equal(h.runWith(env, 'version').stdout, `dfw ${VERSION} (native)\n`);
+      assert.match(h.runWith(env, 'doctor').stdout, new RegExp(`dfw runtime - binary ${VERSION.replaceAll('.', '\\.')} `));
+      const { additionalContext } = JSON.parse(h.runWith(env, 'hook', 'session-start').stdout).hookSpecificOutput;
+      const line = additionalContext.split('\n').find((l) => l.startsWith('dfw: the plugin is '));
+      assert.ok(line?.startsWith(`dfw: the plugin is 99.0.0, the dfw binary that runs is ${VERSION}. `), additionalContext);
+      assert.ok(line.endsWith('"<home>/updated/bin/dfw" setup --binary'), line);
+      // An older plugin (DFW_BIN, or a dfw earlier on PATH) is no reason for a download.
+      write(path.join(plugin, 'plugin.json'), JSON.stringify({ name: 'dfw', version: '0.9.0' }));
+      assert.doesNotMatch(h.runWith(env, 'hook', 'session-start').stdout, /the plugin is/);
+    });
   });
 
   test('another program: doctor asks it, the hook does not start it', () => {

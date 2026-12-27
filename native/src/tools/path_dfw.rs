@@ -163,6 +163,11 @@ fn is_version(text: &str) -> Option<String> {
     numbers(text).map(|_| text.to_string())
 }
 
+/// Whether `version` is a later one than `than`; not when one of them is no `1.2.3`.
+pub fn is_later(version: &str, than: &str) -> bool {
+    matches!((numbers(version), numbers(than)), (Some(a), Some(b)) if a > b)
+}
+
 fn numbers(version: &str) -> Option<[u64; 3]> {
     let parts: Vec<u64> = version
         .split('.')
@@ -319,7 +324,9 @@ impl PathDfw {
         if self.version.is_none() {
             let exe = self.file.display().to_string();
             let plan = plan_for(&exe, vec![command::VERSION.into()], cfg!(windows));
-            let ran = run_timed(&plan, None, &[], PATIENCE);
+            // Up to 0.10.1 a dfw gives the version of the plugin this variable names.
+            let own = [("DFW_PLUGIN_ROOT".to_string(), String::new())];
+            let ran = run_timed(&plan, None, &own, PATIENCE);
             // "dfw 1.2.3 (native)"; another program of that name says something else.
             let mut words = ran.stdout.split_whitespace();
             self.version = words
@@ -470,6 +477,9 @@ mod tests {
 
     #[test]
     fn versions_are_compared_as_numbers() {
+        let (old, new) = ("0.9.8", "0.10.4");
+        assert!(is_later(new, old));
+        assert!(!is_later(old, new) && !is_later(new, new) && !is_later("next", old));
         let dfw = |version: &str| PathDfw {
             file: "/x/dfw".into(),
             kind: Kind::Stranger,
