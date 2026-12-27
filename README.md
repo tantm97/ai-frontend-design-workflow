@@ -189,7 +189,7 @@ Also used, pinned and unmodified:
 |---|---|---|
 | Knowledge | [vercel-labs/web-interface-guidelines](https://github.com/vercel-labs/web-interface-guidelines) (MIT) | `references/web-interface-guidelines.md` (interactions), `-visual.md` (concepts and review) and `-performance.md` (verify), split by phase |
 | Tool | [axe-core](https://github.com/dequelabs/axe-core) 4.14.0 (MPL-2.0) | Downloaded once by `dfw setup --a11y` with its npm integrity hash checked; injected into rendered screens by `dfw check` |
-| Code | [pixelmatch](https://github.com/mapbox/pixelmatch) 8.0.0 (ISC) | Ported into the binary for `dfw diff` (`native/src/browser/pixeldiff.rs`); the original is kept in `core/assets/vendor/pixelmatch.js` |
+| Code | [pixelmatch](https://github.com/mapbox/pixelmatch) 8.0.0 (ISC) | Ported into the binary for `dfw diff` (`native/src/browser/pixeldiff.rs`); its licence is in `core/assets/vendor/LICENSE-pixelmatch` |
 | Data | [Lucide](https://github.com/lucide-icons/lucide) icons (ISC) | The icon set of `dfw icons`, embedded in the binary (`core/assets/icons/`) |
 | Tool, optional | [Lighthouse](https://github.com/GoogleChrome/lighthouse) 13.6.0 (Apache-2.0) | `dfw check --url <u> --lighthouse` at G4 only, through npx, error reporting off |
 
@@ -209,7 +209,7 @@ core/                     agent-agnostic workflow core (files the binary embeds,
   workflow/               SKILL.md, agents, phase guides, precedence + conflict policies, stack guides (host placeholders rendered at build)
   manifest.json           name, version, dependencies: source of every host's plugin manifest
 native/                   the dfw binary (Rust): CLI, hooks, gates, design tools, Studio server, review proxy, MCP
-                          server, browser driver, Penpot bridge (native/PORTING.md: module map)
+                          server, browser driver, Penpot bridge (module map: guide/development.md)
 adapters/core-copy.json   core files of plugins/dfw: shared ones once at its root, host text per host
 adapters/claude-code/     Claude Code packaging: hooks + assemble.json -> plugins/dfw/hosts/claude + .claude-plugin/plugin.json
 adapters/copilot/         GitHub Copilot packaging: hooks + assemble.json -> plugins/dfw/hosts/copilot + plugin.json
