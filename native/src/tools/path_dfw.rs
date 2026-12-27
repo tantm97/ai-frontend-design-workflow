@@ -477,16 +477,9 @@ mod tests {
 
     #[test]
     fn versions_are_compared_as_numbers() {
-        let later = [
-            ("0.10.0", "0.9.9"),
-            ("0.9.9", "0.10.0"),
-            ("1.0.0", "1.0.0"),
-            ("next", "0.1.0"),
-        ];
-        assert_eq!(
-            later.map(|(a, b)| is_later(a, b)),
-            [true, false, false, false]
-        );
+        let (old, new) = ("0.9.8", "0.10.4");
+        assert!(is_later(new, old));
+        assert!(!is_later(old, new) && !is_later(new, new) && !is_later("next", old));
         let dfw = |version: &str| PathDfw {
             file: "/x/dfw".into(),
             kind: Kind::Stranger,
