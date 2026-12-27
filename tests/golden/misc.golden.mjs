@@ -139,6 +139,14 @@ describe('stack', { skip: skipReason() }, () => {
     assert.match(merged.stdout, /^Replaced a \.dfw\/stack\.json that could not be read/m);
   });
 
+  test('Flutter: the name detection gives and the name a user types both lead to its guide', () => {
+    const { framework } = JSON.parse(detect((root) => write(root, 'pubspec.yaml', '')).stdout);
+    for (const name of [framework.name, 'Flutter']) {
+      const r = same(['stack', 'set', name]);
+      assert.match(r.stdout, /^Guide the handoff names: stacks\/flutter\.md in the dfw skill\.$/m, name);
+    }
+  });
+
   test('set <name> refuses what it would lose, and writes nothing', () => {
     for (const [args, named] of [
       [['Plain', 'HTML', 'CSS'], 'in quotes: dfw stack set "Plain HTML CSS"'],

@@ -113,7 +113,7 @@ pub mod package_json {
 }
 
 /// The stack guides of the workflow skill, by a word of the framework's name.
-const GUIDES: [(&str, &str); 9] = [
+const GUIDES: [(&str, &str); 10] = [
     ("react", "stacks/react.md"),
     ("next", "stacks/react.md"),
     ("remix", "stacks/react.md"),
@@ -122,6 +122,7 @@ const GUIDES: [(&str, &str); 9] = [
     ("angular", "stacks/angular.md"),
     ("svelte", "stacks/svelte.md"),
     ("sveltekit", "stacks/svelte.md"),
+    ("flutter", "stacks/flutter.md"),
     ("html", "stacks/html.md"),
 ];
 
@@ -408,6 +409,29 @@ mod tests {
         for none in ["Preact", "Qwik", ""] {
             assert_eq!(guide(none), None, "{none}");
         }
+    }
+
+    /// Every guide of the skill has a name that finds it, and the detected name of a Flutter
+    /// project is one.
+    #[test]
+    fn every_guide_file_has_a_name() {
+        let mut named: Vec<&str> = GUIDES.iter().map(|(_, file)| *file).collect();
+        named.sort_unstable();
+        named.dedup();
+        let mut files: Vec<String> =
+            crate::assets::file_names(crate::assets::Folder::Workflow, "stacks")
+                .iter()
+                .map(|name| format!("stacks/{name}"))
+                .collect();
+        files.sort_unstable();
+        assert_eq!(named, files);
+
+        let root = test_dir("stack-flutter");
+        fs::write(root.join("pubspec.yaml"), "").unwrap();
+        let detected = detect_stack(&root).unwrap();
+        let name = framework_name(&detected).unwrap();
+        assert_eq!(guide(name), Some("stacks/flutter.md"), "{name}");
+        assert_eq!(guide("Dart"), None, "a server in Dart has no widgets");
     }
 
     #[test]

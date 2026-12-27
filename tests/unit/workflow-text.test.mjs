@@ -371,3 +371,24 @@ test('texts: the skeleton, the target size and the handoff point at what exists'
   const mapping = section(template, '8. For the implementation');
   inOrder(mapping, ['Map each design component', 'No raw values', 'ask the user', '`dfw phase verify`']);
 });
+
+test('texts: the Flutter guide has each part a web design needs a translation for', () => {
+  const page = fs.readFileSync(path.join(REPO, 'core/workflow/stacks/flutter.md'), 'utf8');
+  for (const part of [
+    'Tokens',
+    'Colors',
+    'Text',
+    'Layout',
+    'Breakpoints',
+    'Safe areas',
+    'Components and states',
+    'Assets and fonts',
+    'Accessibility',
+    'Motion',
+    'What CSS has and Flutter has not',
+  ])
+    assert.ok(page.includes(`- **${part}:**`), part);
+  // The library is the project's choice: the guide names both imports of Material and adds no package by itself.
+  assert.match(page, /package:material_ui\/material_ui\.dart/);
+  assert.match(page, /package:flutter\/material\.dart/);
+});

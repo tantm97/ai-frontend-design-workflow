@@ -438,7 +438,14 @@ mod tests {
     /// The guide a handoff names is a file of the workflow skill.
     #[test]
     fn a_named_guide_is_in_the_skill() {
-        for framework in ["React", "Vue", "Angular", "Svelte", "Plain HTML"] {
+        for framework in [
+            "React",
+            "Vue",
+            "Angular",
+            "Svelte",
+            "Flutter/Dart",
+            "Plain HTML",
+        ] {
             let line = stack_line(&json!({ "framework": { "name": framework } }));
             let file = guide(framework).unwrap();
             assert!(

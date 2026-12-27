@@ -1,0 +1,27 @@
+{
+  "test": "stack > Flutter: the name detection gives and the name a user types both lead to its guide",
+  "results": [
+    {
+      "code": 0,
+      "stdout": "{\n  \"detectedAt\": \"<time>\",\n  \"kind\": \"dart\",\n  \"framework\": {\n    \"name\": \"Flutter/Dart\"\n  },\n  \"styling\": [],\n  \"uiLibraries\": [],\n  \"language\": null,\n  \"packageManager\": null,\n  \"evidence\": [\n    \"pubspec.yaml\"\n  ],\n  \"isNewProject\": false\n}\n",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "Stack written to .dfw/stack.json.\nGuide the handoff names: stacks/flutter.md in the dfw skill.\n",
+      "stderr": "",
+      "files": {
+        ".dfw/stack.json": "{\n  \"framework\": {\n    \"name\": \"Flutter/Dart\"\n  }\n}\n"
+      }
+    },
+    {
+      "code": 0,
+      "stdout": "Stack written to .dfw/stack.json.\nGuide the handoff names: stacks/flutter.md in the dfw skill.\n",
+      "stderr": "",
+      "files": {
+        ".dfw/stack.json": "{\n  \"framework\": {\n    \"name\": \"Flutter\"\n  }\n}\n"
+      }
+    }
+  ]
+}
