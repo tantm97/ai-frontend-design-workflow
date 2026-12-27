@@ -1,6 +1,5 @@
-//! Tests of the Penpot bridge that need the built binary: the command lines of
-//! tests/unit/penpot-tokens.test.mjs and penpot-screens.test.mjs. Each test names its
-//! JavaScript original.
+//! Tests of the Penpot bridge that need the built binary: its command lines, on tokens and on
+//! screens.
 
 #![allow(
     clippy::disallowed_methods,

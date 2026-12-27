@@ -564,7 +564,7 @@ fn layout_check_ignores_closed_details_content_but_not_open() {
 }
 
 /// hooks: stop re-renders what changed, blocks once on a MUST finding and reports each state of
-/// the design once (no JavaScript unit test covers this part of `stop`).
+/// the design once.
 #[test]
 #[ignore = "needs Chrome"]
 fn stop_hook_blocks_once_on_a_layout_must_finding() {
@@ -620,7 +620,7 @@ fn stop_hook_blocks_once_on_a_layout_must_finding() {
     assert_no_browser_left(&sb);
 }
 
-/// `tokens extract --url` on a local page (no JavaScript unit test covers extract.mjs).
+/// `tokens extract --url` on a local page.
 #[test]
 #[ignore = "needs Chrome"]
 fn tokens_extract_writes_a_seed_from_a_local_page() {
@@ -690,8 +690,8 @@ fn tokens_extract_writes_a_seed_from_a_local_page() {
     assert_no_browser_left(&sb);
 }
 
-/// axe on a page with known violations, and the dead-control probe (no JavaScript unit test
-/// covers a11y.mjs). Runs the check only when axe-core is on this machine.
+/// axe on a page with known violations, and the dead-control probe. Runs the check only when
+/// axe-core is on this machine.
 #[test]
 #[ignore = "needs Chrome"]
 fn a11y_check_reports_known_violations_and_dead_controls() {

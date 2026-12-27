@@ -228,9 +228,9 @@ fn frozen(case: &Path) -> bool {
     project(case).join(rel::APPROVAL_LOCK).exists()
 }
 
-/// Values the three commands do not read (or read only to fall back to the default, as Node
-/// did): a wrong type there changes nothing, so G2 may pass as for the right shape.
-/// `(document, paths separated by spaces)`; the review session is named by its folder.
+/// Values the three commands do not read (or read only to fall back to the default): a wrong type
+/// there changes nothing, so G2 may pass as for the right shape. `(document, paths separated by
+/// spaces)`; the review session is named by its folder.
 const IGNORED: &[(&str, &str)] = &[
     // The write gate's globs and the Studio port are read by the hooks and the Studio only;
     // a bad `maxFindings` falls back to 12.

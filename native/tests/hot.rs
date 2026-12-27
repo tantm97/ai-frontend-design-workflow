@@ -1,6 +1,5 @@
-//! Tests of the hot path that need the built binary: hook calls as a host makes them, the
-//! reviews lock under several writer processes, and the command line from `dfw init` on.
-//! Ported from tests/unit/*.test.mjs; each test names its JavaScript original.
+//! Tests of the hot path that need the built binary: hook calls as a host makes them, the reviews
+//! lock under several writer processes, and the command line from `dfw init` on.
 
 #![allow(
     clippy::disallowed_methods,
@@ -281,18 +280,11 @@ fn hook(root: &Path, name: &str, input: &Value) -> String {
     run(cmd, &input.to_string()).ok()
 }
 
-fn node_available() -> bool {
-    Command::new("node")
-        .arg(flag::VERSION)
-        .output()
-        .is_ok_and(|o| o.status.success())
-}
-
 fn path_str(p: &Path) -> String {
     p.to_string_lossy().into_owned()
 }
 
-/// hooks: pre-tool-use denies a gate file, allows app code, fails open on bad input (tests/unit/dfw.test.mjs)
+/// Hooks: pre-tool-use denies a gate file, allows app code, fails open on bad input
 #[test]
 fn hooks_pre_tool_use_denies_gate_files_fails_open_on_bad_input() {
     let root = fixture_project("pre");
@@ -363,7 +355,7 @@ fn pre_tool_use_denies_protected_paths_in_another_case_and_through_a_link() {
     }
 }
 
-/// hook CLI: --host copilot denies in Copilot format (tests/unit/host.test.mjs)
+/// Hook CLI: --host copilot denies in Copilot format
 #[test]
 fn hook_cli_host_copilot_denies_in_copilot_format() {
     let root = fixture_project(host_id::COPILOT);
@@ -406,7 +398,7 @@ fn hook_cli_host_copilot_denies_in_copilot_format() {
     assert_eq!(denied[reply::PERMISSION_DECISION], reply::DENY);
 }
 
-/// hooks: user-prompt-submit and stop inject undelivered comments once (tests/unit/inbox.test.mjs)
+/// Hooks: user-prompt-submit and stop inject undelivered comments once
 #[test]
 fn hooks_user_prompt_submit_and_stop_inject_undelivered_comments_once() {
     let root = fixture_project("inbox");
@@ -456,7 +448,7 @@ fn hooks_user_prompt_submit_and_stop_inject_undelivered_comments_once() {
     );
 }
 
-/// presence: written only for an edit the gate allows (tests/unit/studio-presence.test.mjs)
+/// Presence: written only for an edit the gate allows
 #[test]
 fn presence_written_only_for_an_edit_the_gate_allows() {
     let root = fixture_project("presence");
@@ -567,7 +559,7 @@ fn generated_css_of_a_locked_design_is_left_alone() {
     assert!(fs::read_to_string(&css).unwrap().contains(rel::COMPONENTS));
 }
 
-/// comments from concurrent processes are all stored with unique ids (tests/unit/studio-guard.test.mjs)
+/// Comments from concurrent processes are all stored with unique ids
 #[test]
 fn comments_from_concurrent_processes_are_all_stored_with_unique_ids() {
     let root = fixture_project("lock");
@@ -620,7 +612,7 @@ fn comments_from_concurrent_processes_are_all_stored_with_unique_ids() {
         .exists());
 }
 
-/// language: asked once per session, last used remembered (tests/unit/dfw.test.mjs)
+/// Language: asked once per session, last used remembered
 #[test]
 fn language_asked_once_per_session_last_used_remembered() {
     let root = tmp_dir("lang");
@@ -662,17 +654,11 @@ const ENGINE_NOT_VERIFIED: [&str; 2] = [
     "NOT VERIFIED: impeccable (No Impeccable engine build for Linux without glibc",
 ];
 
-/// cli: init, gates, approve G2 blocked by MUST findings (tests/unit/dfw.test.mjs)
+/// Cli: init, gates, approve G2 blocked by MUST findings
 ///
-/// The native commands (phase, approve G1, status, decisions) run between the ones still
-/// forwarded to Node (init of an empty folder, system, approve DS/G2, stack, handoff), on the
-/// same state file.
+/// One project from init to handoff: every command works on the same state file.
 #[test]
 fn cli_init_gates_approve_g2_blocked_by_must_findings() {
-    if !node_available() {
-        eprintln!("skipped: node is not on PATH (this case also runs the forwarded commands)");
-        return;
-    }
     let root = tmp_dir("cli");
     let cli = cli_without_machine_browser;
     let ok = |args: &[&str]| cli(&root, args).ok();

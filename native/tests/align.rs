@@ -1,6 +1,5 @@
-//! The command-line cases of tests/unit/node-stable.test.mjs (the defects fixed in the last Node
-//! release before the port), run against the binary. Each test names its JavaScript original by
-//! the letter of the defect list.
+//! Defects of the command line that were fixed in 0.5.x and must not come back, run against the
+//! binary. A letter names each defect.
 
 #![allow(
     clippy::disallowed_methods,
@@ -35,7 +34,7 @@ fn repo() -> PathBuf {
         .to_path_buf()
 }
 
-/// A project with a `design/` folder and a fresh workflow (`dfw init`, native there).
+/// A project with a `design/` folder and a fresh workflow (`dfw init`).
 fn project(label: &str) -> TestDir {
     let root = TestDir::new(&format!("align-{label}"));
     fs::create_dir_all(root.join(rel::DESIGN)).unwrap();

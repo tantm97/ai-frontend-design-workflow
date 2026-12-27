@@ -1,6 +1,5 @@
-//! Tests of `dfw mcp` that need the built binary: the stdio server and the install command.
-//! Ported from tests/unit/mcp.test.mjs and tests/unit/mcp-robust.test.mjs; each test names its
-//! JavaScript original. Also the project a command works on when the environment names one.
+//! Tests of `dfw mcp` that need the built binary: the stdio server and the install command. Also
+//! the project a command works on when the environment names one.
 
 #![allow(
     clippy::disallowed_methods,
@@ -95,7 +94,7 @@ fn tool(name: &str, arguments: Value) -> (&'static str, Value) {
 #[test]
 fn mcp_server_initialize_guide_cli_tool_write_gate() {
     let root = tmp_dir("server");
-    // `dfw init` builds tokens through Node when there is no design/: the state is written here.
+    // The state is written here instead of by `dfw init`: these tests need no tokens.
     fs::create_dir_all(root.join(rel::DFW)).unwrap();
     fs::write(
         root.join(rel::STATE),
