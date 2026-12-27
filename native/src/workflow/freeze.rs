@@ -1,4 +1,4 @@
-//! Ports `core/lib/freeze.mjs`: design freeze (G2), snapshot verification and re-open for a new version.
+//! Design freeze (G2), snapshot verification and re-open for a new version.
 
 use std::fs;
 use std::path::Path;
@@ -343,7 +343,7 @@ pub fn drafted(root: &Project, state: &mut Value) -> Result<u64, DfwError> {
     Ok(drafted)
 }
 
-/// `freezeDesign(root, state, { note })`: write the lock of the design, lock it and record G2.
+/// Write the lock of the design, lock it and record G2.
 ///
 /// The lock is written first, so a stop in between leaves a draft whose lock is there: the next
 /// approval then records it, or takes the next number when the design is another one by now. No
@@ -750,9 +750,9 @@ fn record_loss(root: &Path, loss: &Loss, reason: &Value) -> Result<(), DfwError>
     )
 }
 
-/// `reopenDesign(root, state, { reason })`: start the next design version as a draft. G2 and G4
-/// are cleared; a phase after the design goes back to `concepts`, but for a `part`. `loss`: git does not hold the
-/// version, and the user gave it up.
+/// Start the next design version as a draft. G2 and G4 are cleared; a phase after the design goes
+/// back to `concepts`, but for a `part`. `loss`: git does not hold the version, and the user gave
+/// it up.
 fn reopen_design(
     root: &Project,
     state: &mut Value,
@@ -853,8 +853,7 @@ mod tests {
         assert!(err.contains(&format!("\n  {}\n", rel::DESIGN)), "{err}");
     }
 
-    /// e: a comment file or snapshot version from input never leaves design/
-    /// (tests/unit/node-stable.test.mjs; the snapshot part)
+    /// E: a comment file or snapshot version from input never leaves design/
     #[test]
     fn a_snapshot_version_from_input_never_leaves_design() {
         let root = test_dir("freeze-name");

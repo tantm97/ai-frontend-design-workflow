@@ -1,5 +1,5 @@
-//! Ports the live comment loop of `core/lib/penpot.mjs`: thread links, `continueThread`,
-//! `threadReplies`, `markPosted`, `exportStale` and `syncThreads`.
+//! The live link: Penpot threads and dfw comments kept in step, and whether the export is older
+//! than the design.
 //!
 //! Penpot comment threads are linked to dfw comments in `.dfw/penpot/threads.json`:
 //! `{ "<file id>#<thread number>": { comment: "fb_012", seen: <designer messages read>,
@@ -27,8 +27,8 @@ use crate::core::util::{design_files, read_json};
 use crate::review::comments::all_comments;
 use crate::review::status::{self, Status};
 
-/// `threadReplies`: what dfw did with a linked comment, as replies for its Penpot thread:
-/// `[{ seq, key, text }]` not posted yet.
+/// What dfw did with a linked comment, as replies for its Penpot thread: `[{ seq, key, text }]` not
+/// posted yet.
 pub fn thread_replies(root: &Path, file_id: &str) -> Result<Vec<Value>, DfwError> {
     let threads = read_json(&threads_file(root), Some(json!({})))?;
     let comments = all_comments(root)?;
@@ -95,7 +95,7 @@ pub fn thread_replies(root: &Path, file_id: &str) -> Result<Vec<Value>, DfwError
     Ok(out)
 }
 
-/// `markPosted`: the plugin posted these replies (`[{ seq, key }]`): do not send them again.
+/// The plugin posted these replies (`[{ seq, key }]`): do not send them again.
 pub fn mark_posted(root: &Path, file_id: &str, posted: Option<&Value>) -> Result<(), DfwError> {
     let posted = list(posted);
     if posted.is_empty() {
@@ -243,8 +243,8 @@ fn latest_export(root: &Path) -> Result<(Option<String>, Option<f64>), DfwError>
     Ok((id, at))
 }
 
-/// `exportStale`: true when a design file changed after the latest export was rendered (the
-/// Penpot boards are behind).
+/// True when a design file changed after the latest export was rendered (the Penpot boards are
+/// behind).
 pub fn export_stale(root: &Project) -> Result<bool, DfwError> {
     let (_, at) = latest_export(root)?;
     let Some(at) = at else {
@@ -260,11 +260,11 @@ pub fn design_quiet_ms(root: &Project) -> Result<Option<u64>, DfwError> {
     Ok(design_newest_ms(root)?.map(|newest| (now - newest).max(0.0) as u64))
 }
 
-/// `syncThreads`: the live comment loop with the Penpot plugin (the same loop as the Studio,
-/// without pressing "Send changes"). `payload`: `{ fileId, exportId, threads: [...], posted:
-/// [{ seq, key }] }`. Returns `{ comments: [ids], updated, replies, stale, warnings, exportId,
-/// quietMs }`: with the last two the panel decides whether to update the boards itself (the id
-/// of the latest export, and how long the design has been quiet).
+/// The live comment loop with the Penpot plugin (the same loop as the Studio, without pressing
+/// "Send changes"). `payload`: `{ fileId, exportId, threads: [...], posted: [{ seq, key }] }`.
+/// Returns `{ comments: [ids], updated, replies, stale, warnings, exportId, quietMs }`: with the
+/// last two the panel decides whether to update the boards itself (the id of the latest export, and
+/// how long the design has been quiet).
 pub fn sync_threads(
     root: &Project,
     payload: &Value,

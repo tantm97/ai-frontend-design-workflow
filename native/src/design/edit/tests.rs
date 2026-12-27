@@ -1,7 +1,7 @@
-//! The cases of `tests/unit/edit.test.mjs` and the edit cases of `audit-fixes.test.mjs`; each
-//! test's doc comment is the title of the JS test it ports.
+//! The edits, from an operation to the bytes on disk; a doc comment says what each test holds.
 
-// Over 800 lines: one file, as the JS test file it ports, so coverage can be compared.
+// Over 800 lines: every kind of edit is proved on whole files, with the text before and after
+// written out.
 
 use crate::core::fixture::rel;
 use std::fs;
@@ -137,7 +137,7 @@ fn read_g(root: &Path) -> String {
     read(root, &rel::design(G))
 }
 
-/// `applyEdit(root, op)` that must succeed.
+/// An edit that must succeed.
 fn apply(root: &Project, op: Value) -> EditResult {
     apply_edit(root, &op).unwrap_or_else(|err| panic!("{op}: {err}"))
 }
@@ -486,7 +486,7 @@ fn layout_block() {
 }
 
 /// layout: width / min-height snap to tokens or percentages; refusals; lint stays clean
-// The lint and comment-source assertions of the JS test belong to the lint and review groups.
+// Lint and comment sources of the same page are tested in the lint and review groups.
 #[test]
 fn layout_values_and_refusals() {
     /// The refusal of a value that is no token.
@@ -812,7 +812,7 @@ fn slot_content_and_master_ids() {
     assert_eq!(read(&root, &file), before, "refusals change nothing");
 }
 
-// ---------------------------------------------------------------- audit-fixes.test.mjs
+// ---------------------------------------------------------------- the edit boundary and odd input
 
 /// 1: a tag inside an HTML comment does not end the element (move keeps the source intact)
 #[test]
@@ -995,7 +995,7 @@ fn a_linked_snapshot_folder_stays_frozen_in_the_studio() {
     );
 }
 
-// ---------------------------------------------------------------- beyond the JS tests
+// ---------------------------------------------------------------- untouched bytes, locks and refusals
 
 /// Every byte outside the edited range stays as it was, whatever the file looks like.
 #[test]
@@ -1051,7 +1051,7 @@ fn journal_names_stay_in_order() {
     assert_eq!(next.len(), "00001700000000-0042".len());
 }
 
-/// `parseLayoutCss` and `renderLayout` agree: a block dfw wrote parses back to the same block.
+/// Reading and writing agree: a block dfw wrote parses back to the same block.
 #[test]
 fn layout_block_round_trip() {
     let css = "\n  /* note */\n  [data-dfw-id='a']:not(#dfw) { width: 50%; min-height: var(--space-4); }\n  @media (max-width: 390px) {\n    [data-dfw-id=\"a\"] { width: 100%; }\n  }\n  @media (max-width: 834px) {\n    [data-dfw-id='b']:not(#dfw) { grid-column: span 2; }\n  }\n";
@@ -1069,7 +1069,7 @@ fn layout_block_round_trip() {
     assert!(parse_layout_css("@media (max-width: 1px) { a { } }").is_err());
 }
 
-/// `loadTokenNames`: names in file order with their css variable; integer-like keys first.
+/// Names in file order with their css variable; integer-like keys first.
 #[test]
 fn token_names() {
     let root = project();

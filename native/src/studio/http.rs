@@ -1,5 +1,5 @@
-//! A minimal HTTP/1.1 layer on `std::net` for the Studio and the review proxy (new; Node had
-//! `node:http`). One thread per connection, one response per connection (`Connection: close`).
+//! A minimal HTTP/1.1 layer on `std::net` for the Studio and the review proxy. One thread per
+//! connection, one response per connection (`Connection: close`).
 //!
 //! Why not `tiny_http`: the Studio streams server-sent events that must reach the page as soon
 //! as they are written, and the review proxy needs the raw socket for WebSocket upgrades, the
@@ -18,8 +18,6 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-/// Largest request or response head accepted (Node's default is 16 KiB; dev servers send big
-/// cookies, so a little more).
 /// HTTP methods the servers read (as `net/http`'s `MethodGet`, ...).
 pub mod method {
     pub const GET: &str = "GET";
@@ -105,6 +103,8 @@ pub fn error_body(message: &str) -> serde_json::Value {
     serde_json::json!({ (ERROR_KEY): message })
 }
 
+/// Largest request or response head accepted (more than the usual 16 KiB: dev servers send big
+/// cookies).
 pub const MAX_HEAD: usize = 64 * 1024;
 
 /// How long one read of a request (head or body) may wait.
@@ -292,8 +292,8 @@ impl Head {
         &self.start[1]
     }
 
-    /// An upgrade request (`Connection: upgrade` and an `Upgrade` header), which Node hands to
-    /// the server's `upgrade` event instead of the request handler.
+    /// An upgrade request (`Connection: upgrade` and an `Upgrade` header): the socket is handed
+    /// over instead of an answer being written.
     pub fn is_upgrade(&self) -> bool {
         self.header("upgrade").is_some()
             && self.header("connection").is_some_and(|c| {
@@ -521,7 +521,7 @@ fn invalid(msg: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, msg.to_string())
 }
 
-/// Reason phrase of a status code (Node's `STATUS_CODES`).
+/// Reason phrase of a status code.
 pub fn reason(code: u16) -> &'static str {
     match code {
         status::SWITCHING_PROTOCOLS => "Switching Protocols",
@@ -556,7 +556,7 @@ pub fn write_head(
 ) -> io::Result<()> {
     let mut head = format!("{} {}\r\n", status_line(code), reason(code));
     for (k, v) in headers {
-        // A value with a line break would split the head: Node refuses such a header too.
+        // A value with a line break would split the head.
         if k.contains(['\r', '\n', ':']) || v.contains(['\r', '\n']) {
             continue;
         }
@@ -626,8 +626,8 @@ pub fn url_pathname(target: &str) -> String {
     format!("/{}", encoded.join("/"))
 }
 
-/// The characters the URL parser percent-encodes in a path (space, quotes, `<>`, `` ` ``,
-/// `{}`, controls and non-ASCII), so a decoded path reads the same as in Node.
+/// The characters the URL parser percent-encodes in a path (space, quotes, `<>`, `` ` ``, `{}`,
+/// controls and non-ASCII), so a decoded path reads the same as in the browser.
 fn encode_path_segment(seg: &str) -> String {
     let mut out = String::with_capacity(seg.len());
     for b in seg.bytes() {
@@ -640,7 +640,7 @@ fn encode_path_segment(seg: &str) -> String {
     out
 }
 
-/// `decodeURIComponent`; `None` for a malformed escape ("URI malformed" in Node).
+/// JavaScript's `decodeURIComponent`; `None` for a malformed escape.
 pub fn decode_uri_component(text: &str) -> Option<String> {
     let bytes = text.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
@@ -668,9 +668,9 @@ pub fn query_param(target: &str, name: &str) -> Option<String> {
     })
 }
 
-/// Node's `req.headers` / `res.headers`: names in lower case, repeated headers merged
-/// (`set-cookie` kept as a list, `cookie` joined with `; `, the single-value headers keep the
-/// first, the rest joined with `, `).
+/// The headers as a lookup table: names in lower case, repeated headers merged (`set-cookie` kept
+/// as a list, `cookie` joined with `; `, the single-value headers keep the first, the rest joined
+/// with `, `).
 pub fn node_headers(raw: &[(String, String)]) -> Vec<(String, String)> {
     const SINGLE: [&str; 17] = [
         "age",

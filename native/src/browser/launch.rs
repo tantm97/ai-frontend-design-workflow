@@ -1,9 +1,9 @@
-//! Ports the browser half of `core/lib/cdp.mjs` (find Chrome / Edge / Chromium, start it headless
-//! with a throwaway profile, read its DevTools URL, clean up whatever happens) and
-//! `core/lib/runtime.mjs` (`open_renderer`, `fonts_ready`, `browser_status`).
+//! Finding and starting the browser: find Chrome / Edge / Chromium, start it headless with a
+//! throwaway profile, read its DevTools URL, clean up whatever happens; and the renderer on top of
+//! it (`open_renderer`, `fonts_ready`, `browser_status`).
 //!
-//! Over 800 lines with its tests: a third of the file is the fake browser of cdp.test.mjs and
-//! the cases ported from it.
+//! Over 800 lines with its tests: a third of the file is the fake browser and the cases that run
+//! against it.
 //!
 //! Cleanup (`process-and-io.md` P5). Every exit dfw makes itself ends the browser and removes
 //! its profile: `Browser::close`, `Drop`, and the cleanup of a failed start. When dfw is killed
@@ -76,7 +76,7 @@ pub(crate) mod current {
     pub const PATH: &str = "path";
 }
 
-/// Where `dfw setup --browser` keeps the headless shell (`browserDir()`).
+/// Where `dfw setup --browser` keeps the headless shell.
 pub(crate) fn browser_dir() -> PathBuf {
     global_dir().join("browser")
 }
@@ -200,7 +200,7 @@ fn pick_browser(
         })
 }
 
-/// `browserStatus()`.
+/// Which browser dfw would use, or why there is none.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BrowserStatus {
     Installed(FoundBrowser),
@@ -304,7 +304,7 @@ const BROWSER_ARGS: [&str; 24] = [
     "about:blank",
 ];
 
-/// Options of [`launch_with`]; the defaults are those of `launch()` in cdp.mjs.
+/// Options of [`launch_with`].
 #[derive(Debug, Clone, Default)]
 pub struct LaunchOptions {
     /// How long the browser may take to start and accept the connection (default 20 s).
@@ -330,7 +330,7 @@ pub struct Browser {
 }
 
 impl Browser {
-    /// `newContext(opts)`.
+    /// A new browser context: its own cookies, cache and pages.
     pub fn new_context(&self, opts: ContextOptions) -> Result<Context, DfwError> {
         Context::create(&self.conn, opts)
     }
@@ -341,7 +341,7 @@ impl Browser {
         lock(&self.guard).is_some()
     }
 
-    /// `close()`: end the browser, remove its profile, drop the guard. Safe to call twice.
+    /// End the browser, remove its profile, drop the guard. Safe to call twice.
     pub fn close(&self) {
         if self.closed.swap(true, Ordering::SeqCst) {
             return;
@@ -396,8 +396,8 @@ fn exited_within(proc: &mut Child, ms: u64) -> bool {
     }
 }
 
-/// `rmSync(dir, { recursive, force, maxRetries: 3 })`: the browser's helpers may still be
-/// writing for a moment after it ended.
+/// Remove a profile folder, with a few retries: the browser's helpers may still be writing for a
+/// moment after it ended.
 fn remove_dir(dir: &Path) {
     for _ in 0..4 {
         match fs::remove_dir_all(dir) {
@@ -459,12 +459,12 @@ fn remove_socket_folder(dir: &Path) {
 #[cfg(not(unix))]
 fn remove_socket_folder(_dir: &Path) {}
 
-/// Ends the browser and removes its profile when this process ends without `Browser::close`
-/// (crash, kill, SIGTERM from "dfw studio stop" or the MCP tool timeout): `guardProcess`.
+/// Ends the browser and removes its profile when this process ends without `Browser::close` (crash,
+/// kill, SIGTERM from "dfw studio stop" or the MCP tool timeout).
 ///
-/// The standard library has no signal handlers, so a small `sh` watchdog holds the read end of
-/// a pipe whose write end only this process has. When this process ends, for any reason, the
-/// pipe closes and the watchdog cleans up. That also covers SIGKILL, which Node could not.
+/// The standard library has no signal handlers, so a small `sh` watchdog holds the read end of a
+/// pipe whose write end only this process has. When this process ends, for any reason, the pipe
+/// closes and the watchdog cleans up. That also covers SIGKILL.
 struct Guard {
     watchdog: Child,
 }
@@ -534,7 +534,7 @@ impl Guard {
     }
 }
 
-/// `launch({ timeoutMs, commandTimeoutMs })`: start a headless browser and connect to it.
+/// Start a headless browser and connect to it.
 pub fn launch_with(opts: &LaunchOptions) -> Result<Browser, DfwError> {
     let exe = match &opts.browser {
         Some(path) => path.clone(),
@@ -667,7 +667,7 @@ fn watch_stderr(mut stderr: ChildStderr) -> Receiver<Startup> {
     rx
 }
 
-/// Wait for the browser to print its DevTools URL (`connect()` in cdp.mjs, first half).
+/// Wait for the browser to print its DevTools URL.
 fn startup_url(proc: &mut Child, timeout_ms: u64, exe: &Path) -> Result<String, DfwError> {
     let deadline = Instant::now() + Duration::from_millis(timeout_ms);
     let late = || {
@@ -703,7 +703,7 @@ fn exited_early(status: ExitStatus, printed: &str) -> DfwError {
     ))
 }
 
-/* ---------------------------------------------------------------- renderer (runtime.mjs) */
+/* ---------------------------------------------------------------- renderer */
 
 /// A browser plus one shared context per device scale (shared memory cache, cached fonts).
 pub struct Renderer {
@@ -740,7 +740,7 @@ impl Renderer {
     }
 }
 
-/// `openRenderer()`: start a browser for a batch of renders.
+/// Start a browser for a batch of renders.
 pub fn open_renderer() -> Result<Renderer, DfwError> {
     open_renderer_with(&LaunchOptions::default())
 }
@@ -753,8 +753,8 @@ pub fn open_renderer_with(opts: &LaunchOptions) -> Result<Renderer, DfwError> {
     })
 }
 
-/// `fontsReady(page, ms)`: wait until web fonts are in (bounded: a missing font must not stall
-/// a check). Node's default is 3000 ms.
+/// Wait until web fonts are in (bounded: a missing font must not stall a check). Callers wait 3000
+/// ms unless they have a reason.
 pub fn fonts_ready(page: &Page, ms: u64) -> Result<(), DfwError> {
     const READY: &str = "(t) => Promise.race([document.fonts ? document.fonts.ready.then(() => true) : true, new Promise((r) => setTimeout(r, t))])";
     page.evaluate(READY, Some(&json!(ms))).map(|_| ())
@@ -846,10 +846,9 @@ mod libc_tests {
 #[cfg(test)]
 #[cfg(unix)]
 mod tests {
-    //! tests/unit/cdp.test.mjs, against a fake browser: a shell script that prints the DevTools
-    //! line and a WebSocket server in the test that speaks just enough of the protocol. It
-    //! never answers Page.navigate or Runtime.evaluate, like a dev server that stalls or a page
-    //! stuck in a loop. No Chrome needed.
+    //! Against a fake browser: a shell script that prints the DevTools line and a WebSocket server
+    //! in the test that speaks just enough of the protocol. It never answers Page.navigate or
+    //! Runtime.evaluate, like a dev server that stalls or a page stuck in a loop. No Chrome needed.
     use super::*;
     use crate::browser::cdp::{ShotOptions, METHOD};
     use crate::core::util::test_dir;
@@ -1206,8 +1205,8 @@ exec sleep 300
         assert_eq!(leftovers(&f.tmp), Vec::<String>::new());
     }
 
-    /// The guard of cdp.mjs (exit and signal handlers), here a watchdog: when the owner ends
-    /// without closing the browser, the browser is ended and its profile removed.
+    /// The watchdog: when the owner ends without closing the browser, the browser is ended and its
+    /// profile removed.
     #[test]
     fn guard_cleans_up_when_the_owner_dies() {
         let dir = test_dir("guard");

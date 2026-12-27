@@ -1,12 +1,12 @@
-//! Ports `core/lib/check.mjs`: orchestrated checks (dfw lint, Impeccable detect, Hallmark
-//! sloplint, optional Taste copy-lint) and the report.
-//! Severity is normalized to: error (Must fix), warn (Should fix), info (Nice to have).
+//! Orchestrated checks (dfw lint, Impeccable detect, Hallmark sloplint, optional Taste copy-lint)
+//! and the report. Severity is normalized to: error (Must fix), warn (Should fix), info (Nice to
+//! have).
 //!
-//! The Impeccable part follows the hardening of 0.5.2 (the engine lookup is
-//! `review::locate::resolve_engine`, the env filter is in `core::config::load_config`): only a
-//! verified engine runs, directly; a tool that did not run is listed as `unverified`.
+//! Impeccable (the engine lookup is `review::locate::resolve_engine`, the env filter is in
+//! `core::config::load_config`): only a verified engine runs, directly; a tool that did not run is
+//! listed as `unverified`.
 //!
-//! A check result is the JSON object the Node code built: `{ tool, status, detail?, findings }`.
+//! A check result is a JSON object: `{ tool, status, detail?, findings }`.
 //
 // Split by job: `run` (starting a tool), `report` (the text and the exit code), this file (the tools and the run
 // over all of them).
@@ -226,7 +226,7 @@ fn installed_node() -> Option<String> {
     node_executable().map(|p| p.display().to_string())
 }
 
-/// `parseJsonLoose`: the JSON that starts at the first `[` or `{` of a tool's output.
+/// The JSON that starts at the first `[` or `{` of a tool's output.
 fn parse_json_loose(s: &str) -> Option<Value> {
     let start = s.find(['[', '{'])?;
     serde_json::from_str(&s[start..]).ok()
@@ -242,7 +242,7 @@ fn error_detail(ran: &Ran) -> String {
     js::slice16(text, 0, 400).to_string()
 }
 
-/// `toPosix(path.relative(root, path.resolve(root, file || '')))`: a tool's file, project-relative.
+/// A tool's file, project-relative.
 fn finding_file(root: &Path, file: Option<&Value>) -> String {
     let file = file
         .filter(|f| js::truthy(f))
@@ -280,11 +280,11 @@ pub struct ToolRun<'a> {
     pub timeout_ms: u64,
 }
 
-/// `sloplintScope`: Hallmark leads marketing pages only.
+/// Hallmark leads marketing pages only.
 fn sloplint_scope(root: &Project) -> Result<&'static str, DfwError> {
     let manifest = read_json(&project_paths(root).manifest, Some(json!({})))?;
     if manifest.is_null() {
-        // A design.json that holds `null` ends the run (as in Node), with what to fix.
+        // A design.json that holds `null` ends the run, with what to fix.
         return Err(DfwError::new(
             format!("{} holds null, not the design manifest (a JSON object). Restore it from version control, or fix it by hand, and run the command again.", root.design(in_design::MANIFEST)),
         ));
@@ -298,7 +298,7 @@ fn sloplint_scope(root: &Project) -> Result<&'static str, DfwError> {
     )
 }
 
-/// `runSloplint(root, targets, { env, timeoutMs })`.
+/// Run Hallmark's sloplint, a script that needs Node.js.
 pub fn run_sloplint(
     root: &Project,
     targets: &[String],
@@ -389,8 +389,8 @@ pub fn run_sloplint(
     Ok(result(TOOL, outcome::RAN, None, findings))
 }
 
-/// `runImpeccable(root, targets, { env, timeoutMs, engine })`. Never downloads (a hook would
-/// time out) and never runs an engine that failed the checksum.
+/// Run the Impeccable engine. Never downloads (a hook would time out) and never runs an engine that
+/// failed the checksum.
 pub fn run_impeccable(
     root: &Path,
     targets: &[String],
@@ -494,9 +494,8 @@ pub fn launch(command: &Spawn, env: &Env) -> Launched {
     }
 }
 
-/// `setupEngine`, "dfw check --setup": let the upstream launcher download the engine, then
-/// accept it only when dfw verifies it too. The launcher is not started when it would run a
-/// binary dfw cannot verify.
+/// "dfw check --setup": let the upstream launcher download the engine, then accept it only when dfw
+/// verifies it too. The launcher is not started when it would run a binary dfw cannot verify.
 pub fn setup_engine(
     env: &[(String, String)],
     target: &str,
@@ -551,7 +550,7 @@ pub fn setup_engine(
     })
 }
 
-/// `runTasteCopyLint(root, targets, { env, timeoutMs })`.
+/// Run Taste's copy-lint, a script that needs Node.js.
 pub fn run_taste_copy_lint(
     root: &Path,
     targets: &[String],
@@ -637,8 +636,8 @@ pub struct CheckOptions<'a> {
     pub tools: Option<&'a [&'a str]>,
 }
 
-/// `projectRel`: a target typed as `./design/x.html`, an absolute path or relative to the
-/// current directory, made project-relative.
+/// A target typed as `./design/x.html`, an absolute path or relative to the current directory, made
+/// project-relative.
 fn project_rel(root: &Path, target: &str) -> String {
     let abs = if Path::new(target).is_absolute() {
         PathBuf::from(target)
@@ -660,11 +659,11 @@ fn project_rel(root: &Path, target: &str) -> String {
     to_posix(&rel)
 }
 
-/// `listDesignUi`: every UI file under design/, without the approved snapshots, the handoff
-/// and the component masters.
+/// Every UI file under design/, without the approved snapshots, the handoff and the component
+/// masters.
 fn list_design_ui(root: &Project) -> Result<Vec<String>, DfwError> {
     fn walk(places: &Places, abs: &Path, dir: &str, out: &mut Vec<String>) -> Result<(), DfwError> {
-        // Node lists a directory sorted by bytes.
+        // Sorted by bytes, so the order never depends on the system.
         let mut entries: Vec<(String, bool)> = Vec::new();
         for entry in fs::read_dir(abs)? {
             let entry = entry?;
@@ -881,7 +880,7 @@ fn merge_page_findings(list: &mut Vec<Value>, composed: &[Copy]) {
     *list = keep;
 }
 
-/// `runChecks(root, targets, config, { timeoutMs, tools })` with the installed tools.
+/// Run the configured checks with the installed tools.
 pub fn run_checks(
     root: &Project,
     targets: Option<&[String]>,

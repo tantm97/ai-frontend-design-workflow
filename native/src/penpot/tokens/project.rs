@@ -12,8 +12,8 @@ pub struct DfwTokens {
     pub skipped: Vec<String>,
 }
 
-/// `readDfwTokens`: `design/tokens/tokens.json` and the themes. `opt-*` themes (temporary
-/// preset comparisons) are left out unless asked.
+/// `design/tokens/tokens.json` and the themes. `opt-*` themes (temporary preset comparisons) are
+/// left out unless asked.
 pub fn read_dfw_tokens(root: &Project, opt_themes: bool) -> Result<DfwTokens, DfwError> {
     let p = project_paths(root);
     let base_file = &p.tokens_json;
@@ -53,8 +53,8 @@ pub struct TokenExport {
     pub report: ExportReport,
 }
 
-/// `exportPenpotTokens`: write the project's tokens as a Penpot token file (`out` is relative
-/// to the project; default `.dfw/penpot/tokens.penpot.json`).
+/// Write the project's tokens as a Penpot token file (`out` is relative to the project; default
+/// `.dfw/penpot/tokens.penpot.json`).
 pub fn export_penpot_tokens(
     root: &Project,
     out: Option<&str>,
@@ -92,7 +92,7 @@ pub struct TokenImport {
 }
 
 impl TokenImport {
-    /// The result as the object the Node code printed.
+    /// The result as the object that `--json` prints.
     pub fn to_json(&self) -> Value {
         let diff: Map<String, Value> = self
             .diff
@@ -109,8 +109,8 @@ impl TokenImport {
     }
 }
 
-/// `importPenpotTokens`: import a Penpot token file into `design/tokens`. Refused while the
-/// design is frozen (G2) or the project is review-only, unless `dry_run`.
+/// Import a Penpot token file into `design/tokens`. Refused while the design is frozen (G2) or the
+/// project is review-only, unless `dry_run`.
 pub fn import_penpot_tokens(
     root: &Project,
     file: &Path,
@@ -168,8 +168,8 @@ pub fn import_penpot_tokens(
             SetKind::Theme(name) => (cur.themes.get(name), p.themes.join(file::theme(name))),
         };
         if let (SetKind::Theme(name), None) = (kind, current) {
-            // Node bug kept: a new theme with an inherited name read the built-in function as
-            // the current tokens and failed on it, before anything was written.
+            // A new theme with an inherited name is refused before anything is written (kept from
+            // 0.5.x, see `INHERITED`).
             if INHERITED.contains(&name.as_str()) {
                 return Err(DfwError::new(format!(
                     "The Penpot set \"{set}\" names the theme \"{name}\", a reserved name. Rename the set in Penpot (for example \"themes/{name}-theme\") and export the tokens again."
@@ -194,7 +194,7 @@ pub fn import_penpot_tokens(
     Ok(result)
 }
 
-/// `shortValue`: a token value on one line of at most 60 characters.
+/// A token value on one line of at most 60 characters.
 pub fn short_value(v: Option<&Value>) -> String {
     let object = v.and_then(Value::as_object);
     let hex = object.and_then(|m| js::truthy_value(m.get(key::HEX)).filter(|_| m.len() <= 4));
@@ -228,7 +228,7 @@ fn field(v: &Value, key: &str) -> String {
     js::to_string(v.get(key))
 }
 
-/// `formatImport`: the summary the CLI prints.
+/// The summary the CLI prints.
 pub fn format_import(r: &TokenImport, dry_run: bool) -> String {
     let mut lines = Vec::new();
     for (set, d) in &r.diff {
@@ -312,7 +312,7 @@ pub fn format_import(r: &TokenImport, dry_run: bool) -> String {
     lines.join("\n")
 }
 
-/// `formatExport`: the summary the CLI prints.
+/// The summary the CLI prints.
 pub fn format_export(export: &TokenExport, root: &Path) -> String {
     let report = &export.report;
     let rel = relative_path(root, &export.file);

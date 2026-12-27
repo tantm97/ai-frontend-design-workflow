@@ -1,7 +1,6 @@
-//! Ports `core/lib/extract.mjs` ("dfw tokens extract --url"): a DTCG token seed from a reference
-//! site or the existing app, read from computed styles in headless Chrome. It is a starting
-//! point for the design system brief, never the design system itself: it writes its own file
-//! and changes nothing else.
+//! A DTCG token seed from a reference site or the existing app, read from computed styles in
+//! headless Chrome. It is a starting point for the design system brief, never the design system
+//! itself: it writes its own file and changes nothing else.
 
 use std::fs;
 use std::path::PathBuf;
@@ -17,8 +16,7 @@ use crate::core::util::{ensure_inside, now_iso, to_json_pretty, write_atomic};
 use crate::design::color::{hex_to_oklch, hex_to_rgb, Oklch};
 use crate::design::tokens::{relative_path, TYPE_KEY};
 
-/// `collect` of extract.mjs, byte for byte: it runs in the page and counts style values over
-/// visible elements (backgrounds weighted by area).
+/// Runs in the page and counts style values over visible elements (backgrounds weighted by area).
 const COLLECT: &str = include_str!("extract_collect.js");
 
 /// The keys of what `COLLECT` returns: a bag per kind of value, each value counted as
@@ -59,7 +57,7 @@ struct Counted {
     roles: Vec<String>,
 }
 
-/// `top(bag, n)`: the `n` most used values of a bag, ties in the order the page saw them.
+/// The `n` most used values of a bag, ties in the order the page saw them.
 fn top(bag: Option<&Value>, n: usize) -> Vec<Counted> {
     let mut all: Vec<Counted> = bag
         .and_then(Value::as_object)
@@ -83,7 +81,7 @@ fn top(bag: Option<&Value>, n: usize) -> Vec<Counted> {
     all
 }
 
-/// `px(v)`: a CSS length as a number with two decimals.
+/// A CSS length as a number with two decimals.
 fn px(v: &str) -> f64 {
     js::round(js::parse_float(v) * 100.0) / 100.0
 }
@@ -96,8 +94,7 @@ struct Cluster {
     roles: Vec<String>,
 }
 
-/// `clusterColors(bag, max)`: merge colours that look the same (OKLCH distance), keeping the
-/// most used hex of each group.
+/// Merge colours that look the same (OKLCH distance), keeping the most used hex of each group.
 fn cluster_colors(bag: Option<&Value>, max: usize) -> Vec<Cluster> {
     let mut kept: Vec<Cluster> = Vec::new();
     for counted in top(bag, 60) {
@@ -159,8 +156,7 @@ fn group(kind: &str) -> Map<String, Value> {
     group
 }
 
-/// `dim(bag, n, prefix)`: the `n` most used lengths of a bag as dimension tokens, smallest
-/// first.
+/// The `n` most used lengths of a bag as dimension tokens, smallest first.
 fn dim(bag: Option<&Value>, n: usize, prefix: &str) -> Value {
     let mut uses: Vec<(f64, f64)> = Vec::new();
     for counted in top(bag, 40) {
@@ -185,7 +181,7 @@ fn dim(bag: Option<&Value>, n: usize, prefix: &str) -> Value {
     Value::Object(g)
 }
 
-/// The tokens for what the page counted (the part of `extractTokens` after the render).
+/// The tokens for what the page counted.
 fn tokens_from(url: &str, data: &Value) -> Value {
     let mut color = group("color");
     for (i, k) in cluster_colors(data.get(counted::COLORS), 10)
@@ -227,7 +223,7 @@ fn tokens_from(url: &str, data: &Value) -> Value {
     })
 }
 
-/// `extractTokens(url)`: render the page at 1440x900 and build the token seed.
+/// Render the page at 1440x900 and build the token seed.
 pub fn extract_tokens(url: &str) -> Result<Value, DfwError> {
     extract_tokens_with(url, &LaunchOptions::default())
 }
@@ -262,15 +258,14 @@ pub fn refuse_locked_target(root: &Project, out: Option<&str>) -> Result<(), Dfw
     }
 }
 
-/// `extractTokensToFile(root, url, out)`: write the seed (default
-/// `design/system/extracted.tokens.json`) and return the line to print.
+/// Write the seed (default `design/system/extracted.tokens.json`) and return the line to print.
 pub fn extract_tokens_to_file(
     root: &Project,
     url: &str,
     out: Option<&str>,
 ) -> Result<String, DfwError> {
-    // As in Node, `--out` may name any file the user can write, also outside the project. The
-    // default is a project file: a link must not send it out (checked before the browser runs).
+    // `--out` may name any file the user can write, also outside the project. The default is a
+    // project file: a link must not send it out (checked before the browser runs).
     let file = target(root, out);
     if out.is_none() {
         ensure_inside(root, &file)?;
@@ -314,8 +309,8 @@ mod tests {
 
     #[test]
     fn tokens_are_built_from_the_counts_like_node() {
-        // Counts as `collect` returns them; the expected values are worked out by hand from
-        // extract.mjs (render.golden.mjs checks it on a real page).
+        // Counts as `extract_collect.js` returns them; the expected values are worked out by hand
+        // (render.golden.mjs checks a real page).
         let data = json!({
             "colors": {
                 "#ffffff": { "n": 52.5, "roles": { "background": 1 } },

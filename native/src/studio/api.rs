@@ -1,6 +1,6 @@
-//! The data the Studio API serves, ported from `core/studio/server.mjs`: the manifest (declared
-//! or inferred), the token list, the components, design files prepared for a frame (composed,
-//! component CSS linked, overlay injected), the Design System page and Studio screenshots.
+//! The data the Studio API serves: the manifest (declared or inferred), the token list, the
+//! components, design files prepared for a frame (composed, component CSS linked, overlay
+//! injected), the Design System page and Studio screenshots.
 
 use std::collections::HashMap;
 use std::fs;
@@ -83,7 +83,7 @@ mod shot {
     pub const URL: &str = "url";
 }
 
-/// Content types by file extension (`MIME` of server.mjs).
+/// Content types by file extension.
 pub fn mime(ext: &str) -> Option<&'static str> {
     Some(match ext {
         ".html" => "text/html; charset=utf-8",
@@ -114,8 +114,8 @@ pub fn extname(rel: &str) -> &str {
     }
 }
 
-/// `safeJoin(base, rel)` of server.mjs: `rel` normalised as a path below `/`, so `..` stops at
-/// `base`; `/` and `\` both separate. Returns the segments (empty: `base` itself).
+/// `rel` normalised as a path below `/`, so `..` stops at the base folder; `/` and `\` both
+/// separate. Returns the segments (empty: the base folder itself).
 pub fn clamp_rel(rel: &str) -> Vec<&str> {
     let mut out: Vec<&str> = Vec::new();
     for seg in rel.split(['/', '\\']) {
@@ -137,8 +137,8 @@ pub fn safe_join(base: &Path, rel: &str) -> Option<PathBuf> {
     resolve_inside(base, &clean).ok()
 }
 
-/// `manifest()`: `design/design.json` with the config's breakpoints, screen flows and canvas
-/// pages; without that file, screens inferred from `design/screens/**`.
+/// `design/design.json` with the config's breakpoints, screen flows and canvas pages; without that
+/// file, screens inferred from `design/screens/**`.
 pub fn manifest(root: &Project, config: &Value) -> Result<Value, DfwError> {
     let p = project_paths(root);
     let m = read_json(&p.manifest, Some(Value::Null))?;
@@ -264,8 +264,8 @@ fn mark_designed_states(
     Ok(())
 }
 
-/// `tokenList()`: `[{name, var, type}]` for the inspector, from tokens.json (typography split
-/// into its parts) plus any other variable declared in tokens.css.
+/// `[{name, var, type}]` for the inspector, from tokens.json (typography split into its parts) plus
+/// any other variable declared in tokens.css.
 pub fn token_list(root: &Project) -> Result<Value, DfwError> {
     const SUB: [(&str, &str); 5] = [
         ("fontFamily", "font-family"),
@@ -334,8 +334,8 @@ pub fn components(root: &Project) -> Result<Value, DfwError> {
     Ok(Value::Array(list))
 }
 
-/// `prepareHtml(html)`: compose `<dfw-use>`/`<dfw-icon>`/`<dfw-head>`, link the component CSS
-/// when instances need it, and inject the overlay before the last `</body>`.
+/// Compose `<dfw-use>`/`<dfw-icon>`/`<dfw-head>`, link the component CSS when instances need it,
+/// and inject the overlay before the last `</body>`.
 pub fn prepare_html(root: &Project, html: &str) -> Result<String, DfwError> {
     let r = compose_html(
         root,
@@ -378,7 +378,7 @@ pub fn find_ci(hay: &str, needle: &str, last: bool) -> Option<usize> {
     }
 }
 
-/// `fallbackSystemPage()`: the plain list of masters, used when the Design System page fails.
+/// The plain list of masters, used when the Design System page fails.
 pub fn fallback_system_page(root: &Project) -> Result<String, DfwError> {
     let lib = load_components(root)?;
     let sections: Vec<String> = lib
@@ -407,8 +407,8 @@ pub fn fallback_system_page(root: &Project) -> Result<String, DfwError> {
     ))
 }
 
-/// `systemPage()`: the Design System page prepared like a design file; when it cannot be built
-/// the error goes to the log and the fallback page is served.
+/// The Design System page prepared like a design file; when it cannot be built the error goes to
+/// the log and the fallback page is served.
 pub fn system_page(root: &Project) -> Result<String, DfwError> {
     let html = match render_system_page(root, DESIGN_BASE) {
         Ok(html) => html,
@@ -429,7 +429,7 @@ pub enum DesignFile {
     Missing,
 }
 
-/// `serveDesignFile(rel)`: HTML prepared for a frame, anything else as it is.
+/// HTML prepared for a frame, anything else as it is.
 pub fn design_file(root: &Project, rel: &str) -> Result<DesignFile, DfwError> {
     let design = project_paths(root).design;
     // A path through a symlink out of design/ is not served (it could be any file of the user).
@@ -461,8 +461,8 @@ pub fn design_file(root: &Project, rel: &str) -> Result<DesignFile, DfwError> {
     ))
 }
 
-/// `shootFrames({ frames, fullPage })`: screenshot Studio frames to
-/// `.dfw/shots/studio/<local time>/<name>.png`. The caller holds the "one at a time" flag.
+/// Screenshot Studio frames to `.dfw/shots/studio/<local time>/<name>.png`. The caller holds the
+/// "one at a time" flag.
 pub fn shoot_frames(root: &Path, port: u16, body: &Value) -> Result<Value, DfwError> {
     let p = dfw_paths(root);
     let frames = body

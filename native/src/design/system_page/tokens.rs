@@ -1,5 +1,5 @@
 //! The tokens the page shows: every `design/tokens/*.json`, the css variables with aliases
-//! followed, and the colour lookups (`HEX_LOOKUP`, `hexOf`, `aliasOf`).
+//! followed, and the colour lookups.
 
 use std::collections::HashMap;
 
@@ -14,7 +14,7 @@ use crate::core::paths::{project_paths, Project};
 use crate::design::tokens::{collect_tokens, key as dtcg_key, TokenEntry};
 use crate::design::tokens::{dir_names, file_declarations};
 
-/// `loadTokens`: the tokens of every `design/tokens/*.json`.
+/// The tokens of every `design/tokens/*.json`.
 pub(super) fn load_tokens(root: &Project) -> Result<Vec<TokenEntry>, DfwError> {
     let dir = project_paths(root).tokens;
     let mut out = Vec::new();
@@ -27,7 +27,7 @@ pub(super) fn load_tokens(root: &Project) -> Result<Vec<TokenEntry>, DfwError> {
     Ok(out)
 }
 
-/// `varMap`: css variable to css value, with aliases followed.
+/// Css variable to css value, with aliases followed.
 pub(super) struct Vars {
     map: HashMap<String, String>,
     var: Regex,
@@ -94,7 +94,7 @@ impl<'a> Tokens<'a> {
         self.hex(&format!("color.{r}"), 0)
     }
 
-    /// `hexOf`: the hex colour of a token value.
+    /// The hex colour of a token value.
     pub(super) fn hex_of(&self, v: &Value) -> Option<String> {
         match v {
             Value::String(s) if s.starts_with('#') => Some(s.clone()),

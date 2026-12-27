@@ -42,8 +42,8 @@ pub(super) fn debug_undo(ctx: &Ctx) -> Result<i32, DfwError> {
     Ok(0)
 }
 
-/// `__debug system-page <root> [--base <b>]`: `renderSystemPage(root, { designBase })` as it is
-/// (the page ends in a newline; none is added).
+/// `__debug system-page <root> [--base <b>]`: the Design System page as it is (the page ends in a
+/// newline; none is added).
 pub(super) fn debug_system_page(ctx: &Ctx) -> Result<i32, DfwError> {
     let root = root_of(ctx, "system-page <root> [--base <b>]")?;
     let page = render_system_page(&root, ctx.args.text("base").unwrap_or("../"))?;
@@ -63,7 +63,7 @@ pub(super) fn debug_changed_screens(ctx: &Ctx) -> Result<i32, DfwError> {
     Ok(0)
 }
 
-/// `__debug mark-checked <root>`: `markChecked(root)`; prints nothing.
+/// `__debug mark-checked <root>`: record the design as checked; prints nothing.
 pub(super) fn debug_mark_checked(ctx: &Ctx) -> Result<i32, DfwError> {
     mark_checked(&root_of(ctx, "mark-checked <root>")?)?;
     Ok(0)

@@ -1,5 +1,5 @@
-//! The screen boards (`diffChanges`): texts, boxes, fills, names, added and removed layers
-//! and comment threads of every board, compared with the export the boards were built from.
+//! The screen boards: texts, boxes, fills, names, added and removed layers and comment threads of
+//! every board, compared with the export the boards were built from.
 
 use super::*;
 
@@ -58,11 +58,10 @@ fn board_of<'a>(boards: &Boards<'a>, key: Option<&Value>) -> Option<&'a Value> {
     boards.get(&js::stringify(key)).copied()
 }
 
-/// `diffChanges`: compare what the plugin sent back with the export it was built from.
-/// A layer whose path the export does not know is moved to the board's `added` list in
-/// `changes` (the Node code did the same to the object it was given).
-/// Boards, deleted boards, masters and comment threads come in the order the change list
-/// reports them (the order decides how changes group into comments; the golden tests hold it).
+/// Compare what the plugin sent back with the export it was built from. A layer whose path the
+/// export does not know is moved to the board's `added` list in `changes`. Boards, deleted boards,
+/// masters and comment threads come in the order the change list reports them (the order decides
+/// how changes group into comments; the golden tests hold it).
 pub fn diff_changes(baseline: &Value, changes: &mut Value, dims: &[Dim]) -> Result<Diff, DfwError> {
     if changes.get(wire::SCHEMA).and_then(Value::as_str) != Some(CHANGES_SCHEMA) {
         return Err(DfwError::new(format!(

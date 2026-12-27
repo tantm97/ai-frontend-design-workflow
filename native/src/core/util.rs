@@ -1,11 +1,12 @@
 //! Shared helpers: JSON io, atomic and project-bound writes, temporary names and folders, time,
 //! hashing, file listing, globs, config merging and argument parsing. Path helpers are in `core::paths`, `DfwError` in `core::error`.
 //!
-//! JSON written here is byte-identical to `JSON.stringify(value, null, 2) + '\n'` for every value
-//! `serde_json` can hold, with one known exception: JavaScript moves integer-like keys ("1", "42")
-//! to the front of an object, `serde_json` keeps them where they were written.
+//! JSON written here is byte-identical to JavaScript's `JSON.stringify(value, null, 2) + '\n'`
+//! (what the Studio's pages and 0.5.x write) for every value `serde_json` can hold, with one known
+//! exception: JavaScript moves integer-like keys ("1", "42") to the front of an object,
+//! `serde_json` keeps them where they were written.
 //!
-//! Over 800 lines only with its tests (the ported cases of the JavaScript tests sit next to the code).
+//! Over 800 lines only with its tests, which sit next to the code.
 
 use crate::core::js::number::number as js_number;
 use std::collections::HashMap;
@@ -35,8 +36,8 @@ pub const MARKETPLACE_NAME: &str = "dfw-marketplace";
 // JSON
 // ---------------------------------------------------------------------------------------------
 
-/// `readJson(file, fallback)`. With a fallback, a missing file returns it and broken JSON is an
-/// error that names the file; without one, every failure is passed on as it is.
+/// Read a JSON file. With a fallback, a missing file returns it and broken JSON is an error that
+/// names the file; without one, every failure is passed on as it is.
 pub fn read_json(file: &Path, fallback: Option<Value>) -> Result<Value, DfwError> {
     let text = match fs::read_to_string(file) {
         Ok(text) => text,
@@ -72,8 +73,8 @@ pub fn require_regular(file: &Path) -> Result<(), DfwError> {
     }
 }
 
-/// `writeJson(file, data)`: two-space indentation and a trailing newline, written to a temporary
-/// file and renamed so a reader never sees half a file.
+/// Two-space indentation and a trailing newline, written to a temporary file and renamed so a
+/// reader never sees half a file.
 pub fn write_json(file: &Path, data: &Value) -> Result<(), DfwError> {
     write_atomic(file, &(to_json_pretty(data) + "\n"))
 }
@@ -329,7 +330,7 @@ fn private_dir_builder() -> fs::DirBuilder {
     fs::DirBuilder::new()
 }
 
-/// `appendJsonl(file, entry)`: one compact JSON value per line.
+/// One compact JSON value per line.
 pub fn append_jsonl(file: &Path, entry: &Value) -> Result<(), DfwError> {
     if let Some(dir) = file.parent() {
         fs::create_dir_all(dir)?;
@@ -348,7 +349,7 @@ pub fn append_jsonl_inside(root: &Path, file: &Path, entry: &Value) -> Result<()
     append_jsonl(file, entry)
 }
 
-/// `readJsonl(file)`: every non-blank line parsed; a missing file is an empty list.
+/// Every non-blank line parsed; a missing file is an empty list.
 pub fn read_jsonl(file: &Path) -> Result<Vec<Value>, DfwError> {
     if !file.exists() {
         return Ok(Vec::new());
@@ -439,9 +440,7 @@ pub const RESERVED_KEYS: [&str; 3] = [PROTO, "constructor", "prototype"];
 /// The key that is an object's prototype in JavaScript.
 pub const PROTO: &str = "__proto__";
 
-/// `deepMerge(base, over)` for config layering: objects merge, arrays and scalars replace.
-/// Reserved keys are dropped. (The JavaScript `undefined` case, "no override", is the caller not
-/// calling this.)
+/// Config layering: objects merge, arrays and scalars replace. Reserved keys are dropped.
 pub fn deep_merge(base: Value, over: Value) -> Value {
     let Value::Object(over) = over else {
         return over;
@@ -462,8 +461,8 @@ pub fn deep_merge(base: Value, over: Value) -> Value {
     Value::Object(out)
 }
 
-/// `getPath(obj, "a.b.c")`: `None` where JavaScript gives `undefined`. Own keys of objects and
-/// indexes of lists only, never a prototype member (`toString`, `length`).
+/// `None` where JavaScript gives `undefined`. Own keys of objects and indexes of lists only, never
+/// a prototype member (`toString`, `length`).
 pub fn get_path<'a>(obj: &'a Value, dotted: &str) -> Option<&'a Value> {
     dotted.split('.').try_fold(obj, |o, k| match o {
         Value::Object(map) => map.get(k),
@@ -503,9 +502,8 @@ fn refuse_reserved_in(at: &str, value: &Value) -> Result<(), DfwError> {
     }
 }
 
-/// `setPath(obj, "a.b.c", value)`: intermediate values that are not objects are replaced by
-/// objects. A reserved name, in the key or in the value, or a key that goes through a list, is the
-/// user's error.
+/// Intermediate values that are not objects are replaced by objects. A reserved name, in the key or
+/// in the value, or a key that goes through a list, is the user's error.
 pub fn set_path(obj: &mut Value, dotted: &str, value: Value) -> Result<(), DfwError> {
     let keys: Vec<&str> = dotted.split('.').collect();
     keys.iter().try_for_each(|k| refuse_reserved(dotted, k))?;
@@ -539,7 +537,7 @@ pub fn set_path(obj: &mut Value, dotted: &str, value: Value) -> Result<(), DfwEr
     Ok(())
 }
 
-/// `parseValue(v)`: a CLI value is JSON when it parses, else the raw string.
+/// A CLI value is JSON when it parses, else the raw string.
 pub fn parse_value(v: &str) -> Value {
     serde_json::from_str(v).unwrap_or_else(|_| Value::String(v.to_string()))
 }
@@ -548,8 +546,8 @@ pub fn parse_value(v: &str) -> Value {
 // Time and hashing
 // ---------------------------------------------------------------------------------------------
 
-/// `nowIso()`: the current time as `Date.prototype.toISOString` prints it. `DFW_NOW` replaces it
-/// (the golden tests fix the clock so written timestamps are the recorded ones).
+/// The current time as `Date.prototype.toISOString` prints it. `DFW_NOW` replaces it (the golden
+/// tests fix the clock so written timestamps are the recorded ones).
 pub fn now_iso() -> String {
     if let Some(fixed) = env_nonempty("DFW_NOW") {
         return fixed;
@@ -596,8 +594,8 @@ pub fn sha256(data: impl AsRef<[u8]>) -> String {
 // Files
 // ---------------------------------------------------------------------------------------------
 
-/// `listFiles(dir, { exclude })`: regular files under `dir`, as relative paths with `/`, sorted.
-/// An entry of `exclude` drops that path and everything below it. Symlinks are not followed.
+/// Regular files under `dir`, as relative paths with `/`, sorted. An entry of `exclude` drops that
+/// path and everything below it. Symlinks are not followed.
 pub fn list_files(dir: &Path, exclude: &[&str]) -> Result<Vec<String>, DfwError> {
     let mut out = Vec::new();
     if dir.exists() {
@@ -680,8 +678,8 @@ pub fn copy_dir(src: &Path, dest: &Path, exclude: &[&str]) -> Result<(), DfwErro
     Ok(())
 }
 
-/// `pluginManifest(dir)`: the plugin's manifest (name, version...), whichever host format it
-/// uses; an empty object when there is none. `None` means the running plugin.
+/// The plugin's manifest (name, version...), whichever host format it uses; an empty object when
+/// there is none. `None` means the running plugin.
 pub fn plugin_manifest(dir: Option<&Path>) -> Result<Value, DfwError> {
     let empty = || Value::Object(Map::new());
     let file = match dir {
@@ -698,7 +696,7 @@ pub fn plugin_manifest(dir: Option<&Path>) -> Result<Value, DfwError> {
 // Globs
 // ---------------------------------------------------------------------------------------------
 
-/// `globToRegExp(glob)`: minimal glob matcher supporting `**`, `*` and `?` on posix-style paths.
+/// Minimal glob matcher supporting `**`, `*` and `?` on posix-style paths.
 pub fn glob_to_regex(glob: &str) -> Result<Regex, DfwError> {
     Regex::new(&glob_pattern(glob))
         .map_err(|err| DfwError::internal(format!("Invalid glob \"{glob}\": {err}")))
@@ -819,7 +817,7 @@ pub enum ArgValue {
     Text(String),
 }
 
-/// Result of [`parse_args`]: positionals (`_` in Node) and flags.
+/// Result of [`parse_args`]: positionals and flags.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Args {
     pub positionals: Vec<String>,
@@ -827,7 +825,7 @@ pub struct Args {
 }
 
 impl Args {
-    /// The flag as parsed, `None` when it was not given (`undefined` in Node).
+    /// The flag as parsed, `None` when it was not given.
     pub fn get(&self, key: &str) -> Option<&ArgValue> {
         self.flags.get(key)
     }
@@ -864,8 +862,8 @@ pub fn listed(text: &str) -> Vec<String> {
         .collect()
 }
 
-/// `parseArgs(argv)`: `--k v`, `--k=v`, `--k` alone (true; also when the next argument starts
-/// with `--`), everything else positional. A later flag replaces an earlier one of the same name.
+/// `--k v`, `--k=v`, `--k` alone (true; also when the next argument starts with `--`), everything
+/// else positional. A later flag replaces an earlier one of the same name.
 pub fn parse_args<S: AsRef<str>>(argv: &[S]) -> Args {
     let mut args = Args::default();
     let mut i = 0;
@@ -905,8 +903,8 @@ pub fn wants_help(argv: &[String], args: &Args) -> bool {
     args.truthy("help") || argv.iter().any(|w| w == "-h") || words == [command::HELP]
 }
 
-/// `VALUE_FLAGS` of cli.mjs: flags that take a value. Given without one they would read as `true`:
-/// a level 1 decision, a 1 second timeout, an approval note "true", a TypeError in path.resolve.
+/// Flags that take a value. Given without one they would read as `true`: a level 1 decision, a 1
+/// second timeout, an approval note "true", a file named "true".
 pub const VALUE_FLAGS: [&str; 63] = [
     "root",
     "from",
@@ -973,7 +971,7 @@ pub const VALUE_FLAGS: [&str; 63] = [
     "change",
 ];
 
-/// `requireFlagValues(a)`: the first flag of [`VALUE_FLAGS`] given without a value is an error.
+/// The first flag of [`VALUE_FLAGS`] given without a value is an error.
 pub fn require_flag_values(args: &Args) -> Result<(), DfwError> {
     let bare = VALUE_FLAGS
         .iter()
@@ -984,7 +982,7 @@ pub fn require_flag_values(args: &Args) -> Result<(), DfwError> {
     }
 }
 
-/// `readStdin()`: all of stdin as text, or an empty string when stdin is a terminal.
+/// All of stdin as text, or an empty string when stdin is a terminal.
 pub fn read_stdin() -> Result<String, DfwError> {
     let mut stdin = io::stdin();
     if stdin.is_terminal() {
@@ -1047,7 +1045,7 @@ mod tests {
     use crate::core::paths::{file, CLAUDE_MANIFEST, HOST_MANIFEST, MANIFEST_VERSION};
     use serde_json::json;
 
-    /// glob matching (tests/unit/dfw.test.mjs)
+    /// Glob matching
     #[test]
     fn glob_matching() {
         let design = all_under(rel::DESIGN);
@@ -1172,7 +1170,7 @@ mod tests {
         }
     }
 
-    /// j: names that are prototype keys are not ids (tests/unit/node-stable.test.mjs; the util part)
+    /// J: names that are prototype keys are not ids
     #[test]
     fn reserved_names_are_not_keys_or_flags() {
         let parsed = |argv: &[&str]| {
@@ -1255,7 +1253,7 @@ mod tests {
         assert_eq!(v, json!({}), "nothing set");
     }
 
-    /// b, m: a flag that takes a value is refused without one (tests/unit/node-stable.test.mjs)
+    /// B, m: a flag that takes a value is refused without one
     #[test]
     fn a_flag_that_takes_a_value_is_refused_without_one() {
         const ROOT: &str = "--root";
@@ -1281,7 +1279,7 @@ mod tests {
         }
         assert!(require_flag_values(&parse_args(&["x", "--json", ROOT, "/p"])).is_ok());
         assert!(require_flag_values(&parse_args(&["comments", "list", "--status=open"])).is_ok());
-        // The first one in the Node list wins, whatever the order typed.
+        // The first one in the list wins, whatever the order typed.
         let a = parse_args(&["x", "--level", ROOT]);
         assert_eq!(
             require_flag_values(&a).unwrap_err().message(),

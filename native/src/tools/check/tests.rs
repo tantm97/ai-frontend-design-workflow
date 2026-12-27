@@ -129,7 +129,6 @@ fn want(pairs: &[(&str, &str)]) -> Vec<String> {
 }
 
 /// 2: lint targets written as ./design/..., or absolute, are linted (no false pass)
-/// (tests/unit/audit-fixes.test.mjs)
 #[test]
 fn lint_targets_in_every_form_are_linted() {
     let root = test_dir("check-targets");
@@ -159,8 +158,8 @@ fn lint_targets_in_every_form_are_linted() {
     assert_eq!(rules(abs.to_str().unwrap()), want);
 }
 
-/// check: an unverified engine is "not-installed"; a verified one is run directly with the
-/// skill dir (tests/unit/impeccable-hardening.test.mjs on fix/impeccable-hardening)
+/// Check: an unverified engine is "not-installed"; a verified one is run directly with the skill
+/// dir
 #[cfg(unix)]
 #[test]
 fn an_unverified_engine_is_not_installed_and_a_verified_one_runs_directly() {
@@ -195,8 +194,7 @@ fn an_unverified_engine_is_not_installed_and_a_verified_one_runs_directly() {
     );
 }
 
-/// check --setup: the launcher only downloads, and the result must verify
-/// (tests/unit/impeccable-hardening.test.mjs on fix/impeccable-hardening)
+/// Check --setup: the launcher only downloads, and the result must verify
 #[test]
 fn setup_only_downloads_and_the_result_must_verify() {
     /// The page the launcher is pointed at to download the engine.
@@ -316,8 +314,7 @@ fn setup_only_downloads_and_the_result_must_verify() {
     );
 }
 
-/// check: unverified tools are listed, and --strict turns them into exit 3
-/// (tests/unit/impeccable-hardening.test.mjs on fix/impeccable-hardening)
+/// Check: unverified tools are listed, and --strict turns them into exit 3
 #[test]
 fn unverified_tools_are_listed_and_strict_exits_3() {
     let results = vec![
@@ -410,7 +407,7 @@ NOT VERIFIED: b (timeout); c (boom). Say so in any report; do not claim these as
     );
 }
 
-/// The order `String.prototype.localeCompare` gives in Node 22 for these pairs.
+/// The order `String.prototype.localeCompare` gives for these pairs.
 #[test]
 fn file_names_sort_as_locale_compare_sorts_them() {
     use std::cmp::Ordering::{Equal, Greater, Less};
@@ -434,7 +431,7 @@ fn file_names_sort_as_locale_compare_sorts_them() {
         ("", "a", Less),
         ("a_b", SPACED, Greater),
         ("ab", "a\u{1}c", Less),
-        ("é", "f", Greater), // Node: before "f"; letters outside ASCII sort last here.
+        ("é", "f", Greater), // JavaScript: before "f"; letters outside ASCII sort last here.
     ] {
         assert_eq!(locale_compare(a, b), want, "{a:?} {b:?}");
     }
@@ -981,7 +978,7 @@ fn tools_that_do_not_run_are_reported() {
     let started = std::time::Instant::now();
     let results = run(&lookup, 300);
     assert!(started.elapsed().as_secs() < 15);
-    // Copy-lint has no timeout status in the Node code: no output is an error.
+    // Copy-lint has no timeout status: no output is an error.
     assert_eq!(
         statuses(&results),
         want(&[

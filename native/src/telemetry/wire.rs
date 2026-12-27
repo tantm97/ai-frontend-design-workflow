@@ -24,7 +24,7 @@ pub mod otlp {
     pub const BODY: &str = "body";
 }
 
-/// The names of dfw's events (`eventName`).
+/// The names of dfw's events.
 pub mod event {
     /// A command ran; its first attribute is [`super::attr::COMMAND`].
     pub const COMMAND: &str = "dfw.command";

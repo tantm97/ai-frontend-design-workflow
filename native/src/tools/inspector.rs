@@ -1,10 +1,10 @@
-//! Ports `core/lib/inspector.mjs`: source mapping for the running app. code-inspector-plugin
-//! (MIT, github.com/zh-lx/code-inspector) adds data-insp-path="<file>:<line>:<column>:<tag>" to
-//! every element in development builds only. dfw never adds it silently: "dfw inspector
-//! setup" prints the change to show the user, and "--write" applies it.
+//! Source mapping for the running app. code-inspector-plugin (MIT, github.com/zh-lx/code-inspector)
+//! adds data-insp-path="<file>:<line>:<column>:<tag>" to every element in development builds only.
+//! dfw never adds it silently: "dfw inspector setup" prints the change to show the user, and
+//! "--write" applies it.
 //!
-//! Over 800 lines with its tests: the cases of inspector.test.mjs and inspector-shapes.test.mjs
-//! are the second half of the file.
+//! Over 800 lines with its tests: the config shapes a user may have are the second half of the
+//! file.
 
 use std::fs;
 use std::path::Path;
@@ -72,9 +72,9 @@ fn all_digits(s: &str) -> bool {
     !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit())
 }
 
-/// `parseInspPath(value, root)`: parse a data-insp-path value ("src/Foo.tsx:42:7:div",
-/// "C:\\app\\src\\Foo.tsx:42:7:div"). Absolute paths inside `root` become project-relative
-/// (POSIX separators). `None` when the value is not one.
+/// Parse a data-insp-path value ("src/Foo.tsx:42:7:div", "C:\\app\\src\\Foo.tsx:42:7:div").
+/// Absolute paths inside `root` become project-relative (POSIX separators). `None` when the value
+/// is not one.
 pub fn parse_insp_path(value: &str, root: Option<&str>) -> Option<InspPath> {
     let mut parts: Vec<&str> = value.trim().split(':').collect();
     if value.trim().is_empty() {
@@ -291,7 +291,7 @@ const CONFIGS: [(&str, &[&str]); 9] = [
     ("vue-cli", &["vue.config.js"]),
 ];
 
-/// `major(v)`: the first "major[.minor]" in a version range.
+/// The first "major[.minor]" in a version range.
 fn major(v: &str) -> Option<(u64, u64)> {
     let m = re(r"([0-9]+)(?:\.([0-9]+))?")?.captures(v)?;
     let n = |i: usize| m.get(i).and_then(|x| x.as_str().parse().ok());
@@ -310,7 +310,7 @@ pub struct Bundler {
     pub next_mode: Option<&'static str>,
 }
 
-/// `detectBundler(root)`: which bundler serves the app in development, and its config file.
+/// Which bundler serves the app in development, and its config file.
 pub fn detect_bundler(root: &Path) -> Result<Bundler, DfwError> {
     let pkg = read_json(&root.join(PACKAGE_JSON), Some(json!({})))?;
     let mut deps = js::spread(pkg.get(package_json::DEPENDENCIES));
@@ -496,8 +496,7 @@ pub enum Patch {
     Manual(String),
 }
 
-/// `patchConfig(text, { bundler, file, nextMode })`: patch a bundler config so it loads
-/// code-inspector-plugin.
+/// Patch a bundler config so it loads code-inspector-plugin.
 pub fn patch_config(
     text: &str,
     bundler: Option<&str>,
@@ -581,8 +580,7 @@ fn manual_for(bundler: Option<&str>) -> String {
 
 /* ---------------------------------------------------------------- plan and setup */
 
-/// `inspectorPlan(root)`: what "dfw inspector setup" would do in this project, with the keys
-/// in the order Node built them.
+/// What "dfw inspector setup" would do in this project, with the keys in a fixed order.
 pub fn inspector_plan(root: &Path) -> Result<Value, DfwError> {
     let stack = detect_stack(root)?;
     let framework = js::or_null(
@@ -676,7 +674,7 @@ fn text_of<'a>(plan: &'a Value, key: &str) -> &'a str {
     plan.get(key).and_then(Value::as_str).unwrap_or_default()
 }
 
-/// `formatPlan(plan)`: the plan as "dfw inspector setup" prints it.
+/// The plan as "dfw inspector setup" prints it.
 pub fn format_plan(plan: &Value) -> String {
     let bundler = Some(text_of(plan, plan_key::BUNDLER))
         .filter(|b| !b.is_empty())
@@ -733,8 +731,8 @@ fn to_json_indented(value: &Value, indent: &str) -> String {
         .join("\n")
 }
 
-/// `inspectorSetup(root, { write })`: the plan, and with `write` the files changed. It
-/// asks for no gate: whether the app gets the dependency is the user's word, not the workflow's.
+/// The plan, and with `write` the files changed. It asks for no gate: whether the app gets the
+/// dependency is the user's word, not the workflow's.
 pub fn inspector_setup(root: &Path, write: bool) -> Result<(Value, Vec<String>), DfwError> {
     let plan = inspector_plan(root)?;
     if !write {
@@ -786,8 +784,7 @@ pub fn inspector_setup(root: &Path, write: bool) -> Result<(Value, Vec<String>),
 
 #[cfg(test)]
 mod tests {
-    //! tests/unit/inspector.test.mjs (the inspector cases; the review proxy cases belong to
-    //! studio/live_proxy) and tests/unit/inspector-shapes.test.mjs.
+    //! The setup on every shape of config file; the review proxy is tested in studio/live_proxy.
     use super::*;
     use crate::core::fixture::{
         APP_COMPONENT, APP_JSX, APP_VUE, ELSEWHERE_FILE, NESTED_COMPONENT, TOP_COMPONENT,
@@ -919,7 +916,6 @@ mod tests {
             elsewhere,
             "outside the project stays absolute"
         );
-        // null, undefined and 42 of the JS test have no counterpart: the argument is text here.
         for bad in ["", "   ", TOP_COMPONENT, TAG, ":1:2"] {
             assert_eq!(parse_insp_path(bad, None), None, "{bad:?}");
         }

@@ -1,5 +1,5 @@
-//! Merging the tokens of a Penpot set into a dfw tree (`mergeSet`): added, changed, removed
-//! and kept tokens, with the notes of every lossy step.
+//! Merging the tokens of a Penpot set into a dfw tree: added, changed, removed and kept tokens,
+//! with the notes of every lossy step.
 
 use super::*;
 
@@ -167,8 +167,8 @@ fn same_description(a: Option<&Value>, b: Option<&Value>) -> bool {
     js::strict_eq(js::truthy_value(a), js::truthy_value(b))
 }
 
-/// `mergeSet`: merge one Penpot set into a dfw tree. A token whose Penpot value equals what dfw
-/// would export keeps dfw's exact value (lossless round trip).
+/// Merge one Penpot set into a dfw tree. A token whose Penpot value equals what dfw would export
+/// keeps dfw's exact value (lossless round trip).
 pub fn merge_set(
     current: Option<&Value>,
     penpot_set: &Value,

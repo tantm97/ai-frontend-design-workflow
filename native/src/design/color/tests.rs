@@ -7,7 +7,7 @@ use serde_json::json;
 const ROLES: &str = "roles";
 const STATUS: &str = "status";
 
-/// `resolve` of tests/unit/color.test.mjs: role references to hex.
+/// Role references to hex.
 fn resolve(pal: &Value) -> Value {
     let mut out = Map::new();
     for (k, v) in pal[ROLES].as_object().unwrap() {
@@ -155,7 +155,7 @@ fn mixed_neutrals_and_hand_picked_type_sizes() {
     );
 }
 
-/// 5: 3-digit hex tokens are audited (the contrast assertion of tests/unit/audit-fixes.test.mjs)
+/// 5: 3-digit hex tokens are audited: the contrast part
 #[test]
 fn three_digit_hex_is_read_like_six() {
     assert_eq!(contrast("#ccc", "#fff"), contrast("#cccccc", "#ffffff"));

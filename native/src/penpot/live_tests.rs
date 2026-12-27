@@ -1,5 +1,5 @@
-//! tests/unit/penpot-live.test.mjs. Its two cases that run the plugin's browser code against a
-//! fake of Penpot's API stay JavaScript.
+//! The live link. The plugin's own browser code is tested against a fake of Penpot's API in
+//! tests/unit/penpot-plugin.test.mjs.
 
 use super::*;
 use crate::core::fixture::ITEMS_PAGE;

@@ -1,5 +1,4 @@
-//! Ports the export half of `core/lib/penpot.mjs` (`simplify`, `signature`, `buildExport`,
-//! `exportPenpot`, `pruneExports`, `exportStructure`, `exportSummary`).
+//! The export of the design to Penpot.
 //!
 //! Every screen x variant x breakpoint is rendered in headless Chrome and read back as a layer
 //! tree by `snapshot_page.js`, which runs inside the page and stays JavaScript. The result
@@ -47,9 +46,8 @@ const BOARD_GAP_X: f64 = 160.0;
 const BOARD_GAP_Y: f64 = 240.0;
 const KEEP_EXPORTS: usize = 20;
 
-/// `snapshotPage` of penpot.mjs, byte for byte: it runs inside the rendered page
-/// (self-contained, no closures) and returns a raw layer tree with page coordinates, colours
-/// normalised to `{ hex, opacity }` and box shadows parsed.
+/// Runs inside the rendered page (self-contained, no closures) and returns a raw layer tree with
+/// page coordinates, colours normalised to `{ hex, opacity }` and box shadows parsed.
 const SNAPSHOT_PAGE: &str = include_str!("snapshot_page.js");
 
 /// `.dfw/penpot` of a project.
@@ -138,8 +136,8 @@ fn export_of_file(name: &str) -> Option<SafeName> {
     SafeName::matching(&EXPORT_ID, id)
 }
 
-/// `resolveAlias`: the token a name ends at, aliases followed (`"{a.b}"` to `a.b` and on);
-/// `None` when it is missing or circular.
+/// The token a name ends at, aliases followed (`"{a.b}"` to `a.b` and on); `None` when it is
+/// missing or circular.
 pub(super) fn resolve_alias<'a>(flat: &'a Flat, name: &str) -> Option<&'a Token> {
     let mut name = name.to_string();
     for _ in 0..=10 {
@@ -560,9 +558,8 @@ pub struct ExportInput<'a> {
     pub generated_at: String,
 }
 
-/// `buildExport`: the export document from rendered snapshots. Its id carries the render time
-/// and a hash of the pages. The document is built in the key order its hash (the export id)
-/// is taken over.
+/// The export document from rendered snapshots. Its id carries the render time and a hash of the
+/// pages. The document is built in the key order its hash (the export id) is taken over.
 pub fn build_export(input: &ExportInput) -> Value {
     let base = input.tokens.map(|t| &t.base);
     let colors = color_token_index(base);
@@ -804,8 +801,8 @@ fn lay_out(boards: &mut [Value]) {
 
 /* ------------------------------------------------------------------ export (render + write) */
 
-/// The canvas pages that hold screens (`studioPages(m)` without the Design System page and
-/// the flow page) as id, title and screen ids.
+/// The canvas pages that hold screens (without the Design System page and the flow page) as id,
+/// title and screen ids.
 fn screen_pages(manifest: &Value) -> Vec<(String, Value, Vec<String>)> {
     studio_pages(manifest)
         .into_iter()
@@ -958,9 +955,9 @@ fn snapshot(
     result
 }
 
-/// `exportPenpot`: render and write `.dfw/penpot/export.json`, a copy under `exports/<id>.json`
-/// and `tokens.penpot.json`. Returns the file and the document; a render that failed is in
-/// the document's `errors`.
+/// Render and write `.dfw/penpot/export.json`, a copy under `exports/<id>.json` and
+/// `tokens.penpot.json`. Returns the file and the document; a render that failed is in the
+/// document's `errors`.
 pub fn export_penpot(root: &Project, opts: &ExportOptions) -> Result<(PathBuf, Value), DfwError> {
     if !browser_status().installed() {
         return Err(DfwError::new(crate::browser::launch::needs_a_browser(
@@ -1102,9 +1099,8 @@ fn export_lock(root: &Path) -> Result<Lock, DfwError> {
     )
 }
 
-/// `pruneExports`: keep the newest exports in `.dfw/penpot/exports/` (every render writes a
-/// full copy). Ids start with the render time, so name order is age order. Returns the file
-/// names removed.
+/// Keep the newest exports in `.dfw/penpot/exports/` (every render writes a full copy). Ids start
+/// with the render time, so name order is age order. Returns the file names removed.
 pub fn prune_exports(dir: &Path, keep: usize) -> Result<Vec<String>, DfwError> {
     let d = dir.join(file::PENPOT_EXPORTS);
     if !d.exists() {
@@ -1126,8 +1122,7 @@ pub fn prune_exports(dir: &Path, keep: usize) -> Result<Vec<String>, DfwError> {
     Ok(files)
 }
 
-/// `exportStructure`: a geometry-free outline of an export (stable across platforms and
-/// fonts), for tests.
+/// A geometry-free outline of an export (stable across platforms and fonts), for tests.
 #[cfg(test)]
 pub fn export_structure(doc: &Value) -> Vec<String> {
     fn list(v: Option<&Value>) -> impl Iterator<Item = &Value> {
@@ -1225,7 +1220,7 @@ pub fn export_structure(doc: &Value) -> Vec<String> {
     lines
 }
 
-/// `exportSummary`: what `dfw penpot export` prints.
+/// What `dfw penpot export` prints.
 pub fn export_summary(doc: &Value, file: &Path, root: &Project) -> String {
     fn count(l: &Value) -> usize {
         1 + l

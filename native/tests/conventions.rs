@@ -479,10 +479,10 @@ const LAYOUT_HOME: [&str; 4] = [
     "src/core/paths/places.rs",
 ];
 
-/// The design system's folders and files are named once, in `core::paths` (`ProjectPaths`
-/// fields, `file`, `in_design`, `rel`), never spelled in a `join` or a message. The Penpot set
-/// prefix `themes/` and the Node regex ports that look for `tokens/` anywhere in a path
-/// (`lint::is_token_file`, the post-edit hook) are other things and do not match.
+/// The design system's folders and files are named once, in `core::paths` (`ProjectPaths` fields,
+/// `file`, `in_design`, `rel`), never spelled in a `join` or a message. The Penpot set prefix
+/// `themes/` and the expressions that look for `tokens/` anywhere in a path (`lint::is_token_file`,
+/// the post-edit hook) are other things and do not match.
 #[test]
 fn design_system_paths_are_core_paths() {
     let spelled = [

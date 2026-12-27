@@ -1,11 +1,11 @@
-//! The component library: masters read from `design/system/components/*.html`
-//! (`loadComponents`, `parseComponentFile`), icons and `componentsCss`.
+//! The component library: masters read from `design/system/components/*.html`, icons, and the css
+//! of all masters.
 
 use super::*;
 use crate::core::paths::{in_design, project_paths, Places, Project};
 
-/// One component master (`<dfw-component>`). `name` is `None` when the attribute is missing
-/// (the Node code kept such a master under the key `undefined`).
+/// One component master (`<dfw-component>`). `name` is `None` when the attribute is missing; such a
+/// master is kept and reported.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ComponentDef {
     pub name: Option<String>,
@@ -28,12 +28,12 @@ pub struct ComponentDef {
 }
 
 impl ComponentDef {
-    /// The name as the Node code printed it.
+    /// The name in messages; `undefined` for a master without one.
     pub fn display_name(&self) -> &str {
         self.name.as_deref().unwrap_or("undefined")
     }
 
-    /// The definition as the JSON object the Node code built (same keys, same order).
+    /// The definition as a JSON object, in a fixed key order.
     pub fn to_json(&self) -> Value {
         let mut map = Map::new();
         if let Some(name) = &self.name {
@@ -72,7 +72,7 @@ impl ComponentDef {
 pub struct Library(Vec<ComponentDef>);
 
 impl Library {
-    /// The master called `name` (`None` finds a master without a name, as in the Node code).
+    /// The master called `name` (`None` finds a master without a name).
     pub fn get(&self, name: Option<&str>) -> Option<&ComponentDef> {
         self.0.iter().find(|d| d.name.as_deref() == name)
     }
@@ -105,7 +105,7 @@ pub(super) fn system_dir(root: &Project) -> PathBuf {
     project_paths(root).system
 }
 
-/// `loadComponents`: every master of `design/system/components/*.html`, files in name order.
+/// Every master of `design/system/components/*.html`, files in name order.
 pub fn load_components(root: &Project) -> Result<Library, DfwError> {
     let dir = project_paths(root).components;
     let mut lib = Library::default();
@@ -197,14 +197,14 @@ fn master_parts(inner: &str) -> (String, Option<&str>, Option<&str>) {
     (styles.join("\n"), first("template"), first("dfw-examples"))
 }
 
-/// `parseComponentFile`: the masters written in one file. `rel` is the path shown in messages.
+/// The masters written in one file. `rel` is the path shown in messages.
 pub fn parse_component_file(text: &str, rel: &str) -> Vec<ComponentDef> {
     let mut defs = Vec::new();
     let mut tokens = Tokenizer::new(text);
     while let Some(token) = tokens.next() {
         let tag = match token {
             Token::Open(tag) if tag.name(text) == "dfw-component" => tag,
-            // The Node code stopped at a <dfw-component whose tag it could not read.
+            // Reading stops at a <dfw-component whose tag cannot be read.
             Token::Text(r) if text[r.clone()].starts_with("<dfw-component") => break,
             _ => continue,
         };
@@ -271,7 +271,7 @@ pub fn parse_component_file(text: &str, rel: &str) -> Vec<ComponentDef> {
     defs
 }
 
-/// `loadIcon`: the SVG of `design/system/icons/<name>.svg`, or `None`.
+/// The SVG of `design/system/icons/<name>.svg`, or `None`.
 pub fn load_icon(root: &Project, name: &str) -> Result<Option<String>, DfwError> {
     // The name comes from a design file: it may name a sub-folder, never leave the icons folder.
     let file = format!("{name}.svg");
@@ -287,7 +287,7 @@ pub fn load_icon(root: &Project, name: &str) -> Result<Option<String>, DfwError>
     }
 }
 
-/// `listIcons`: names of the icons in `design/system/icons/`, sorted.
+/// Names of the icons in `design/system/icons/`, sorted.
 pub fn list_icons(root: &Project) -> Result<Vec<String>, DfwError> {
     let mut names: Vec<String> = dir_names(&project_paths(root).icons)?
         .iter()
@@ -320,7 +320,7 @@ fn components_css_parts<'a>(
 /// The text between the parts of [`components_css`]: one empty line.
 const CSS_PART_SEPARATOR: &str = "\n\n";
 
-/// `componentsCss`: the styles of every master (`design/system/components.css` is this text).
+/// The styles of every master (`design/system/components.css` is this text).
 pub fn components_css(places: &Places, lib: &Library) -> String {
     let parts: Vec<String> = components_css_parts(places, lib)
         .into_iter()

@@ -1,4 +1,4 @@
-//! dfw: design-first frontend workflow CLI (native core).
+//! dfw: design-first frontend workflow CLI.
 //!
 //! The command line ([`run`]): the arguments select one command of the table (`cli`), its handler
 //! runs and its exit code is the process's. The golden tests (tests/golden) hold the dispatch order.
@@ -154,7 +154,7 @@ mod tests {
         assert_eq!(name(&[STATUS, flag::VERSION]), VERSION);
         assert_eq!(name(&[flag::VERSION]), VERSION);
         assert_eq!(name(&["--version="]), HELP, "an empty value is falsy");
-        // `dfw install --help` must never install (the Node CLI did), nor -h or a lone help.
+        // `dfw install --help` must never install, nor -h or a lone help.
         for cmd in [
             command::MCP,
             command::INSTALL,

@@ -1,5 +1,4 @@
-//! Ports `tokensFromPlugin`, `importChanges`, `componentComment` and `formatImportChanges` of
-//! `core/lib/penpot.mjs`.
+//! Taking a designer's changes back from Penpot.
 //!
 //! A change file from the plugin never rewrites dfw's HTML: the change set becomes feedback
 //! comments (provider `penpot`) and a token diff, applied by the agent through the normal
@@ -68,8 +67,8 @@ fn sets_not_a_list(what: &str) -> DfwError {
     ))
 }
 
-/// `tokensFromPlugin`: Penpot token sets sent by the plugin as a Penpot token file (same shape
-/// as the Tokens panel export). `None` when the plugin sent no set.
+/// Penpot token sets sent by the plugin as a Penpot token file (same shape as the Tokens panel
+/// export). `None` when the plugin sent no set.
 pub fn tokens_from_plugin(t: Option<&Value>) -> Result<Option<Value>, DfwError> {
     let Some(t) = t else {
         return Ok(None);
@@ -179,7 +178,7 @@ pub struct ChangeImport {
 }
 
 impl ChangeImport {
-    /// The result as the object the Node code printed.
+    /// The result as the object that `--json` prints.
     pub fn to_json(&self) -> Value {
         js::object(vec![
             (wire::report::BASELINE, self.baseline.clone()),
@@ -391,8 +390,8 @@ fn screen_comment(root: &Project, cs: &[Value], gate_note: &str) -> Value {
     ])
 }
 
-/// `componentComment`: the feedback input for changes on one element of a component master (or
-/// a Penpot comment on a main component).
+/// The feedback input for changes on one element of a component master (or a Penpot comment on a
+/// main component).
 fn component_comment(
     root: &Project,
     cs: &[Value],
@@ -533,8 +532,8 @@ fn token_diff(
     if !dry_run {
         write_json_inside(root, &file, doc)?;
     }
-    // A dry run compares through a temporary file, removed on every path (also when the
-    // comparison fails; the Node code left it behind then).
+    // A dry run compares through a temporary file, removed on every path (also when the comparison
+    // fails).
     let tmp = dry_run.then(|| TempFile(dir.join(format!(".tokens-{}.json", std::process::id()))));
     let read_from = match &tmp {
         Some(t) => {
@@ -589,9 +588,9 @@ fn ledger_has(ledger: &[Value], fingerprint: &str) -> bool {
     ledger.iter().any(|v| v.as_str() == Some(fingerprint))
 }
 
-/// `importChanges`: import a change file. Writes feedback comments (provider `penpot`), the
-/// ledger, thread links and the token diff file; never edits `design/`. The steps run in the
-/// order files are written in (comments, ledger, threads, archive).
+/// Import a change file. Writes feedback comments (provider `penpot`), the ledger, thread links and
+/// the token diff file; never edits `design/`. The steps run in the order files are written in
+/// (comments, ledger, threads, archive).
 pub fn import_changes(
     root: &Project,
     changes: &mut Value,
@@ -918,7 +917,7 @@ fn archive_changes(root: &Path, dir: &Path, changes: &Value) -> Result<(), DfwEr
     Ok(())
 }
 
-/// `formatImportChanges`: what `dfw penpot import` prints.
+/// What `dfw penpot import` prints.
 pub fn format_import_changes(places: &Places, r: &ChangeImport, dry_run: bool) -> String {
     let mut by: Vec<(String, usize)> = Vec::new();
     for c in &r.changes {

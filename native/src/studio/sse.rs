@@ -1,5 +1,5 @@
-//! Ports the event stream of `core/studio/server.mjs`: the pages connected to `/__dfw/events`
-//! and the broadcast of `design`, `comments`, `presence` and `ping` events.
+//! The pages connected to `/__dfw/events` and the broadcast of `design`, `comments`, `presence` and
+//! `ping` events.
 
 use std::io::Write;
 use std::net::TcpStream;
@@ -31,9 +31,9 @@ pub mod data {
     pub use crate::core::presence::key::{DFW_ID, FILE};
 }
 
-/// The connected pages (`clients` in server.mjs): one queue per page. Each page's own
-/// connection thread writes its events, so a page that never reads cannot hold up a broadcast
-/// (the list lock is only held to put events in the queues).
+/// The connected pages: one queue per page. Each page's own connection thread writes its events, so
+/// a page that never reads cannot hold up a broadcast (the list lock is only held to put events in
+/// the queues).
 #[derive(Default)]
 pub struct Clients {
     queues: Mutex<Vec<SyncSender<Arc<str>>>>,
@@ -65,8 +65,8 @@ impl Clients {
         write_events(&mut stream, &rx);
     }
 
-    /// `broadcast(event, data)`: one event to every page; a page that is gone or too far
-    /// behind is dropped. Never waits on a socket.
+    /// One event to every page; a page that is gone or too far behind is dropped. Never waits on a
+    /// socket.
     pub fn broadcast(&self, event: &str, data: &Value) {
         let msg: Arc<str> = format!("event: {event}\ndata: {}\n\n", to_json_compact(data)).into();
         if let Ok(mut list) = self.queues.lock() {
@@ -98,8 +98,8 @@ fn write_events(stream: &mut TcpStream, rx: &Receiver<Arc<str>>) {
     }
 }
 
-/// The presence note the pre-tool-use hook wrote, as the `presence` event carries it, when it
-/// is recent (under 10 s by the real clock, as `Date.now() - Date.parse(p.at)` in Node).
+/// The presence note the pre-tool-use hook wrote, as the `presence` event carries it, when it is
+/// recent (under 10 s by the real clock).
 pub fn presence_event(text: &str, now_ms: i64) -> Option<Value> {
     let p: Value = serde_json::from_str(text).ok()?;
     let file = p.get(presence::FILE)?.as_str()?;

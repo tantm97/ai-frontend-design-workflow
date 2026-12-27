@@ -1,5 +1,4 @@
-//! The export cases of tests/unit/penpot-screens.test.mjs and penpot-hardening.test.mjs, and
-//! the fixtures the other Penpot tests share.
+//! The export, and the fixtures the other Penpot tests share.
 
 use super::*;
 use crate::core::fixture::rel;

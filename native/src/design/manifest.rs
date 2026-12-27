@@ -17,7 +17,7 @@ use crate::core::error::DfwError;
 use crate::core::js;
 use crate::core::paths::{in_design, Places};
 
-/// The property Node's `x?.length` reads: an object with a truthy `length` passed that test.
+/// An object with a truthy `length` counts as a filled list where only the length is asked for.
 const JS_LENGTH: &str = "length";
 
 /// `design/design.json` keys.
@@ -118,8 +118,8 @@ pub fn items(value: Option<&Value>) -> &[Value] {
     }
 }
 
-/// `value || []` before an array method, the reporting way: a list, nothing for a missing or
-/// falsy value, and an error (Node's TypeError) for any other value.
+/// A list, the reporting way: nothing for a missing or falsy value, and an error for any other
+/// value.
 pub fn items_checked<'a>(
     places: &Places,
     value: Option<&'a Value>,
@@ -134,7 +134,7 @@ pub fn items_checked<'a>(
     }
 }
 
-/// An item whose property the Node code read: `null` was a TypeError there.
+/// An item that must have properties: `null` is an error.
 pub fn not_null<'a>(places: &Places, value: &'a Value, what: &str) -> Result<&'a Value, DfwError> {
     if value.is_null() {
         return Err(malformed(places, &format!("{what} must not be null")));
@@ -304,8 +304,7 @@ impl<'a> Screen<'a> {
     pub fn id_text(self) -> String {
         js::to_string(self.0.get(key::ID))
     }
-    /// `String(sc.id).startsWith('_')`: screens the workflow keeps out of the checks
-    /// (direction explorations).
+    /// Screens the workflow keeps out of the checks (direction explorations).
     pub fn is_private(self) -> bool {
         self.id_text().starts_with('_')
     }
@@ -345,8 +344,8 @@ impl<'a> Variant<'a> {
     pub fn value(self) -> &'a Value {
         self.0
     }
-    /// The design file, relative to `design/` (user input: resolve it inside before reading).
-    /// An empty name is returned as is, as Node read it.
+    /// The design file, relative to `design/` (user input: resolve it inside before reading). An
+    /// empty name is returned as is.
     pub fn file(self) -> Option<&'a str> {
         self.0.get(key::FILE).and_then(Value::as_str)
     }
@@ -474,7 +473,7 @@ mod tests {
         assert!(m
             .screen_of_file_checked(&Places::default(), HTML_FILE)
             .is_err());
-        // A falsy value is an empty list both ways (Node's `value || []`).
+        // A falsy value is an empty list both ways.
         let v = json!({ "screens": false });
         assert!(Manifest(&v)
             .screen_of_file_checked(&Places::default(), HTML_FILE)

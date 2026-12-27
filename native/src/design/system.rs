@@ -1,4 +1,4 @@
-//! Ports `core/lib/system.mjs`: design system init, preset options, choose, summary.
+//! Design system init, preset options, choose, summary.
 //!
 //! Scaffolding only: style or preset tokens and an empty component inventory, 2-3 options side
 //! by side as token themes, then the chosen one promoted. Components are designed per product
@@ -71,7 +71,7 @@ pub mod message {
     }
 }
 
-/// `listPresets`: name and description of every preset of the kit.
+/// Name and description of every preset of the kit.
 pub fn list_presets() -> Result<Vec<(String, String)>, DfwError> {
     let mut presets = Vec::new();
     for f in assets::file_names(Folder::Kits, PRESETS_DIR)
@@ -146,9 +146,9 @@ pub struct SystemInit {
     pub inventory_created: bool,
 }
 
-/// `systemInit`: start the design system: tokens + fonts (+ the style's motif master) and an
-/// empty component inventory. Components are not copied from the kit. Existing tokens are kept
-/// unless `force` is set; a named style or preset refuses to replace them without `force`.
+/// Start the design system: tokens + fonts (+ the style's motif master) and an empty component
+/// inventory. Components are not copied from the kit. Existing tokens are kept unless `force` is
+/// set; a named style or preset refuses to replace them without `force`.
 pub fn system_init(root: &Project, opts: &InitOptions) -> Result<SystemInit, DfwError> {
     refuse_locked_design(root)?;
     let p = project_paths(root);
@@ -245,7 +245,7 @@ fn set_manifest_themes(root: &Path, manifest: &Path, add: &[String]) -> Result<(
         .filter(|t| !option::is_option(&js::to_string(Some(t))))
         .chain(options)
     {
-        // A Set in the Node code: with options added, a repeated name is listed once.
+        // With options added, a repeated name is listed once.
         if add.is_empty() || !themes.contains(&t) {
             themes.push(t);
         }
@@ -254,8 +254,8 @@ fn set_manifest_themes(root: &Path, manifest: &Path, add: &[String]) -> Result<(
     write_json_inside(root, manifest, &m)
 }
 
-/// `systemOptions`: write 2-3 style guides or presets as token themes `opt-<name>` so the same
-/// screens can be compared in the Studio. Returns the option themes.
+/// Write 2-3 style guides or presets as token themes `opt-<name>` so the same screens can be
+/// compared in the Studio. Returns the option themes.
 pub fn system_options(
     root: &Project,
     names: &[String],
@@ -381,9 +381,9 @@ pub fn other_fonts(root: &Project, names: &[String], asked: &str) -> Vec<(String
         .collect()
 }
 
-/// `systemChoose`: promote one option (or preset) to the base tokens and remove the option
-/// themes. The option's tokens win, edits included. A token file or head edited since dfw wrote
-/// it is refused unless `force` (`design-files.md` D7). Returns the chosen name.
+/// Promote one option (or preset) to the base tokens and remove the option themes. The option's
+/// tokens win, edits included. A token file or head edited since dfw wrote it is refused unless
+/// `force` (`design-files.md` D7). Returns the chosen name.
 pub fn system_choose(
     root: &Project,
     name: &str,
@@ -459,7 +459,7 @@ pub mod key {
     pub const FILE: &str = "file";
 }
 
-/// `systemSummary`: `{ components: [{ name, group, variants, sizes, props, file }] }`.
+/// `{ components: [{ name, group, variants, sizes, props, file }] }`.
 pub fn system_summary(root: &Project) -> Result<Value, DfwError> {
     let lib = load_components(root)?;
     let components: Vec<Value> = lib
@@ -1004,7 +1004,7 @@ mod tests {
         );
     }
 
-    /// 3: system init --style keeps existing tokens unless --force (tests/unit/audit-fixes.test.mjs)
+    /// 3: system init --style keeps existing tokens unless --force
     #[test]
     fn init_with_a_style_keeps_existing_tokens_unless_forced() {
         let style = crate::design::style::list_styles().unwrap()[0]["id"]

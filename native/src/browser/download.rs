@@ -1,6 +1,5 @@
-//! Ports `installBrowser` and `checkedDownloadUrl` of `core/lib/cdp.mjs`: the one-time download
-//! of Google's chrome-headless-shell ("dfw setup --browser") for machines without Chrome, Edge
-//! or Chromium.
+//! The one-time download of Google's chrome-headless-shell ("dfw setup --browser") for machines
+//! without Chrome, Edge or Chromium.
 
 use std::fs;
 use std::io::{self, Cursor};
@@ -86,11 +85,11 @@ fn cft_platform(libc: Libc) -> Option<&'static str> {
     }
 }
 
-/// `checkedDownloadUrl(url)`: the archive is unpacked and run, so it is accepted only over
-/// https from Google's storage host, whatever the index says. Returns the URL, or an error.
+/// The archive is unpacked and run, so it is accepted only over https from Google's storage host,
+/// whatever the index says. Returns the URL, or an error.
 ///
-/// Stricter than `new URL()` in Node on purpose: a URL the WHATWG parser would first repair
-/// (backslashes, an empty user name, a percent-encoded host, tabs) is refused, never repaired.
+/// Strict on purpose: a URL the WHATWG parser would first repair (backslashes, an empty user name,
+/// a percent-encoded host, tabs) is refused, never repaired.
 // The tests prove the URL rules with it; the download itself checks the index entry as it
 // came (`checked`).
 #[cfg(test)]
@@ -142,8 +141,8 @@ fn storage_href(url: &str) -> Option<String> {
     Some(format!("https://{DOWNLOAD_HOST}{port}{slash}{tail}"))
 }
 
-/// `installBrowser({ log })`: download Google's chrome-headless-shell (Chrome for Testing,
-/// stable) into `~/.config/dfw/browser`. Returns `{ installed, path, source, version }`.
+/// Download Google's chrome-headless-shell (Chrome for Testing, stable) into
+/// `~/.config/dfw/browser`. Returns `{ installed, path, source, version }`.
 pub fn install_browser(log: &dyn Fn(&str)) -> Result<Value, DfwError> {
     let libc = system_libc();
     if !libc.runs_glibc_programs() {
@@ -403,7 +402,7 @@ mod tests {
                 "{bad}"
             );
         }
-        // `undefined` in the JS test: the index entry has no url.
+        // The index entry has no url.
         assert_eq!(
             checked(&Value::Null).unwrap_err().message(),
             "refusing to download a browser from undefined: expected https://storage.googleapis.com/..."

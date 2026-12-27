@@ -1,10 +1,10 @@
-//! `typeScale` and `auditTypeScale`: a modular type scale and its rhythm checks.
+//! A modular type scale and its rhythm checks.
 
 use crate::core::js;
 use crate::core::level::{finding, Level};
 use serde_json::{json, Value};
 
-/// A modular type scale (`typeScale`): sizes in px by step name, in the order Node listed them.
+/// A modular type scale: sizes in px by step name, smallest group first.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TypeScale {
     pub ui: Vec<(&'static str, f64)>,
@@ -14,8 +14,8 @@ pub struct TypeScale {
     pub base: f64,
 }
 
-/// `typeScale`: UI steps use `ratio` around the base; display steps use `display_ratio` from
-/// `display_from` (when it is given and not zero).
+/// UI steps use `ratio` around the base; display steps use `display_ratio` from `display_from`
+/// (when it is given and not zero).
 pub fn type_scale(
     base: f64,
     ratio: f64,
@@ -88,8 +88,8 @@ pub mod key {
     pub const DISPLAY: &str = "display";
 }
 
-/// `auditTypeScale`: check a scale for rhythm and hierarchy. `scale` is `{ ui: [px], display:
-/// [px] }` or a flat list of UI sizes; returns `[{ level, rule, message }]`.
+/// Check a scale for rhythm and hierarchy. `scale` is `{ ui: [px], display: [px] }` or a flat list
+/// of UI sizes; returns `[{ level, rule, message }]`.
 pub fn audit_type_scale(scale: &Value, body: f64, surface: &str) -> Vec<Value> {
     let mut out = Vec::new();
     let ui = unique_sorted(if scale.is_array() {

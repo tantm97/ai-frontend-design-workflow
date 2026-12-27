@@ -1,8 +1,8 @@
 //! What JavaScript does where Rust does something else: the one place for those rules.
 //!
-//! The Node code relied on JavaScript's coercions (`String(x)`, `Number(x)`, truthiness, object
-//! spread), its key order of parsed objects, its white space and its regular expressions; the
-//! port prints and decides what Node did by calling these, one function per rule. [`regex`]
+//! Project files, output and findings keep the meaning they had in dfw 0.5.x, which was JavaScript:
+//! its coercions (`String(x)`, `Number(x)`, truthiness, object spread), its key order of parsed
+//! objects, its white space and its regular expressions. One function per rule. [`regex`]
 //! translates JavaScript regular expressions for the `regex` crate.
 // Over 800 lines only with its tests.
 
@@ -114,7 +114,7 @@ pub fn key_order(value: Value) -> Value {
     }
 }
 
-/// `readJson(file, fallback)` with the keys in JavaScript order.
+/// A JSON file with its keys in JavaScript order; `fallback` when there is no such file.
 pub fn read_json(file: &Path, fallback: Option<Value>) -> Result<Value, DfwError> {
     read_json_as_written(file, fallback).map(key_order)
 }

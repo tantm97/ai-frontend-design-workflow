@@ -1,6 +1,6 @@
-//! The review proxy server of `core/lib/live.mjs` (`createLiveServer`, `startLiveServer`): the
-//! routes of its own (overlay, live UI, info, comments with a screenshot queue), the pass-through
-//! to the app with HTML injection, and the WebSocket upgrade splice.
+//! The review proxy server: the routes of its own (overlay, live UI, info, comments with a
+//! screenshot queue), the pass-through to the app with HTML injection, and the WebSocket upgrade
+//! splice.
 //!
 //! The upstream request asks for `Connection: close`, so a passed-through body is copied until
 //! the app closes (or for its Content-Length) without re-framing. An https app is reached
@@ -70,7 +70,7 @@ use crate::studio::paths;
 use crate::studio::server::json_body;
 use crate::tools::inspector::parse_insp_path;
 
-/// Largest comment a page may post (`readBody(req, 1_000_000)`).
+/// Largest comment a page may post.
 const MAX_COMMENT: usize = 1_000_000;
 /// Largest body passed to or read from the app in memory (request bodies, HTML to inject into).
 const MAX_PASS: usize = 256 * 1024 * 1024;
@@ -78,7 +78,7 @@ const MAX_PASS: usize = 256 * 1024 * 1024;
 /// compression bomb) is passed through as the app sent it.
 const MAX_HTML: usize = 64 * 1024 * 1024;
 
-/// What `createLiveServer` takes.
+/// What the proxy is started with.
 #[derive(Debug, Clone)]
 pub struct LiveOptions {
     pub root: Project,
@@ -126,7 +126,7 @@ fn nonce() -> String {
 }
 
 impl LiveServer {
-    /// `createLiveServer(opts)`: check the target and the shortcut, start the screenshot queue.
+    /// Check the target and the shortcut, start the screenshot queue.
     pub fn new(opts: &LiveOptions) -> Result<Self, DfwError> {
         let t = assert_local_target(&opts.target)?;
         let keys = configured_shortcut(&opts.root, opts.shortcut.as_deref())?;
@@ -289,7 +289,7 @@ impl LiveServer {
         Ok(())
     }
 
-    /// `postComment`: a comment as live.js posts it, stored like a Studio comment.
+    /// A comment as live.js posts it, stored like a Studio comment.
     fn post_comment(&self, b: &Value) -> Result<Value, DfwError> {
         let mut target = js::spread(b.get(TARGET).filter(|t| js::truthy(t)));
         let insp = target
@@ -626,9 +626,8 @@ fn pass_through(
     let _ = stream.flush();
 }
 
-/// `decode(buf, enc)`: the body without its content encoding; `None` for an unknown encoding,
-/// one that does not decode, or a page that decodes to more than `max` bytes (a compression
-/// bomb must not fill the memory).
+/// The body without its content encoding; `None` for an unknown encoding, one that does not decode,
+/// or a page that decodes to more than `max` bytes (a compression bomb must not fill the memory).
 pub(super) fn decode(buf: &[u8], enc: Option<&str>, max: usize) -> Option<Vec<u8>> {
     let mut out = Vec::new();
     let cap = max as u64 + 1;
@@ -681,8 +680,8 @@ fn http_upstream(
     })
 }
 
-/// The request to an https app (self-signed certificates accepted, as `rejectUnauthorized:
-/// false` in Node).
+/// The request to an https app (self-signed certificates accepted: it is the user's own dev
+/// server).
 fn https_upstream(
     t: &Target,
     method: &str,
@@ -734,8 +733,8 @@ fn https_upstream(
     })
 }
 
-/// `queueShot`: one screenshot at a time, in comment order, of the app itself (not the proxy):
-/// what the route renders, without the review UI.
+/// One screenshot at a time, in comment order, of the app itself (not the proxy): what the route
+/// renders, without the review UI.
 fn spawn_shots(root: PathBuf, origin: String) -> Option<Sender<Shot>> {
     let (tx, rx) = channel::<Shot>();
     let started = std::thread::Builder::new().spawn(move || {
@@ -784,9 +783,9 @@ fn spawn_shots(root: PathBuf, origin: String) -> Option<Sender<Shot>> {
     Some(tx)
 }
 
-/// `startLiveServer(opts)`: listen on 127.0.0.1:`port` (never 0.0.0.0). For a localhost app
-/// the proxy is served as `http://localhost:<port>/` and also listens on `[::1]:<port>`, since
-/// "localhost" may resolve to ::1 first (macOS). Returns the server, its listeners and the URL.
+/// Listen on 127.0.0.1:`port` (never 0.0.0.0). For a localhost app the proxy is served as
+/// `http://localhost:<port>/` and also listens on `[::1]:<port>`, since "localhost" may resolve to
+/// ::1 first (macOS). Returns the server, its listeners and the URL.
 pub fn start_live_server(
     opts: &LiveOptions,
     port: u16,

@@ -1,5 +1,5 @@
-//! The component masters of the "dfw components" page (`diffComponents`) and the dimension
-//! tokens a changed size or radius is matched to (`dimensionTokenIndex`).
+//! The component masters of the "dfw components" page and the dimension tokens a changed size or
+//! radius is matched to.
 
 use super::*;
 use crate::core::js::regex::fixed_regex;
@@ -23,7 +23,7 @@ pub struct Dim {
     pub alias: bool,
 }
 
-/// `dimensionTokenIndex`: dimension tokens in px (aliases followed; rem = 16px), by role.
+/// Dimension tokens in px (aliases followed; rem = 16px), by role.
 pub fn dimension_token_index(tree: Option<&Value>) -> Vec<Dim> {
     let empty = json!({});
     let flat = flatten_tokens(js::truthy_value(tree).unwrap_or(&empty));
@@ -496,7 +496,7 @@ impl Master<'_> {
             .iter()
             .map(|v| js::truthy_value(Some(v)).cloned().unwrap_or(json!(0)))
             .collect();
-        // `findDim` wants a number: a truthy corner that is not one finds no token.
+        // Only a number can match a token: a corner of another type finds none.
         let first_number = match js::truthy_value(radius.first()) {
             None => Some(0.0),
             Some(v) => v.as_f64(),
@@ -595,8 +595,8 @@ impl Master<'_> {
             }
         }
         if !sides.is_empty() {
-            // The stroke of a layer that has one always carries a width; without it the
-            // Node object held `undefined` and JSON dropped the key.
+            // The stroke of a layer that has one always carries a width; without it the key is left
+            // out.
             let border = sb.map_or(Some(json!(0)), |sb| sb.get(wire::WIDTH).cloned());
             self.push(
                 out,

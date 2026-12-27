@@ -1,4 +1,4 @@
-//! `lintTokens` of lint.mjs: a DTCG token tree.
+//! The rules for a DTCG token tree.
 
 use serde_json::{Map, Value};
 
@@ -51,9 +51,9 @@ fn strings<'a>(value: Option<&'a Value>, out: &mut Vec<&'a str>) {
     }
 }
 
-/// `AI_DEFAULT_COLORS[key]` on a plain JavaScript object: besides the colours, the two
-/// lower-case names every object inherits answer too (a Node bug, kept: a token whose value is
-/// the text "constructor" or "__proto__" is reported as an AI default colour).
+/// The name of an AI default colour. Two names answer too that every JavaScript object inherits
+/// (kept, because the findings are recorded: a token whose value is the text "constructor" or
+/// "__proto__" is reported as an AI default colour).
 fn ai_default_lookup(key: &str) -> Option<&'static str> {
     match key {
         "constructor" => Some("function Object() { [native code] }"),
@@ -136,8 +136,8 @@ fn names(node: &Value, trail: &mut Vec<String>, known: &mut Vec<String>) {
     }
 }
 
-/// `lintTokens(rel, json, base)`: every leaf has `$value` and a type; aliases resolve (for a
-/// theme, also against the `base` tree it overrides); no near-duplicate or AI-default colours.
+/// Every leaf has `$value` and a type; aliases resolve (for a theme, also against the `base` tree
+/// it overrides); no near-duplicate or AI-default colours.
 pub fn lint_tokens(rel: &str, json: &Value, base: Option<&Value>) -> Vec<Value> {
     let mut out = Vec::new();
     let mut leaves: Vec<Leaf> = Vec::new();

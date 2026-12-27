@@ -1,5 +1,5 @@
-//! Finding an element of a design file by its id: `locate`, `masterOf` and `locateOwn` of
-//! `edit.mjs`, on the tokenizer instead of the tag scanner.
+//! Finding an element of a design file by its id: in the page itself, or in the master it was
+//! expanded from.
 
 use serde_json::Value;
 
@@ -39,8 +39,8 @@ impl Located {
     }
 }
 
-/// The opening tags the tag scanner of edit.mjs reported: every tag outside comments, and not
-/// the `<script>` and `<style>` elements themselves (the scanner skipped them whole).
+/// The opening tags an edit can point at: every tag outside comments, except the `<script>` and
+/// `<style>` elements themselves.
 fn scanned_tags(text: &str) -> Vec<Tag> {
     let tokens: Vec<Token> = Tokenizer::new(text).collect();
     let mut tags = Vec::new();
@@ -125,8 +125,8 @@ pub fn locate_value(text: &str, id: Option<&Value>) -> Result<Located, DfwError>
     }
 }
 
-/// `masterOf`: the component master whose template declares `data-dfw-id="id"` (an element the
-/// screen source does not own).
+/// The component master whose template declares `data-dfw-id="id"` (an element the screen source
+/// does not own).
 pub fn master_of(root: &Project, id: &str) -> Result<Option<ComponentDef>, DfwError> {
     let lib = load_components(root)?;
     let found = lib.iter().find(|def| {
@@ -179,14 +179,14 @@ pub fn master_line(root: &Project, id: &str) -> Result<Option<(String, usize)>, 
     Ok(id_offset(&text[from..], id).map(|at| (def.file, html::line_of(&text, from + at))))
 }
 
-/// `locateOwn`: [`locate_value`] that explains ids built by a component template (app-shell
-/// slots, layout masters).
+/// [`locate_value`] that explains ids built by a component template (app-shell slots, layout
+/// masters).
 pub fn locate_own(root: &Project, text: &str, id: Option<&Value>) -> Result<Located, DfwError> {
     let err = match locate_value(text, id) {
         Ok(el) => return Ok(el),
         Err(err) => err,
     };
-    // The Node code tested the message, so an id that contains these words also gets the hint.
+    // The hint looks at the whole message, so an id that contains these words gets it too.
     let id_text = js::to_string(id);
     if !js::truthy(id) || !err.message().contains("was not found") {
         return Err(err);

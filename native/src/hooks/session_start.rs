@@ -1,5 +1,5 @@
-//! Ports `sessionStart` of `core/lib/hooks.mjs`: remember the session id, prune old language
-//! sessions and tell the agent where the workflow stands.
+//! Remember the session id, prune old language sessions and tell the agent where the workflow
+//! stands.
 
 use std::fs::OpenOptions;
 use std::io::Write;
@@ -25,7 +25,7 @@ use crate::workflow::state::{field, load_state, summarize};
 use super::pre_tool_use::root_from;
 use crate::core::host::input as payload;
 
-/// `sessionStart(input)`: the status lines as context; nothing when there is no active workflow.
+/// The status lines as context; nothing when there is no active workflow.
 pub fn session_start(input: &HookInput, host: &Host) -> Result<Option<HookResult>, DfwError> {
     let session_id =
         js::truthy_value(input.raw.get(payload::SESSION_ID)).map(|id| js::to_string(Some(id)));

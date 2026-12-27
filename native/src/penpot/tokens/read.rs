@@ -1,5 +1,5 @@
-//! Reading a Penpot token export: one JSON file (multi-set or one set) or a folder of set
-//! files (`readPenpotFile`, `parsePenpotJson`), and which dfw file each set feeds (`mapSets`).
+//! Reading a Penpot token export: one JSON file (multi-set or one set) or a folder of set files,
+//! and which dfw file each set feeds.
 
 use super::*;
 
@@ -143,8 +143,8 @@ fn walk_set_files(
     Ok(())
 }
 
-/// `readPenpotFile`: a single JSON file (multi-set or one set) or a folder of set files with
-/// `$themes.json` / `$metadata.json`.
+/// A single JSON file (multi-set or one set) or a folder of set files with `$themes.json` /
+/// `$metadata.json`.
 pub fn read_penpot_file(file: &Path) -> Result<PenpotFile, DfwError> {
     if !file.exists() {
         return Err(DfwError::new(format!("{} not found.", file.display())));
@@ -175,8 +175,8 @@ pub fn read_penpot_file(file: &Path) -> Result<PenpotFile, DfwError> {
     })
 }
 
-/// `parsePenpotJson`: like Penpot, a document without `$themes`/`$metadata` is one set;
-/// otherwise the top-level keys are sets.
+/// Like Penpot, a document without `$themes`/`$metadata` is one set; otherwise the top-level keys
+/// are sets.
 pub fn parse_penpot_json(doc: Value, fallback_name: &str) -> Result<PenpotFile, DfwError> {
     let single = |doc: Value| PenpotFile {
         sets: vec![(fallback_name.to_string(), doc)],
@@ -237,9 +237,9 @@ impl SetMap {
     }
 }
 
-/// `mapSets`: `base` feeds tokens.json, `themes/<n>` (or `theme/<n>`) feeds a theme, the rest
-/// is skipped. A theme name that starts with a dot (`..`, `.`, `.env`) is skipped too: it would
-/// name a hidden file under design/tokens/themes/.
+/// `base` feeds tokens.json, `themes/<n>` (or `theme/<n>`) feeds a theme, the rest is skipped. A
+/// theme name that starts with a dot (`..`, `.`, `.env`) is skipped too: it would name a hidden
+/// file under design/tokens/themes/.
 pub fn map_sets(parsed: &PenpotFile) -> Result<SetMap, DfwError> {
     let listed: Vec<String> = match js::truthy_value(parsed.metadata.get(key::TOKEN_SET_ORDER)) {
         None => Vec::new(),

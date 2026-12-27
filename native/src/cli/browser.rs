@@ -1,5 +1,5 @@
-//! Browser commands of `core/lib/cli.mjs`: shoot, layout, diff (`cmdShoot`). The a11y check and the token
-//! extraction have no command of their own: they run inside `check` and `tokens extract`.
+//! Browser commands: shoot, layout, diff. The a11y check and the token extraction have no command
+//! of their own: they run inside `check` and `tokens extract`.
 
 use std::path::Path;
 
@@ -175,8 +175,8 @@ fn layout(ctx: &Ctx) -> Result<i32, DfwError> {
     Ok(code)
 }
 
-/// `dfw diff <a.png|dirA> <b.png|dirB> [--out] [--threshold 0.1] [--json]`: pixel diff. Unlike
-/// the Node CLI it needs no browser.
+/// `dfw diff <a.png|dirA> <b.png|dirB> [--out] [--threshold 0.1] [--json]`: pixel diff. It needs no
+/// browser.
 fn diff(ctx: &Ctx) -> Result<i32, DfwError> {
     let a = &ctx.args;
     let (Some(first), Some(second)) = (a.pos(1), a.pos(2)) else {
@@ -331,9 +331,8 @@ pub(super) fn debug_png_info(ctx: &Ctx) -> Result<i32, DfwError> {
     Ok(0)
 }
 
-/// `__debug a11y [--url <u>] [--screen a,b] [--states] [--themes]`:
-/// `JSON.stringify(await a11yCheck(root, opts), null, 2)`. The check has no command of its own
-/// until `dfw check` is ported.
+/// `__debug a11y [--url <u>] [--screen a,b] [--states] [--themes]`: the result of the accessibility
+/// check as JSON. The check has no command of its own: it runs inside `dfw check`.
 pub(super) fn debug_a11y(ctx: &Ctx) -> Result<i32, DfwError> {
     let a = &ctx.args;
     let opts = A11yOptions {
