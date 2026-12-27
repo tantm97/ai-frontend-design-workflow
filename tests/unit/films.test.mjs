@@ -76,3 +76,28 @@ test('films: the music is compared with its checksum, also when it is there alre
   assert.equal(fs.readFileSync(file, 'utf8'), 'half a song', 'the file is left to the user');
   assert.equal(asked.mock.callCount(), 0);
 });
+
+test('films: what a viewer types is what the README says, and the document of the example is where the film fetches it', async () => {
+  const { INSTALL } = await import('../../scripts/films/footage.mjs');
+  const { DOCUMENT, prompt } = await import('../../scripts/films/scenes/start.mjs');
+  const repo = path.resolve(FILMS, '..', '..');
+  for (const [page, language] of /** @type {const} */ ([
+    ['README.md', 0],
+    ['README.vi.md', 1],
+  ])) {
+    const readme = fs.readFileSync(path.join(repo, page), 'utf8');
+    assert.ok(readme.includes(`\n${INSTALL}\n`), `${page}: the line that installs dfw`);
+    assert.ok(readme.includes(prompt({ say: (/** @type {string[]} */ ...words) => words[language] })), `${page}: the first prompt`);
+  }
+  const [, file] = DOCUMENT.split('/raw/main/');
+  assert.ok(fs.existsSync(path.join(repo, file)), `${file} is not in the repository`);
+});
+
+test('films: an address or an option is never broken over two lines, and is still the same text', async () => {
+  const { whole } = await import('../../scripts/films/kit.mjs');
+  const text = 'dfw verify --screens breads --url http://localhost:3000/a-b';
+  const joined = whole(text);
+  assert.equal(joined.replaceAll('\u2060', ''), text);
+  assert.ok(joined.includes('a-\u2060b'));
+  assert.ok(joined.includes('-\u2060-\u2060url'));
+});

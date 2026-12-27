@@ -21,6 +21,10 @@ const WIPES = { up: 'inset(100% 0 0 0)', left: 'inset(0 0 0 100%)', right: 'inse
 
 export const escape = (text) => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 
+/** A text whose addresses and options are never broken after a hyphen, a slash or a stop. */
+const JOINER = '\u2060';
+export const whole = (text) => escape(text).replace(/(?<=\S)[-/.?](?=\S)|-(?=-)/g, `$&${JOINER}`);
+
 /** A line cut at its commas and stops, so that one caption stays short. */
 export function captions(text) {
   const parts = [];
@@ -94,7 +98,7 @@ export class Film {
       const from = at + (seconds * i) / letters.length;
       this.move(`#${id} i:nth-child(${i + 1})`, from, 0.01, { visibility: 'hidden' }, { visibility: 'visible' }, EASE.line);
     });
-    return `<span class="type" id="${id}">${letters.map((c) => `<i>${escape(c)}</i>`).join('')}</span>`;
+    return `<span class="type" id="${id}">${letters.map((c) => `<i>${escape(c)}${'-/.?'.includes(c) ? JOINER : ''}</i>`).join('')}</span>`;
   }
 
   /**
