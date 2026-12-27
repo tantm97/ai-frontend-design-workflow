@@ -712,7 +712,7 @@ pub struct Renderer {
 }
 
 impl Renderer {
-    /// `r.page({ width, height, scale })`: a new blank tab with that viewport.
+    /// `r.page({ width, height, scale })`: a new blank page with that viewport.
     pub fn page(&self, width: u32, height: u32, scale: f64) -> Result<Page, DfwError> {
         let ctx = {
             // Held while the context is created, so parallel callers share it.

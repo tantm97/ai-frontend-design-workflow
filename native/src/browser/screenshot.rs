@@ -437,6 +437,47 @@ mod tests {
         assert_nothing_left(&tmp);
     }
 
+    /// A page goes on being drawn while later ones are open. Before, as a tab that they covered, it
+    /// was hidden, and its picture could be an old frame in the size of the browser window, repeated
+    /// over the whole picture.
+    #[test]
+    #[ignore = "needs Chrome"]
+    fn a_page_is_drawn_while_later_ones_are_open() {
+        let renderer = open_renderer_with(&LaunchOptions::default()).unwrap();
+        let pages = [390, 834, 1440].map(|width| renderer.page(width, 844, 1.0).unwrap());
+        let seen = pages.each_ref().map(|page| {
+            page.goto("data:text/html,<p>drawn", 10_000).unwrap();
+            page.evaluate("() => document.visibilityState", None)
+                .unwrap()
+        });
+        renderer.close();
+        assert_eq!(seen, ["visible"; 3]);
+    }
+
+    /// The picture itself: the band at the top of a page is there once. The old frame was a matter
+    /// of time, in about one of five browsers: twelve of them.
+    #[test]
+    #[ignore = "needs Chrome"]
+    fn the_top_of_a_page_is_not_repeated_in_its_picture() {
+        let dir = test_dir("shots-repeated");
+        let page = "data:text/html,<body style='margin:0;background:%23fff'><div style='height:100px;background:%23d03030'></div><div style='height:972px'></div></body>";
+        let wrong = (0..12).filter(|round| {
+            let jobs = [390, 834].map(|width| Job {
+                width,
+                height: 844,
+                ..job(page, dir.join(format!("{round}-{width}.png")))
+            });
+            let results = screenshot(&jobs, CONCURRENCY).unwrap();
+            assert!(results.iter().all(|r| r.ok), "{results:?}");
+            jobs.iter().any(|job| {
+                let image = decode_rgba(&job.out).unwrap();
+                let below = (image.w * 100 * 4) as usize;
+                image.rgba[below..].iter().any(|part| *part != 0xff)
+            })
+        });
+        assert_eq!(wrong.count(), 0, "browsers with a repeated picture");
+    }
+
     /// Real browser: viewport, full page, element and scale screenshots, a failing job, and
     /// no browser or profile left behind.
     #[test]

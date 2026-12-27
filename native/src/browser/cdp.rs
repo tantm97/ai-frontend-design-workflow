@@ -92,6 +92,7 @@ pub mod key {
     pub const DISPOSE_ON_DETACH: &str = "disposeOnDetach";
     pub const TARGET_ID: &str = "targetId";
     pub const FLATTEN: &str = "flatten";
+    pub const NEW_WINDOW: &str = "newWindow";
     /// The URL a target opens, a page navigates to or a paused request asked for.
     pub const URL: &str = "url";
 
@@ -943,11 +944,17 @@ impl Context {
         })
     }
 
-    /// `newPage()`: a blank tab, 1280x800 until `set_viewport_size`.
+    /// `newPage()`: a blank page in a window of its own, 1280x800 until `set_viewport_size`.
+    ///
+    /// As a tab it would be covered by the next page of the context. Chrome then stops drawing it
+    /// and keeps its last frame from before the size was set, and a screenshot could catch that one:
+    /// the top left part of the page in the size of the browser window (756x469), repeated over the
+    /// whole picture (Chrome 156 and 159). Focus emulation and a wait for animation frames only made
+    /// it rarer. The headless shell has no tabs and ignores the parameter.
     pub fn new_page(&self) -> Result<Page, DfwError> {
         let target = self.conn.send(
             method::TARGET_CREATE_TARGET,
-            json!({ (key::URL): "about:blank", (key::BROWSER_CONTEXT_ID): self.id }),
+            json!({ (key::URL): "about:blank", (key::BROWSER_CONTEXT_ID): self.id, (key::NEW_WINDOW): true }),
             None,
         )?;
         let target_id = text(&target, key::TARGET_ID);
