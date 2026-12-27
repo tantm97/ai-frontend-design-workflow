@@ -561,10 +561,15 @@ describe('user flow smoke (install.sh, launchers, hook command lines, Studio)', 
       fs.writeFileSync(path.join(project, '.dfw', 'state.json'), '{\n  "active": true\n}\n');
       const where = { env, cwd: project };
       const notice = launch('hook session-start', where);
-      assert.match(JSON.parse(notice.stdout).systemMessage, /approval locks/, notice.stderr);
+      const { systemMessage } = JSON.parse(notice.stdout);
+      assert.match(systemMessage, /approval locks/, notice.stderr);
+      if (WINDOWS && launch === dfw) assert.match(systemMessage, /: & "[A-Za-z]:\\.*\\bin\\dfw\.cmd" setup --binary$/);
       const call = { permission_mode: 'default', tool_name: 'Bash', tool_input: { command: 'dfw setup --binary' } };
-      const asked = launch('hook pre-tool-use', { ...where, input: JSON.stringify(call) });
-      assert.equal(JSON.parse(asked.stdout).hookSpecificOutput.permissionDecision, 'ask', asked.stderr);
+      const ps = { ...call, tool_name: 'PowerShell', tool_input: { command: '& "C:\\a b\\dfw.cmd" setup --binary' } };
+      for (const input of [call, ps].map((c) => JSON.stringify(c))) {
+        const asked = launch('hook pre-tool-use', { ...where, input });
+        assert.equal(JSON.parse(asked.stdout).hookSpecificOutput.permissionDecision, 'ask', asked.stderr);
+      }
       fakeRelease(at);
       const r = launch('setup --binary', where);
       assert.equal(r.code, 0, `${r.stdout}\n${r.stderr}`);

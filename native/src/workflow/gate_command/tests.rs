@@ -644,6 +644,8 @@ fn the_download_of_the_binary_is_asked_about_in_every_folder() {
             r#"DFW_HOME=/x dfw "setup" --bin"ary""#,
             r#"dfw status && dfw setup --binary"#,
             r#"dfw setup $WHAT"#,
+            r#"S=setup; dfw $S --binary"#,
+            r#"B=--binary; dfw setup $B"#,
         ] {
             let reason = ask_reason(asked(cwd, command));
             assert!(reason.contains("downloads the dfw binary"), "{reason}");
@@ -782,4 +784,25 @@ fn a_state_that_cannot_be_read_is_a_refusal() {
         assert!(reason.contains(&bad.display().to_string()), "{reason}");
     }
     assert_eq!(asked(&bad, r#"dfw status"#), Answer::Nothing);
+}
+
+/// The host ends a hook after ten seconds and then lets the call go on.
+#[test]
+fn a_long_repeated_command_is_read_in_time() {
+    for piece in [
+        r#"dfw setup --binary "#,
+        r#"dfw approve; "#,
+        r#"dfw 'x "#,
+        r#"$(dfw "#,
+    ] {
+        let text = piece.repeat(1_000_000 / piece.len());
+        let start = std::time::Instant::now();
+        let _ = crate::workflow::shell::read(&text, r#"/home/u"#);
+        let _ = mentions(&text);
+        assert!(
+            start.elapsed().as_secs() < 5,
+            "{piece}: {:?}",
+            start.elapsed()
+        );
+    }
 }

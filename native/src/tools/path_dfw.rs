@@ -163,6 +163,11 @@ fn is_version(text: &str) -> Option<String> {
     numbers(text).map(|_| text.to_string())
 }
 
+/// Whether `version` is a later one than `than`; not when one of them is no `1.2.3`.
+pub fn is_later(version: &str, than: &str) -> bool {
+    matches!((numbers(version), numbers(than)), (Some(a), Some(b)) if a > b)
+}
+
 fn numbers(version: &str) -> Option<[u64; 3]> {
     let parts: Vec<u64> = version
         .split('.')
@@ -472,6 +477,16 @@ mod tests {
 
     #[test]
     fn versions_are_compared_as_numbers() {
+        let later = [
+            ("0.10.0", "0.9.9"),
+            ("0.9.9", "0.10.0"),
+            ("1.0.0", "1.0.0"),
+            ("next", "0.1.0"),
+        ];
+        assert_eq!(
+            later.map(|(a, b)| is_later(a, b)),
+            [true, false, false, false]
+        );
         let dfw = |version: &str| PathDfw {
             file: "/x/dfw".into(),
             kind: Kind::Stranger,

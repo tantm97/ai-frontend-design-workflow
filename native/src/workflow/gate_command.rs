@@ -179,6 +179,9 @@ impl Calls {
             self.init = true;
         } else if runs(&words, &parsed) == Some(command::SETUP) {
             self.download |= parsed.truthy(key::BINARY) || args.iter().any(|a| !a.literal);
+        } else if runs(&words, &parsed) == Some(HIDDEN) && parsed.truthy(key::BINARY) {
+            // No other command has `--binary`.
+            self.download = true;
         } else if possible(&args, &words, &parsed) {
             if self.list.len() >= MAX_CALLS {
                 self.more = true;
@@ -633,7 +636,7 @@ pub fn setup_line() -> String {
 /// What the hook says. Each refusal names the next step.
 mod message {
     use super::{command, setup_line, GateCommand, Now};
-    use crate::core::paths::{file, global_dir, rel};
+    use crate::core::paths::{env_nonempty, file, global_dir, rel};
     use crate::core::platform::{dfw_version, RELEASE_REPO};
     use crate::core::state::screen_names;
     use crate::workflow::state::{gate, OpenPart};
@@ -758,7 +761,9 @@ mod message {
 
     /// The launcher says the same where the binary is missing (`core/bin/dfw`).
     fn downloads() -> String {
-        format!("downloads the dfw binary (version {}, or the one the command names; 8 to 10 MB) from github.com/{RELEASE_REPO}, checks it against the SHA256SUMS of the release and puts it into {}", dfw_version(), global_dir().join(file::BIN).display())
+        // The environment names another version than the plugin's.
+        let version = env_nonempty("DFW_VERSION").unwrap_or_else(dfw_version);
+        format!("downloads the dfw binary (version {version}, or the one the command names; 8 to 10 MB) from github.com/{RELEASE_REPO}, checks it against the SHA256SUMS of the release and puts it into {}", global_dir().join(file::BIN).display())
     }
 
     pub fn download() -> String {

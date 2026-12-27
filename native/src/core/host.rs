@@ -230,7 +230,7 @@ fn current_host_from(
 }
 
 /// Runtime tool names that write files or run a shell, mapped to dfw's canonical names.
-const TOOL_ALIASES: [(&str, &str); 12] = [
+const TOOL_ALIASES: [(&str, &str); 13] = [
     (tool::EDIT, tool::EDIT),
     (tool::WRITE, tool::WRITE),
     (tool::MULTI_EDIT, tool::MULTI_EDIT),
@@ -243,6 +243,7 @@ const TOOL_ALIASES: [(&str, &str); 12] = [
     (tool::APPLY_PATCH, tool::APPLY_PATCH),
     (tool::alias::BASH, tool::SHELL),
     (tool::alias::BASH_LOWER, tool::SHELL),
+    (tool::POWERSHELL, tool::POWERSHELL),
 ];
 
 /// The host's own names of its file tools, for a message that sends the agent to them.

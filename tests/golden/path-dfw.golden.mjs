@@ -371,6 +371,9 @@ describe('the dfw on PATH against the hooks', { skip: skipReason() || posix }, (
       const line = additionalContext.split('\n').find((l) => l.startsWith('dfw: the plugin is '));
       assert.ok(line?.startsWith(`dfw: the plugin is 99.0.0, the dfw binary that runs is ${VERSION}. `), additionalContext);
       assert.ok(line.endsWith('"<home>/updated/bin/dfw" setup --binary'), line);
+      // An older plugin (DFW_BIN, or a dfw earlier on PATH) is no reason for a download.
+      write(path.join(plugin, 'plugin.json'), JSON.stringify({ name: 'dfw', version: '0.9.0' }));
+      assert.doesNotMatch(h.runWith(env, 'hook', 'session-start').stdout, /the plugin is/);
     });
   });
 

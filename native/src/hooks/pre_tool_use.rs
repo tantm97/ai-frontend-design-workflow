@@ -25,6 +25,7 @@ use crate::workflow::gates::{
     too_long_for_a_path, GlobalFiles, RealPaths, ShellPaths, WriteGate,
 };
 use crate::workflow::guards::{guards, Guard, Settings};
+use crate::workflow::powershell;
 use crate::workflow::shell::{read as read_shell, Reading, MAX_DEPTH, MAX_TARGETS};
 
 use crate::core::host::input as payload;
@@ -163,8 +164,10 @@ fn named_files(input: &HookInput) -> Result<(PathBuf, Vec<PathBuf>), DfwError> {
 
 /// Refuse a write the gate protects a file from; otherwise note what is edited.
 pub fn pre_tool_use(input: &HookInput, host: &Host) -> Result<Option<HookResult>, DfwError> {
-    if input.tool_name.as_deref() == Some(tool::SHELL) {
-        return shell_gate(input, host);
+    match input.tool_name.as_deref() {
+        Some(tool::SHELL) => return shell_gate(input, host),
+        Some(tool::POWERSHELL) => return powershell_gate(input, host),
+        _ => {}
     }
     // By every place each may be: a host may take a `..` away before it writes, or not.
     let mut reals = RealPaths::default();
@@ -239,7 +242,16 @@ fn locks_a_design<'a>(
 /// locked, else none.
 pub fn too_late(input: &HookInput) -> Option<HookResult> {
     let name = input.tool_name.as_deref()?;
-    if name != tool::SHELL && !tool::WRITES.contains(&name) {
+    // Of a PowerShell call only its dfw commands are read, so one without them has passed.
+    let names_dfw = || {
+        let command = input.tool_input.get(payload::COMMAND);
+        let text = command.and_then(Value::as_str).unwrap_or_default();
+        text.to_lowercase().contains("dfw")
+    };
+    let checked = name == tool::SHELL
+        || tool::WRITES.contains(&name)
+        || (name == tool::POWERSHELL && names_dfw());
+    if !checked {
         return None;
     }
     let late = || HookResult::Deny(gate_message::too_late_to_check());
@@ -309,18 +321,11 @@ fn shell_gate(input: &HookInput, host: &Host) -> Result<Option<HookResult>, DfwE
     if !reads_shell(host, cfg!(windows)) {
         return Ok(None);
     }
-    let unreadable = |why: &str| Err(DfwError::new(gate_message::unreadable_command(why)));
-    let command = match input.tool_input.get(payload::COMMAND) {
-        Some(Value::String(command)) => command,
-        None | Some(Value::Null) => return unreadable("is missing"),
-        Some(_) => return unreadable("is not text"),
-    };
-    if command.len() > MAX_COMMAND_BYTES {
-        return unreadable("is longer than 1 MB (1,048,576 bytes)");
-    }
+    let command = command_text(input)?;
     let reading = read_shell(command, &home_dir().to_string_lossy());
     if reading.nul {
-        return unreadable("holds a NUL character outside quotes");
+        let why = "holds a NUL character outside quotes";
+        return Err(DfwError::new(gate_message::unreadable_command(why)));
     }
     if reading.targets.is_empty() && reading.calls.is_empty() && !reading.too_deep {
         return Ok(None);
@@ -341,6 +346,35 @@ fn shell_gate(input: &HookInput, host: &Host) -> Result<Option<HookResult>, DfwE
         Answer::Deny(reason) => Ok(Some(HookResult::Deny(reason))),
         Answer::Nothing => trouble.map_or(Ok(None), Err),
     }
+}
+
+/// The command of a shell call.
+fn command_text(input: &HookInput) -> Result<&str, DfwError> {
+    let unreadable = |why: &str| Err(DfwError::new(gate_message::unreadable_command(why)));
+    match input.tool_input.get(payload::COMMAND) {
+        Some(Value::String(command)) if command.len() > MAX_COMMAND_BYTES => {
+            unreadable("is longer than 1 MB (1,048,576 bytes)")
+        }
+        Some(Value::String(command)) => Ok(command),
+        None | Some(Value::Null) => unreadable("is missing"),
+        Some(_) => unreadable("is not text"),
+    }
+}
+
+/// The pre-check of a PowerShell call: only the question about a dfw command. What the command
+/// writes is not read, so the write gate refuses none.
+fn powershell_gate(input: &HookInput, host: &Host) -> Result<Option<HookResult>, DfwError> {
+    let calls = powershell::calls(command_text(input)?, &home_dir().to_string_lossy());
+    if calls.is_empty() {
+        return Ok(None);
+    }
+    let cwd = session_cwd(input)?;
+    let session = Session::new(&cwd, prompts(input, host));
+    Ok(match gate_command::answer(&calls, &session) {
+        Answer::Ask(reason) => Some(HookResult::Ask(reason)),
+        Answer::Deny(reason) => Some(HookResult::Deny(reason)),
+        Answer::Nothing => None,
+    })
 }
 
 /// The refusal of the paths a shell command writes, if the gate refuses one.
@@ -567,6 +601,35 @@ mod tests {
                 "{command:?}: {}",
                 err.message()
             );
+        }
+    }
+
+    /// Claude Code's PowerShell tool: a dfw command is asked about, a write is not judged by the
+    /// rules of a POSIX shell.
+    #[test]
+    fn a_powershell_call_is_asked_about_and_never_refused_as_a_write() {
+        let answer = |command: &str, mode: &str| {
+            let (_root, mut input) = gated("powershell", command, Some(mode));
+            input.tool_name = Some(tool::POWERSHELL.into());
+            pre_tool_use(&input, claude()).unwrap()
+        };
+        let prompts = r#"default"#;
+        for command in [
+            r#"& "C:\plugin\bin\dfw.cmd" approve G1 --note 'the calm one'"#,
+            r#"$env:DFW_VERSION='0.10.1'; & "C:\a b\dfw.cmd" setup --binary"#,
+        ] {
+            let asked = answer(command, prompts);
+            assert!(matches!(asked, Some(HookResult::Ask(_))), "{asked:?}");
+            let refused = answer(command, r#"bypassPermissions"#);
+            assert!(matches!(refused, Some(HookResult::Deny(_))), "{refused:?}");
+        }
+        for command in [
+            r#"Set-Content .dfw/state.json x"#,
+            r#"echo x > .dfw/state.json"#,
+            r#"rm -Recurse .dfw"#,
+            r#"npm test"#,
+        ] {
+            assert_eq!(answer(command, prompts), None, "{command}");
         }
     }
 
