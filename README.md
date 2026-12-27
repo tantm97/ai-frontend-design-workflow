@@ -191,6 +191,14 @@ The limits that belong to one subject are on its page: [install, Windows and `df
 | `hallmark` | [nutlope/hallmark](https://github.com/nutlope/hallmark) (MIT) | Lead for marketing/landing pages; `sloplint` used by `dfw check` |
 | `taste-reference` | [Leonxlnx/taste-skill](https://github.com/Leonxlnx/taste-skill) (MIT) | Reference mode only: website copy/section references + `copy-lint` |
 
+The copies of `impeccable`, `hallmark` and `ui-ux-pro-max` are adapted, so that they follow the rules of dfw instead of their own where the two differ:
+
+- `impeccable`: `init`, `teach`, `document`, `extract` and `craft` are not available, and `shape` ends with a brief. dfw writes the product and design documents and the tokens, and new screens go through `/dfw`.
+- `hallmark`: it locks no design system and writes no `design.md`.
+- `ui-ux-pro-max`: it does not pick a stack by itself and saves no design system of its own.
+
+Every change is listed: [impeccable](plugins/impeccable/MODIFICATIONS.md), [hallmark](plugins/hallmark/MODIFICATIONS.md), [ui-ux-pro-max](plugins/ui-ux-pro-max/MODIFICATIONS.md). To use one of them without dfw, install the original.
+
 Also used, pinned and unmodified:
 
 | Item | Source | Use |

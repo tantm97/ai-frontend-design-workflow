@@ -193,6 +193,14 @@ Giới hạn thuộc về chủ đề nào thì nằm ở trang của chủ đ�
 | `hallmark` | [nutlope/hallmark](https://github.com/nutlope/hallmark) (MIT) | Dẫn dắt trang marketing/landing; `sloplint` được `dfw check` dùng |
 | `taste-reference` | [Leonxlnx/taste-skill](https://github.com/Leonxlnx/taste-skill) (MIT) | Chỉ để tham khảo: câu chữ và các phần của website + `copy-lint` |
 
+Các bản `impeccable`, `hallmark` và `ui-ux-pro-max` ở đây đã được chỉnh, để theo quy tắc của dfw ở những chỗ hai bên khác nhau:
+
+- `impeccable`: không dùng được `init`, `teach`, `document`, `extract` và `craft`, còn `shape` dừng ở bản tóm tắt yêu cầu. dfw viết tài liệu sản phẩm, tài liệu thiết kế và các token, còn màn hình mới đi qua `/dfw`.
+- `hallmark`: không khoá hệ thống thiết kế và không ghi `design.md`.
+- `ui-ux-pro-max`: không tự chọn stack và không lưu hệ thống thiết kế riêng.
+
+Mọi chỗ đã sửa đều được liệt kê: [impeccable](plugins/impeccable/MODIFICATIONS.md), [hallmark](plugins/hallmark/MODIFICATIONS.md), [ui-ux-pro-max](plugins/ui-ux-pro-max/MODIFICATIONS.md). Muốn dùng một skill mà không có dfw thì cài bản gốc.
+
 Cũng được dùng, ghim phiên bản và không sửa đổi:
 
 | Loại | Nguồn | Dùng để |

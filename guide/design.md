@@ -35,7 +35,7 @@ dfw asks your communication language once per session (artifacts stay in English
 
 ## Stack, skills and cost
 
-- **No silent stack choices.** The design phase never assumes React/Tailwind/etc.; the stack is yours to name. dfw only records it (`dfw stack set <name>`, `dfw stack detect --write`) so the handoff can point at a guide for it.
+- **No silent stack choices.** The design phase never assumes React/Tailwind/etc.; the stack is yours to name. dfw only records it (`dfw stack set <name>`, `dfw stack detect --write`) so the handoff can point at a guide for it. There are guides for React, Vue, Svelte, Angular, Flutter and plain HTML.
 - **One orchestrator, curated skills.** dfw routes to at most one lead + at most two supporting skills per phase, with written precedence rules and conflict rulings.
 - **Your AI coding agent is the only paid service.** Everything else is open source and local. Telemetry and update checks of bundled tools are off; dfw's own usage counts are described under [Telemetry and privacy](../README.md#telemetry-and-privacy).
 
