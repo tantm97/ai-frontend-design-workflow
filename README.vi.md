@@ -39,6 +39,15 @@ curl -fsSL https://raw.githubusercontent.com/tantm97/ai-frontend-design-workflow
 
 Lệnh này tải một chương trình duy nhất, kiểm tra mã SHA-256 của nó, và thêm plugin vào Claude Code và GitHub Copilot, cái nào có trên máy thì thêm. Bạn cần gói thuê bao Claude (không cần API key) hoặc GitHub Copilot CLI, git, Python 3, và một trình duyệt Chrome, Edge hoặc Chromium; nếu chưa có trình duyệt nào như vậy, trình cài đặt sẽ tải một bản Chrome nhỏ. [Mọi điều về cài đặt](guide/install.md).
 
+Bạn muốn thêm plugin bằng chính Claude Code? Khi đó cần hai dòng, vì `claude plugin install` mang về skill, lệnh và hook, nhưng không mang về chương trình mà chúng gọi:
+
+```bash
+claude plugin install dfw --marketplace tantm97/ai-frontend-design-workflow
+curl -fsSL https://raw.githubusercontent.com/tantm97/ai-frontend-design-workflow/main/install.sh | sh
+```
+
+Thiếu dòng thứ hai thì dfw chưa làm được gì, kể cả việc khoá bản thiết kế đã duyệt; khi đó gõ một lệnh `dfw` sẽ thấy nó báo còn thiếu gì.
+
 **2. Khởi động lại Claude Code** (hoặc gõ `/reload-plugins`) và mở nó trong dự án của bạn, là một git repository.
 
 **3. Nói điều bạn muốn:**

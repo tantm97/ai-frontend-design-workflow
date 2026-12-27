@@ -39,6 +39,15 @@ curl -fsSL https://raw.githubusercontent.com/tantm97/ai-frontend-design-workflow
 
 This downloads one program, checks its SHA-256, and adds the plugin to Claude Code and GitHub Copilot, whichever is installed. You need a Claude subscription (no API key) or GitHub Copilot CLI, git, Python 3, and a Chrome, Edge or Chromium; without such a browser the installer downloads a small Chrome. [Everything about installing](guide/install.md).
 
+Rather add the plugin with Claude Code itself? That takes two lines, because `claude plugin install` brings the skills, commands and hooks, but not the program they call:
+
+```bash
+claude plugin install dfw --marketplace tantm97/ai-frontend-design-workflow
+curl -fsSL https://raw.githubusercontent.com/tantm97/ai-frontend-design-workflow/main/install.sh | sh
+```
+
+Without the second line dfw does nothing yet, the approval locks included; typing a `dfw` command then prints what is missing.
+
 **2. Restart Claude Code** (or `/reload-plugins`) and open it in your project, a git repository.
 
 **3. Say what you want:**
