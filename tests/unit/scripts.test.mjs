@@ -702,14 +702,10 @@ test('skills apply: the next steps name every host the registry builds a plugin 
   for (const id of hosts) {
     const host = getHost(id);
     assert.ok(
-      steps.some((s) => s.startsWith(`${host.name}: `) && s.includes(market)),
-      `${host.name} missing from: ${steps.join(' | ')}`,
+      steps.some((s) => s.startsWith(`${host.name}: `) && s.includes(market) && s.includes(`plugin update ${plugin}`)),
+      `${host.name}, with the update of the changed plugin, missing from: ${steps.join(' | ')}`,
     );
   }
-  assert.ok(
-    steps.some((s) => s.includes(plugin)),
-    'the changed plugin is named',
-  );
   const script = fs.readFileSync(path.join(REPO, 'scripts', 'skills.mjs'), 'utf8');
   for (const id of hosts) assert.ok(!script.includes(`${id} plugin `), `scripts/skills.mjs spells the ${id} command`);
 });
