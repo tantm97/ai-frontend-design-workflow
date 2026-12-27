@@ -36,8 +36,9 @@ fi
 # The binary of this plugin version is missing.
 CALL="${1:-} ${2:-}"
 # By its path: a "dfw" earlier on PATH may be another version, which would fetch its own.
-# dfw.cmd passes its own line.
-SETUP=${DFW_SETUP_LINE:-"\"$DIR/dfw\" setup --binary"}
+# Through dfw.cmd (DFW_BY_CMD) the lines are for PowerShell.
+SETUP="\"$DIR/dfw\" setup --binary"
+[ "${DFW_BY_CMD:-}" = 1 ] && CMD=$(cygpath -w "$DIR/dfw.cmd" 2>/dev/null) && SETUP="& \"$CMD\" setup --binary"
 
 if [ "$CALL" = "setup --binary" ] && [ $# = 2 ]; then
   . "$DIR/fetch.sh"
@@ -47,7 +48,8 @@ if [ "$CALL" = "setup --binary" ] && [ $# = 2 ]; then
   if [ "$CODE" = 4 ]; then
     echo "dfw: release v$TAKE has no files yet; nothing installed. A plugin can be some minutes ahead of its release: try again later." >&2
     if dfw_newest && [ "$NEWEST" != "$TAKE" ] && dfw_listed "$NEWEST"; then
-      echo "  The newest release with files is v$NEWEST. After the user's yes to that version, this takes it until then: DFW_VERSION=$NEWEST $SETUP" >&2
+      case "$SETUP" in "&"*) WITH="\$env:DFW_VERSION='$NEWEST'; $SETUP" ;; *) WITH="DFW_VERSION=$NEWEST $SETUP" ;; esac
+      echo "  The newest release with files is v$NEWEST. After the user's yes to that version, this takes it until then: $WITH" >&2
     fi
   fi
   [ "$CODE" = 0 ] || exit 1
@@ -61,22 +63,25 @@ if [ "$CALL" = "setup --binary" ] && [ $# = 2 ]; then
 fi
 
 # A text inside a JSON string.
-json() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'; }
+json() { printf '%s' "$1" | tr -d '\000-\037' | sed 's/\\/\\\\/g; s/"/\\"/g'; }
 
-# Whether the payload of a tool call ($P) is a shell call that downloads the binary. Read loosely:
-# rather one question too many than a download without one.
+# Whether the payload of a tool call ($P) is a shell call that downloads the binary, in the spelling
+# of sh or of PowerShell. Read loosely, the words in any order (a variable can hold one): rather one
+# question too many than a download without one. Each search is one pass: a hook that takes longer
+# than its limit lets the call go on.
 downloads() {
   printf '%s' "$P" | grep -Eq '[{,][[:space:]]*"(tool_name|toolName)"[[:space:]]*:[[:space:]]*"(Edit|Write|MultiEdit|NotebookEdit|edit|create|str_replace_editor|apply_patch)"' && return 1
-  case "$(printf '%s' "$P" | tr -d "\\\\\"'")" in
-    *dfw*setup*--binary* | *dfw*--binary*setup* | *dfw_fetch*) return 0 ;;
-  esac
-  return 1
+  T=$(printf '%s' "$P" | tr -d "\\\\\"'\`" | tr 'A-Z' 'a-z')
+  has dfw_fetch || { has dfw && has setup && has --binary; }
 }
+
+# Whether $T holds this text.
+has() { printf '%s' "$T" | grep -Fq -e "$1"; }
 
 # The answer to such a call: a question to the user, or, where the host shows none, a refusal with
 # the line for a terminal (the same modes and hosts as the binary's own answers).
 ask() {
-  WHAT="downloads the dfw binary (version $VER, or the one the command names; 8 to 10 MB) from github.com/$REPO, checks it against the SHA256SUMS of the release and puts it into $HOME_DIR/bin"
+  WHAT="downloads the dfw binary (version ${DFW_VERSION:-$VER}, or the one the command names; 8 to 10 MB) from github.com/$REPO, checks it against the SHA256SUMS of the release and puts it into $HOME_DIR/bin"
   case " $* " in *" --host copilot "*) ASKS=no ;; *) ASKS=yes ;; esac
   printf '%s' "$P" | grep -Eq '"permission_mode"[[:space:]]*:[[:space:]]*"(default|acceptEdits|plan|auto)"' || ASKS=no
   if [ "$ASKS" = yes ]; then

@@ -63,7 +63,7 @@ rem Git's tools first (Windows has another sort and find), its curl last.
 set "PATH=%SH%\usr\bin;%PATH%;%SH%\mingw64\bin"
 set "DFW_HOME=%HOME_DIR:\=/%"
 set "LAUNCHER=%ROOT:\=/%/bin/dfw"
-set DFW_SETUP_LINE=^& "%ROOT%\bin\dfw.cmd" setup --binary
+set "DFW_BY_CMD=1"
 "%SH%\usr\bin\sh.exe" "%LAUNCHER%" %*
 exit /b %ERRORLEVEL%
 

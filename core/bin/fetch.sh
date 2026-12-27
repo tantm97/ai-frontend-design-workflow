@@ -20,7 +20,8 @@ dfw_platform() {
   esac
 }
 
-# dfw_get <https url>: the file on standard output, what went wrong on standard error.
+# dfw_get <https url>: the file on standard output, what went wrong on standard error. curl stays on
+# https after a redirect; wget has no option for that (its --https-only is for recursive downloads).
 dfw_get() {
   if command -v curl >/dev/null 2>&1; then
     curl --proto =https --proto-redir =https --connect-timeout 30 --speed-limit 1 --speed-time 60 -fsSL "$1"
@@ -57,8 +58,13 @@ dfw_listed() {
   NAME="dfw-$1-$OS-$ARCH$EXT"
   FROM="https://github.com/$REPO/releases/download/v$1"
   dfw_read "$FROM/SHA256SUMS" || return $?
-  WANT=$(printf '%s\n' "$TEXT" | tr -d '\r' | sed -n "s/^\([0-9a-f]\{64\}\) [ *]\{0,1\}$NAME\$/\1/p" | head -n 1)
-  [ -n "$WANT" ] || { echo "dfw: release v$1 has no binary for $OS-$ARCH; nothing installed" >&2; return 1; }
+  WANT=$(printf '%s\n' "$TEXT" | tr -d '\r' | while read -r SUM FILE; do
+    [ "${FILE#\*}" != "$NAME" ] || printf '%s ' "$SUM"
+  done)
+  WANT=${WANT% }
+  case "$WANT" in *" "*) echo "dfw: SHA256SUMS of release v$1 lists $NAME more than once; nothing installed" >&2; return 1 ;; esac
+  case "$WANT" in *[!0-9a-f]*) WANT="" ;; esac
+  [ ${#WANT} = 64 ] || { echo "dfw: release v$1 has no binary for $OS-$ARCH; nothing installed" >&2; return 1; }
 }
 
 dfw_sha256() {
@@ -73,6 +79,7 @@ dfw_fetch() {
   dfw_listed "$1" || return $?
   DEST_DIR="$2/bin/$1"
   DEST="$DEST_DIR/dfw$EXT"
+  [ ! -d "$DEST" ] || { echo "dfw: $DEST is a folder, where the program belongs; nothing installed. Remove or rename it, then run this again" >&2; return 1; }
   mkdir -p "$DEST_DIR" || return 1
   # What killed runs left; not the file of another run that is still busy.
   find "$DEST_DIR" -name '.dfw.*' -type f -mmin +60 -exec rm -f {} + 2>/dev/null

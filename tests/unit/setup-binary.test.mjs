@@ -7,6 +7,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { createServer as createHttp } from 'node:http';
+import { createServer as createHttps } from 'node:https';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { installerText } from '../../scripts/lib/build.mjs';
@@ -89,6 +91,14 @@ test('setup --binary: every failure says why and leaves nothing', posix, () => {
       says: /has no binary for .*; nothing installed/,
       spoil: (f) => fs.writeFileSync(path.join(f.release, 'SHA256SUMS'), `${'0'.repeat(64)}  other\n`),
     },
+    {
+      says: /has no binary for .*; nothing installed/,
+      spoil: (f) => fs.writeFileSync(path.join(f.release, 'SHA256SUMS'), `${'0'.repeat(64)}  ${asset(VERSION).replaceAll('.', '-')}\n`),
+    },
+    {
+      says: /lists dfw-9\.9\.9-.* more than once; nothing installed/,
+      spoil: (f) => fs.appendFileSync(path.join(f.release, 'SHA256SUMS'), `${'0'.repeat(64)}  ${asset(VERSION)}\n`),
+    },
     { says: /did not finish; nothing installed/, spoil: (f) => fs.rmSync(path.join(f.release, asset(VERSION))) },
     { says: /"\.\.\/x" is not a version/, spoil: () => {}, extra: { DFW_VERSION: '../x' } },
   ];
@@ -101,6 +111,68 @@ test('setup --binary: every failure says why and leaves nothing', posix, () => {
     assert.equal(fs.existsSync(path.dirname(f.dest)), false, `${says}: no folder of the version`);
   }
 });
+
+test('setup --binary: a folder where the program belongs is named and stays', posix, () => {
+  const f = fixture();
+  fs.mkdirSync(f.dest, { recursive: true });
+  const r = f.run(SETUP);
+  assert.equal(r.status, 1);
+  assert.ok(r.stderr.includes(`${f.dest} is a folder`), r.stderr);
+  assert.ok(fs.statSync(f.dest).isDirectory());
+  assert.deepEqual(files(f.bins), []);
+});
+
+const openssl = spawnSync('openssl', ['version']).status === 0 && fs.existsSync('/usr/bin/curl');
+test(
+  'the download: curl takes https only, also after a redirect',
+  { skip: posix.skip || (!openssl && 'needs openssl and curl') },
+  async () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'dfw-https-'));
+    const [key, cert] = ['key.pem', 'cert.pem'].map((n) => path.join(home, n));
+    const make = ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '2', '-subj', '/CN=localhost', '-keyout', key, '-out', cert];
+    assert.equal(spawnSync('openssl', make).status, 0);
+    fs.writeFileSync(path.join(home, '.curlrc'), 'insecure\nnoproxy = "*"\n');
+    let plain = 0;
+    const http = createHttp((_, res) => {
+      plain++;
+      res.end('plain');
+    });
+    /** @type {Record<string, string>} */
+    const to = {};
+    const https = createHttps({ key: fs.readFileSync(key), cert: fs.readFileSync(cert) }, (req, res) => {
+      const location = to[req.url ?? ''];
+      if (location) res.writeHead(302, { location });
+      res.end(location ? '' : 'secure');
+    });
+    const address = async (/** @type {import('node:net').Server} */ server) => {
+      await new Promise((r) => server.listen(0, '127.0.0.1', () => r(null)));
+      return `127.0.0.1:${/** @type {import('node:net').AddressInfo} */ (server.address()).port}`;
+    };
+    const [bare, safe] = [`http://${await address(http)}/`, `https://${await address(https)}`];
+    Object.assign(to, { '/down': bare, '/same': `${safe}/file` });
+    const get = async (/** @type {string} */ url) => {
+      const child = spawn('/bin/sh', ['-c', '. "$1"; dfw_get "$2"', 'sh', path.join(REPO, 'core', 'bin', 'fetch.sh'), url], {
+        env: { PATH: '/usr/bin:/bin', HOME: home },
+      });
+      let out = '';
+      child.stdout.on('data', (d) => (out += d));
+      return [await ended(child), out];
+    };
+    try {
+      assert.deepEqual(await get(`${safe}/same`), [0, 'secure']);
+      for (const url of [`${safe}/down`, bare]) {
+        const [code, out] = await get(url);
+        assert.notEqual(code, 0, url);
+        assert.equal(out, '', url);
+      }
+      assert.equal(plain, 0, 'nothing was asked without https');
+    } finally {
+      http.close();
+      https.close();
+      fs.rmSync(home, { recursive: true });
+    }
+  },
+);
 
 test('setup --binary: a release without files is named, with the newest one that has them', posix, () => {
   const f = fixture();
@@ -123,6 +195,12 @@ esac`);
   assert.equal(r.status, 1);
   assert.ok(r.stderr.includes(`DFW_VERSION=${older} ${f.command}`), r.stderr);
   assert.deepEqual(files(f.bins), []);
+  // Through dfw.cmd the line is one of PowerShell; only a mark comes from there, no text.
+  const cygpath = path.join(f.root, 'fakebin', 'cygpath');
+  fs.writeFileSync(cygpath, '#!/bin/sh\necho "C:\\\\my plugin\\\\dfw.cmd"\n', { mode: 0o755 });
+  const cmd = f.run(SETUP, { extra: { DFW_BY_CMD: '1', DFW_SETUP_LINE: 'rm -rf /' } });
+  assert.ok(cmd.stderr.includes(`: $env:DFW_VERSION='${older}'; & "C:\\my plugin\\dfw.cmd" setup --binary\n`), cmd.stderr);
+  assert.doesNotMatch(cmd.stderr, /rm -rf/);
   const taken = f.run(SETUP, { extra: { DFW_VERSION: older } });
   assert.equal(taken.status, 0, taken.stderr);
   const status = f.run(['status']);
@@ -161,8 +239,8 @@ test('setup --binary: two at once both succeed', posix, async () => {
   assert.equal(files(f.bins).length, 1);
 });
 
-const shell = (/** @type {string} */ command, /** @type {string | undefined} */ mode = 'default') =>
-  JSON.stringify({ hook_event_name: 'PreToolUse', permission_mode: mode, tool_name: 'Bash', tool_input: { command } });
+const shell = (/** @type {string} */ command, /** @type {string | undefined} */ mode = 'default', tool = 'Bash') =>
+  JSON.stringify({ hook_event_name: 'PreToolUse', permission_mode: mode, tool_name: tool, tool_input: { command } });
 
 test('the question: a shell call that downloads is asked about, also when it is spelled in quotes', posix, () => {
   const { command, run } = fixture();
@@ -174,9 +252,33 @@ test('the question: a shell call that downloads is asked about, also when it is 
     assert.equal(out.permissionDecision, 'ask', line);
     assert.match(out.permissionDecisionReason, /9\.9\.9.* from github\.com\/tantm97\/ai-frontend-design-workflow/);
   }
+  for (const line of ['S=setup; dfw $S --binary', 'B=--binary; dfw setup $B'])
+    assert.match(run(PRE_TOOL_USE, { input: shell(line) }).stdout, /"ask"/, line);
+  for (const line of [
+    '& "C:\\Users\\x y\\.claude\\plugins\\dfw\\bin\\dfw.cmd" setup --binary',
+    "$env:DFW_VERSION='0.10.1'; & 'C:\\p\\DFW.CMD' `\r\n setup --binary",
+  ])
+    assert.match(run(PRE_TOOL_USE, { input: shell(line, 'default', 'PowerShell') }).stdout, /"ask"/, line);
+  const named = run(PRE_TOOL_USE, { input: shell('dfw setup --binary'), extra: { DFW_VERSION: '1.2.3' } });
+  assert.match(named.stdout, /\(version 1\.2\.3, or the one the command names/, 'the version of the environment');
+  assert.doesNotMatch(named.stdout, /9\.9\.9/);
   const write = { permission_mode: 'default', tool_name: 'Write', tool_input: { content: 'dfw setup --binary' } };
   for (const input of [shell('npm test'), shell('dfw status'), JSON.stringify(write), '{ not json', ''])
     assert.equal(run(PRE_TOOL_USE, { input }).stdout, '', input);
+});
+
+test('the question: a long repeated text is answered long before the host ends the hook', posix, () => {
+  const { run } = fixture();
+  for (const [piece, asks] of /** @type {[string, boolean][]} */ ([
+    ['dfw setup ', false],
+    ['dfw --binary ', false],
+    ['dfw setup --binary ', true],
+  ])) {
+    const start = Date.now();
+    const r = run(PRE_TOOL_USE, { input: shell(piece.repeat(40_000)) });
+    assert.ok(Date.now() - start < 5000, `${piece}: ${Date.now() - start} ms`);
+    assert.equal(/"ask"/.test(r.stdout), asks, piece);
+  }
 });
 
 test('the question: where nobody can be asked it is a refusal with the line for a terminal', posix, () => {
