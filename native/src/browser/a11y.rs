@@ -294,7 +294,8 @@ fn screen_jobs(root: &Project, opts: &A11yOptions) -> Result<Vec<Job>, DfwError>
             states.extend(states_of(s, &manifest).into_iter().map(Some));
         }
         for v in Screen(s).variants().map(Variant::value) {
-            // Every render needs a width: a design without any breakpoint cannot be checked.
+            // Every render needs a width: a design without any breakpoint cannot be checked. The
+            // message is the recorded one of 0.5.x.
             let bp = bp.ok_or_else(|| {
                 DfwError::internal("Cannot read properties of undefined (reading 'width')")
             })?;

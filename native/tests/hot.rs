@@ -654,7 +654,7 @@ const ENGINE_NOT_VERIFIED: [&str; 2] = [
     "NOT VERIFIED: impeccable (No Impeccable engine build for Linux without glibc",
 ];
 
-/// Cli: init, gates, approve G2 blocked by MUST findings
+/// The command line: init, gates, approve G2 blocked by MUST findings
 ///
 /// One project from init to handoff: every command works on the same state file.
 #[test]

@@ -589,7 +589,8 @@ pub fn layout_check_with(
             root.design(in_design::SYSTEM_PAGE).to_string(),
             build_system_page(root)?,
         ));
-        // The page is rendered at a breakpoint: without any there is nothing to measure.
+        // The page is rendered at a breakpoint: without any there is nothing to measure. The message
+        // is the recorded one of 0.5.x.
         jobs.push(system_job(&root.places, &bps).ok_or_else(|| {
             DfwError::internal("Cannot read properties of undefined (reading 'id')")
         })?);

@@ -39,7 +39,7 @@ Version 0.5.x was the last Node.js-based dfw. Reinstalling 0.5.x (`DFW_VERSION=0
 
 Claude Code: `claude plugin install dfw --marketplace tantm97/ai-frontend-design-workflow`, or in two steps `claude plugin marketplace add tantm97/ai-frontend-design-workflow` and `claude plugin install dfw@dfw-marketplace`; the seven design skills come with it. GitHub Copilot CLI: `copilot plugin marketplace add tantm97/ai-frontend-design-workflow` then `copilot plugin install dfw@dfw-marketplace` (and the seven skills the same way). Both tools install the same plugin folder, `plugins/dfw`: Claude Code reads `.claude-plugin/plugin.json`, Copilot the root `plugin.json`, and each loads only its own skill, agents and hooks from `hosts/claude/` or `hosts/copilot/`.
 
-This installs the plugin only. The `dfw` binary, which every command and hook calls, comes from `install.sh`: run it as well, before or after. Until then a hook does nothing and says so (no approval lock), and a `dfw` command ends with exit code 127 and prints the line that installs the binary.
+This installs the plugin only. The `dfw` binary, which every command and hook calls, comes from `install.sh`: run it as well, before or after. Until then, unless an older binary is there, a hook does nothing and writes one line that a session may not show (so there is no approval lock), and a `dfw` command that the agent runs ends with exit code 127 and prints the line that installs the binary. A terminal of your own has no `dfw` yet.
 
 On a slow connection Claude Code gives up after 120 seconds ("Git clone timed out"); the repository is a download of about 14 MB. Give it more time: `CLAUDE_CODE_PLUGIN_GIT_TIMEOUT_MS=600000 claude plugin install dfw --marketplace tantm97/ai-frontend-design-workflow`.
 
