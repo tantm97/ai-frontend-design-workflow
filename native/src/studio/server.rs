@@ -1,7 +1,7 @@
-//! Ports `core/studio/server.mjs`: the local Design Studio. A web server on 127.0.0.1 that
-//! renders the project's `design/` as a multi-screen canvas, takes direct edits and collects
-//! element-level review comments. Split by job: `api` (the data it serves), `pages` (canvas
-//! pages), `sse` (events), `watch` (live reload), `penpot_routes`, `http` (the wire).
+//! The local Design Studio. A web server on 127.0.0.1 that renders the project's `design/` as a
+//! multi-screen canvas, takes direct edits and collects element-level review comments. Split by
+//! job: `api` (the data it serves), `pages` (canvas pages), `sse` (events), `watch` (live reload),
+//! `penpot_routes`, `http` (the wire).
 //!
 //! Over 800 lines only with its tests: the Host and Origin checks, the routes and the limits are
 //! tested against a real server on the fixture project.
@@ -94,14 +94,14 @@ pub struct Studio {
 /// A request as the routes see it.
 pub struct Request {
     pub head: Head,
-    /// `decodeURIComponent(url.pathname)`.
+    /// The path of the URL, decoded.
     pub path: String,
     pub body: Vec<u8>,
 }
 
 impl Request {
-    /// `body(req)`: the JSON body, `{}` when empty. A body that is not JSON is the client's
-    /// mistake (400), not the parser's wording.
+    /// The JSON body, `{}` when empty. A body that is not JSON is the client's mistake (400), not
+    /// the parser's wording.
     pub fn json(&self) -> Result<Value, DfwError> {
         json_body(&self.body)
     }
@@ -116,7 +116,7 @@ pub struct Response {
 }
 
 impl Response {
-    /// `send(res, code, body, type)`: content type and `Cache-Control: no-store`.
+    /// Content type and `Cache-Control: no-store`.
     pub fn send(code: u16, body: impl Into<Vec<u8>>, content_type: &str) -> Self {
         Response {
             code,
@@ -128,7 +128,7 @@ impl Response {
         }
     }
 
-    /// `send(res, code, object)`: JSON as `JSON.stringify` writes it.
+    /// JSON as `JSON.stringify` writes it.
     pub fn json(code: u16, body: &Value) -> Self {
         Self::send(code, to_json_compact(body), JSON)
     }
@@ -194,10 +194,10 @@ impl Studio {
         })
     }
 
-    /// `foreign(req)`: the Studio is for the local user only. A web page the user visits could
-    /// otherwise post comments (which the agent reads as the user's words) or edits, and a
-    /// DNS-rebinding page could read it: the Host must be this server, and a request that
-    /// changes something must not come from another origin.
+    /// The Studio is for the local user only. A web page the user visits could otherwise post
+    /// comments (which the agent reads as the user's words) or edits, and a DNS-rebinding page
+    /// could read it: the Host must be this server, and a request that changes something must not
+    /// come from another origin.
     pub fn foreign(&self, head: &Head) -> Option<String> {
         let selves = [
             format!("{LOOPBACK}:{}", self.port),
@@ -220,8 +220,8 @@ impl Studio {
         None
     }
 
-    /// The route table of server.mjs, in its order. `/__dfw/events` is answered by the caller
-    /// (it keeps the socket).
+    /// The route table; the first match answers. `/__dfw/events` is answered by the caller (it
+    /// keeps the socket).
     pub fn route(&self, req: &Request) -> Result<Response, DfwError> {
         let p = req.path.as_str();
         let method = req.head.method();

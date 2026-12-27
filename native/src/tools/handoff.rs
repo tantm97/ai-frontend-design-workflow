@@ -1,5 +1,5 @@
-//! Ports `cmdHandoff` of `core/lib/cli.mjs`: the handoff document of an approved design. It is
-//! a module of its own so `cli/tools.rs` stays a list of command handlers.
+//! The handoff document of an approved design. It is a module of its own so `cli/tools.rs` stays a
+//! list of command handlers.
 
 pub mod slice;
 
@@ -28,9 +28,9 @@ use crate::workflow::lock::{approved_differences, short_hash};
 use crate::workflow::stack::{field as stack_key, framework_name, guide, name_of};
 use crate::workflow::state::{approved_versions, current_approval, field, require_state};
 
-/// `text.replaceAll(needle, replacement)` with a string pattern: `$$`, `$&`, `` $` `` and `$'`
-/// in the replacement mean what JavaScript says, so a product name or a comment with a dollar
-/// sign lands in the handoff as it does from Node.
+/// JavaScript's `text.replaceAll(needle, replacement)` with a string pattern: `$$`, `$&`, `` $` ``
+/// and `$'` in the replacement mean what JavaScript says (kept from 0.5.x, so a handoff that is
+/// written again does not change).
 fn js_replace_all(text: &str, needle: &str, replacement: &str) -> String {
     if !replacement.contains('$') {
         return text.replace(needle, replacement);
@@ -309,9 +309,8 @@ fn draft_note(state: &Value, draft: bool, version: &str) -> String {
     format!("\nv{next} is a draft: this handoff is of {version}, and the paths in it are relative to the folder \"dfw verify-snapshot {version}\" prints.")
 }
 
-/// `cmdHandoff(root)`: write the `design/handoff/<version>.md` skeleton of the approved version
-/// `named` (the last one without a name) and return the lines to print. One that is there gets its
-/// stack line renewed.
+/// Write the `design/handoff/<version>.md` skeleton of the approved version `named` (the last one
+/// without a name) and return the lines to print. One that is there gets its stack line renewed.
 pub fn write_handoff(root: &Project, named: Option<&str>) -> Result<String, DfwError> {
     let p = project_paths(root);
     let state = require_state(root)?;

@@ -1,4 +1,4 @@
-//! Ports `core/lib/stack.mjs`: detect the technology stack of an existing project, which the handoff names.
+//! Detect the technology stack of an existing project, which the handoff names.
 
 use std::fs;
 use std::path::Path;
@@ -254,8 +254,8 @@ fn found(deps: &Map<String, Value>, table: &[(&str, &str)]) -> Vec<Value> {
         .collect()
 }
 
-/// `detectStack(root)`: what the files at the project root say about its stack. The time is
-/// the real clock (Node does not read `DFW_NOW` here).
+/// What the files at the project root say about its stack. The time is the real clock (`DFW_NOW` is
+/// not read here).
 pub fn detect_stack(root: &Path) -> Result<Value, DfwError> {
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)

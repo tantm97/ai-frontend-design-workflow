@@ -1,4 +1,4 @@
-//! The report of the checks: `flatten`, `formatReport` and `checkExitCode` of check.mjs.
+//! The report of the checks: the findings in order, the text, and the exit code.
 
 use crate::core::js;
 use std::cmp::Ordering;
@@ -15,7 +15,7 @@ pub fn tool_status(tool: &str, status: &str) -> String {
     format!("{tool}={status}")
 }
 
-/// `flatten(results)`: every finding of every tool.
+/// Every finding of every tool.
 pub fn flatten(results: &[Value]) -> Vec<Value> {
     results
         .iter()
@@ -27,10 +27,10 @@ pub fn flatten(results: &[Value]) -> Vec<Value> {
 
 /// Sort keys of `String.prototype.localeCompare` for the paths findings carry.
 ///
-/// ASCII follows the CLDR root collation Node uses: control characters are ignored, white space
-/// and punctuation sort before digits, digits before letters, and case only breaks a tie (lower
-/// first). Other characters sort after the letters by code point, which is not what CLDR does
-/// for accented letters: an approximation, since no crate here carries the collation tables.
+/// ASCII follows the CLDR root collation: control characters are ignored, white space and
+/// punctuation sort before digits, digits before letters, and case only breaks a tie (lower first).
+/// Other characters sort after the letters by code point, which is not what CLDR does for accented
+/// letters: an approximation, since no crate here carries the collation tables.
 fn collation_keys(s: &str) -> (Vec<u32>, Vec<bool>) {
     const ORDER: &str =
         "\t\n\u{b}\u{c}\r _-,;:!?.'\"()[]{}@*/\\&#%`^+<=>|~$0123456789abcdefghijklmnopqrstuvwxyz";
@@ -90,11 +90,11 @@ impl Report {
     }
 }
 
-/// `formatReport(results, { max })`. Node's default for `max` is 50.
+/// The report as text, with at most `max` findings.
 pub fn format_report(results: &[Value], max: usize) -> Report {
     let mut all = flatten(results);
     let text_of = |f: &Value, key: &str| js::to_string(f.get(key));
-    // A line that is not a number sorts last (Node's comparison gives no order for it).
+    // A line that is not a number sorts last.
     let line_key = |f: &Value| {
         let n = js::to_number(f.get(finding::LINE));
         (n.is_nan(), if n.is_nan() { 0.0 } else { n })
@@ -176,8 +176,8 @@ pub fn format_report(results: &[Value], max: usize) -> Report {
     }
 }
 
-/// `checkExitCode(rep, { strict })`: exit code of "dfw check": 2 for MUST findings; with
-/// `--strict`, 3 when a configured tool did not run.
+/// Exit code of "dfw check": 2 for MUST findings; with `--strict`, 3 when a configured tool did not
+/// run.
 pub fn check_exit_code(report: &Report, strict: bool) -> i32 {
     if report.errors > 0 {
         exit::PROBLEMS

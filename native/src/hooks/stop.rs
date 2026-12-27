@@ -1,8 +1,8 @@
-//! Ports `stop` of `core/lib/hooks.mjs`: before the agent stops, (1) deliver comments the user
-//! posted meanwhile; (2) unless the design is as it was approved, re-render every screen whose
-//! file, masters or tokens changed and block once on layout MUST findings, so edits never leave
-//! the design broken; (3) while the Studio is open in a design phase and nothing listens for its
-//! comments, block once so the agent starts `dfw comments wait` in the background. Fails open.
+//! Before the agent stops, (1) deliver comments the user posted meanwhile; (2) unless the design is
+//! as it was approved, re-render every screen whose file, masters or tokens changed and block once
+//! on layout MUST findings, so edits never leave the design broken; (3) while the Studio is open in
+//! a design phase and nothing listens for its comments, block once so the agent starts `dfw
+//! comments wait` in the background. Fails open.
 
 use std::path::Path;
 

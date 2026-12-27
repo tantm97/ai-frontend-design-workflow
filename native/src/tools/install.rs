@@ -1,7 +1,7 @@
-//! Ports `core/lib/install.mjs`: "dfw install" / "dfw uninstall" register dfw with the AI coding
-//! tools ("hosts") on this machine: Claude Code and GitHub Copilot today (see core/host). Shared
-//! by the npx installer (scripts/install.mjs) and the standalone binary (install.sh), so a
-//! machine without Node can install everything with one command.
+//! "dfw install" / "dfw uninstall" register dfw with the AI coding tools ("hosts") on this machine:
+//! Claude Code and GitHub Copilot today (see core/host). Shared by the npx installer
+//! (scripts/install.mjs) and the standalone binary (install.sh), so a machine without Node can
+//! install everything with one command.
 
 use std::env;
 use std::fs;
@@ -55,7 +55,7 @@ fn bold(s: &str) -> String {
     format!("\x1b[1m{s}\x1b[0m")
 }
 
-/// `pluginList()`: plugins to install: dfw first, then the design skills it depends on.
+/// Plugins to install: dfw first, then the design skills it depends on.
 pub fn plugin_list() -> Result<Vec<String>, DfwError> {
     let listed = |v: &Value| {
         v.get(MANIFEST_DEPENDENCIES)
@@ -144,10 +144,9 @@ fn norm(source: &str) -> String {
     v.trim_end_matches(['/', '\\']).to_string()
 }
 
-/// `marketplaceAction(listOut, source, name)`: what to do with the marketplace in Claude Code,
-/// from "claude plugin marketplace list --json": "add" (not registered), "update" (registered
-/// from this source), "readd" (registered from another source, e.g. GitHub while --source is a
-/// local clone: update would keep the old one).
+/// What to do with the marketplace in Claude Code, from "claude plugin marketplace list --json":
+/// "add" (not registered), "update" (registered from this source), "readd" (registered from another
+/// source, e.g. GitHub while --source is a local clone: update would keep the old one).
 pub fn marketplace_action(list_out: &str, source: &str, name: &str) -> &'static str {
     let Ok(list) = serde_json::from_str::<Value>(list_out) else {
         // Older Claude Code: no --json.
@@ -192,8 +191,8 @@ fn supported_list() -> String {
     supported_hosts().join(", ")
 }
 
-/// `resolveHosts(host)`: hosts to act on: --host claude|copilot|all, default "auto" = every
-/// supported host whose CLI is installed.
+/// Hosts to act on: --host claude|copilot|all, default "auto" = every supported host whose CLI is
+/// installed.
 pub fn resolve_hosts(host: &str) -> Result<Vec<&'static Host>, DfwError> {
     if host == "all" {
         // Each must have its CLI.
@@ -239,8 +238,7 @@ pub fn resolve_hosts(host: &str) -> Result<Vec<&'static Host>, DfwError> {
     Ok(found)
 }
 
-/// `runner(quiet)`: runs a command, echoing it unless quiet; a failure is an error unless the
-/// call allows it.
+/// Runs a command, echoing it unless quiet; a failure is an error unless the call allows it.
 struct Runner {
     quiet: bool,
 }
@@ -736,8 +734,8 @@ fn install_in_claude(
     Ok("Restart Claude Code (or run /reload-plugins), open a project and type /dfw.")
 }
 
-/// `installInHost`: register the marketplace and install dfw + its skills in one host.
-/// Returns what the user does next.
+/// Register the marketplace and install dfw + its skills in one host. Returns what the user does
+/// next.
 fn install_in_host(
     h: &Host,
     run: &Runner,
@@ -849,8 +847,8 @@ fn link_copilot_cli() {
             return;
         }
     }
-    // Kept from Node: `fs.rmSync(link, { force: true })` leaves a link whose target is gone
-    // where it is, the new link then fails, and the stale one stays.
+    // `exists` follows the link: one whose target is gone stays where it is, the new link then
+    // fails, and the stale one stays.
     if link.exists() {
         let _ = fs::remove_file(&link);
     }
@@ -858,13 +856,12 @@ fn link_copilot_cli() {
     let _ = std::os::unix::fs::symlink(&target, &link);
 }
 
-/// `selfCommand()`: this dfw, to run again in a child process.
+/// This dfw, to run again in a child process.
 fn self_command() -> Result<String, DfwError> {
     Ok(env::current_exe()?.display().to_string())
 }
 
-/// What `install` does (`install({ host, scope, source, runtime, quiet })`). Node's `binary`
-/// option (download the dfw binary) has no meaning here: this is the binary.
+/// What `install` does.
 #[derive(Debug, Clone)]
 pub struct InstallOptions {
     pub host: String,
@@ -879,7 +876,7 @@ pub struct InstallOptions {
     pub quiet: bool,
 }
 
-/// `install(opts)`: register dfw and its skills with the hosts, set up the runtime, run doctor.
+/// Register dfw and its skills with the hosts, set up the runtime, run doctor.
 pub fn install(opts: &InstallOptions) -> Result<(), DfwError> {
     let run = Runner { quiet: opts.quiet };
     let asked = asked_marketplace(opts)?;
@@ -974,10 +971,10 @@ pub fn install(opts: &InstallOptions) -> Result<(), DfwError> {
     Ok(())
 }
 
-/// `uninstall({ host, scope, quiet })`: remove dfw and its skills from the hosts. From another
-/// marketplace than dfw's own only what is provably dfw's is removed, and it stays registered: the
-/// user may have other plugins from it. dfw's own goes when nothing comes from it any more. For
-/// `project` and `local` only Claude Code is touched: Copilot has no scopes.
+/// Remove dfw and its skills from the hosts. From another marketplace than dfw's own only what is
+/// provably dfw's is removed, and it stays registered: the user may have other plugins from it.
+/// dfw's own goes when nothing comes from it any more. For `project` and `local` only Claude Code
+/// is touched: Copilot has no scopes.
 pub fn uninstall(
     host: &str,
     scope: &str,
@@ -1200,9 +1197,8 @@ fn uninstall_from(
 
 #[cfg(test)]
 mod tests {
-    //! tests/unit/install-paths.test.mjs, the install.mjs cases (the launcher, checks and
-    //! upstream bot cases test JavaScript that stays). `install` and `uninstall` themselves run
-    //! against fake host CLIs in tests/golden/browser.golden.mjs.
+    //! The paths and plans of an install. `install` and `uninstall` themselves run against fake
+    //! host CLIs in tests/golden/browser.golden.mjs.
     use super::*;
 
     fn args(list: &[&str]) -> Vec<String> {

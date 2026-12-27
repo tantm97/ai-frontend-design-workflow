@@ -1,7 +1,7 @@
-//! The decision log (`.dfw/decisions.jsonl`): entries written by `approveGate` in `core/lib/state.mjs`
-//! and by `dfw decide`, and the listing of `dfw decisions`, in `core/lib/cli.mjs`; and the entry
-//! of every override a gate or a phase move let through ([`record_override`]) and of a pause, a
-//! resume, a mode change and a reopen ([`record_change`]).
+//! The decision log (`.dfw/decisions.jsonl`): the entries written by `dfw approve` and `dfw
+//! decide`, the listing of `dfw decisions`, and the entry of every override a gate or a phase move
+//! let through ([`record_override`]) and of a pause, a resume, a mode change and a reopen
+//! ([`record_change`]).
 //!
 //! `by` says only what dfw knows: a level 1 entry names the way the command ran ([`actor`]),
 //! because dfw cannot tell who typed or allowed it. Lines of earlier versions may say `user`.
@@ -308,7 +308,7 @@ pub fn record_change(root: &Path, change: Change) -> Result<(), DfwError> {
     append_jsonl_inside(root, &dfw_paths(root).decisions, &js::object(entry))
 }
 
-/// The entry `approveGate` appends: a level 1 (user) decision named after the gate.
+/// The entry an approval appends: a level 1 (user) decision named after the gate.
 pub fn gate_entry(at: &str, gate: &str, title: &str, note: Option<&Value>) -> Value {
     let note = note.map_or(String::new(), |n| format!(" - {}", js::to_string(Some(n))));
     json!({

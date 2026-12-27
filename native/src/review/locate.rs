@@ -1,5 +1,4 @@
-//! Ports `core/lib/locate.mjs`: locate sibling plugins (Impeccable, Hallmark, Taste reference)
-//! and the external tools they ship.
+//! Locate sibling plugins (Impeccable, Hallmark, Taste reference) and the external tools they ship.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -34,8 +33,7 @@ fn newest_dir(dir: &Path) -> Option<PathBuf> {
     subs.into_iter().next().map(|(_, path)| path)
 }
 
-/// `pluginRoot(name)`: root directory of a plugin from the dfw marketplace, installed or in the
-/// development repository.
+/// Root directory of a plugin from the dfw marketplace, installed or in the development repository.
 pub fn plugin_root_of(name: &str) -> Result<Option<PathBuf>, DfwError> {
     let host_dirs: Vec<PathBuf> = HOSTS
         .iter()
@@ -103,7 +101,7 @@ fn plugin_root_in(
     Ok(None)
 }
 
-/// The Impeccable engine dfw may run (`resolveEngine` of locate.mjs).
+/// The Impeccable engine dfw may run.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Engine {
     /// The upstream launcher (`impeccable`, `impeccable.cmd` on Windows): used only to download.
@@ -132,9 +130,9 @@ pub struct Engine {
 #[derive(Debug, Clone)]
 pub struct EngineLookup {
     pub skill_dir: PathBuf,
-    /// Node's names: `darwin`, `linux`, `win32`.
+    /// As in the engine's file names: `darwin`, `linux`, `win32`.
     pub platform: String,
-    /// Node's names: `arm64`, `x64`.
+    /// As in the engine's file names: `arm64`, `x64`.
     pub arch: String,
     /// The environment the launcher would see (`IMPECCABLE_BIN`, `IMPECCABLE_HOME`, `PATH`).
     pub env: Vec<(String, String)>,
@@ -170,8 +168,8 @@ impl EngineLookup {
     }
 }
 
-/// `engineAssets(platform, arch)`: release asset names for a platform. Windows on ARM also runs
-/// the x64 build, as the upstream launcher does.
+/// Release asset names for a platform. Windows on ARM also runs the x64 build, as the upstream
+/// launcher does.
 pub fn engine_assets(platform: &str, arch: &str) -> Vec<String> {
     let os = match platform {
         os::DARWIN => os::DARWIN,
@@ -221,9 +219,8 @@ mod stamp {
     pub const SHA256: &str = "sha256";
 }
 
-/// `verifyEngine(file, digests, stampFile)`: true when `file` has one of the pinned SHA-256
-/// digests. A passing result is remembered in `stamp_file` under path + size + mtime, so a hook
-/// does not hash the 19 MB engine on every edit.
+/// True when `file` has one of the pinned SHA-256 digests. A passing result is remembered in
+/// `stamp_file` under path + size + mtime, so a hook does not hash the 19 MB engine on every edit.
 pub fn verify_engine(file: &Path, digests: &[String], stamp_file: &Path) -> bool {
     let Ok(meta) = fs::metadata(file) else {
         return false;
@@ -265,11 +262,11 @@ pub fn verify_engine(file: &Path, digests: &[String], stamp_file: &Path) -> bool
     true
 }
 
-/// `resolveEngine(opts)`: find the Impeccable engine dfw may run for the skill in `skill_dir`.
-/// Only the version cache (`~/.impeccable/bin/<version>/impeccable[.exe]`) is trusted, and only
-/// after its SHA-256 matches the vendored `engine-checksums.txt`. The other places the upstream
-/// launcher looks (`IMPECCABLE_BIN`, a sibling build, `~/.impeccable/bin/impeccable`, PATH) are
-/// never hashed, so they are used only with the global opt-in.
+/// Find the Impeccable engine dfw may run for the skill in `skill_dir`. Only the version cache
+/// (`~/.impeccable/bin/<version>/impeccable[.exe]`) is trusted, and only after its SHA-256 matches
+/// the vendored `engine-checksums.txt`. The other places the upstream launcher looks
+/// (`IMPECCABLE_BIN`, a sibling build, `~/.impeccable/bin/impeccable`, PATH) are never hashed, so
+/// they are used only with the global opt-in.
 pub fn resolve_engine(o: &EngineLookup) -> Engine {
     let scripts = o.skill_dir.join("scripts");
     let win = o.platform == os::WIN32;
@@ -449,15 +446,15 @@ fn missing_engine_detail(o: &EngineLookup, digests: &[String], cached: &Path) ->
     }
 }
 
-/// `launcherCommand(launcher, args, { platform })`: how to start the upstream launcher (only to
-/// download the engine). No sh on Windows: the `.cmd` launcher goes through cmd.exe with the
-/// quoting of [`plan_for`], the one home of Windows spawning (`process-and-io.md` P2).
+/// How to start the upstream launcher (only to download the engine). No sh on Windows: the `.cmd`
+/// launcher goes through cmd.exe with the quoting of [`plan_for`], the one home of Windows spawning
+/// (`process-and-io.md` P2).
 pub fn launcher_command(launcher: &str, args: &[String], platform: &str) -> Spawn {
     plan_for(launcher, args.to_vec(), platform == os::WIN32)
 }
 
-/// `impeccableEngine()`: the engine for the installed Impeccable plugin, or `None` when the
-/// plugin (its launcher) is not installed.
+/// The engine for the installed Impeccable plugin, or `None` when the plugin (its launcher) is not
+/// installed.
 pub fn impeccable_engine() -> Result<Option<Engine>, DfwError> {
     let Some(root) = plugin_root_of(IMPECCABLE)? else {
         return Ok(None);
@@ -478,12 +475,12 @@ fn script_of(plugin: &str, script: &str) -> Result<Option<PathBuf>, DfwError> {
         .filter(|p| p.exists()))
 }
 
-/// `sloplintScript()`: Hallmark's sloplint checker, when Hallmark is installed.
+/// Hallmark's sloplint checker, when Hallmark is installed.
 pub fn sloplint_script() -> Result<Option<PathBuf>, DfwError> {
     script_of("hallmark", "sloplint.mjs")
 }
 
-/// `tasteCopyLintScript()`: the copy checker of the Taste reference, when it is installed.
+/// The copy checker of the Taste reference, when it is installed.
 pub fn taste_copy_lint_script() -> Result<Option<PathBuf>, DfwError> {
     script_of("taste-reference", "copy-lint.mjs")
 }
@@ -560,7 +557,7 @@ mod tests {
     const ENGINE: &str = "fake engine bytes";
 
     /// A skill folder pinned at 9.9.9 whose checksum file lists the digest of ENGINE for every
-    /// platform (`skill()` of tests/unit/impeccable-hardening.test.mjs).
+    /// platform.
     fn skill(root: &Path) -> EngineLookup {
         let skill_dir = root.join("plugin/skills/impeccable");
         let scripts = skill_dir.join("scripts");

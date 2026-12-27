@@ -1,6 +1,6 @@
-//! Ports `core/lib/lang.mjs`: the communication language. Policy (user decision): ask on the
-//! first /dfw run of every session; offer the last-used language as the default; English if
-//! skipped. Technical artifacts are always English regardless of this setting.
+//! The communication language. Policy (user decision): ask on the first /dfw run of every session;
+//! offer the last-used language as the default; English if skipped. Technical artifacts are always
+//! English regardless of this setting.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -31,7 +31,7 @@ pub mod field {
 
 const SESSION_TTL_DAYS: u64 = 30;
 
-/// `sessionId(explicit)`: the given id, else `DFW_SESSION_ID`, else `CLAUDE_SESSION_ID`.
+/// The given id, else `DFW_SESSION_ID`, else `CLAUDE_SESSION_ID`.
 pub fn session_id(explicit: Option<&str>) -> Option<String> {
     explicit
         .filter(|e| !e.is_empty())
@@ -41,7 +41,7 @@ pub fn session_id(explicit: Option<&str>) -> Option<String> {
 }
 
 /// The file of a session; every character outside `[A-Za-z0-9_.-]` becomes `_` (one per UTF-16
-/// unit, as the Node expression replaces them), so an id cannot name another folder.
+/// unit), so an id cannot name another folder.
 fn session_file(home: &Path, id: &str) -> PathBuf {
     let safe: String = id
         .chars()
@@ -70,7 +70,7 @@ fn last_used_in(home: &Path) -> Result<Value, DfwError> {
     Ok(last.cloned().unwrap_or_else(|| "en".into()))
 }
 
-/// `languageStatus(explicitSession)`: `{ session, chosen, language, lastUsed }`.
+/// `{ session, chosen, language, lastUsed }`.
 pub fn language_status(explicit_session: Option<&str>) -> Result<Value, DfwError> {
     language_status_in(&global_dir(), session_id(explicit_session).as_deref())
 }
@@ -92,8 +92,8 @@ fn language_status_in(home: &Path, id: Option<&str>) -> Result<Value, DfwError> 
     }))
 }
 
-/// `setLanguage(code, explicitSession)`: remember the language for this session and as the
-/// default offered to the next one. Returns `{ session, language }`.
+/// Remember the language for this session and as the default offered to the next one. Returns `{
+/// session, language }`.
 pub fn set_language(code: Option<&str>, explicit_session: Option<&str>) -> Result<Value, DfwError> {
     set_language_in(&global_dir(), code, session_id(explicit_session).as_deref())
 }
@@ -121,7 +121,7 @@ fn set_language_in(home: &Path, code: Option<&str>, id: Option<&str>) -> Result<
     Ok(json!({ (field::SESSION): id, (field::LANGUAGE): lang }))
 }
 
-/// `pruneSessions()`: delete session files not touched for 30 days.
+/// Delete session files not touched for 30 days.
 pub fn prune_sessions() -> Result<(), DfwError> {
     prune_sessions_in(&global_dir())
 }
@@ -156,8 +156,7 @@ mod tests {
     /// The status field: the language last chosen in any session.
     const LAST_USED: &str = "lastUsed";
 
-    /// language: asked once per session, last used remembered (tests/unit/dfw.test.mjs; the
-    /// same case through the command line is in native/tests/hot.rs)
+    /// Language: asked once per session, last used remembered
     #[test]
     fn language_asked_once_per_session_last_used_remembered() {
         const SESSION: &str = "abc";

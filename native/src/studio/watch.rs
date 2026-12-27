@@ -1,12 +1,9 @@
-//! Ports the file watching of `core/studio/server.mjs`: live reload of `design/` and
-//! `.dfw/reviews/`, and the presence note.
+//! Live reload of `design/` and `.dfw/reviews/`, and the presence note.
 //!
-//! Node used `fs.watch` backed by a one-second mtime poll (fs.watch misses events on some
-//! filesystems). The standard library has no change notification and no crate for it is
-//! approved, so here the poll is the watch: every 250 ms, or every second with
-//! `DFW_STUDIO_WATCH=poll` (the Node setting for "polling only"). A file counts as changed when
-//! its mtime or size changed, appeared or disappeared; changes are flushed 150 ms after the last
-//! one, as in Node.
+//! The standard library has no change notification and no crate for it is approved (such
+//! notifications also miss events on some filesystems), so the watch is a poll: every 250 ms, or
+//! every second with `DFW_STUDIO_WATCH=poll`. A file counts as changed when its mtime or size
+//! changed, appeared or disappeared; changes are flushed 150 ms after the last one.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -38,8 +35,7 @@ fn stamp(file: &Path) -> Option<Stamp> {
     Some((mtime, meta.len()))
 }
 
-/// `snapshot(dir)`: every file under `dir` (paths with the platform separator, as `fs.watch`
-/// reports them), ignored ones left out.
+/// Every file under `dir` (paths with the platform separator), ignored ones left out.
 pub fn snapshot(dir: &Path) -> BTreeMap<String, Stamp> {
     fn walk(dir: &Path, rel: &str, out: &mut BTreeMap<String, Stamp>) {
         let Ok(entries) = fs::read_dir(if rel.is_empty() {
@@ -91,7 +87,7 @@ impl Watched {
         Watched { kind, dir, seen }
     }
 
-    /// `poll(dir, kind)`: `kind:file` for every file that changed, appeared or went away.
+    /// `kind:file` for every file that changed, appeared or went away.
     fn poll(&mut self) -> Vec<String> {
         let now = snapshot(&self.dir);
         let mut changed = Vec::new();
@@ -182,7 +178,7 @@ pub fn run(root: Project, clients: &Clients) {
             deadline = None;
             flush(&root, clients, &std::mem::take(&mut pending));
         }
-        // fs.watchFile(presence.json, { interval: 120 }) in Node.
+        // The presence note has its own, shorter interval.
         if now >= next_presence {
             next_presence = now + Duration::from_millis(120);
             let current = stamp(&presence);

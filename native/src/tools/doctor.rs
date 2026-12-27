@@ -1,6 +1,6 @@
-//! The checks of `dfw doctor` (`cmdDoctor` of `core/lib/cli.mjs`): the environment, the
-//! installed plugins and tools, the project's approved design and the hosts. The command
-//! handler in `cli/tools.rs` prints them; this module only finds them out, in report order.
+//! The checks of `dfw doctor`: the environment, the installed plugins and tools, the project's
+//! approved design and the hosts. The command handler in `cli/tools.rs` prints them; this module
+//! only finds them out, in report order.
 
 use std::env;
 use std::path::Path;
@@ -108,9 +108,9 @@ pub fn doctor_checks(root: &Project) -> Result<Vec<Check>, DfwError> {
     Ok(report.checks)
 }
 
-/// `spawnSync(bin, ['--version'])`: whether it ran and succeeded, and what it printed. The
-/// program is looked up on PATH, never in the current folder (`claude.bat` in a cloned
-/// repository must not run on `dfw doctor`), and gets 15 seconds.
+/// Whether it ran and succeeded, and what it printed. The program is looked up on PATH, never in
+/// the current folder (`claude.bat` in a cloned repository must not run on `dfw doctor`), and gets
+/// 15 seconds.
 fn version_of(bin: &str) -> (bool, String, String) {
     let Some(exe) = find_executable(bin) else {
         return (false, String::new(), String::new());

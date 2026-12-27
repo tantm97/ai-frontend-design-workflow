@@ -1,8 +1,7 @@
-//! Ports `core/lib/lighthouse.mjs`: the optional Lighthouse run for the verify phase (G4):
-//! performance, best practices and SEO of the running app. Opt-in per run ("dfw check --url <u>
-//! --lighthouse"): it runs a pinned Lighthouse through npx (a one-time ~20 MB download into the
-//! npm cache) against the Chrome dfw already uses. Accessibility is left to axe (dfw check).
-//! Error reporting stays off.
+//! The optional Lighthouse run for the verify phase (G4): performance, best practices and SEO of
+//! the running app. Opt-in per run ("dfw check --url <u> --lighthouse"): it runs a pinned
+//! Lighthouse through npx (a one-time ~20 MB download into the npm cache) against the Chrome dfw
+//! already uses. Accessibility is left to axe (dfw check). Error reporting stays off.
 
 use std::path::Path;
 use std::time::Duration;
@@ -44,8 +43,7 @@ fn unverifiable(detail: &str) -> Value {
     json!({ (field::TOOL): TOOL, (field::STATUS): outcome::UNVERIFIABLE, (field::DETAIL): detail, (field::FINDINGS): [] })
 }
 
-/// `runLighthouse(url, { timeoutMs })`: a dfw check result (`{ tool, status, detail, findings }`).
-/// Node's default timeout is 240 s.
+/// A dfw check result (`{ tool, status, detail, findings }`). Callers give it 240 s.
 pub fn run_lighthouse(url: &str, timeout_ms: u64) -> Value {
     let Some(node) = node_executable() else {
         return unverifiable("needs Node.js (npx)");
@@ -105,8 +103,8 @@ fn lighthouse_with(node: &Path, browser: &Path, url: &str, timeout_ms: u64) -> V
     lighthouse_report(stdout.as_deref(), url, &detail)
 }
 
-/// `spawnSync(..., { timeout })`: stdout (none when the start failed), stderr, and the error of
-/// a failed start or a timeout. A timeout ends npx and everything it started.
+/// Stdout (none when the start failed), stderr, and the error of a failed start or a timeout. A
+/// timeout ends npx and everything it started.
 fn run_with_timeout(
     plan: &Spawn,
     env: &[(String, String)],
@@ -133,8 +131,7 @@ fn values(value: Option<&Value>) -> Vec<&Value> {
     }
 }
 
-/// `lighthouseReport(stdout, url, errorDetail)`: Lighthouse's JSON output -> a dfw check result
-/// (status "error" when there is no usable report).
+/// Lighthouse's JSON output -> a dfw check result (status "error" when there is no usable report).
 pub fn lighthouse_report(stdout: Option<&str>, url: &str, error_detail: &str) -> Value {
     // No stdout at all (the start failed) and "null" are no report; a number is not one either.
     let lhr = stdout

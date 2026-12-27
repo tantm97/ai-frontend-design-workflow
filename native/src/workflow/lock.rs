@@ -103,14 +103,14 @@ impl Lock {
     }
 }
 
-/// The folder of the approved snapshot `version` (`design/approved/v1`): the one join of a
-/// version onto `design/approved`, made only for the form `freezeDesign` writes (v1, v2, ...).
+/// The folder of the approved snapshot `version` (`design/approved/v1`): the one join of a version
+/// onto `design/approved`, made only for the form a freeze writes (v1, v2, ...).
 pub fn snapshot_dir(p: &ProjectPaths, version: &str) -> Result<PathBuf, DfwError> {
     check_snapshot_name(version)?;
     Ok(p.approved.join(version))
 }
 
-/// The version names a folder: only the form `freezeDesign` writes (v1, v2, ...).
+/// The version names a folder: only the form a freeze writes (v1, v2, ...).
 pub fn check_snapshot_name(version: &str) -> Result<(), DfwError> {
     let digits = version.strip_prefix('v').unwrap_or_default();
     if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
@@ -121,8 +121,8 @@ pub fn check_snapshot_name(version: &str) -> Result<(), DfwError> {
     Ok(())
 }
 
-/// `verifySnapshot(root, version)`: verify an approved snapshot is intact (nobody edited it).
-/// Returns one line per missing, modified or added file.
+/// Verify an approved snapshot is intact (nobody edited it). Returns one line per missing, modified
+/// or added file.
 pub fn verify_snapshot(root: &Project, version: &str) -> Result<Vec<String>, DfwError> {
     let dir = snapshot_dir(&project_paths(root), version)?;
     let lock = read_json(&dir.join(file::APPROVAL_LOCK), Some(Value::Null))?;
