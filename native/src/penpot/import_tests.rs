@@ -1,5 +1,4 @@
-//! The import cases of tests/unit/penpot-screens.test.mjs, penpot-components.test.mjs and
-//! penpot-hardening.test.mjs.
+//! The import: screens, component masters, tokens and untrusted change files.
 
 use super::*;
 use crate::core::fixture::rel;
@@ -179,7 +178,7 @@ fn plugin_token_sets_become_a_penpot_token_file() {
     );
     assert_eq!(tokens_from_plugin(Some(&Value::Null)).unwrap(), None);
     assert_eq!(tokens_from_plugin(None).unwrap(), None);
-    // Lists the Node code could not walk are refused, as there.
+    // Lists that cannot be walked are refused.
     /// Sets given as text, not as a list.
     const TEXT_SETS: &str = "abc";
     for hostile in [

@@ -1,5 +1,4 @@
-//! Ports `core/lib/inbox.mjs`: delivers Studio review comments to the agent without the user
-//! having to relay them:
+//! Delivers Studio review comments to the agent without the user having to relay them:
 //! - `dfw comments wait` (run in the background by the agent) exits as soon as a new comment arrives;
 //! - the UserPromptSubmit and Stop hooks inject undelivered comments into the conversation.
 //!
@@ -64,8 +63,8 @@ fn last_of_thread(c: &Value) -> Option<&Value> {
     c.get(field::THREAD).and_then(Value::as_array)?.last()
 }
 
-/// `undelivered(root)`: open and reopened comments, and acknowledged ones the user replied to,
-/// whose current state the agent has not been given yet.
+/// Open and reopened comments, and acknowledged ones the user replied to, whose current state the
+/// agent has not been given yet.
 pub fn undelivered(root: &Path) -> Result<Vec<Value>, DfwError> {
     let seen = read_delivered(root)?;
     let seen: HashSet<&str> = seen.iter().filter_map(Value::as_str).collect();
@@ -84,9 +83,9 @@ pub fn undelivered(root: &Path) -> Result<Vec<Value>, DfwError> {
         .collect())
 }
 
-/// `markDelivered(root, comments)`: remember that the agent was given these comment states.
-/// The read-modify-write of `.delivered.json` holds the reviews lock. Callers deliver through
-/// [`take_undelivered`]; the tests mark by hand.
+/// Remember that the agent was given these comment states. The read-modify-write of
+/// `.delivered.json` holds the reviews lock. Callers deliver through [`take_undelivered`]; the
+/// tests mark by hand.
 #[cfg(test)]
 pub fn mark_delivered(root: &Path, comments: &[Value]) -> Result<(), DfwError> {
     if comments.is_empty() {
@@ -153,8 +152,8 @@ pub fn re_arm(background: Option<&str>) -> String {
     )
 }
 
-/// `formatForClaude(comments)`: the comments as the text the agent reads, with what to do next.
-/// `background` is the host's wording for a background command (`None`: not known).
+/// The comments as the text the agent reads, with what to do next. `background` is the host's
+/// wording for a background command (`None`: not known).
 pub fn format_for_claude(comments: &[Value], background: Option<&str>) -> String {
     let lines: Vec<String> = comments
         .iter()
@@ -331,10 +330,10 @@ impl Drop for Listening {
     }
 }
 
-/// `isListening(root)`: whether a `dfw comments wait` is running for this project, so the Studio
-/// can tell the user whether a sent comment wakes the agent now or with their next message.
-/// Reads only: entries of processes that are gone are ignored, never removed here (the Studio
-/// asks on a GET, which writes nothing).
+/// Whether a `dfw comments wait` is running for this project, so the Studio can tell the user
+/// whether a sent comment wakes the agent now or with their next message. Reads only: entries of
+/// processes that are gone are ignored, never removed here (the Studio asks on a GET, which writes
+/// nothing).
 pub fn is_listening(root: &Path) -> bool {
     listeners(root).iter().any(entry_alive)
 }
@@ -398,9 +397,9 @@ pub fn listener(root: &Path) -> Result<Listener, DfwError> {
     })
 }
 
-/// `waitForComments(root, { timeoutMs, pollMs, settleMs })`: block until undelivered comments
-/// exist (or the timeout passes). Returns the comments, marked delivered. Comments another
-/// reader (a hook) took during the settle time are not this wait's: it goes on waiting.
+/// Block until undelivered comments exist (or the timeout passes). Returns the comments, marked
+/// delivered. Comments another reader (a hook) took during the settle time are not this wait's: it
+/// goes on waiting.
 pub fn wait_for_comments(root: &Path, options: WaitOptions) -> Result<Vec<Value>, DfwError> {
     let _listening = Listening::start(root)?;
     let start = Instant::now();
@@ -453,7 +452,7 @@ mod tests {
         }
     }
 
-    /// inbox: wait wakes on a new comment and delivers each state once (tests/unit/inbox.test.mjs)
+    /// Inbox: wait wakes on a new comment and delivers each state once
     #[test]
     fn inbox_wait_wakes_on_a_new_comment_and_delivers_each_state_once() {
         let root = project("inbox-wait");
@@ -560,7 +559,6 @@ mod tests {
     }
 
     /// A user's reply on an acknowledged comment is delivered, a reopen names who reopened
-    /// (tests/unit/penpot-live.test.mjs: the assertions on undelivered and formatForClaude)
     #[test]
     fn follow_ups_and_reopens_are_news() {
         let root = project("inbox-follow-up");

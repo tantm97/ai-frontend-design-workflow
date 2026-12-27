@@ -1,5 +1,5 @@
-//! `buildPalette`: the seeds and names of a palette, its ramps, the roles picked by contrast
-//! and the status colours.
+//! The seeds and names of a palette, its ramps, the roles picked by contrast and the status
+//! colours.
 
 use super::{
     contrast, harmony, hex_to_oklch, hue_distance, neutral_ramp, ramp, step_for, step_index, Ramp,
@@ -17,7 +17,7 @@ pub struct Signature {
     pub hue_shift: Option<f64>,
 }
 
-/// The decisions a palette is built from (`seeds` of `buildPalette`). `None` is `undefined`.
+/// The decisions a palette is built from. `None`: not decided.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Seeds {
     pub brand_hex: Option<String>,
@@ -74,7 +74,7 @@ impl Seeds {
     }
 }
 
-/// Palette names in the product's world (`names` of `buildPalette`).
+/// Palette names in the product's world.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Names {
     pub brand: Option<String>,
@@ -119,8 +119,8 @@ pub mod key {
     pub const SIGNATURE_HUE: &str = "sigHue";
 }
 
-/// `buildPalette`: ramps, roles picked by contrast and status colours from a few decisions.
-/// Returns `{ ramps, roles, status, names, notes, seeds }` as the Node function did.
+/// Ramps, roles picked by contrast and status colours from a few decisions. Returns `{ ramps,
+/// roles, status, names, notes, seeds }`.
 pub fn build_palette(seeds: &Seeds, names: &Names) -> Value {
     let basis = palette_basis(seeds);
     let names = ramp_names(names);
@@ -228,7 +228,7 @@ fn ramp_names(names: &Names) -> RampNames {
 
 /// The brand, neutral and (when there is a signature) signature ramps, by name.
 fn build_ramps(seeds: &Seeds, basis: &Basis, names: &RampNames) -> Vec<(String, Ramp)> {
-    // An object in the Node code: a repeated name replaces the ramp and keeps its place.
+    // A repeated name replaces the ramp and keeps its place.
     let mut ramps: Vec<(String, Ramp)> = Vec::new();
     let mut set_ramp = |name: &str, ramp: Ramp| match ramps.iter_mut().find(|(n, _)| n == name) {
         Some(slot) => slot.1 = ramp,

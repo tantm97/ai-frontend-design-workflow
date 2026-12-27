@@ -1,4 +1,4 @@
-//! Ports `core/lib/tokens.mjs`: DTCG tokens to CSS declarations and `tokens.css`.
+//! DTCG tokens to CSS declarations and `tokens.css`.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -99,7 +99,7 @@ pub mod option {
     }
 }
 
-/// `cssVarName`: `color.accent` is `--color-accent`.
+/// `color.accent` is `--color-accent`.
 pub fn css_var_name(name: &str) -> String {
     format!("--{}", name.replace('.', "-"))
 }
@@ -129,8 +129,8 @@ pub fn relative_path(from: &Path, to: &Path) -> String {
     parts.join("/")
 }
 
-/// A token value of the wrong shape (where the Node code threw a `TypeError`). The caller
-/// names the token ([`tokens_to_declarations`]) and the file ([`file_declarations`]).
+/// A token value of the wrong shape. The caller names the token ([`tokens_to_declarations`]) and
+/// the file ([`file_declarations`]).
 fn malformed(what: &str) -> DfwError {
     DfwError::new(format!("malformed value: {what}."))
 }
@@ -160,7 +160,7 @@ fn collect(tree: &Value) -> Vec<Token> {
     out
 }
 
-/// `fmtNumber`: integers as they are, anything else rounded to four decimals.
+/// Integers as they are, anything else rounded to four decimals.
 fn fmt_number(value: Option<&Value>) -> String {
     fmt_f64(js::to_number(value))
 }
@@ -451,8 +451,8 @@ fn gradient_to_css(value: Option<&Value>) -> Result<String, DfwError> {
     Ok(parts.join(", "))
 }
 
-/// `tokensToDeclarations`: `(css variable, css value)` pairs in the order JavaScript walks the
-/// tree; a typography token expands to one variable per sub-property.
+/// `(css variable, css value)` pairs in the order JavaScript walks the tree; a typography token
+/// expands to one variable per sub-property.
 pub fn tokens_to_declarations(tree: &Value) -> Result<Vec<(String, String)>, DfwError> {
     const TYPOGRAPHY: [(&str, &str, &str); 5] = [
         ("fontFamily", "font-family", "fontFamily"),
@@ -517,8 +517,7 @@ pub struct BuiltTokens {
     pub themes: Vec<String>,
 }
 
-/// `.json` file names of a directory in the order Node lists them (sorted by bytes), without
-/// the extension.
+/// `.json` file names of a directory sorted by bytes, without the extension.
 pub fn json_names(dir: &Path) -> Result<Vec<String>, DfwError> {
     Ok(dir_names(dir)?
         .into_iter()
@@ -526,8 +525,8 @@ pub fn json_names(dir: &Path) -> Result<Vec<String>, DfwError> {
         .collect())
 }
 
-/// `fs.readdirSync(dir)`: the entry names, sorted by bytes as libuv returns them. A missing
-/// directory is an empty list here; callers check `exists()` where Node did.
+/// The entry names of a directory, sorted by bytes. A missing directory is an empty list; a caller
+/// that must know checks `exists()`.
 pub fn dir_names(dir: &Path) -> Result<Vec<String>, DfwError> {
     let entries = match fs::read_dir(dir) {
         Ok(entries) => entries,
@@ -542,8 +541,8 @@ pub fn dir_names(dir: &Path) -> Result<Vec<String>, DfwError> {
     Ok(names)
 }
 
-/// `buildTokens`: write `design/tokens/tokens.css` from `tokens.json` and one
-/// `[data-theme="<name>"]` block per `design/tokens/themes/<name>.json`.
+/// Write `design/tokens/tokens.css` from `tokens.json` and one `[data-theme="<name>"]` block per
+/// `design/tokens/themes/<name>.json`.
 pub fn build_tokens(root: &Project) -> Result<BuiltTokens, DfwError> {
     refuse_locked_design(root)?;
     let p = project_paths(root);
@@ -585,7 +584,7 @@ pub fn build_tokens(root: &Project) -> Result<BuiltTokens, DfwError> {
     Ok(BuiltTokens { out, themes })
 }
 
-/// One token of a DTCG tree, as the `walk` of edit.mjs and system-page.mjs sees it.
+/// One token of a DTCG tree.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TokenEntry {
     /// Dotted name (`space.4`).
@@ -674,8 +673,7 @@ mod tests {
         decls(tree).into_iter().find(|(k, _)| k == var).unwrap().1
     }
 
-    /// tokens: DTCG 2025.10 values and aliases (tests/unit/dfw.test.mjs; the lintTokens
-    /// assertions belong to design/lint)
+    /// Tokens: DTCG 2025.10 values and aliases
     #[test]
     fn dtcg_values_and_aliases() {
         /// The colour every alias points at.
@@ -700,8 +698,7 @@ mod tests {
         assert_eq!(d["--shadow-card"], "0px 1px 2px 0px var(--color-blue)");
     }
 
-    /// tokens: a shadow without blur/spread prints valid CSS; a null $value is a clear error
-    /// (tests/unit/audit-fixes.test.mjs)
+    /// Tokens: a shadow without blur/spread prints valid CSS; a null $value is a clear error
     #[test]
     fn shadow_without_blur_or_spread_and_null_value() {
         let px = |value: i32| json!({ "value": value, "unit": "px" });
@@ -732,8 +729,7 @@ mod tests {
         assert_eq!(err.exit_code(), 1);
     }
 
-    /// penpot tokens: a math expression keeps its aliases (the tokensToDeclarations assertion
-    /// of tests/unit/penpot-tokens.test.mjs)
+    /// penpot tokens: a math expression keeps its aliases: the css side
     #[test]
     fn aliases_inside_an_expression() {
         let tree =

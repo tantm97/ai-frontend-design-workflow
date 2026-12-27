@@ -18,7 +18,7 @@ The `dfw` plugin, the `dfw` binary (the Rust crate in `native/`), scripts, overl
 
 | Item | Upstream | License | How it is used |
 |---|---|---|---|
-| pixelmatch 8.0.0 | https://github.com/mapbox/pixelmatch (Copyright (c) 2025, Mapbox) | ISC | Ported to Rust for `dfw diff` (`native/src/browser/pixeldiff.rs`); the original is kept in `core/assets/vendor/pixelmatch.js` with its licence |
+| pixelmatch 8.0.0 | https://github.com/mapbox/pixelmatch (Copyright (c) 2025, Mapbox) | ISC | Ported to Rust for `dfw diff` (`native/src/browser/pixeldiff.rs`); licence in `core/assets/vendor/LICENSE-pixelmatch` |
 | Lucide icons | https://github.com/lucide-icons/lucide (Copyright (c) Lucide Icons and Contributors) | ISC | The icon set of `dfw icons`, vendored at tag 1.64.0 in `core/assets/icons/` (licence in `LICENSE-lucide`) and embedded in the binary |
 | musl libc 1.2.5 | https://musl.libc.org (Copyright © 2005-2020 Rich Felker, et al.) | MIT (some parts under other permissive notices, see musl's COPYRIGHT below) | The C library and its start files (`crt1.o`, `crti.o`, `crtn.o`), linked statically into the Linux binaries only, from the Rust musl target |
 | LLVM libunwind | https://github.com/llvm/llvm-project (libunwind) | Apache-2.0 WITH LLVM-exception | Stack unwinding for Rust panics, linked statically into the Linux binaries only, from the Rust musl target |

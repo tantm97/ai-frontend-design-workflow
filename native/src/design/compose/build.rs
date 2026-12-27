@@ -1,5 +1,4 @@
-//! Build outputs: `design/system/components.css` (`buildSystem`) and the composed copies in
-//! `.dfw/build/` (`buildComposed`).
+//! Build outputs: `design/system/components.css` and the composed copies in `.dfw/build/`.
 
 use super::*;
 use crate::core::paths::{dfw_paths, project_paths, Project};
@@ -16,7 +15,7 @@ pub struct ComposedFile {
 }
 
 #[cfg(test)]
-/// `composeFile`: compose a design HTML file (path relative to the project root).
+/// Compose a design HTML file (path relative to the project root).
 pub fn compose_file(root: &Project, rel: &str) -> Result<ComposedFile, DfwError> {
     let text = js::read_text(&root.join(rel))?;
     let base = design_base_for(&root.places, rel);
@@ -46,8 +45,8 @@ pub struct BuiltSystem {
     pub written: Vec<String>,
 }
 
-/// `buildSystem`: write `design/system/components.css` from the masters when it changed. While the
-/// design is locked the file stays as it was approved, also when this dfw would generate other CSS.
+/// Write `design/system/components.css` from the masters when it changed. While the design is
+/// locked the file stays as it was approved, also when this dfw would generate other CSS.
 pub fn build_system(root: &Project) -> Result<BuiltSystem, DfwError> {
     let lib = load_components(root)?;
     let sys = system_dir(root);
@@ -99,9 +98,9 @@ fn stylesheet_href<'a>(html: &'a str, tag: &Tag) -> Option<&'a str> {
     (!remote).then_some(href)
 }
 
-/// `buildComposed`: compose each design file into `.dfw/build/<same path>` for tools that need
-/// plain HTML. Local stylesheets are inlined so static checkers see the real styles, and a
-/// `<base>` keeps other relative links (images, fonts) working from the copy.
+/// Compose each design file into `.dfw/build/<same path>` for tools that need plain HTML. Local
+/// stylesheets are inlined so static checkers see the real styles, and a `<base>` keeps other
+/// relative links (images, fonts) working from the copy.
 pub fn build_composed(root: &Project, rels: &[String]) -> Result<Vec<BuiltFile>, DfwError> {
     let out_dir = dfw_paths(root).build;
     let lib = load_components(root)?;
@@ -168,7 +167,7 @@ pub fn build_composed(root: &Project, rels: &[String]) -> Result<Vec<BuiltFile>,
             rel if rel.is_empty() => ".".to_string(),
             rel => rel,
         };
-        // The Node pattern was `<head[^>]*>`: the first tag whose name starts with "head".
+        // The first tag whose name starts with "head".
         let head = Tokenizer::new(&inlined).find_map(|token| match token {
             Token::Open(tag)
                 if tag

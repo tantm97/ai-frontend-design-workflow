@@ -1,5 +1,5 @@
 //! `dfw telemetry status | on | off | endpoint <url> | show | flush`: see and control the usage
-//! telemetry of `crate::telemetry`. New with the telemetry change: the Node CLI has no such command.
+//! telemetry of `crate::telemetry`.
 
 use std::path::Path;
 

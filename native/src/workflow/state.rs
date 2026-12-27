@@ -1,4 +1,4 @@
-//! Ports `core/lib/state.mjs`: workflow state machine, phases, modes and approval gates (`.dfw/state.json`).
+//! Workflow state machine, phases, modes and approval gates (`.dfw/state.json`).
 //!
 //! The state is a `serde_json::Value` (the user owns the file; key order is kept). A state that
 //! lacks a field or holds one of the wrong type is an error that names the field
@@ -103,7 +103,7 @@ pub const MODE_ALIASES: [(&str, &str); 8] = [
     ("review", REVIEW_ONLY),
 ];
 
-/// `normalizeMode(mode)`: an alias becomes the full name.
+/// An alias becomes the full name.
 pub fn normalize_mode(mode: &str) -> &str {
     MODE_ALIASES
         .iter()
@@ -125,7 +125,7 @@ pub fn gate_title(gate: &str) -> Option<&'static str> {
 // JavaScript value rules the state, comment and command code depend on
 // ---------------------------------------------------------------------------------------------
 
-/// A flag as the JavaScript value `parseArgs` gives it: `true` alone, else its text.
+/// A flag as a JSON value: `true` alone, else its text.
 pub fn arg_raw(args: &Args, key: &str) -> Option<Value> {
     match args.get(key) {
         Some(ArgValue::Flag) => Some(Value::Bool(true)),
@@ -195,9 +195,8 @@ pub fn set_field(state: &mut Value, key: &str, value: Option<Value>) -> Result<(
 // State
 // ---------------------------------------------------------------------------------------------
 
-/// `loadState(root)`: the state in this version's shape, or `None` when the project has no
-/// workflow. Reading converts ([`upgrade`]) and never writes: the next command that saves the
-/// state writes the new shape.
+/// The state in this version's shape, or `None` when the project has no workflow. Reading converts
+/// ([`upgrade`]) and never writes: the next command that saves the state writes the new shape.
 pub fn load_state(root: &Path) -> Result<Option<Value>, DfwError> {
     let state = read_state(root)?;
     Some(state)
@@ -357,7 +356,7 @@ pub fn refuse_removed(kind: &str, word: &str) -> Result<(), DfwError> {
     removed(kind, word).map_or(Ok(()), |text| Err(DfwError::new(text)))
 }
 
-/// `requireState(root)`: the state, or the error that says to run `dfw init`.
+/// The state, or the error that says to run `dfw init`.
 pub fn require_state(root: &Path) -> Result<Value, DfwError> {
     load_state(root)?.ok_or_else(|| {
         DfwError::new(format!(
@@ -379,10 +378,11 @@ mod kind {
 
 /// Every field of the state a gate command (`approve`, `reopen`, `phase`, `mode`) reads has its
 /// type: `mode`, `phase` and `product` text, `gates` an object whose gate records are `null` or
-/// objects with a text `approvedAt` (what `approve` writes; `{}` is not an approval), `design` an object with a number `version` (freezing also needs a whole one), a text
-/// `status`, a boolean `locked` and a list `approved`. `dfw status` is not a gate: it prints any
-/// shape as Node did. A wrong type is [`state_field_error`] naming the
-/// field, so a gate is never decided on a value read by JavaScript truthiness (`errors.md` E7).
+/// objects with a text `approvedAt` (what `approve` writes; `{}` is not an approval), `design` an
+/// object with a number `version` (freezing also needs a whole one), a text `status`, a boolean
+/// `locked` and a list `approved`. `dfw status` is not a gate: it prints any shape as far as it can
+/// be read. A wrong type is [`state_field_error`] naming the field, so a gate is never decided on a
+/// value read by JavaScript truthiness (`errors.md` E7).
 pub fn check_state(state: &Value) -> Result<(), DfwError> {
     let Value::Object(map) = state else {
         return Err(DfwError::new(format!(
@@ -442,7 +442,7 @@ pub fn require_checked_state(root: &Path) -> Result<Value, DfwError> {
     Ok(state)
 }
 
-/// `saveState(root, state)`: stamps `updatedAt` and writes `.dfw/state.json`.
+/// Stamps `updatedAt` and writes `.dfw/state.json`.
 pub fn save_state(root: &Project, state: &mut Value) -> Result<(), DfwError> {
     let other = has_other_places(&root.places, state);
     // A state of 0.6 keeps the number it was read with until it is converted.
@@ -476,7 +476,7 @@ fn waived_by(mode: &Mode) -> Value {
     Value::Object(map)
 }
 
-/// `newState({ mode, product })`: the state `dfw init` writes.
+/// The state `dfw init` writes.
 pub fn new_state(mode: &str, product: Value) -> Result<Value, DfwError> {
     let mode = normalize_mode(mode);
     refuse_removed(word_kind::MODE, mode)?;
@@ -503,14 +503,13 @@ pub fn new_state(mode: &str, product: Value) -> Result<Value, DfwError> {
     }))
 }
 
-/// `gatePassed(state, gate)`: approved or waived.
+/// Approved or waived.
 pub fn gate_passed(state: &Value, gate: &str) -> bool {
     let has = |key: &str| js::truthy_value(state.get(key).and_then(|g| g.get(gate))).is_some();
     has(field::GATES) || has(field::WAIVED)
 }
 
-/// `currentApproval(state)`: the current approved design (`None` while the latest version is
-/// still a draft).
+/// The current approved design (`None` while the latest version is still a draft).
 pub fn current_approval(state: &Value) -> Result<Option<Value>, DfwError> {
     let design = required(state, field::DESIGN)?;
     if design.get(field::STATUS).and_then(Value::as_str) != Some("approved") {
@@ -536,8 +535,8 @@ fn state_mode(state: &Value) -> Result<&'static Mode, DfwError> {
         })
 }
 
-/// `transitionBlockers(state, to)`: reasons the transition is not allowed (empty = allowed).
-/// `to` is `None` when the command line named no phase.
+/// Reasons the transition is not allowed (empty = allowed). `to` is `None` when the command line
+/// named no phase.
 pub fn transition_blockers(state: &Value, to: Option<&str>) -> Result<Vec<String>, DfwError> {
     let Some(to) = to.filter(|t| PHASES.contains(t)) else {
         return Ok(vec![format!(
@@ -575,8 +574,8 @@ pub fn transition_blockers(state: &Value, to: Option<&str>) -> Result<Vec<String
     Ok(reasons)
 }
 
-/// `setPhase(root, state, to, { force, reason })`. With `force` the phase is set whatever the
-/// blockers say (they are recorded); an unnamed phase then removes the field, as in Node.
+/// Move the project to a phase. With `force` the phase is set whatever the blockers say (they are
+/// recorded); an unnamed phase then removes the field.
 pub fn set_phase(
     root: &Project,
     state: &mut Value,
@@ -644,8 +643,8 @@ pub fn g4_can_be_approved(state: &Value) -> Result<(), DfwError> {
     Ok(())
 }
 
-/// `approveGate(root, state, gate, { note, extra })`: records the approval in the state, the
-/// history and the decision log. The caller has the user's word for it (rule 1 of AGENTS.md).
+/// Records the approval in the state, the history and the decision log. The caller has the user's
+/// word for it (rule 1 of AGENTS.md).
 pub fn approve_gate(
     root: &Project,
     state: &mut Value,
@@ -692,8 +691,8 @@ pub fn approve_gate(
     save_state(root, state)
 }
 
-/// `setMode(root, state, mode)`; `mode` is `None` when the command line named none. The change
-/// and its `reason` are recorded as a decision: a mode can waive gates.
+/// Change the mode; `mode` is `None` when the command line named none. The change and its `reason`
+/// are recorded as a decision: a mode can waive gates.
 pub fn set_mode(
     root: &Project,
     state: &mut Value,
@@ -771,7 +770,7 @@ pub fn gate_words(state: Option<&Value>, approved: bool) -> [(&'static str, &'st
     })
 }
 
-/// `summarize(state)`: the three status lines every command and the SessionStart hook print.
+/// The three status lines every command and the SessionStart hook print.
 pub fn summarize(state: Option<&Value>) -> Result<String, DfwError> {
     let Some(state) = state else {
         return Ok("dfw: no workflow in this project (run /dfw to start).".into());
@@ -942,7 +941,7 @@ mod tests {
         assert!(check_state(&json!([])).is_err());
     }
 
-    /// `dfw status` is not a gate and prints any shape as Node did: it never panics.
+    /// `dfw status` is not a gate and prints any shape: it never panics.
     #[test]
     fn summarize_never_panics_on_any_shape() {
         let values = [
@@ -1197,7 +1196,7 @@ mod tests {
         }
     }
 
-    /// c: phase --force never writes a missing or unknown phase (tests/unit/node-stable.test.mjs)
+    /// C: phase --force never writes a missing or unknown phase
     #[test]
     fn phase_force_never_writes_a_missing_or_unknown_phase() {
         let root = test_dir("state-force");
@@ -1260,7 +1259,7 @@ mod tests {
         assert_eq!(last[field::FORCED], e[decision::BLOCKERS]);
     }
 
-    /// j: names that are prototype keys are not ids (tests/unit/node-stable.test.mjs; modes and gates)
+    /// J: names that are prototype keys are not ids
     #[test]
     fn prototype_names_are_not_modes_or_gates() {
         let root = test_dir("state-proto");

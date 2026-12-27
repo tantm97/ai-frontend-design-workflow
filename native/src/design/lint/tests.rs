@@ -1,6 +1,5 @@
-//! Tests of the lint: the cases of tests/unit that cover lint.mjs, and the rules one by one.
-// Over 800 lines: every rule has its inputs and the expected findings written out, next to
-// the ported JavaScript cases.
+//! Tests of the lint: whole projects as a user has them, and the rules one by one.
+// Over 800 lines: every rule has its inputs and the expected findings written out.
 
 use crate::core::fixture::rel;
 use std::fs;
@@ -90,7 +89,7 @@ fn lines_of(findings: &[Value], rule: &str) -> Vec<u64> {
         .collect()
 }
 
-/// `project()` of tests/unit/system.test.mjs.
+/// A project with an empty manifest and no tokens yet.
 fn project() -> crate::core::test_dir::TestDir {
     let root = test_dir("lint");
     write(&root, rel::STATE, "{}");
@@ -103,8 +102,7 @@ fn project() -> crate::core::test_dir::TestDir {
     root
 }
 
-/// `useKit()` of tests/unit/system.test.mjs: put starter-kit masters into a project (the CLI
-/// never copies them).
+/// Put starter-kit masters into a project (the CLI never copies them).
 fn use_kit(root: &Project, names: Option<&[&str]>) {
     let dir = root.join(rel::COMPONENTS);
     fs::create_dir_all(&dir).unwrap();
@@ -155,7 +153,7 @@ fn patterns_compile() {
     }
 }
 
-/// lint: ids, alt, colors, focus (tests/unit/dfw.test.mjs)
+/// Lint: ids, alt, colors, focus
 #[test]
 fn ids_alt_colors_focus() {
     let html = r##"<html><head><link href="../../tokens/tokens.css"></head><body><button data-dfw-id="a.b">x</button><button data-dfw-id="a.b">y</button><img src="x.png"><a href="#">z</a></body></html>"##;
@@ -176,8 +174,8 @@ fn ids_alt_colors_focus() {
     assert_eq!(css, [rule::FOCUS_REMOVED, rule::HARDCODED_COLOR]);
 }
 
-/// lint: generic-AI tells (default colours, emoji icons, filler, metrics, placeholder hosts,
-/// gradient, left-border card) (tests/unit/dfw.test.mjs)
+/// Lint: generic-AI tells (default colours, emoji icons, filler, metrics, placeholder hosts,
+/// gradient, left-border card)
 #[test]
 fn generic_ai_tells() {
     let html = r##"<!doctype html><html lang="en"><head><link rel="stylesheet" href="tokens.css"><style>
@@ -231,7 +229,7 @@ fn generic_ai_tells() {
     ));
 }
 
-/// lint: state coverage for data surfaces and forms (tests/unit/dfw.test.mjs)
+/// Lint: state coverage for data surfaces and forms
 #[test]
 fn state_coverage_for_data_surfaces_and_forms() {
     /// The screen whose states the manifest declares.
@@ -293,8 +291,7 @@ fn declared_but_undesigned_states() {
     assert!(messages(&one)[0].contains("loading/empty"), "{one:?}");
 }
 
-/// lint: interface-guideline and copy rules, near-duplicate colours, component state matrix
-/// (tests/unit/dfw.test.mjs)
+/// Lint: interface-guideline and copy rules, near-duplicate colours, component state matrix
 #[test]
 fn guideline_and_copy_rules_near_duplicates_component_states() {
     let html = r##"<html lang="en"><head><style>input{font-size:13px} .menu{z-index:999}</style></head><body>
@@ -357,9 +354,7 @@ fn guideline_and_copy_rules_near_duplicates_component_states() {
     assert!(!has(&card, rule::COMPONENT_STATES));
 }
 
-/// kit: every reference master composes its examples without issues and lints clean
-/// (tests/unit/system.test.mjs; the composing half is in design/compose, the Design System page
-/// half belongs to design/system_page)
+/// Kit: every reference master composes its examples without issues and lints clean
 #[test]
 fn kit_masters_lint_clean() {
     let root = project();
@@ -373,8 +368,7 @@ fn kit_masters_lint_clean() {
     assert_eq!(errors, Vec::<Value>::new());
 }
 
-/// lint: screens must compose the design system and keep visual styling out
-/// (tests/unit/system.test.mjs)
+/// Lint: screens must compose the design system and keep visual styling out
 #[test]
 fn screens_compose_the_design_system_and_keep_visual_styling_out() {
     let root = project();
@@ -398,7 +392,6 @@ fn screens_compose_the_design_system_and_keep_visual_styling_out() {
 }
 
 /// 1: an unclosed <dfw-use> is reported and does not swallow the page; comments are not expanded
-/// (tests/unit/audit-fixes.test.mjs, the lint half)
 #[test]
 fn an_unclosed_instance_is_a_lint_finding() {
     let root = test_dir("lint-unclosed");
@@ -414,7 +407,6 @@ fn an_unclosed_instance_is_a_lint_finding() {
 }
 
 /// 6: a theme may alias tokens of the base file; unknown aliases are still errors
-/// (tests/unit/audit-fixes.test.mjs)
 #[test]
 fn a_theme_may_alias_tokens_of_the_base_file() {
     let root = test_dir("lint-theme");
@@ -443,8 +435,7 @@ fn a_theme_may_alias_tokens_of_the_base_file() {
     assert_eq!(alias_errors(), [rel::join(rel::THEMES, DARK_THEME)]);
 }
 
-/// lint: a malformed design.json is a finding, not a crash (tests/unit/audit-fixes.test.mjs,
-/// the lint half)
+/// Lint: a malformed design.json is a finding, not a crash
 #[test]
 fn a_malformed_manifest_is_a_finding() {
     let root = test_dir("lint-manifest-json");
@@ -500,7 +491,7 @@ fn html_ids_lines_and_structure() {
     assert_eq!(lines_of(&found, "dfw-id-format"), [6]);
     assert_eq!(lines_of(&found, "dfw-id-duplicate"), [8]);
     assert!(messages(&found).contains(&"Duplicate data-dfw-id \"ok.one\" (first on line 7)."));
-    // A tag inside a comment is still a tag for the Node expressions, and so here.
+    // A tag inside a comment is still a tag for these expressions.
     assert_eq!(lines_of(&found, rule::IMG_ALT), [9, 12]);
     assert_eq!(lines_of(&found, "inline-style"), [10]);
     assert_eq!(lines_of(&found, rule::DFW_ID_MISSING), [9]);
@@ -519,8 +510,8 @@ fn html_ids_lines_and_structure() {
 fn style_colors_and_the_eighty_character_window() {
     let html = "<style>\n:root{--a:#fff; --b: rgb(0 0 0)}\n.x{color:#abc;\n background:oklch(50% 0 0)}\n.y{--local:1px solid #123456}\n</style>";
     let found = lint_html(&Places::default(), HTML_FILE, html);
-    // "#abc" is excused: the definition before it ("--b: ...}") has no semicolon in between,
-    // so the Node expression takes the colour for part of it (a Node bug, kept).
+    // "#abc" is excused: the definition before it ("--b: ...}") has no semicolon in between, so the
+    // expression takes the colour for part of it (a known gap, kept: the findings are recorded).
     assert_eq!(lines_of(&found, rule::HARDCODED_COLOR), [4]);
     assert!(messages(&found)
         .contains(&"Hard-coded color \"oklch(\" in <style>; use a token (var(--...))."));
@@ -820,14 +811,15 @@ fn screen_rules_one_by_one() {
     let lint = |rel: &str, text: &str| lint_screen(&root, rel, text, &lib).unwrap();
     let text = "<html><head><button>in head</button><style>\n/* color: red */\n.x{display:grid;\n  BORDER-color: red; border-top-color:red}\n</style></head>\n<body>\n<button>raw</button>\n<dfw-use c=\"tabs\"> <button>accepted</button></dfw-use><dfw-use c=\"tabs\"><button>first child</button></dfw-use>\n<BUTTON>raw too</BUTTON>\n<p STYLE=\"color:red\" style=\"Color: red; --color: x; margin:0;FILL:x\">x</p>\n<dfw-use c=\"button\" variant=\"primary\">1</dfw-use><dfw-use c=\"button\" variant=\"primary\">2</dfw-use><dfw-use c=\"button\" variant=\"primary\">3</dfw-use>\n</body></html>";
     let f = lint(&rel::screen(COMPOSED_PAGE), text);
-    // "BORDER-color" is not a property name for the Node expression; the next one is reported
-    // from the white space before it.
+    // "BORDER-color" is not a property name for the expression; the next one is reported from the
+    // white space before it.
     assert_eq!(lines_of(&f, "screen-visual-style"), [4, 10, 10]);
     assert!(messages(&f)
         .contains(&"Inline \"fill\" in a screen; visual styling belongs to the design system."));
     assert_eq!(lines_of(&f, "use-component"), [7]);
     // Two raw buttons, and the one that directly follows the opening tag of an instance that
-    // accepts buttons: "inside" is compared strictly (a Node bug, kept).
+    // accepts buttons: "inside" is compared strictly (a known gap, kept: the findings are
+    // recorded).
     assert!(messages(&f)
         .iter()
         .any(|m| m
@@ -950,8 +942,7 @@ fn design_targets_and_file_kinds() {
     assert!(!is_token_file(&rel::join(rel::TOKENS, CSS_FILE)));
 }
 
-/// Where the Node code died on a TypeError the lint ends with an error too (exit code 1): a
-/// manifest of the wrong shape never passes a gate.
+/// The lint ends with an error (exit code 1): a manifest of the wrong shape never passes a gate.
 #[test]
 fn a_manifest_of_the_wrong_shape_is_an_error_where_node_dies() {
     /// A data surface: it needs the loading, empty and error states.
@@ -964,12 +955,12 @@ fn a_manifest_of_the_wrong_shape_is_an_error_where_node_dies() {
         let coverage = state_coverage(&root, &rel::screen(HTML_FILE), TABLE);
         (lint_manifest(&root).is_ok(), coverage.is_ok())
     };
-    // A manifest that is not an object: Node read it as one with no screens; the lint stops
-    // (`errors.md` E7), so a gate never passes on it.
+    // A manifest that is not an object: the lint stops (`errors.md` E7), so a gate never passes on
+    // it.
     for not_object in [json!(5), json!("text"), json!([1])] {
         assert!(!check(not_object.clone()).0, "{not_object}");
     }
-    // Wrong types the Node code read without trouble: the lint stops on a path the gates read
+    // Wrong types that could be read past: the lint stops on a path the gates read
     // (`Manifest::shape_checked`); the state check of one screen still reads past them.
     for wrong in [
         json!({ "screens": 0, "pages": "ab", "states": 0 }),
@@ -979,10 +970,10 @@ fn a_manifest_of_the_wrong_shape_is_an_error_where_node_dies() {
     ] {
         assert_eq!(check(wrong.clone()), (false, true), "{wrong}");
     }
-    // The pages are shown, not gated: the odd shapes Node read are read the same way.
+    // The pages are shown, not gated: odd shapes are read as far as they go.
     let fine = json!({ "screens": [{ "id": "a" }], "pages": [{ "screens": "ab" }, "x", 5, []] });
     assert_eq!(check(fine.clone()), (true, true), "{fine}");
-    // (lint_manifest, state_coverage): which of the two the Node code died in.
+    // (lint_manifest, state_coverage): which of the two ends with an error.
     for (broken, ok) in [
         (json!({ "screens": {} }), (false, false)),
         (json!({ "screens": "ab" }), (false, false)),

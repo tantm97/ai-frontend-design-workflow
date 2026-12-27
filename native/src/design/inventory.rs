@@ -1,4 +1,4 @@
-//! Ports `core/lib/inventory.mjs`: component inventory against masters, kit references.
+//! Component inventory against masters, kit references.
 //!
 //! The design system is designed for the product, not copied from a kit:
 //! `design/system/inventory.json` lists every component the product needs, why, and which pages
@@ -97,12 +97,12 @@ pub fn kit_components() -> Result<PathBuf, DfwError> {
     Ok(Path::new(env!("CARGO_MANIFEST_DIR")).join("../core/kits/base/components"))
 }
 
-/// `inventoryPath`: `design/system/inventory.json`.
+/// `design/system/inventory.json`.
 pub fn inventory_path(root: &Project) -> PathBuf {
     project_paths(root).inventory
 }
 
-/// `loadInventory`: the inventory, `None` when the file does not exist.
+/// The inventory, `None` when the file does not exist.
 pub fn load_inventory(root: &Project) -> Result<Option<Value>, DfwError> {
     let f = inventory_path(root);
     if !f.exists() {
@@ -118,7 +118,7 @@ pub fn load_inventory(root: &Project) -> Result<Option<Value>, DfwError> {
     Ok(Some(inv))
 }
 
-/// `ensureInventory`: create the inventory skeleton if missing. Returns true when written.
+/// Create the inventory skeleton if missing. Returns true when written.
 pub fn ensure_inventory(root: &Project) -> Result<bool, DfwError> {
     let f = inventory_path(root);
     if f.exists() {
@@ -177,9 +177,9 @@ fn component_tag(text: &str) -> Option<Tag> {
     })
 }
 
-/// The value of a double-quoted attribute as written (the Node patterns read only `name="..."`).
-/// The Node patterns also took the first `>` for the end of the tag, even inside a quoted
-/// value: an attribute that ends after it was not seen, and is not seen here.
+/// The value of a double-quoted attribute as written (only `name="..."` is read). The first `>`
+/// counts as the end of the tag, even inside a quoted value: an attribute that ends after it is not
+/// seen.
 fn double_quoted<'a>(text: &'a str, tag: &Tag, name: &str) -> Option<&'a str> {
     let seen_end = tag.range.start + text[tag.range.clone()].find('>')?;
     let attr = tag
@@ -219,13 +219,13 @@ pub struct KitRef {
 }
 
 impl KitRef {
-    /// The object the Node CLI printed with `--json`.
+    /// The object that `--json` prints.
     pub fn to_json(&self) -> Value {
         json!({ (key::NAME): self.name, (key::GROUP): self.group, (key::DESCRIPTION): self.description, (key::VARIANTS): self.variants, (key::SIZES): self.sizes, (key::STATES): self.states })
     }
 }
 
-/// `kitRefs`: name, group, description, variants/sizes and covered states of every kit master.
+/// Name, group, description, variants/sizes and covered states of every kit master.
 pub fn kit_refs() -> Result<Vec<KitRef>, DfwError> {
     let mut files = kit_files();
     files.sort_by(|a, b| js::cmp_utf16(a, b));
@@ -256,7 +256,7 @@ pub fn kit_refs() -> Result<Vec<KitRef>, DfwError> {
     Ok(refs)
 }
 
-/// `kitRef`: full source of one kit master, for reading as a reference.
+/// Full source of one kit master, for reading as a reference.
 pub fn kit_ref(name: &str) -> Result<String, DfwError> {
     if let Some(text) = kit_text(&file::master(name)) {
         return Ok(text);
@@ -338,7 +338,7 @@ fn usages(root: &Project) -> Result<BTreeSet<String>, DfwError> {
     Ok(used)
 }
 
-/// `inventoryFindings`: inventory and kit-copy findings for the design system.
+/// Inventory and kit-copy findings for the design system.
 /// - kit-copy (MUST): a master whose styles + template, or whose examples, are the kit's verbatim.
 /// - inventory-missing / inventory-orphan / inventory-unbuilt (SHOULD; MUST at the DS gate).
 /// - unused-master (SHOULD): once real screens exist, a master no screen or other master uses.

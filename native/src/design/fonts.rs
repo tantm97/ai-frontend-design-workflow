@@ -1,4 +1,4 @@
-//! Ports `core/lib/fonts.mjs`: subsets a Google Font ships.
+//! Subsets a Google Font ships.
 //!
 //! Asks the Google Fonts CSS API (free, no key) which subsets a family has (for example
 //! "vietnamese"). Only the family name is sent, and only when the user runs `dfw fonts check`.
@@ -39,7 +39,7 @@ pub struct FontSubsets {
 }
 
 impl FontSubsets {
-    /// The object the Node CLI printed with `--json`.
+    /// The object that `--json` prints.
     pub fn to_json(&self) -> Value {
         if self.ok {
             json!({ (key::FAMILY): self.family, (key::OK): true, (key::SUBSETS): self.subsets })
@@ -51,7 +51,7 @@ impl FontSubsets {
     }
 }
 
-/// `encodeURIComponent(family).replace(/%20/g, '+')`.
+/// The family name in a Google Fonts URL: percent-encoded, with `+` for a space.
 fn encode_family(family: &str) -> String {
     let mut out = String::new();
     for b in family.bytes() {
@@ -101,8 +101,8 @@ const GOOGLE_FONTS: Source = Source {
     verify: Verify::Read,
 };
 
-/// `fontSubsets`: which subsets Google Fonts ships for `family`. A failed request is not an
-/// error here: it is reported in the result (`ok` false), as the Node CLI printed it.
+/// Which subsets Google Fonts ships for `family`. A failed request is not an error here: it is
+/// reported in the result (`ok` false).
 pub fn font_subsets(family: &str) -> Result<FontSubsets, DfwError> {
     let url = format!(
         "https://fonts.googleapis.com/css2?family={}&display=swap",

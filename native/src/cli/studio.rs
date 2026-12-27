@@ -1,5 +1,5 @@
-//! Server commands of `core/lib/cli.mjs`: studio, review (`cmdStudio`, `cmdReview`) and the internal
-//! `__studio-server` and `__review-server` processes they spawn.
+//! Server commands: studio, review and the internal `__studio-server` and `__review-server`
+//! processes they spawn.
 
 use std::fs;
 use std::io::{Read, Write};
@@ -66,7 +66,7 @@ fn get(port: u16, path: &str) -> Option<(u16, String)> {
 const START_TIME: Duration = Duration::from_secs(5);
 const POLL: Duration = Duration::from_millis(120);
 
-/// `waitFor(url)`: until the server answers 2xx, at most [`START_TIME`].
+/// Until the server answers 2xx, at most [`START_TIME`].
 fn wait_for(port: u16, path: &str) -> Option<String> {
     let end = Instant::now() + START_TIME;
     while Instant::now() < end {

@@ -1,14 +1,12 @@
-//! Ports `core/lib/pixeldiff.mjs`: pixel diff of screenshots ("dfw diff").
+//! Pixel diff of screenshots ("dfw diff").
 //!
-//! Node ran pixelmatch (Mapbox, ISC, vendored in assets/vendor/pixelmatch.js, v8.0.0) inside the
-//! headless browser, which also decoded and encoded the PNGs. Here the PNGs are read and written
-//! with the `png` crate and the comparison is a port of pixelmatch's default path, so no browser
-//! is needed. The page drew both images on white canvases of the larger size, which made every
-//! pixel opaque: only pixelmatch's opaque colour path is ported, and images are flattened on
-//! white the way the canvas did it.
-//! Uses: what changed between two approved design versions (after "dfw reopen"), and where an
-//! implementation screenshot departs from its design at G4. A number for triage, not a pass/fail:
-//! real data and font rendering always differ a little.
+//! The comparison is a port of the default path of pixelmatch 8.0.0 (Mapbox, ISC; see
+//! THIRD_PARTY_NOTICES.md). PNGs are read and written with the `png` crate, so no browser is
+//! needed. Both images are first flattened on a white canvas of the larger size, which makes every
+//! pixel opaque: only pixelmatch's opaque colour path is here, and the flattening rounds the way a
+//! browser canvas does. It shows what changed between two approved design versions (after "dfw
+//! reopen"), and where an implementation screenshot departs from its design at G4. A number for
+//! triage, not a pass/fail: real data and font rendering always differ a little.
 //!
 //! A few lines over 800 with its tests.
 
@@ -73,8 +71,8 @@ pub struct DiffResult {
 }
 
 impl DiffResult {
-    /// The entry as Node returned it: `{ a, b, out, diff, w, h, ratio, sizeChanged }` or
-    /// `{ a, b, out, error }`.
+    /// The entry as JSON: `a`, `b`, `out` with `diff`, `w`, `h`, `ratio` and `sizeChanged`, or with
+    /// `error`.
     pub fn to_value(&self) -> Value {
         let mut o = Map::new();
         o.insert(key::A.into(), json!(self.pair.a.display().to_string()));
@@ -112,7 +110,7 @@ const CANNOT_DECODE: &str = "Error: cannot decode image";
 /// Read a PNG of any colour type as 8-bit RGBA.
 pub fn decode_rgba(file: &Path) -> Result<Image, String> {
     let bytes = fs::read(file).map_err(|e| format!("{}: {e}", file.display()))?;
-    // What the page's `img.onerror` rejected with, as Node printed it (without the page's stack line).
+    // The recorded message of a browser that cannot load the image.
     decode(&bytes).ok_or_else(|| CANNOT_DECODE.to_string())
 }
 
@@ -193,8 +191,8 @@ fn on_white(image: &Image, w: u32, h: u32) -> Vec<u8> {
     out
 }
 
-/// `diffImages(pairs, { threshold })`: compare every pair and write its diff image (red =
-/// changed, yellow = anti-aliasing, the rest a faded copy of the first image).
+/// Compare every pair and write its diff image (red = changed, yellow = anti-aliasing, the rest a
+/// faded copy of the first image).
 pub fn diff_images(pairs: &[Pair], threshold: f64) -> Vec<DiffResult> {
     let tables = Tables::new();
     pairs
@@ -227,8 +225,7 @@ fn diff_pair(pair: &Pair, threshold: f64, tables: &Tables) -> Result<Diff, Strin
     })
 }
 
-/// `diffPairs(a, b, out)`: pairs for "dfw diff <a> <b> [--out]": two files, or two folders
-/// matched by file name.
+/// Pairs for "dfw diff <a> <b> [--out]": two files, or two folders matched by file name.
 pub fn diff_pairs(a: &Path, b: &Path, out: Option<&Path>) -> Result<Vec<Pair>, DfwError> {
     if a.is_dir() && b.is_dir() {
         let out_dir = out.map_or_else(|| b.join("_diff"), Path::to_path_buf);
@@ -357,7 +354,7 @@ impl Tables {
         Tables { lms, cbrt }
     }
 
-    /// `cbrtLUT(x)`.
+    /// The cube root, read from the table.
     fn cbrt(&self, x: f64) -> f64 {
         let t = x * CBRT_N as f64;
         let i = t as usize;
@@ -376,8 +373,8 @@ impl Tables {
         [l, m, s, lightness(l, m, s)]
     }
 
-    /// `colorDeltaOpaque`: 0 when the HyAB OKLab distance of two different opaque pixels stays
-    /// within `max_delta`, else 1, or -1 when the second pixel is darker.
+    /// 0 when the HyAB OKLab distance of two different opaque pixels stays within `max_delta`, else
+    /// 1, or -1 when the second pixel is darker.
     fn color_delta(&self, p1: &[u8], p2: &[u8], max_delta: f64) -> i8 {
         let [l1, m1, s1, lr1] = self.oklab(p1);
         let [l2, m2, s2, lr2] = self.oklab(p2);
@@ -536,7 +533,7 @@ fn has_many_siblings(img: &[u8], x1: usize, y1: usize, width: usize, height: usi
     false
 }
 
-/// `brightnessDelta` for opaque pixels: gamma-space Rec.601 luma of the centre minus the
+/// Brightness difference of two opaque pixels: gamma-space Rec.601 luma of the centre minus the
 /// neighbour's.
 fn brightness_delta(img: &[u8], center: usize, m: usize) -> f64 {
     let d = |c: usize| f64::from(img[center + c]) - f64::from(img[m + c]);

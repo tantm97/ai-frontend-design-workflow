@@ -1,10 +1,9 @@
-//! Ports `diffChanges`, `diffComponents`, `dimensionTokenIndex`, `masterSource` and the
-//! `describe*` helpers of `core/lib/penpot.mjs`.
+//! What changed in Penpot since the last export.
 //!
 //! The plugin sends back what the designer changed (texts, boxes, fills, added layers, comment
-//! threads), on the screen boards and on the main components of the "dfw components" page.
-//! Here that change file is compared with the export the boards were built from. Pure: no file
-//! is written, and the change file is untrusted (every read may be missing or of another type).
+//! threads), on the screen boards and on the main components of the "dfw components" page. That
+//! change file is compared with the export the boards were built from. Pure: no file is written,
+//! and the change file is untrusted (every read may be missing or of another type).
 //!
 //! This file holds the readers of untrusted layers every part shares; one file per job:
 //! `boards`, `masters`, `source` (where a master change lands), `sentences`.
@@ -65,10 +64,10 @@ pub(super) fn list(v: Option<&Value>) -> &[Value] {
     v.and_then(Value::as_array).map_or(&[], Vec::as_slice)
 }
 
-/// Refuse a list the Node code could not walk: there it threw a `TypeError` before anything
-/// was written, so a malformed change file stops here too. `reads` is the property read of
-/// every entry (a `null` entry has none); `method` is for a list used through an array method,
-/// which a string does not have. A string walked with `for...of` is no list here.
+/// Refuse a list that cannot be walked, before anything is written: a malformed change file stops
+/// here. `reads` is the property read of every entry (a `null` entry has none); `method` is for a
+/// list used through an array method, which a string does not have. A string walked with `for...of`
+/// is no list here.
 pub(super) fn walkable(
     v: Option<&Value>,
     reads: Option<&str>,
@@ -127,7 +126,7 @@ fn bbox(l: &Value) -> Value {
     )
 }
 
-/// The layers of a tree by path, parents before children (`flattenLayers`).
+/// The layers of a tree by path, parents before children.
 struct Layers<'a> {
     order: Vec<&'a Value>,
     index: HashMap<String, usize>,

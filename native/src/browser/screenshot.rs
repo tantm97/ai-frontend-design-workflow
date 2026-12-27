@@ -1,5 +1,4 @@
-//! Ports `screenshot(jobs, opts)` of `core/lib/runtime.mjs`: a list of screenshots in one
-//! browser run, a few pages at a time.
+//! A list of screenshots in one browser run, a few pages at a time.
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -25,7 +24,7 @@ pub struct Job {
     pub height: u32,
     /// The PNG file to write (folders are created).
     pub out: PathBuf,
-    /// The whole document (true, the default in Node) or only the viewport.
+    /// The whole document (true) or only the viewport.
     pub full_page: bool,
     /// Only this element.
     pub selector: Option<String>,
@@ -53,8 +52,8 @@ pub struct ShotResult {
     pub busy: Option<Busy>,
 }
 
-/// `screenshot(jobs, { concurrency })`: results in the order of the jobs. A job that fails is
-/// reported in its result; only a browser that cannot start is an error.
+/// Results in the order of the jobs. A job that fails is reported in its result; only a browser
+/// that cannot start is an error.
 pub fn screenshot(jobs: &[Job], concurrency: usize) -> Result<Vec<ShotResult>, DfwError> {
     screenshot_with(jobs, concurrency, &LaunchOptions::default())
 }

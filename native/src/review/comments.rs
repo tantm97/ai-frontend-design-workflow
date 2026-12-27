@@ -1,9 +1,8 @@
-//! Ports `core/lib/comments.mjs`: the visual feedback store (the tool-independent feedback
-//! contract, `schemas/feedback.schema.json`). One JSON file per review session under
-//! `.dfw/reviews/`. Any provider (the Studio overlay, the Penpot bridge, the live review proxy)
-//! writes the same shape.
+//! The visual feedback store (the tool-independent feedback contract,
+//! `schemas/feedback.schema.json`). One JSON file per review session under `.dfw/reviews/`. Any
+//! provider (the Studio overlay, the Penpot bridge, the live review proxy) writes the same shape.
 //!
-//! Over 800 lines only with its tests (the ported cases of the JavaScript tests sit next to the code).
+//! Over 800 lines only with its tests, which sit next to the code.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -28,10 +27,9 @@ use crate::workflow::state::field as state_key;
 use regex::Regex;
 use std::sync::LazyLock;
 
-/// `locked(root, fn)`: run `f` holding the reviews lock (`.dfw/reviews/.lock`, see
-/// `core::lock`). The Studio server and the CLI (hooks, `dfw comments ...`) change the same
-/// session files from different processes: every read-modify-write runs under this one lock so
-/// no comment or status is lost.
+/// Run `f` holding the reviews lock (`.dfw/reviews/.lock`, see `core::lock`). The Studio server and
+/// the CLI (hooks, `dfw comments ...`) change the same session files from different processes:
+/// every read-modify-write runs under this one lock so no comment or status is lost.
 pub fn locked<T>(root: &Path, f: impl FnOnce(&Held) -> Result<T, DfwError>) -> Result<T, DfwError> {
     locked_with(root, &lock::STANDARD, f)
 }
@@ -112,7 +110,7 @@ fn read_session(file: &Path) -> Result<Value, DfwError> {
     serde_json::from_str(&text).map_err(|err| broken(file, &format!("no valid JSON ({err})")))
 }
 
-/// `currentSession(root)`: the open session, if there is one. Only reads.
+/// The open session, if there is one. Only reads.
 pub fn current_session(root: &Path) -> Result<Option<Session>, DfwError> {
     if let Some(last) = session_files(root)?.pop() {
         let session = read_session(&last)?;
@@ -126,8 +124,7 @@ pub fn current_session(root: &Path) -> Result<Option<Session>, DfwError> {
     Ok(None)
 }
 
-/// `currentSession(root, { create: true })`: the open session, or a new one when the last is
-/// closed or there is none.
+/// The open session, or a new one when the last is closed or there is none.
 fn current_or_new_session(held: &Held, root: &Path) -> Result<Session, DfwError> {
     match current_session(root)? {
         Some(session) => Ok(session),
@@ -135,8 +132,7 @@ fn current_or_new_session(held: &Held, root: &Path) -> Result<Session, DfwError>
     }
 }
 
-/// `newSession(root, { designVersion })`: close every open session and start a new one
-/// (`dfw comments new-round`).
+/// Close every open session and start a new one (`dfw comments new-round`).
 pub fn new_session(root: &Path, design_version: Option<&str>) -> Result<Session, DfwError> {
     locked(root, |held| {
         new_session_unlocked(held, root, design_version)
@@ -187,9 +183,9 @@ fn new_session_unlocked(
 /// The id of a review session: `rv_` and the time to the second, `rv_20261118T102030`.
 static SESSION_ID: LazyLock<Regex> = LazyLock::new(|| fixed_regex(r"^rv_[0-9]{8}T[0-9]{6}$"));
 
-/// Write a new session file under the reviews lock, named after the real time to the second
-/// (not DFW_NOW), as in Node. When that name is taken, the next second is tried, and on, so a
-/// second round in the same second never replaces the first and the names keep their order.
+/// Write a new session file under the reviews lock, named after the real time to the second (not
+/// DFW_NOW). When that name is taken, the next second is tried, and on, so a second round in the
+/// same second never replaces the first and the names keep their order.
 fn create_session(_held: &Held, root: &Path, session: Value) -> Result<Session, DfwError> {
     let t = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -255,8 +251,7 @@ fn shown(file: &Path) -> String {
     rel::join(rel::REVIEWS, &name)
 }
 
-/// `allComments(root)`: every comment of every session, oldest first, each with the id of its
-/// session as `session`.
+/// Every comment of every session, oldest first, each with the id of its session as `session`.
 pub fn all_comments(root: &Path) -> Result<Vec<Value>, DfwError> {
     let mut out = Vec::new();
     for file in session_files(root)? {
@@ -289,8 +284,8 @@ fn next_id(root: &Path) -> Result<String, DfwError> {
     Ok(format!("fb_{:0>3}", js::number(max + 1.0)))
 }
 
-/// `safeDesignFile(f)`: a design file name from input (Studio body, Penpot JSON): relative, no
-/// `..` segment, no drive or NUL.
+/// A design file name from input (Studio body, Penpot JSON): relative, no `..` segment, no drive or
+/// NUL.
 pub fn safe_design_file(f: &str) -> bool {
     let b = f.as_bytes();
     let rooted = matches!(b.first(), Some(b'/' | b'\\'));
@@ -302,11 +297,10 @@ pub fn safe_design_file(f: &str) -> bool {
         && !f.split(['/', '\\']).any(|p| p == "..")
 }
 
-/// `locateSource(root, designFile, dfwId)`: `design/<file>:<line>` of the element with this id in
-/// a design file (`data-dfw-id="<id>"`, or the `<dfw-use>`/`<dfw-icon>` with `id="<id>"`), for
-/// source mapping; the master's `file:line` when a component template declares the id instead;
-/// the file alone when the id is in neither; `None` when the file does not exist or its name is
-/// not a safe design file name.
+/// `design/<file>:<line>` of the element with this id in a design file (`data-dfw-id="<id>"`, or
+/// the `<dfw-use>`/`<dfw-icon>` with `id="<id>"`), for source mapping; the master's `file:line`
+/// when a component template declares the id instead; the file alone when the id is in neither;
+/// `None` when the file does not exist or its name is not a safe design file name.
 pub fn locate_source(
     root: &Project,
     design_file: Option<&str>,
@@ -371,10 +365,9 @@ pub fn with_paths(places: &Places, comment: &Value) -> Value {
     shown
 }
 
-/// `addComment(root, input)`: store a new open comment in the current session and return it.
-/// `input` is the feedback a provider posts: `comment` (required), `screen`, `variant`,
-/// `breakpoint`, `state`, `theme`, `file` (relative to `design/`), `target`, `screenshot`,
-/// `provider`, `url`.
+/// Store a new open comment in the current session and return it. `input` is the feedback a
+/// provider posts: `comment` (required), `screen`, `variant`, `breakpoint`, `state`, `theme`,
+/// `file` (relative to `design/`), `target`, `screenshot`, `provider`, `url`.
 pub fn add_comment(root: &Project, input: &Value) -> Result<Value, DfwError> {
     locked(root, |held| add_comment_unlocked(held, root, input))
 }
@@ -459,9 +452,9 @@ fn add_comment_unlocked(held: &Held, root: &Project, input: &Value) -> Result<Va
     Ok(c)
 }
 
-/// `sendDrafts(root)`: the user hands the Studio drafts to Claude. Every draft loses its `draft`
-/// flag and gets `sentAt`, under the reviews lock; returns the comments sent (the inbox delivers
-/// them from now on).
+/// The user hands the Studio drafts to Claude. Every draft loses its `draft` flag and gets
+/// `sentAt`, under the reviews lock; returns the comments sent (the inbox delivers them from now
+/// on).
 pub fn send_drafts(root: &Path) -> Result<Vec<Value>, DfwError> {
     locked(root, |held| {
         let mut sent = Vec::new();
@@ -547,8 +540,7 @@ fn find_comment(root: &Path, id: Option<&str>) -> Result<Found, DfwError> {
     }))
 }
 
-/// `setCommentScreenshot(root, id, file)`: attach a screenshot taken after the comment was
-/// posted (dfw review shoots asynchronously).
+/// Attach a screenshot taken after the comment was posted (dfw review shoots asynchronously).
 pub fn set_comment_screenshot(root: &Path, id: &str, file: &str) -> Result<Value, DfwError> {
     locked(root, |held| {
         let mut found = find_comment(root, Some(id))?;
@@ -573,9 +565,8 @@ pub struct Update {
     pub evidence: Option<Value>,
 }
 
-/// `updateComment(root, id, { status, message, by, evidence })`: change a comment's status
-/// and/or add a line to its thread; returns the comment. `id` is `None` when the caller has
-/// none (a Penpot thread whose comment lost its id): the error says so.
+/// Change a comment's status and/or add a line to its thread; returns the comment. `id` is `None`
+/// when the caller has none (a Penpot thread whose comment lost its id): the error says so.
 pub fn update_comment(root: &Path, id: Option<&str>, update: &Update) -> Result<Value, DfwError> {
     locked(root, |held| update_comment_unlocked(held, root, id, update))
 }
@@ -690,7 +681,7 @@ mod tests {
         }
     }
 
-    /// feedback lifecycle: only the user resolves (tests/unit/dfw.test.mjs)
+    /// Feedback lifecycle: only the user resolves
     #[test]
     fn feedback_lifecycle_only_the_user_resolves() {
         let root = project("comments");
@@ -734,8 +725,7 @@ mod tests {
             .exists());
     }
 
-    /// layout: ... comment source line points at the element, not its layout rule
-    /// (tests/unit/edit.test.mjs: the assertion on locateSource; the rest is design/edit)
+    /// Layout: ... comment source line points at the element, not its layout rule
     #[test]
     fn comment_source_line_points_at_the_element_not_its_layout_rule() {
         const DASH: &str = "dash";
@@ -912,8 +902,7 @@ mod tests {
         assert_eq!(shot["screenshot"], file);
     }
 
-    /// a: review rounds started in the same second get different session files
-    /// (tests/unit/node-stable.test.mjs)
+    /// A: review rounds started in the same second get different session files
     #[test]
     fn review_rounds_started_in_the_same_second_get_different_session_files() {
         let root = project("comments-same-second");
@@ -951,8 +940,7 @@ mod tests {
         assert_eq!(session_files(&root).unwrap().len(), 3);
     }
 
-    /// e: a comment file or snapshot version from input never leaves design/
-    /// (tests/unit/node-stable.test.mjs; the comment part)
+    /// E: a comment file or snapshot version from input never leaves design/
     #[test]
     fn a_comment_file_from_input_never_leaves_design() {
         let root = project("comments-file");
@@ -1001,7 +989,7 @@ mod tests {
         assert!(!safe_design_file("a\0b") && !safe_design_file("") && safe_design_file("..x.html"));
     }
 
-    /// i: setting the status a comment already has is refused (tests/unit/node-stable.test.mjs)
+    /// I: setting the status a comment already has is refused
     #[test]
     fn setting_the_status_a_comment_already_has_is_refused() {
         let root = project("comments-same-status");

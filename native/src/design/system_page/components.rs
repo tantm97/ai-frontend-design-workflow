@@ -1,5 +1,5 @@
-//! The component sections of the page: `describeParts`, `specLine`, the examples and the
-//! table of variants, sizes, props, rules and tokens.
+//! The component sections of the page: what a component is made of, its examples and the table of
+//! variants, sizes, props, rules and tokens.
 
 use regex::Regex;
 
@@ -31,10 +31,9 @@ impl Parts {
     }
 }
 
-/// `describeParts`: a master's description is one paragraph ("Text button. primary = the main
-/// action; ghost = low emphasis. Never two primaries."). Split it into a summary, one meaning
-/// per variant, size or prop, and notes. Nothing is dropped: every clause ends up in exactly
-/// one of the three.
+/// A master's description is one paragraph ("Text button. primary = the main action; ghost = low
+/// emphasis. Never two primaries."). Split it into a summary, one meaning per variant, size or
+/// prop, and notes. Nothing is dropped: every clause ends up in exactly one of the three.
 pub fn describe_parts(def: &ComponentDef) -> Result<Parts, DfwError> {
     let names: Vec<&str> = def
         .variants
@@ -147,8 +146,7 @@ pub fn describe_text(description: &str, names: &[&str]) -> Result<Parts, DfwErro
     Ok(parts)
 }
 
-/// `specLine`: the key declarations of a component's root class, with token names and
-/// resolved values.
+/// The key declarations of a component's root class, with token names and resolved values.
 pub(super) fn spec_line(def: &ComponentDef, vars: &Vars) -> Result<String, DfwError> {
     const WANT: [&str; 9] = [
         "min-height",
@@ -285,7 +283,7 @@ impl Inline {
         })
     }
 
-    /// `mdInline`: `**bold**` and `` `code` `` of an escaped text.
+    /// `**bold**` and `` `code` `` of an escaped text.
     pub(super) fn md(&self, t: &str) -> String {
         let t = esc(t);
         let t = self.bold.replace_all(&t, "<b>${1}</b>");

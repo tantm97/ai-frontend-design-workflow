@@ -1,7 +1,7 @@
-//! The job list of `dfw shoot` (`cmdShoot` of `core/lib/cli.mjs`): which pages are shot at
-//! which size into which file. Screenshots of any URL (`--url`), or of the design served by
-//! the running Studio: screens x variants x breakpoints x states x themes, and the design
-//! system page. The shots themselves are taken by [`super::screenshot`].
+//! The job list of `dfw shoot`: which pages are shot at which size into which file. Screenshots of
+//! any URL (`--url`), or of the design served by the running Studio: screens x variants x
+//! breakpoints x states x themes, and the design system page. The shots themselves are taken by
+//! [`super::screenshot`].
 
 use std::path::Path;
 
@@ -20,8 +20,7 @@ use crate::design::manifest::{self, key};
 use crate::workflow::server::{field as record, is_web};
 use crate::workflow::state::{field, load_state, state_field_error};
 
-/// What to shoot, as the flags of `dfw shoot` give it. A text flag given alone reads `"true"`,
-/// as in cli.mjs.
+/// What to shoot, as the flags of `dfw shoot` give it. A text flag given alone reads `"true"`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ShootOptions {
     /// `--out <file>` for a URL: `{bp}` is the breakpoint.
@@ -272,7 +271,7 @@ fn states_and_themes(
     (states, themes)
 }
 
-/// The Studio's URL when it runs, and the manifest; the errors `cmdShoot` gives without them.
+/// The Studio's URL when it runs, and the manifest; an error that says what to start without them.
 fn running_studio(p: &ProjectPaths) -> Result<(Value, Value), DfwError> {
     let info = read_json(&p.studio, Some(Value::Null))?;
     let runs = Pid::of(info.get(record::PID)).is_some_and(is_alive);
@@ -519,7 +518,7 @@ mod tests {
         }
         const HOST_AS_SCHEME: &str = "localhost:3000/x";
         for bad in [HOST_AS_SCHEME, "/just/a/path", "http://", ""] {
-            // "localhost:3000/x" parses in Node too (scheme "localhost"); the others are invalid.
+            // "localhost:3000/x" parses (scheme "localhost"); the others are invalid.
             if bad == HOST_AS_SCHEME {
                 assert_eq!(url_pathname(bad).unwrap(), "3000/x");
             } else {

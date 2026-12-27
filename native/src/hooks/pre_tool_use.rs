@@ -1,5 +1,5 @@
-//! Ports `preToolUse` and `notePresence` of `core/lib/hooks.mjs`: the write gate on every tool
-//! call, and the note that tells the Studio which element the agent is about to edit.
+//! The write gate on every tool call, and the note that tells the Studio which element the agent is
+//! about to edit.
 
 use std::collections::HashMap;
 use std::env;
@@ -134,8 +134,8 @@ fn session_cwd(input: &HookInput) -> Result<PathBuf, DfwError> {
     }
 }
 
-/// `rootFrom(input)`: the project a hook call is about: the one the environment names (as for
-/// every command, [`project_dir_from_env`]), the payload's `cwd`, then the working directory.
+/// The project a hook call is about: the one the environment names (as for every command,
+/// [`project_dir_from_env`]), the payload's `cwd`, then the working directory.
 pub fn root_from(input: &HookInput) -> Result<PathBuf, DfwError> {
     let start = match project_dir_from_env() {
         Some(dir) => dir,
@@ -144,8 +144,8 @@ pub fn root_from(input: &HookInput) -> Result<PathBuf, DfwError> {
     Ok(find_project_root(Some(&start)))
 }
 
-/// `toolFiles(input)`: absolute paths of the files the tool call writes. Relative paths
-/// (apply_patch bodies) are relative to the session's cwd, not the project root.
+/// Absolute paths of the files the tool call writes. Relative paths (apply_patch bodies) are
+/// relative to the session's cwd, not the project root.
 pub fn tool_files(input: &HookInput) -> Result<Vec<PathBuf>, DfwError> {
     let (cwd, files) = named_files(input)?;
     Ok(files.iter().map(|f| resolve(cwd.join(f))).collect())
@@ -161,7 +161,7 @@ fn named_files(input: &HookInput) -> Result<(PathBuf, Vec<PathBuf>), DfwError> {
     Ok((session_cwd(input)?, files))
 }
 
-/// `preToolUse(input)`: refuse a write the gate protects a file from; otherwise note what is edited.
+/// Refuse a write the gate protects a file from; otherwise note what is edited.
 pub fn pre_tool_use(input: &HookInput, host: &Host) -> Result<Option<HookResult>, DfwError> {
     if input.tool_name.as_deref() == Some(tool::SHELL) {
         return shell_gate(input, host);
@@ -399,10 +399,10 @@ fn write_refusal(
     })
 }
 
-/// `notePresence(root, input, absFile)`: tell the Studio what the agent is about to edit
-/// (`.dfw/presence.json`), so it can show a cursor on that element before the change lands.
-/// Only for design files; the element is the one [`edited_element`] finds for the text being
-/// replaced. Returns the note written, `None` for a file that is not a design file.
+/// Tell the Studio what the agent is about to edit (`.dfw/presence.json`), so it can show a cursor
+/// on that element before the change lands. Only for design files; the element is the one
+/// [`edited_element`] finds for the text being replaced. Returns the note written, `None` for a
+/// file that is not a design file.
 pub fn note_presence(
     root: &Project,
     tool_input: &Value,
@@ -445,8 +445,7 @@ mod tests {
     use crate::workflow::state::field;
     use crate::workflow::state::load_gate_state;
 
-    /// presence: the hook names the element the agent is about to edit
-    /// (tests/unit/studio-presence.test.mjs)
+    /// Presence: the hook names the element the agent is about to edit
     #[test]
     fn presence_the_hook_names_the_element_the_agent_is_about_to_edit() {
         let root = test_dir("presence");
@@ -504,8 +503,7 @@ mod tests {
         ));
     }
 
-    /// presence: ids in HTML comments are skipped and single quotes are read
-    /// (tests/unit/studio-presence.test.mjs)
+    /// Presence: ids in HTML comments are skipped and single quotes are read
     #[test]
     fn presence_ids_in_html_comments_are_skipped_and_single_quotes_are_read() {
         let root = test_dir("presence-comments");
@@ -530,7 +528,7 @@ mod tests {
             "page",
             "an unclosed comment hides the rest: its element is around it"
         );
-        // "..x.html" is inside design/ (node-stable d: two leading dots are not "outside").
+        // "..x.html" is inside design/ (two leading dots of a name are not "outside").
         const DOTS: &str = "..x.html";
         let dots = root.join(rel::design(DOTS));
         assert_eq!(

@@ -407,7 +407,7 @@ export function noticesText(registry, lock, { root = REPO_ROOT } = {}) {
     '',
     '| Item | Upstream | License | How it is used |',
     '|---|---|---|---|',
-    '| pixelmatch 8.0.0 | https://github.com/mapbox/pixelmatch (Copyright (c) 2025, Mapbox) | ISC | Ported to Rust for `dfw diff` (`native/src/browser/pixeldiff.rs`); the original is kept in `core/assets/vendor/pixelmatch.js` with its licence |',
+    '| pixelmatch 8.0.0 | https://github.com/mapbox/pixelmatch (Copyright (c) 2025, Mapbox) | ISC | Ported to Rust for `dfw diff` (`native/src/browser/pixeldiff.rs`); licence in `core/assets/vendor/LICENSE-pixelmatch` |',
     '| Lucide icons | https://github.com/lucide-icons/lucide (Copyright (c) Lucide Icons and Contributors) | ISC | The icon set of `dfw icons`, vendored at tag 1.64.0 in `core/assets/icons/` (licence in `LICENSE-lucide`) and embedded in the binary |',
     // The Linux binaries are static musl builds: the Rust musl targets' self-contained C runtime is
     // linked in (lib/rustlib/<target>/lib/self-contained of the toolchain in native/rust-toolchain.toml).

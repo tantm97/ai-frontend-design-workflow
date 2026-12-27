@@ -1,4 +1,4 @@
-//! The diff cases of tests/unit/penpot-screens.test.mjs and penpot-components.test.mjs.
+//! The diff of screens and component masters.
 
 use super::*;
 use crate::core::fixture::rel;
@@ -346,7 +346,7 @@ fn unknown_layers_are_added_to_the_change_file() {
 }
 
 /// Values of the wrong type in a change file are read as JavaScript read them, without a panic;
-/// lists the Node code could not walk (it threw a TypeError) are refused.
+/// lists that cannot be walked are refused.
 #[test]
 fn a_change_file_with_wrong_types_does_not_panic() {
     let doc = fixture_export();
@@ -423,7 +423,7 @@ fn coordinates_sent_as_text() {
     ));
 }
 
-/// A coordinate that is not a number: the sentence says NaN, as in Node.
+/// A coordinate that is not a number: the sentence says NaN.
 #[test]
 fn a_move_with_a_coordinate_that_is_not_a_number() {
     let doc = fixture_export();

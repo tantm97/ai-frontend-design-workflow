@@ -1,5 +1,5 @@
-//! Where a master change lands (`masterSource`): the CSS rule, template element or component
-//! tag in the master's file.
+//! Where a master change lands: the CSS rule, template element or component tag in the master's
+//! file.
 
 use super::*;
 use crate::core::js::regex::fixed_regex;
@@ -55,9 +55,9 @@ fn has_word(text: &str, word: &str) -> bool {
             .any(|(at, _)| boundary(at) && boundary(at + word.len()))
 }
 
-/// `masterSource`: `design/system/components/<file>:<line>` for a master change: the CSS rule
-/// that sets the property (variant/size rules first), else the element in the template (by
-/// tag/class), else the component tag. `None` when the change is not on a component.
+/// `design/system/components/<file>:<line>` for a master change: the CSS rule that sets the
+/// property (variant/size rules first), else the element in the template (by tag/class), else the
+/// component tag. `None` when the change is not on a component.
 pub fn master_source(
     root: &Project,
     change: &Value,
@@ -110,7 +110,7 @@ fn master_file(places: &Places, def: Option<&ComponentDef>, comp: &Value) -> Str
 /// Where the master block starts in its file.
 fn master_start(text: &str, def: Option<&ComponentDef>) -> usize {
     match def.map(|d| d.line).filter(|line| *line > 0) {
-        // The end of the line before the master's, as the Node code counted it.
+        // The end of the line before the master's.
         Some(1) => 0,
         Some(line) => text
             .match_indices('\n')

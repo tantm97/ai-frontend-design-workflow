@@ -1,12 +1,11 @@
-//! Ports `core/lib/compose.mjs`: component masters, instances, slots, conditions, `build_system`.
+//! Component masters, instances, slots, conditions, `build_system`.
 //!
 //! Screens reuse components with `<dfw-use>` and icons with `<dfw-icon>`; this module expands
 //! them into plain HTML. Studio, checks, screenshots and handoff all see the composed output, so
 //! a change to a component master updates every screen.
 //!
-//! The Node module found tags with regular expressions; here every tag comes from
-//! `design::html`. Well-formed files compose to the same bytes. A tag written inside a comment,
-//! a quoted attribute, `<script>` or `<style>` is no longer taken for a real one.
+//! Every tag comes from the tokenizer in `design::html`: a tag written inside a comment, a quoted
+//! attribute, `<script>` or `<style>` is not taken for a real one.
 //!
 //! This file holds the attribute helpers every part shares; one file per job: `library`,
 //! `template`, `expand`, `build` (the tests of the whole module are in `tests.rs`).
@@ -121,8 +120,8 @@ pub mod key {
     pub const ID: &str = "id";
 }
 
-/// The object `parseAttrs` built: decoded values by name, in the order the names first appear;
-/// a repeated name keeps its place and takes the later value.
+/// The attributes of a tag: decoded values by name, in the order the names first appear; a repeated
+/// name keeps its place and takes the later value.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Attrs(Vec<(String, String)>);
 
@@ -135,7 +134,7 @@ impl Attrs {
             .map(|(_, v)| v.as_str())
     }
 
-    /// The value of `name` when it is not empty (`attrs.name || ...` in the Node code).
+    /// The value of `name` when it is not empty.
     pub fn nonempty(&self, name: &str) -> Option<&str> {
         self.get(name).filter(|v| !v.is_empty())
     }
@@ -154,7 +153,7 @@ impl Attrs {
     }
 }
 
-/// `parseAttrs`: the attributes of a tag as decoded name and value pairs.
+/// The attributes of a tag as decoded name and value pairs.
 pub fn attrs_of(src: &str, attrs: &[Attr]) -> Attrs {
     let mut out = Attrs::default();
     for attr in attrs {
@@ -163,8 +162,8 @@ pub fn attrs_of(src: &str, attrs: &[Attr]) -> Attrs {
     out
 }
 
-/// `attrsToString`: ` name="value"` for each attribute; an empty value prints the bare name
-/// except for `data-*`, `aria-*`, `id`, `class`, `alt` and `value`.
+/// ` name="value"` for each attribute; an empty value prints the bare name except for `data-*`,
+/// `aria-*`, `id`, `class`, `alt` and `value`.
 pub fn attrs_to_string(attrs: &Attrs) -> String {
     let keeps_empty = |k: &str| {
         k.starts_with("data-")

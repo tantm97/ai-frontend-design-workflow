@@ -6,7 +6,7 @@
 //! | `core/studio` | the Studio and the review proxy (browser files, the Penpot plugin) |
 //! | `core/templates` | `dfw init` (PRODUCT.md, DESIGN.md, the starter `design/`), the handoff |
 //! | `core/kits` | presets, style guides and the starter kit's masters (`design::system`, `style`, `inventory`) |
-//! | `core/assets` | the icon library (`design::icons`) |
+//! | `core/assets` | the icon library (`design::icons`), the licences of embedded work |
 //! | `core/workflow` | the guide the MCP server serves (`tools::mcp`), rendered for the host there |
 //! | `core/manifest.json` | the plugin list `dfw install` installs when no plugin folder is found |
 //!
@@ -105,7 +105,7 @@ pub fn file(folder: Folder, rel: &str) -> Option<Cow<'static, [u8]>> {
         .map(|f| Cow::Borrowed(f.contents()))
 }
 
-/// [`file`] as text (invalid UTF-8 replaced, as `readFileSync(f, 'utf8')`).
+/// [`file`] as text (invalid UTF-8 replaced).
 pub fn text(folder: Folder, rel: &str) -> Option<String> {
     file(folder, rel).map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
 }
@@ -121,8 +121,8 @@ pub fn exists(folder: Folder, rel: &str) -> bool {
     }
 }
 
-/// A JSON file of the folder with its keys in JavaScript order (`readJson(file)`); `None` when
-/// the file does not exist, an internal error when it is not JSON.
+/// A JSON file of the folder with its keys in JavaScript order; `None` when the file does not
+/// exist, an internal error when it is not JSON.
 pub fn json(folder: Folder, rel: &str) -> Result<Option<Value>, DfwError> {
     let Some(text) = text(folder, rel) else {
         return Ok(None);
@@ -205,8 +205,8 @@ fn with_folder_in(places: &Places, bytes: Vec<u8>) -> Vec<u8> {
     }
 }
 
-/// `copyDir(path.join(templatesDir(), rel), dest)`: every file of a template folder, each written
-/// atomically into the project at `root` (a link must not lead the copy out of it).
+/// Every file of a template folder, each written atomically into the project at `root` (a link must
+/// not lead the copy out of it).
 pub fn copy_templates(root: &Project, rel: &str, dest: &Path) -> Result<(), DfwError> {
     let missing =
         || DfwError::internal(format!("template folder {rel} is missing from this build"));

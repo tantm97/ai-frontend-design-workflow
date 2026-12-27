@@ -1,5 +1,5 @@
-//! The JavaScript text rules the page depends on: UTF-16 slices, multi-line expressions the
-//! regex crate cannot express (look-behind, `^` after any line terminator), `encodeURI`.
+//! The JavaScript text rules the page depends on: UTF-16 slices, multi-line expressions the regex
+//! crate cannot express (look-behind, `^` after any line terminator), JavaScript's `encodeURI`.
 
 use serde_json::Value;
 
@@ -122,7 +122,7 @@ pub(super) fn sentences(text: &str) -> Vec<&str> {
     out
 }
 
-/// `encodeURI`.
+/// JavaScript's `encodeURI`.
 pub(super) fn encode_uri(s: &str) -> String {
     let mut out = String::new();
     for b in s.bytes() {

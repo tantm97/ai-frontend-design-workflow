@@ -24,14 +24,13 @@ pub fn installer() -> String {
     format!("curl -fsSL https://raw.githubusercontent.com/{RELEASE_REPO}/main/install.sh | sh")
 }
 
-/// `assetName(version, platform, arch)`: release asset name, e.g. dfw-0.4.0-darwin-arm64 /
-/// dfw-0.4.0-win32-x64.exe.
+/// Release asset name, e.g. dfw-0.4.0-darwin-arm64 / dfw-0.4.0-win32-x64.exe.
 pub fn asset_name(version: &str, platform: &str, arch: &str) -> String {
     let exe = if platform == "win32" { ".exe" } else { "" };
     format!("dfw-{version}-{platform}-{arch}{exe}")
 }
 
-/// `binaryPath(version)`: where the binary of a version is installed.
+/// Where the binary of a version is installed.
 pub fn binary_path(version: &str) -> PathBuf {
     binary_path_in(&global_dir().join(crate::core::paths::file::BIN), version)
 }
@@ -42,7 +41,7 @@ fn binary_path_in(bins: &Path, version: &str) -> PathBuf {
     bins.join(version).join(exe)
 }
 
-/// `binaryStatus()`.
+/// Whether the dfw binary of this version is installed, and where it belongs.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BinaryStatus {
     /// True inside the dfw binary: always, here.
@@ -92,8 +91,8 @@ const GITHUB_STORAGE: &[&str] = &[
     "release-assets.githubusercontent.com",
 ];
 
-/// `get(url)`: the body of a URL from `source`, following redirects and verified against
-/// `want`; `HTTP <status> for <url>` otherwise. Two minutes and 256 MB at most.
+/// The body of a URL from `source`, following redirects and verified against `want`; `HTTP <status>
+/// for <url>` otherwise. Two minutes and 256 MB at most.
 fn get(source: &Source, url: &str, want: Option<&str>) -> Result<Vec<u8>, DfwError> {
     let res = http::download(source, url, want, &[], Duration::from_secs(120), 256 << 20).map_err(
         |e| match e {
@@ -120,8 +119,8 @@ fn wanted_sum(sums: &str, name: &str) -> Option<String> {
     })
 }
 
-/// `installBinary({ version, log })`: download and verify the binary for this plugin version
-/// into `~/.config/dfw/bin/<version>/`. Returns `{ installed, path, version, sha256 }`.
+/// Download and verify the binary for this plugin version into `~/.config/dfw/bin/<version>/`.
+/// Returns `{ installed, path, version, sha256 }`.
 pub fn install_binary(log: &dyn Fn(&str)) -> Result<Value, DfwError> {
     let version = dfw_version();
     let base = format!("https://github.com/{RELEASE_REPO}/releases/download/v{version}");
@@ -197,7 +196,7 @@ pub mod key {
 
 /// What the binary installer says.
 pub mod message {
-    /// `dfw install` removed the Node binaries of these versions.
+    /// What `dfw install` says when it removed the 0.5.x binaries of these versions.
     pub fn removed_node_binaries(versions: &[String]) -> String {
         format!(
             "Removed the Node binaries of dfw {} (native since 0.6.0)",
@@ -206,14 +205,13 @@ pub mod message {
     }
 }
 
-/// The first version whose binary is native (Rust). The binaries before it are the Node
-/// builds of 0.5.x: no 0.6 plugin runs one, and each is tens of megabytes.
+/// The first version whose binary is native (Rust). The 0.5.x binaries before it carried a Node.js
+/// of their own: no later plugin runs one, and each is tens of megabytes.
 const FIRST_NATIVE: (u64, u64) = (0, 6);
 
-/// Remove the binaries of the Node era (versions before 0.6.0) from `<dfw home>/bin/`, after an
-/// install put the native one in place. Only a version folder that holds a dfw binary is
-/// removed; every 0.6 or later version stays (another host's plugin may still run it). Returns
-/// the versions removed.
+/// Remove the binaries of versions before 0.6.0 from `<dfw home>/bin/`, after an install put the
+/// native one in place. Only a version folder that holds a dfw binary is removed; every 0.6 or
+/// later version stays (another host's plugin may still run it). Returns the versions removed.
 pub fn remove_node_binaries() -> Vec<String> {
     remove_node_binaries_in(&global_dir().join(crate::core::paths::file::BIN))
 }
@@ -250,8 +248,7 @@ mod tests {
 
     #[test]
     fn asset_names_and_paths() {
-        /// A release, and the platforms and architectures its assets are named after (Node's
-        /// names).
+        /// A release, and the platforms and architectures its assets are named after.
         const RELEASE: &str = "0.4.0";
         use crate::core::platform::arch::{ARM64, IA32, X64};
         use crate::core::platform::os::{DARWIN, LINUX, WIN32};
@@ -361,11 +358,11 @@ mod tests {
         );
     }
 
-    /// The Node binaries of 0.5.x go; every native version, and any folder that is not a dfw
-    /// binary of its own, stays.
+    /// The 0.5.x binaries go; every native version, and any folder that is not a dfw binary of its
+    /// own, stays.
     #[test]
     fn node_era_binaries_are_removed_and_native_ones_kept() {
-        /// A version of the Node era, two native ones, and folders that are not dfw binaries.
+        /// A version before 0.6.0, two native ones, and folders that are not dfw binaries.
         const NODE: &str = "0.5.2";
         const NATIVE: [&str; 2] = ["0.6.0", "0.10.1"];
         const NO_BINARY: &str = "0.4.0";

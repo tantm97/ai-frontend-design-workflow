@@ -1,10 +1,11 @@
-//! Ports `core/lib/style.mjs`: curated style guides (list, search, show, apply, match).
+//! Curated style guides (list, search, show, apply, match).
 //!
 //! A guide (`kits/styles/*.json`) is applied as DTCG tokens on top of a kit preset: a named
 //! palette with usage rules, semantic roles as aliases, fonts, display scale, shape, tinted
 //! elevation, density and signature motifs. Guides are read as JSON values so a project's own
 //! guide file may carry less than the kit's.
-// Over 800 lines with its tests: one Node module, kept whole so the two read side by side.
+// Over 800 lines with its tests: one style guide from its answers to tokens and page, whose parts
+// share the tables above.
 
 use std::fs;
 use std::path::Path;
@@ -203,7 +204,7 @@ fn entries(v: Option<&Value>) -> Vec<(&String, &Value)> {
         .unwrap_or_default()
 }
 
-/// `listStyles`: every guide of the library, in file-name order.
+/// Every guide of the library, in file-name order.
 pub fn list_styles() -> Result<Vec<Value>, DfwError> {
     let mut guides = Vec::new();
     for f in assets::file_names(Folder::Kits, STYLES_DIR)
@@ -215,7 +216,7 @@ pub fn list_styles() -> Result<Vec<Value>, DfwError> {
     Ok(guides)
 }
 
-/// `getStyle`: a guide by id, or a project's own guide by the path of its `.json` file.
+/// A guide by id, or a project's own guide by the path of its `.json` file.
 pub fn get_style(id: &str) -> Result<Value, DfwError> {
     if id.ends_with(".json") {
         let own = js::read_json(&resolve(id), Some(Value::Null))?;
@@ -281,12 +282,12 @@ pub fn style_name(id: &str) -> Result<String, DfwError> {
     }
 }
 
-/// `isStyle`: the name of a guide file, or the id of a guide of the library.
+/// The name of a guide file, or the id of a guide of the library.
 pub fn is_style(id: &str) -> bool {
     id.ends_with(".json") || assets::exists(Folder::Kits, &format!("{STYLES_DIR}/{id}.json"))
 }
 
-/// `searchStyles`: guides ranked by tag and concept match, as `{ id, name, score, tags, concept }`.
+/// Guides ranked by tag and concept match, as `{ id, name, score, tags, concept }`.
 pub fn search_styles(query: &str) -> Result<Vec<Value>, DfwError> {
     let words = js::words(&query.to_lowercase());
     let mut hits: Vec<(f64, String, Value)> = Vec::new();
@@ -335,7 +336,7 @@ pub fn search_styles(query: &str) -> Result<Vec<Value>, DfwError> {
     Ok(hits.into_iter().map(|h| h.2).collect())
 }
 
-/// `hexComp`: the channels of `#rrggbb` from 0 to 1, rounded to four decimals.
+/// The channels of `#rrggbb` from 0 to 1, rounded to four decimals.
 fn hex_comp(hex: &str) -> Value {
     let chars: Vec<char> = hex.chars().collect();
     let channel = |i: usize| {
@@ -363,7 +364,7 @@ fn col(hex: &str, description: Option<&str>) -> Value {
     Value::Object(token)
 }
 
-/// `{ $value: { value, unit: "px" } }`; a missing value leaves only the unit, as in Node.
+/// `{ $value: { value, unit: "px" } }`; a missing value leaves only the unit.
 fn px(value: Option<&Value>) -> Value {
     let mut dimension = Map::new();
     if let Some(v) = value {
@@ -454,7 +455,7 @@ pub fn fonts_of(tokens: &Value, asked: &str) -> String {
         .to_string()
 }
 
-/// `headFor`: the font links of a guide (`which` is `vi` or `latin`).
+/// The font links of a guide (`which` is `vi` or `latin`).
 pub fn head_for(g: &Value, which: &str) -> String {
     let f = fonts_for(g, which);
     let font = |key: &str| f.and_then(|f| f.get(key));
@@ -514,7 +515,7 @@ const SERIF_DISPLAY: [&str; 6] = [
     "Newsreader",
 ];
 
-/// The token group at `path` of a token tree (`t.font.size` in the Node code).
+/// The token group at `path` of a token tree (`["font", "size"]`).
 fn group<'a>(tree: &'a mut Value, path: &[&str]) -> Result<&'a mut Map<String, Value>, DfwError> {
     let missing = || DfwError::internal(message::no_group(&path.join(".")));
     let mut node = tree;
@@ -524,9 +525,9 @@ fn group<'a>(tree: &'a mut Value, path: &[&str]) -> Result<&'a mut Map<String, V
     node.as_object_mut().ok_or_else(missing)
 }
 
-/// `styleTokens`: the DTCG token tree of a guide (the kit preset it is based on, with the
-/// guide's colour, type, shape and elevation on top). The groups are written in the key order
-/// of the tokens.json users diff.
+/// The DTCG token tree of a guide (the kit preset it is based on, with the guide's colour, type,
+/// shape and elevation on top). The groups are written in the key order of the tokens.json users
+/// diff.
 pub fn style_tokens(g: &Value, fonts: &str) -> Result<Value, DfwError> {
     let mut t = base_preset(g)?;
     group(&mut t, &[])?.insert(group::COLOR.into(), color_tokens(g));
@@ -757,8 +758,8 @@ fn write_guide_meta(t: &mut Value, g: &Value, fonts: &str) -> Result<(), DfwErro
     Ok(())
 }
 
-/// `motifComponent`: the motif master of a guide (one component with a variant per motif), or
-/// `None` when the guide has no motif.
+/// The motif master of a guide (one component with a variant per motif), or `None` when the guide
+/// has no motif.
 pub fn motif_component(g: &Value) -> Option<String> {
     let motifs = list(g.get(key::MOTIFS));
     if motifs.is_empty() {
@@ -850,7 +851,7 @@ fn seed_rationale(
 /// What [`apply_style`] applied.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AppliedStyle {
-    /// The guide's id (`undefined` when its file has none, as Node printed it).
+    /// The guide's id (`undefined` when its file has none).
     pub id: String,
     /// The font set written: `{ display, body, mono, ... }`.
     pub fonts: Value,
@@ -868,7 +869,7 @@ pub fn guide_files() -> Vec<String> {
     files
 }
 
-/// `applyStyle`: write a guide to the project: `tokens.json`, `head.html`, the motif master and
+/// Write a guide to the project: `tokens.json`, `head.html`, the motif master and
 /// `design/system/style.json`. A token file or head edited since dfw wrote it is refused unless
 /// `force` (`design-files.md` D7).
 pub fn apply_style(
@@ -975,8 +976,8 @@ pub const AXES: [(&str, [&str; 2]); 7] = [
     ("seriousness", ["playful", "serious"]),
 ];
 
-/// `matchStyles`: guides ranked against a brief's personality (1-5 per axis) and constraints, as
-/// `{ id, name, fit, matches, mismatches, notes, concept }`, best fit first.
+/// Guides ranked against a brief's personality (1-5 per axis) and constraints, as `{ id, name, fit,
+/// matches, mismatches, notes, concept }`, best fit first.
 pub fn match_styles(brief: &Value) -> Result<Vec<Value>, DfwError> {
     let want = brief.get(brief::PERSONALITY);
     let weights = brief.get(brief::WEIGHTS);
@@ -1056,7 +1057,7 @@ pub fn match_styles(brief: &Value) -> Result<Vec<Value>, DfwError> {
     Ok(ranked.into_iter().map(|r| r.1).collect())
 }
 
-/// `formatStyle`: a guide as the text `dfw style show` prints.
+/// A guide as the text `dfw style show` prints.
 pub fn format_style(g: &Value) -> String {
     let get = |path: &[&str]| {
         let mut v = Some(g);
@@ -1155,8 +1156,7 @@ mod tests {
     use crate::design::color::{hex_to_oklch, hue_distance};
     use crate::design::system::DEFAULT_PRESET;
 
-    /// style library: every guide has rationale, axes, a generated palette and no MUST audit
-    /// (tests/unit/color.test.mjs)
+    /// Style library: every guide has rationale, axes, a generated palette and no MUST audit
     #[test]
     fn every_guide_has_rationale_axes_palette_and_no_must_audit() {
         let guides = list_styles().unwrap();
@@ -1246,7 +1246,7 @@ mod tests {
         assert_eq!(found, Vec::<String>::new());
     }
 
-    /// style match ranks by personality with explanations (tests/unit/color.test.mjs)
+    /// Style match ranks by personality with explanations
     #[test]
     fn match_ranks_by_personality_with_explanations() {
         let r = match_styles(&json!({ "personality": { "formality": 1, "energy": 5, "era": 5, "warmth": 4, "density": 2, "richness": 4, "seriousness": 1 } })).unwrap();

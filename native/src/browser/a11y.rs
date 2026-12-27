@@ -1,8 +1,8 @@
-//! Ports `core/lib/a11y.mjs`: the rendered accessibility check. axe-core (Deque, MPL-2.0) is
-//! injected over CDP into each composed screen (every state and theme) or into a live URL.
-//! axe.min.js is downloaded once, pinned and verified ("dfw setup --a11y"), and used unmodified
-//! with its license file next to it. For live URLs the check also clicks stateful controls and
-//! reports the ones that change nothing ("dead-control").
+//! The rendered accessibility check. axe-core (Deque, MPL-2.0) is injected over CDP into each
+//! composed screen (every state and theme) or into a live URL. axe.min.js is downloaded once,
+//! pinned and verified ("dfw setup --a11y"), and used unmodified with its license file next to it.
+//! For live URLs the check also clicks stateful controls and reports the ones that change nothing
+//! ("dead-control").
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -45,7 +45,7 @@ const NPM: Source = Source {
 };
 const NOT_DOWNLOADED: &str = "axe-core not downloaded (dfw setup --a11y, ~550 KB, once)";
 
-/// `runAxe` and `deadControls` of a11y.mjs, byte for byte: they run in the page.
+/// The parts that run in the page: axe itself, and the probe for controls that do nothing.
 const RUN_AXE: &str = include_str!("a11y_run_axe.js");
 const DEAD_CONTROLS: &str = include_str!("a11y_dead_controls.js");
 const SET_STATE_AND_THEME: &str = "(a) => {
@@ -80,7 +80,7 @@ fn axe_dir() -> PathBuf {
         .join(AXE_VERSION)
 }
 
-/// `axeStatus()`.
+/// Whether axe-core is installed, and which version.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AxeStatus {
     Installed { path: PathBuf },
@@ -88,7 +88,7 @@ pub enum AxeStatus {
 }
 
 impl AxeStatus {
-    /// The status as Node prints it (`{ installed, path, version }` or `{ installed, detail }`).
+    /// The status as JSON (`{ installed, path, version }` or `{ installed, detail }`).
     pub fn to_json(&self) -> Value {
         match self {
             AxeStatus::Installed { path } => {
@@ -117,8 +117,7 @@ fn status_in(dir: &Path) -> AxeStatus {
     }
 }
 
-/// `installAxe({ log })`: download the pinned axe-core tarball, check its npm integrity hash,
-/// keep axe.min.js and LICENSE.
+/// Download the pinned axe-core tarball, check its npm integrity hash, keep axe.min.js and LICENSE.
 pub fn install_axe(log: &dyn Fn(&str)) -> Result<AxeStatus, DfwError> {
     install_axe_from(&NPM, &axe_dir(), AXE_TARBALL, AXE_INTEGRITY, log)
 }
@@ -174,7 +173,7 @@ fn install_axe_from(
     );
     let ran = crate::core::process::run_timed(&plan, None, &[], UNPACK_DEADLINE);
     let _ = fs::remove_file(&tgz);
-    // Node reports a tar that cannot start with an empty reason.
+    // A tar that cannot start gives no reason: the text stays empty.
     let (ok, stderr) = if ran.timed_out {
         (
             false,
@@ -197,7 +196,7 @@ fn install_axe_from(
     Ok(status_in(dir))
 }
 
-/// What to check (`opts` of `a11yCheck`).
+/// What to check.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct A11yOptions {
     /// A live page instead of the design screens.
@@ -228,13 +227,13 @@ pub struct A11yResult {
     pub findings: Vec<Finding>,
 }
 
-/// A finding as a11y.mjs writes it (`source` before `message`).
+/// A finding as JSON (`source` before `message`).
 pub fn finding_json(f: &Finding) -> Value {
     json!({ (finding::LEVEL): f.level, (finding::RULE): f.rule, (finding::FILE): f.file, (finding::LINE): 1, (finding::SOURCE): f.source, (finding::MESSAGE): f.message })
 }
 
 impl A11yResult {
-    /// The result as Node returns it.
+    /// The result as JSON.
     pub fn to_json(&self) -> Value {
         let status = match self.status {
             A11yStatus::Unverifiable => "unverifiable",
@@ -295,7 +294,8 @@ fn screen_jobs(root: &Project, opts: &A11yOptions) -> Result<Vec<Job>, DfwError>
             states.extend(states_of(s, &manifest).into_iter().map(Some));
         }
         for v in Screen(s).variants().map(Variant::value) {
-            // Node reads `bp.width` here and fails when the design has no breakpoint at all.
+            // Every render needs a width: a design without any breakpoint cannot be checked. The
+            // message is the recorded one of 0.5.x.
             let bp = bp.ok_or_else(|| {
                 DfwError::internal("Cannot read properties of undefined (reading 'width')")
             })?;
@@ -323,7 +323,7 @@ fn screen_jobs(root: &Project, opts: &A11yOptions) -> Result<Vec<Job>, DfwError>
     Ok(jobs)
 }
 
-/// `a11yCheck(root, opts)`: run axe on a live URL or on every screen of the design.
+/// Run axe on a live URL or on every screen of the design.
 pub fn a11y_check(root: &Project, opts: &A11yOptions) -> Result<A11yResult, DfwError> {
     a11y_check_with(root, opts, &LaunchOptions::default())
 }

@@ -1,5 +1,5 @@
-//! Ports the second half of `core/lib/mcp.mjs`: `dfw mcp install|uninstall`, which adds the dfw
-//! server to (or removes it from) the MCP config of OpenCode, Codex and Cursor.
+//! `dfw mcp install|uninstall`, which adds the dfw server to (or removes it from) the MCP config of
+//! OpenCode, Codex and Cursor.
 
 use std::env;
 use std::fs;
@@ -112,7 +112,7 @@ pub struct ServerCommand {
     pub args: Vec<String>,
 }
 
-/// `serverCommand()`: the plugin's sh launcher (it survives updates of the binary), else this binary.
+/// The plugin's sh launcher (it survives updates of the binary), else this binary.
 fn server_command() -> Result<ServerCommand, DfwError> {
     let launcher = plugin_root().map(|root| root.join("bin").join("dfw"));
     let cmd = match launcher {
@@ -181,10 +181,10 @@ fn table_header(line: &str) -> Option<Result<Vec<String>, ()>> {
     }
 }
 
-/// The `TOML_BLOCK` expression of mcp.mjs by hand (it needs a look-ahead): the
-/// `[mcp_servers.dfw]` header line (also written `[ mcp_servers . "dfw" ]  # note`) and every
-/// following line up to the next table header. LF or CRLF files. A table header that cannot be
-/// read is an error: guessing would add a second dfw table and break the file.
+/// dfw's block in a TOML file: the `[mcp_servers.dfw]` header line (also written `[ mcp_servers .
+/// "dfw" ] # note`) and every following line up to the next table header. LF or CRLF files. A table
+/// header that cannot be read is an error: guessing would add a second dfw table and break the
+/// file.
 fn toml_block(text: &str) -> Result<Option<Range<usize>>, DfwError> {
     let mut start = 0;
     while start < text.len() {
@@ -242,8 +242,8 @@ fn end_with_newline(text: &str) -> String {
     format!("{}\n", &js::trim(&marked)[1..])
 }
 
-/// `mcpConfigText(format, current, { remove, command })`: new text of a tool's config with the
-/// dfw server added (or removed). An error on a config it cannot parse.
+/// New text of a tool's config with the dfw server added (or removed). An error on a config it
+/// cannot parse.
 pub fn mcp_config_text(
     format: Format,
     current: &str,
@@ -345,7 +345,7 @@ fn installed_in(format: Format, file: &Path) -> bool {
         .unwrap_or(false)
 }
 
-/// `mcpInstalled(id)`: whether a tool's config already has the dfw server.
+/// Whether a tool's config already has the dfw server.
 pub fn mcp_installed(id: &str) -> bool {
     MCP_TARGETS
         .iter()
@@ -400,8 +400,7 @@ fn install_into(
     Ok(format!("{}: {action} {shown}{kept}", target.name))
 }
 
-/// `mcpInstall(target, { remove, print })`: `dfw mcp install|uninstall <tool|all> [--print]`.
-/// Returns a report.
+/// `dfw mcp install|uninstall <tool|all> [--print]`. Returns a report.
 pub fn mcp_install(target: &str, remove: bool, print: bool) -> Result<String, DfwError> {
     let targets: Vec<&McpTarget> = if target == "all" {
         MCP_TARGETS.iter().collect()
@@ -441,7 +440,7 @@ mod tests {
         serde_json::from_str(text).unwrap()
     }
 
-    /// j: names that are prototype keys are not ids (tests/unit/node-stable.test.mjs; MCP targets)
+    /// J: names that are prototype keys are not ids
     #[test]
     fn prototype_names_are_not_mcp_targets() {
         /// A key every JavaScript object has.

@@ -1,4 +1,4 @@
-//! Ported from tests/unit/inspector.test.mjs (the live.mjs cases) and studio-guard.test.mjs.
+//! The proxy between a browser and a small app, over real sockets.
 
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};

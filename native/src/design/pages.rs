@@ -1,5 +1,5 @@
-//! Ports `core/studio/pages.mjs`: groups manifest screens into canvas pages (Figma-style) and
-//! turns the links between screens (`design::links`) into the flows of the Flow page.
+//! Groups manifest screens into canvas pages (Figma-style) and turns the links between screens
+//! (`design::links`) into the flows of the Flow page.
 //! - "Design System" (id "system") always comes first.
 //! - Declared `manifest.pages` `[{id,title,description,notes,sections,screens}]` plus `screen.page`.
 //! - Unassigned screens go to "Screens"; ids starting with "_" go to "Explorations".
@@ -64,9 +64,9 @@ fn id_of(screen: &Value) -> Value {
     screen.get(key::ID).cloned().unwrap_or(Value::Null)
 }
 
-/// `screenFlows(manifest, files)`: the links between screens, each pair once with the label of
-/// its first link ([`links::screen_links`]: the rules Present follows, components composed).
-/// `files` maps a design-relative file to its HTML. Returns `[{ from, to, label }]` (screen ids).
+/// The links between screens, each pair once with the label of its first link
+/// ([`links::screen_links`]: the rules Present follows, components composed). `files` maps a
+/// design-relative file to its HTML. Returns `[{ from, to, label }]` (screen ids).
 pub fn screen_flows(
     root: &Project,
     lib: &Library,
@@ -256,7 +256,7 @@ impl Apps {
     }
 }
 
-/// `studioPages(manifest)`: the canvas pages, Design System first.
+/// The canvas pages, Design System first.
 pub fn studio_pages(manifest: &Value) -> Vec<Value> {
     let screens = screens_of(manifest);
     let by_id: Vec<Value> = screens.iter().map(|s| id_of(s)).collect();
@@ -535,7 +535,7 @@ mod tests {
             json!(["c"]),
             "screen referenced only from a section belongs to the page"
         );
-        // Key order of a page as Node builds it.
+        // The key order of a page.
         let keys: Vec<&String> = p3[1].as_object().unwrap().keys().collect();
         assert_eq!(
             keys,

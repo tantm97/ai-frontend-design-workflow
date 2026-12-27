@@ -41,6 +41,27 @@ A release tag builds binaries only after the `verify` job passes: the tagged com
 
 Every pull request and every release checks the crates of `native/Cargo.lock` with `cargo deny check` (known vulnerabilities, licences, sources; the rules are `native/deny.toml`). Workflow actions are pinned by commit SHA.
 
+## Module map
+
+The binary is one library (`native/src/lib.rs`) that `main.rs` calls. A module uses only the layers below its own (`native/tests/layers.rs` checks it); the comment at the head of each file says what the file does.
+
+| Layer | Folder in `native/src` | What is in it |
+|---|---|---|
+| 5 | `cli/` | one file per group of commands; `mod.rs` holds the table of commands, `help.txt` the help (`help_check.rs` compares it with the flags the commands read), `debug.rs` the hidden `__debug` commands of the golden tests |
+| 5 | `telemetry/` | usage events, off unless a collector address exists |
+| 4 | `hooks/` | one file per hook event |
+| 4 | `studio/` | the Studio server (`server`, `api`, `sse`, `watch`, `penpot_routes`), the proxy of `dfw review` (`live_proxy`), the HTTP layer of both (`http`) |
+| 3 | `penpot/` | export, import (`diff` finds the changes), tokens, live comment threads |
+| 3 | `tools/` | `dfw check` and Lighthouse, verify and tracking, handoff, install, doctor, the MCP server, the inspector setup |
+| 2 | `browser/` | finding and driving Chrome (`launch`, `cdp`, `download`) and what runs in it: screenshots, layout check, axe; and the pixel diff, which needs no browser |
+| 2 | `review/` | the comments, their delivery to the agent (`inbox`), the lookup of the other design skills (`locate`) |
+| 1 | `design/` | tokens, colour, components (`compose` on the tokenizer in `html`), lint, Studio edits (`edit`), styles, the Design System page |
+| 1 | `workflow/` | state, phases and gates, the write gate (`gates`, `shell`), freeze and reopen, decisions, language |
+| 0 | `core/` | paths, config, hosts, processes, JSON and file writes, locks; `js` holds the rules of JavaScript that project files and output keep |
+| any | `assets.rs` | the files of `core/` that the binary embeds; `DFW_PLUGIN_ROOT` replaces them |
+
+A few `.js` files lie next to the module that uses them (`browser/`, `penpot/`): they run inside the rendered page.
+
 ## Maintaining external skills
 
 ```bash

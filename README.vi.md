@@ -39,6 +39,15 @@ curl -fsSL https://raw.githubusercontent.com/tantm97/ai-frontend-design-workflow
 
 Lệnh này tải một chương trình duy nhất, kiểm tra mã SHA-256 của nó, và thêm plugin vào Claude Code và GitHub Copilot, cái nào có trên máy thì thêm. Bạn cần gói thuê bao Claude (không cần API key) hoặc GitHub Copilot CLI, git, Python 3, và một trình duyệt Chrome, Edge hoặc Chromium; nếu chưa có trình duyệt nào như vậy, trình cài đặt sẽ tải một bản Chrome nhỏ. [Mọi điều về cài đặt](guide/install.md).
 
+Bạn muốn thêm plugin bằng chính Claude Code? Khi đó cần hai dòng, vì `claude plugin install` mang về skill, agent và hook, nhưng không mang về chương trình mà chúng gọi:
+
+```bash
+claude plugin install dfw --marketplace tantm97/ai-frontend-design-workflow
+curl -fsSL https://raw.githubusercontent.com/tantm97/ai-frontend-design-workflow/main/install.sh | sh
+```
+
+Thiếu dòng thứ hai thì dfw chưa làm được gì, kể cả việc khoá bản thiết kế đã duyệt, và Claude Code có thể không báo cho bạn biết.
+
 **2. Khởi động lại Claude Code** (hoặc gõ `/reload-plugins`) và mở nó trong dự án của bạn, là một git repository.
 
 **3. Nói điều bạn muốn:**
@@ -191,7 +200,7 @@ Cũng được dùng, ghim phiên bản và không sửa đổi:
 |---|---|---|
 | Kiến thức | [vercel-labs/web-interface-guidelines](https://github.com/vercel-labs/web-interface-guidelines) (MIT) | `references/web-interface-guidelines.md` (tương tác), `-visual.md` (ý tưởng và xem lại) và `-performance.md` (so sánh), chia theo giai đoạn |
 | Công cụ | [axe-core](https://github.com/dequelabs/axe-core) 4.14.0 (MPL-2.0) | `dfw setup --a11y` tải một lần, có kiểm tra mã toàn vẹn của npm; `dfw check` chèn vào các màn hình đã dựng |
-| Code | [pixelmatch](https://github.com/mapbox/pixelmatch) 8.0.0 (ISC) | Được viết lại trong chương trình cho `dfw diff` (`native/src/browser/pixeldiff.rs`); bản gốc được giữ ở `core/assets/vendor/pixelmatch.js` |
+| Code | [pixelmatch](https://github.com/mapbox/pixelmatch) 8.0.0 (ISC) | Được viết lại trong chương trình cho `dfw diff` (`native/src/browser/pixeldiff.rs`); giấy phép ở `core/assets/vendor/LICENSE-pixelmatch` |
 | Dữ liệu | Icon [Lucide](https://github.com/lucide-icons/lucide) (ISC) | Bộ icon của `dfw icons`, nằm sẵn trong chương trình (`core/assets/icons/`) |
 | Công cụ, tuỳ chọn | [Lighthouse](https://github.com/GoogleChrome/lighthouse) 13.6.0 (Apache-2.0) | `dfw check --url <u> --lighthouse` chỉ ở G4, chạy qua npx, đã tắt việc gửi báo cáo lỗi ra ngoài |
 
@@ -211,7 +220,7 @@ core/                     phần lõi của quy trình, không phụ thuộc age
   workflow/               SKILL.md, các agent, hướng dẫn từng giai đoạn, chính sách ưu tiên + xung đột, hướng dẫn stack (điền theo từng công cụ khi build)
   manifest.json           tên, phiên bản, phụ thuộc: nguồn cho manifest plugin của mọi công cụ
 native/                   chương trình dfw (Rust): CLI, hook, cổng duyệt, công cụ thiết kế, server Studio, proxy xem app, MCP
-                          server, điều khiển trình duyệt, cầu nối Penpot (native/PORTING.md: bản đồ module)
+                          server, điều khiển trình duyệt, cầu nối Penpot (bản đồ module: guide/development.md)
 adapters/core-copy.json   các file lõi của plugins/dfw: file chung nằm một lần ở gốc, phần chữ riêng theo từng công cụ
 adapters/claude-code/     đóng gói cho Claude Code: hook + assemble.json -> plugins/dfw/hosts/claude + .claude-plugin/plugin.json
 adapters/copilot/         đóng gói cho GitHub Copilot: hook + assemble.json -> plugins/dfw/hosts/copilot + plugin.json

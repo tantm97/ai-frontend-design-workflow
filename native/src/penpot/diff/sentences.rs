@@ -1,4 +1,4 @@
-//! The sentences shown for every change (`describeChange`, `describeComponentChange`).
+//! The sentences shown for every change, on a screen and on a component master.
 
 use super::*;
 
@@ -48,7 +48,7 @@ fn moved_beyond(c: &Value) -> bool {
     d(wire::X) > TOL || d(wire::Y) > TOL
 }
 
-/// `describeChange`: one line for a change on a screen board.
+/// One line for a change on a screen board.
 pub fn describe_change(c: &Value) -> String {
     let at = |key: &str, i: usize| rounded(c.get(key).and_then(|v| v.get(i)));
     // A delta is computed: `null` in it is what JSON keeps of NaN.
@@ -162,8 +162,7 @@ fn token_or(token: Option<&Value>, what: &str) -> String {
     }
 }
 
-/// `describeComponentChange`: one line for a change on a component master (dfw components
-/// page).
+/// One line for a change on a component master (dfw components page).
 pub fn describe_component_change(c: &Value) -> String {
     let s = |key: &str| js::to_string(c.get(key));
     let (from, to) = (c.get(field::FROM), c.get(field::TO));

@@ -648,7 +648,7 @@ for f in "$@"; do
 done
 printf ']'
 `;
-/** Stand-in for the upstream sh launcher: what the Node code on this branch starts. It only hands over to the cached engine. */
+/** Stand-in for the upstream sh launcher, which dfw starts for `check --setup`. It only hands over to the cached engine. */
 const LAUNCHER = `#!/bin/sh\n# Test stand-in, not the Impeccable launcher.\nexec "$IMPECCABLE_HOME/bin/${ENGINE_VERSION}/impeccable" "$@"\n`;
 const SLOPLINT = `// Test stand-in, not Hallmark's sloplint.
 const args = process.argv.slice(2);
@@ -820,7 +820,7 @@ describe('checks: check', { skip: skipReason() || POSIX_ONLY }, () => {
     assert.deepEqual([r.code, r.stderr], [1, '--lighthouse needs --url <running app> (verify phase).\n']);
   });
 
-  // ---- the hardened runner (0.5.2): what the binary does, and that it is what Node did.
+  // ---- the hardened runner (0.5.2): what the binary does, and that it is what was recorded.
 
   /** Two tests for one case (as when both implementations ran): what the binary does, and the recorded result. */
   const hardened = (name, args, opts, expectNative) => {
@@ -1153,7 +1153,7 @@ describe('checks: approve DS', { skip: skipReason() }, () => {
 
     const ready = all(inventory, rationale);
     check(raw(['approve', 'DS', '--note', 'Button, tokens'], { state: system, setup: ready }), { stderr: true });
-    // Whatever the fixture's own findings are, the binary decides as Node did; with them
+    // Whatever the fixture's own findings are, the binary decides as recorded; with them
     // accepted the gate is recorded.
     const options = all(ready, (root) =>
       write(root, 'design/tokens/themes/opt-soft.json', { color: { $type: 'color', ink: { $value: '#222222' } } }),

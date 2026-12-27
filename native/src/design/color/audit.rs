@@ -1,4 +1,4 @@
-//! `auditColors`: contrast, hue and chroma checks on resolved role colours.
+//! Contrast, hue and chroma checks on resolved role colours.
 
 use super::{contrast, hex_to_oklch, hue_distance, Oklch};
 use crate::core::js;
@@ -58,9 +58,9 @@ pub mod key {
     pub const ON_FILL: &str = "onFill";
 }
 
-/// `auditColors`: review resolved role colours (hex). `input` is `{ roles, status, onFill }`;
-/// returns `[{ level, rule, message }]`. The checks run in the order their findings are
-/// printed (the golden tests compare that order).
+/// Review resolved role colours (hex). `input` is `{ roles, status, onFill }`; returns `[{ level,
+/// rule, message }]`. The checks run in the order their findings are printed (the golden tests
+/// compare that order).
 pub fn audit_colors(input: &Value, exceptions: &[String]) -> Vec<Value> {
     let empty = Map::new();
     let colors = RoleColors {

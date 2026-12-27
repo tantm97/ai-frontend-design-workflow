@@ -1,13 +1,13 @@
-//! Ports `core/lib/config.mjs`: layered configuration (plugin defaults < global < project < project-local).
+//! Layered configuration (plugin defaults < global < project < project-local).
 //!
 //! Explicit user decisions live in `.dfw/decisions.jsonl` and are applied by the orchestrator
 //! skill on top of this (they are not config values).
 //!
-//! [`load_config`] returns the merged config as a `Value` with the key order `loadConfig` gives in
-//! Node. The typed accessors below it read the fields other modules use most, with the fallbacks
-//! the Node callers apply (`config.checks?.maxFindings || 12` and the like).
+//! [`load_config`] returns the merged config as a `Value` in a fixed key order (defaults first,
+//! then what each layer adds). The typed accessors below it read the fields other modules use most,
+//! with their fallbacks (12 for `checks.maxFindings` and the like).
 //!
-//! Over 800 lines only with its tests (the ported cases of the JavaScript tests sit next to the code).
+//! Over 800 lines only with its tests, which sit next to the code.
 
 use crate::core::js;
 use std::path::{Path, PathBuf};
@@ -145,7 +145,7 @@ fn default_immutable(places: &Places) -> Vec<String> {
         .collect()
 }
 
-/// `DEFAULTS`: the plugin's own layer, for a project with the default places.
+/// The plugin's own layer, for a project with the default places.
 pub fn defaults() -> Value {
     defaults_at(&Places::default())
 }
@@ -210,7 +210,7 @@ fn defaults_at(places: &Places) -> Value {
     })
 }
 
-/// `globalConfigPath()`: `config.json` in the global dfw directory.
+/// `config.json` in the global dfw directory.
 pub fn global_config_path() -> PathBuf {
     global_dir().join(file::CONFIG)
 }
@@ -232,8 +232,8 @@ pub const PRIVACY_ENV: [&str; 4] = [
     key::env::IMPECCABLE_NO_TELEMETRY,
 ];
 
-/// `filterProjectEnv(layer, file, warn)`: a project layer without the `env` entries it may not
-/// set; one warning per dropped key. The `env` key keeps its place in the layer.
+/// A project layer without the `env` entries it may not set; one warning per dropped key. The `env`
+/// key keeps its place in the layer.
 pub fn filter_project_env(mut layer: Value, file: &Path, warn: &mut dyn FnMut(String)) -> Value {
     let Some(map) = layer.as_object_mut() else {
         return layer;
@@ -244,7 +244,7 @@ pub fn filter_project_env(mut layer: Value, file: &Path, warn: &mut dyn FnMut(St
     let file = file.display();
     let mut kept = Map::new();
     if let Value::Object(entries) = env {
-        // Object.entries order: integer-like keys first, as the warnings come out in Node.
+        // In JavaScript's key order (integer-like keys first): the order of the warnings.
         for (k, v) in js::entries(entries) {
             let allowed = v.as_str().is_some_and(|v| {
                 PROJECT_ENV_ALLOW.contains(&k.as_str())
@@ -294,8 +294,8 @@ fn names_what_runs(name: &str) -> bool {
     })
 }
 
-/// `filterProjectGlobalOnly`: a project layer without the [`GLOBAL_ONLY`] sections and the
-/// [`GLOBAL_ONLY_NAMES`] keys; one warning per dropped key, as for `env`.
+/// A project layer without the [`GLOBAL_ONLY`] sections and the [`GLOBAL_ONLY_NAMES`] keys; one
+/// warning per dropped key, as for `env`.
 pub fn filter_project_global_only(
     mut layer: Value,
     file: &Path,
@@ -471,8 +471,8 @@ pub fn project_config_reads(root: &Path) -> bool {
     read_layer(&dfw_paths(root).config).is_ok()
 }
 
-/// `readLayer(file)`: a config file's content (`{}` when missing); anything but a JSON object is
-/// the user's error to fix.
+/// A config file's content (`{}` when missing); anything but a JSON object is the user's error to
+/// fix.
 fn read_layer(file: &Path) -> Result<Value, DfwError> {
     require_regular(file)?;
     let data = read_json(file, Some(Value::Object(Map::new())))?;
@@ -485,9 +485,9 @@ fn read_layer(file: &Path) -> Result<Value, DfwError> {
     Ok(data)
 }
 
-/// `loadConfig(root)`: defaults, then the global file, then (with a root) the project file and
-/// the project-local file. A missing file is an empty layer; broken JSON or a file that is not an
-/// object is an error. Dropped project `env` entries are reported on stderr.
+/// Defaults, then the global file, then (with a root) the project file and the project-local file.
+/// A missing file is an empty layer; broken JSON or a file that is not an object is an error.
+/// Dropped project `env` entries are reported on stderr.
 pub fn load_config(root: Option<&Path>) -> Result<Value, DfwError> {
     load_config_from(&global_config_path(), root, &mut |m| eprintln!("{m}"))
 }
@@ -544,7 +544,7 @@ fn merge_layers(
 ) -> Result<Value, DfwError> {
     let global = read_layer(global_file).or_else(|err| broken(global_file, err))?;
     let mut layers = vec![defaults(), without_paths(global, global_file, warn)];
-    // An empty root is falsy in Node: no project layers.
+    // An empty root names no project: no project layers.
     if let Some(root) = root.filter(|r| !r.as_os_str().is_empty()) {
         let p = dfw_paths(root);
         let layer = project_layer(&p.config, warn).or_else(|err| broken(&p.config, err))?;
@@ -619,7 +619,7 @@ pub enum Scope {
     Local,
 }
 
-/// `configFileFor(scope, root)`.
+/// The config file of a scope.
 pub fn config_file_for(scope: Scope, root: &Path) -> PathBuf {
     match scope {
         Scope::Global => global_config_path(),
@@ -638,7 +638,7 @@ pub fn value_for<'a>(name: &str, key: &str, value: &'a Value) -> Option<&'a Valu
     get_path(value, name.strip_prefix(key)?.strip_prefix('.')?)
 }
 
-/// `setConfigValue(scope, root, key, value)`: set a dotted key in one layer's file and return the file.
+/// Set a dotted key in one layer's file and return the file.
 pub fn set_config_value(
     scope: Scope,
     root: &Path,
@@ -678,14 +678,14 @@ fn layer_with(file: &Path, key: &str, value: Value) -> Result<Value, DfwError> {
     Ok(data)
 }
 
-/// `allowUnverifiedEngine(globalFile)`: the opt-in to run an Impeccable engine dfw cannot
-/// checksum. Read from the global config only: a project must not grant it. Only `true` opts in.
+/// The opt-in to run an Impeccable engine dfw cannot checksum. Read from the global config only: a
+/// project must not grant it. Only `true` opts in.
 pub fn allow_unverified_engine(global_file: &Path) -> Result<bool, DfwError> {
     let data = read_json(global_file, Some(Value::Object(Map::new())))?;
     Ok(get_path(&data, "impeccable.allowUnverifiedEngine") == Some(&Value::Bool(true)))
 }
 
-/// `getConfigValue(root, key)`: a dotted key of the merged config; `None` where Node gives `undefined`.
+/// A dotted key of the merged config; `None` when nothing is there.
 pub fn get_config_value(root: Option<&Path>, key: &str) -> Result<Option<Value>, DfwError> {
     Ok(get_path(&load_config(root)?, key).cloned())
 }
@@ -776,7 +776,7 @@ pub fn studio_breakpoints(config: &Value) -> Vec<Breakpoint> {
 pub enum OnEdit {
     /// `false`: no checks.
     Off,
-    /// `"fast"` (the default) and any other text, as Node read it: dfw lint only.
+    /// `"fast"` (the default) and any other text: dfw lint only.
     Fast,
     /// `"full"` or `true`: every tool.
     Full,
@@ -896,8 +896,8 @@ pub fn checks_number(
     }
 }
 
-/// `checks.onEdit`: `false`, `"fast"` (the default), `"full"` or `true`. Other text is `"fast"`,
-/// as Node read it (a recorded golden case); a value that is not text or a boolean is an error.
+/// `checks.onEdit`: `false`, `"fast"` (the default), `"full"` or `true`. Other text is `"fast"` (a
+/// recorded golden case); a value that is not text or a boolean is an error.
 pub fn checks_on_edit(config: &Value, root: Option<&Path>) -> Result<OnEdit, DfwError> {
     match checks_value(config, root, key::ON_EDIT)? {
         None => Ok(OnEdit::Fast),
@@ -1033,8 +1033,7 @@ mod tests {
         load_config_from(&root.join("no-global.json"), Some(root), &mut |_| {})
     }
 
-    /// external tools run with telemetry and update checks off (tests/unit/dfw.test.mjs; the
-    /// launcher assertions of that case test the overlays, not this module)
+    /// External tools run with telemetry and update checks off
     #[test]
     fn external_tools_run_with_telemetry_and_update_checks_off() {
         let d = defaults();
@@ -1044,7 +1043,7 @@ mod tests {
         assert_eq!(env["IMPECCABLE_HOOK_DISABLED"], "1");
     }
 
-    /// config: gate.allow is a union across layers (tests/unit/dfw.test.mjs)
+    /// Config: gate.allow is a union across layers
     #[test]
     fn gate_allow_is_a_union_across_layers() {
         let root = project(
@@ -1224,7 +1223,7 @@ mod tests {
         fs::remove_dir_all(&root).unwrap();
     }
 
-    /// k: a config file that is not a JSON object is a clear error (tests/unit/node-stable.test.mjs)
+    /// K: a config file that is not a JSON object is a clear error
     #[test]
     fn a_config_file_that_is_not_a_json_object_is_a_clear_error() {
         let root = project("config-not-object", None, None);
@@ -1259,7 +1258,7 @@ mod tests {
         fs::remove_dir_all(&root).unwrap();
     }
 
-    /// j: names that are prototype keys are not ids (tests/unit/node-stable.test.mjs; the config part)
+    /// J: names that are prototype keys are not ids
     #[test]
     fn reserved_keys_in_a_config_file_are_dropped_and_not_set() {
         let root = project(
@@ -1296,7 +1295,7 @@ mod tests {
         fs::remove_dir_all(&root).unwrap();
     }
 
-    /// n: config set refuses a key that goes through a list (tests/unit/node-stable.test.mjs)
+    /// N: config set refuses a key that goes through a list
     #[test]
     fn config_set_refuses_a_key_that_goes_through_a_list() {
         let root = project("config-list", None, None);
@@ -1316,8 +1315,7 @@ mod tests {
         fs::remove_dir_all(&root).unwrap();
     }
 
-    /// config: project layers cannot set engine or loader variables, or loosen the privacy
-    /// defaults (tests/unit/impeccable-hardening.test.mjs)
+    /// Config: project layers cannot set engine or loader variables, or loosen the privacy defaults
     #[test]
     fn project_layers_cannot_set_engine_or_loader_variables() {
         let root = project(
@@ -1474,8 +1472,7 @@ mod tests {
         fs::remove_dir_all(&root).unwrap();
     }
 
-    /// config: a project "env": null cannot erase the defaults; the global config may set
-    /// anything (tests/unit/impeccable-hardening.test.mjs)
+    /// Config: a project "env": null cannot erase the defaults; the global config may set anything
     #[test]
     fn a_project_env_null_cannot_erase_the_defaults() {
         let root = project("config-env-null", Some(r#"{"env":null}"#), None);
@@ -1504,8 +1501,7 @@ mod tests {
         fs::remove_dir_all(&root).unwrap();
     }
 
-    /// config: the unverified-engine opt-in is read from the global file only
-    /// (tests/unit/impeccable-hardening.test.mjs)
+    /// Config: the unverified-engine opt-in is read from the global file only
     #[test]
     fn the_unverified_engine_opt_in_is_read_from_the_global_file_only() {
         let root = project(

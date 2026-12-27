@@ -1,4 +1,4 @@
-//! Ports `core/lib/mcp.mjs`: the MCP server on stdio and its installation into other tools.
+//! The MCP server on stdio and its installation into other tools.
 //!
 //! "dfw mcp" is dfw as a Model Context Protocol server (stdio, JSON-RPC 2.0), for AI coding tools
 //! without a dfw plugin (OpenCode, Codex, Cursor...). It gives them the workflow text and the CLI.
@@ -107,10 +107,10 @@ fn topic_path(rel: &str) -> Option<String> {
     (!parts.is_empty()).then(|| parts.join("/"))
 }
 
-/// `guide(topic)`: the main guide, or one topic file, rendered for MCP from the embedded
-/// `core/workflow`. The path must stay inside the guide. The guide has no folder on disk, so the
-/// skill folder placeholder becomes nothing: `{{SKILL_DIR}}/references/x.md` reads
-/// `references/x.md`, which is the topic to ask for.
+/// The main guide, or one topic file, rendered for MCP from the embedded `core/workflow`. The path
+/// must stay inside the guide. The guide has no folder on disk, so the skill folder placeholder
+/// becomes nothing: `{{SKILL_DIR}}/references/x.md` reads `references/x.md`, which is the topic to
+/// ask for.
 fn guide(topic: Option<&Value>) -> Result<String, ToolError> {
     // The parameter default applies to `undefined` only: a null topic prints as "null".
     let shown = topic.map_or(String::new(), |t| js::to_string(Some(t)));
@@ -134,8 +134,8 @@ fn guide(topic: Option<&Value>) -> Result<String, ToolError> {
         .replace(SKILL_DIR_MARK, "."))
 }
 
-/// A `cwd` argument: the path given, else this process's working directory. Node passes a
-/// truthy value that is not a string on and fails with a `TypeError`; the wording is its own.
+/// A `cwd` argument: the path given, else this process's working directory. A value that is not
+/// text is an error, in the wording JavaScript has for it.
 fn base_dir(cwd: Option<&Value>, what: &str) -> Result<PathBuf, ToolError> {
     match js::truthy_value(cwd) {
         None => Ok(env::current_dir().unwrap_or_default()),
@@ -197,8 +197,8 @@ fn blocked(list: &[&str]) -> Option<String> {
     })
 }
 
-/// `runDfw(args, cwd)`: run this binary with the given arguments and return what it printed
-/// (stdout and stderr in the order they arrived).
+/// Run this binary with the given arguments and return what it printed (stdout and stderr in the
+/// order they arrived).
 fn run_dfw(args: Option<&Value>, cwd: Option<&Value>) -> Result<ToolResult, ToolError> {
     let list: Option<Vec<&str>> = args
         .and_then(Value::as_array)
@@ -214,8 +214,8 @@ fn run_dfw(args: Option<&Value>, cwd: Option<&Value>) -> Result<ToolResult, Tool
     }
     let dir = base_dir(cwd, "options.cwd")?;
     let exe = env::current_exe().map_err(|err| err.to_string())?;
-    // Node's spawn gives the child a stdin pipe and never closes it: kept, so a command that
-    // reads stdin waits for the timeout here as it does there.
+    // The child gets a stdin pipe that is never closed: a command that reads stdin waits for the
+    // timeout.
     #[allow(
         clippy::disallowed_methods,
         reason = "dfw's own executable with a stdin pipe kept open, timed by the caller below"
@@ -230,7 +230,7 @@ fn run_dfw(args: Option<&Value>, cwd: Option<&Value>) -> Result<ToolResult, Tool
         .spawn();
     let mut child = match spawned {
         Ok(child) => child,
-        // The 'error' event of Node: its message is the output, and the call is an error.
+        // The program did not start: the message is the output, and the call is an error.
         Err(err) => {
             return Ok(ToolResult {
                 text: err.to_string(),
@@ -291,7 +291,7 @@ fn run_dfw(args: Option<&Value>, cwd: Option<&Value>) -> Result<ToolResult, Tool
     })
 }
 
-/// `canWrite(files, cwd)`: what the write gate says about each file.
+/// What the write gate says about each file.
 fn can_write(files: Option<&Value>, cwd: Option<&Value>) -> Result<ToolResult, ToolError> {
     let Some(files) = files.and_then(Value::as_array).filter(|f| !f.is_empty()) else {
         return Err("\"files\" must be a non-empty list of paths.".into());
@@ -428,7 +428,7 @@ fn param<'a>(params: Option<&'a Value>, key: &str) -> Result<Option<&'a Value>, 
     }
 }
 
-/// `handle(method, params)`: handle one JSON-RPC request; returns the result.
+/// Handle one JSON-RPC request; returns the result.
 fn handle(method: Option<&Value>, params: Option<&Value>) -> Result<Value, RpcError> {
     match method.and_then(Value::as_str) {
         Some("initialize") => {
@@ -542,8 +542,7 @@ fn reply_to(line: &str) -> Option<Value> {
     }
 }
 
-/// `serveMcp()`: serve MCP over stdio until stdin closes. A last line without its newline is
-/// never answered, as in Node.
+/// Serve MCP over stdio until stdin closes. A last line without its newline is never answered.
 pub fn serve_mcp() -> Result<(), DfwError> {
     serve_lines(&mut io::stdin().lock(), &mut io::stdout().lock())
 }
@@ -569,7 +568,7 @@ fn read_line(input: &mut impl BufRead, line: &mut Vec<u8>) -> io::Result<Line> {
         return Ok(Line::Text);
     }
     if line.len() <= MAX_LINE {
-        // Closed, or a last line without its newline (never answered, as in Node).
+        // Closed, or a last line without its newline (never answered).
         return Ok(Line::End);
     }
     loop {

@@ -1,5 +1,5 @@
-//! Inline styles and token names of `edit.mjs`: `parseStyle`, `setStyleProp`, `loadTokenNames`,
-//! `tokenVar` and `layoutValue`.
+//! Inline styles and token names: read and set a property of a `style` attribute, and turn a token
+//! name or a number into the value to write.
 
 use serde_json::Value;
 
@@ -13,9 +13,8 @@ use crate::design::tokens::{collect_tokens, TokenEntry};
 pub const WIDTH_PERCENTS: [&str; 6] = ["25%", "33.333%", "50%", "66.667%", "75%", "100%"];
 const MAX_SPAN: f64 = 24.0;
 
-/// `parseStyle`: an inline style as `(property, value)` pairs; `;` inside parentheses or quotes
-/// does not split. Custom properties keep their case (`--colW` is not `--colw`), other names
-/// are lower-cased.
+/// An inline style as `(property, value)` pairs; `;` inside parentheses or quotes does not split.
+/// Custom properties keep their case (`--colW` is not `--colw`), other names are lower-cased.
 pub fn parse_style(style: &str) -> Vec<(String, String)> {
     fn flush(cur: &mut String, out: &mut Vec<(String, String)>) {
         if let Some(i) = cur.find(':').filter(|i| *i > 0) {
@@ -57,8 +56,8 @@ pub fn parse_style(style: &str) -> Vec<(String, String)> {
     out
 }
 
-/// `setStyleProp`: the style with `prop` set (`Some`) or removed (`None`). Setting `gap`,
-/// `padding` or `margin` also drops the longhands it replaces.
+/// The style with `prop` set (`Some`) or removed (`None`). Setting `gap`, `padding` or `margin`
+/// also drops the longhands it replaces.
 pub fn set_style_prop(style: &str, prop: &str, value: Option<&str>) -> String {
     let in_family = |name: &str| match prop {
         "gap" => name == "row-gap" || name == "column-gap",
@@ -78,8 +77,8 @@ pub fn set_style_prop(style: &str, prop: &str, value: Option<&str>) -> String {
     parts.join("; ")
 }
 
-/// `loadTokenNames`: the tokens of `design/tokens/tokens.json` by name, in file order (a `Map`
-/// in the Node code: a repeated name keeps its first place and takes the later token).
+/// The tokens of `design/tokens/tokens.json` by name, in file order (a repeated name keeps its
+/// first place and takes the later token).
 pub fn load_token_names(root: &Project) -> Result<Vec<TokenEntry>, DfwError> {
     let file = project_paths(root).tokens_json;
     let tree = js::read_json(&file, Some(Value::Null))?;
@@ -93,8 +92,8 @@ pub fn load_token_names(root: &Project) -> Result<Vec<TokenEntry>, DfwError> {
     Ok(names)
 }
 
-/// `tokenVar`: a token name (`space.4`) or css variable (`--space-4`) that starts with one of
-/// `prefixes`, as `var(--space-4)`.
+/// A token name (`space.4`) or css variable (`--space-4`) that starts with one of `prefixes`, as
+/// `var(--space-4)`.
 pub fn token_var(root: &Project, value: &str, prefixes: &[&str]) -> Result<String, DfwError> {
     let tokens = load_token_names(root)?;
     let name = if value.starts_with("--") {
@@ -120,8 +119,8 @@ pub fn token_var(root: &Project, value: &str, prefixes: &[&str]) -> Result<Strin
     }
 }
 
-/// `layoutValue`: check a resize value and return the CSS to write; `None` removes the
-/// declaration (an empty value or `auto`: back to the screen's own layout).
+/// Check a resize value and return the CSS to write; `None` removes the declaration (an empty value
+/// or `auto`: back to the screen's own layout).
 pub fn layout_value(
     root: &Project,
     prop: &str,

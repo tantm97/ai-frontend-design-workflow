@@ -1,5 +1,5 @@
-//! Tooling commands of `core/lib/cli.mjs`: inspector, mcp, install, uninstall, setup, doctor, stack, handoff
-//! (`cmdInspector`, `cmdDoctor`, `cmdHandoff`). Lighthouse has no command of its own: it runs inside `check`.
+//! Tooling commands: inspector, mcp, install, uninstall, setup, doctor, stack, handoff. Lighthouse
+//! has no command of its own: it runs inside `check`.
 
 use std::path::Path;
 
@@ -49,7 +49,7 @@ fn text_of(a: &Args, key: &str) -> Option<String> {
     a.text(key).filter(|t| !t.is_empty()).map(str::to_string)
 }
 
-/// `dfw inspector setup [--write] [--json]` (`cmdInspector`).
+/// `dfw inspector setup [--write] [--json]`.
 fn inspector(ctx: &Ctx) -> Result<i32, DfwError> {
     let a = &ctx.args;
     if a.pos(1).filter(|s| !s.is_empty()).unwrap_or("setup") != "setup" {
@@ -150,7 +150,7 @@ pub(super) fn debug_insp_path(ctx: &Ctx) -> Result<i32, DfwError> {
 
 /* ---------------------------------------------------------------- doctor */
 
-/// `dfw doctor`: environment and installation checks (`cmdDoctor`), one line each.
+/// `dfw doctor`: environment and installation checks, one line each.
 fn doctor(ctx: &Ctx) -> Result<i32, DfwError> {
     let (root, trouble) = project::whatever(ctx.root());
     let mut lines: Vec<String> = doctor_checks(&root)?
@@ -347,7 +347,7 @@ fn handoff_of_screens(ctx: &Ctx) -> Result<i32, DfwError> {
     Ok(0)
 }
 
-/// `dfw handoff [<version>]` (`cmdHandoff`), `dfw handoff --screens <id>[,<id>...]|--app <name> [--json]`.
+/// `dfw handoff [<version>]`, `dfw handoff --screens <id>[,<id>...]|--app <name> [--json]`.
 fn handoff(ctx: &Ctx) -> Result<i32, DfwError> {
     if of_screens(&ctx.args) {
         return handoff_of_screens(ctx);

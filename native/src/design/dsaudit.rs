@@ -1,4 +1,4 @@
-//! Ports `core/lib/dsaudit.mjs`: the design system audit.
+//! The design system audit.
 //!
 //! Senior design-system review of the project's tokens and DESIGN.md: contrast, semantic colour
 //! collisions, neutral temperature, hue budget, type rhythm and hierarchy, family/radius sprawl,
@@ -73,7 +73,7 @@ fn entries(node: &Value) -> Vec<(String, &Value)> {
     }
 }
 
-/// `collect(tree)`: every token by dotted name, in the order of the file.
+/// Every token by dotted name, in the order of the file.
 fn collect(tree: &Value) -> Vec<Token<'_>> {
     fn walk<'a>(
         node: &'a Value,
@@ -118,7 +118,7 @@ fn alias(value: &str) -> Option<&str> {
     (!name.is_empty() && !name.contains('}')).then_some(name)
 }
 
-/// `resolver(tokens)`: follow aliases (at most ten) to the token that holds a value.
+/// Follow aliases (at most ten) to the token that holds a value.
 struct Resolver<'a> {
     tokens: &'a [Token<'a>],
 }
@@ -345,8 +345,8 @@ fn add_all(findings: &mut Findings<'_>, found: Vec<Value>) {
     }
 }
 
-/// `auditDesignSystem(root)`: findings `{ level, rule, file, line, message, source: "dfw-ds" }`.
-/// Nothing when the project has no `design/tokens/tokens.json`.
+/// Findings `{ level, rule, file, line, message, source: "dfw-ds" }`. Nothing when the project has
+/// no `design/tokens/tokens.json`.
 pub fn audit_design_system(root: &Project) -> Result<Vec<Value>, DfwError> {
     let p = project_paths(root);
     let file = &p.tokens_json;
@@ -619,7 +619,6 @@ mod tests {
     }
 
     /// 5: 3-digit hex tokens are audited and do not crash the Design System page
-    /// (tests/unit/audit-fixes.test.mjs; the Design System page half belongs to design/system_page)
     #[test]
     fn three_digit_hex_tokens_are_audited() {
         let count = |ink: &str, bg: &str, accent: &str, muted: &str| {
@@ -637,8 +636,7 @@ mod tests {
         assert_eq!(count("#ccc", "#fff", "#ddd", "#eee"), long);
     }
 
-    /// lint: a malformed design.json is a finding, not a crash (tests/unit/audit-fixes.test.mjs,
-    /// the audit half)
+    /// Lint: a malformed design.json is a finding, not a crash
     #[test]
     fn a_malformed_manifest_does_not_stop_the_audit() {
         let root = test_dir("dsaudit-manifest");

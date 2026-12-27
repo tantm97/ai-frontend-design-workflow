@@ -1,4 +1,4 @@
-//! Ports `core/lib/host.mjs`: what differs between hosts (hook input and output shapes, tool names, wording).
+//! What differs between hosts (hook input and output shapes, tool names, wording).
 //!
 //! AI coding tools ("hosts") that dfw plugs into. Everything that differs between Claude Code,
 //! GitHub Copilot and future hosts lives here, so the rest of the crate stays tool-agnostic:
@@ -9,7 +9,7 @@
 //!
 //! Adding a host = one entry here + `adapters/<host>/`.
 //!
-//! Over 800 lines only with its tests (the ported cases of the JavaScript tests sit next to the code).
+//! Over 800 lines only with its tests, which sit next to the code.
 
 use std::path::PathBuf;
 
@@ -69,7 +69,7 @@ const fn planned(id: &'static str, name: &'static str, cli: &'static str) -> Hos
     }
 }
 
-/// `HOSTS`, in the order of the Node table.
+/// The hosts, in the order they are listed and detected.
 pub static HOSTS: [Host; 6] = [
     Host {
         id: id::CLAUDE,
@@ -174,7 +174,7 @@ impl Host {
         }
     }
 
-    /// `dfwPluginDir()`: folder of the installed dfw plugin, for the hosts that have a fixed one.
+    /// Folder of the installed dfw plugin, for the hosts that have a fixed one.
     pub fn dfw_plugin_dir(&self) -> Option<PathBuf> {
         (self.id == id::COPILOT).then(|| copilot::installed().dir)
     }
@@ -189,7 +189,7 @@ pub fn supported_hosts() -> Vec<&'static str> {
         .collect()
 }
 
-/// `getHost(id)`: no id (or an empty one) is Claude Code; an unknown id is an error.
+/// No id (or an empty one) is Claude Code; an unknown id is an error.
 pub fn get_host(id: Option<&str>) -> Result<&'static Host, DfwError> {
     let id = id.filter(|i| !i.is_empty()).unwrap_or(id::CLAUDE);
     HOSTS.iter().find(|h| h.id == id).ok_or_else(|| {
@@ -202,7 +202,7 @@ pub fn get_host(id: Option<&str>) -> Result<&'static Host, DfwError> {
     })
 }
 
-/// `currentHost(flag)`: host for this process: the `--host` flag, then `DFW_HOST`, then Claude Code.
+/// Host for this process: the `--host` flag, then `DFW_HOST`, then Claude Code.
 pub fn current_host(flag: Option<&ArgValue>) -> Result<&'static Host, DfwError> {
     current_host_from(flag, env_nonempty("DFW_HOST").as_deref())
 }
@@ -222,7 +222,7 @@ fn current_host_from(
     env_host: Option<&str>,
 ) -> Result<&'static Host, DfwError> {
     match flag {
-        // `--host` without a value is `true` in Node, which no host is called.
+        // `--host` without a value reads as `true`, which no host is called.
         Some(ArgValue::Flag) => get_host(Some("true")),
         Some(ArgValue::Text(t)) if !t.is_empty() => get_host(Some(t)),
         _ => get_host(env_host),
@@ -266,8 +266,8 @@ pub struct HookInput {
     pub tool_input: Value,
     pub stop_hook_active: bool,
     pub prompt: Option<String>,
-    /// The whole normalized object: the payload's own fields plus the ones above, as Node
-    /// returns it. The typed fields above hold text only; a value of another type is here.
+    /// The whole normalized object: the payload's own fields plus the ones above. The typed fields
+    /// above hold text only; a value of another type is here.
     pub raw: Value,
 }
 
@@ -282,9 +282,9 @@ fn parse_maybe_json(v: Option<Value>) -> Value {
     }
 }
 
-/// `normalizeHookInput(raw)`: normalize a hook payload from any host into dfw's shape.
-/// Claude Code and Copilot's PascalCase (VS Code compatible) format already use snake_case;
-/// Copilot's camelCase format uses sessionId/toolName/toolArgs.
+/// Normalize a hook payload from any host into dfw's shape. Claude Code and Copilot's PascalCase
+/// (VS Code compatible) format already use snake_case; Copilot's camelCase format uses
+/// sessionId/toolName/toolArgs.
 pub fn normalize_hook_input(raw: &Value) -> Result<HookInput, DfwError> {
     // A payload that is not a JSON object (null, a list, a string) is an empty payload.
     let src = match raw {
@@ -373,7 +373,8 @@ pub enum HookResult {
 }
 
 impl HookResult {
-    /// The neutral object of Node: `{ context }`, `{ deny }` or `{ block }`; and `{ ask }`.
+    /// The neutral object, before a host's own form: `{ context }`, `{ deny }` or `{ block }`; and
+    /// `{ ask }`.
     pub fn to_value(&self) -> Value {
         match self {
             HookResult::Context(text) => json!({ (result::CONTEXT): text }),
@@ -393,9 +394,9 @@ fn permission(host_id: &str, event: &str, decision: &str, reason: &Value) -> Val
     }
 }
 
-/// `formatHookOutput(hostId, event, result)`: turn a neutral hook result (`{ context }`,
-/// `{ deny }`, `{ ask }`, `{ block }` or null) into the host's output JSON; `None` when nothing
-/// is printed. An "ask" for a host that does not prompt is printed as a deny.
+/// Turn a neutral hook result (`{ context }`, `{ deny }`, `{ ask }`, `{ block }` or null) into the
+/// host's output JSON; `None` when nothing is printed. An "ask" for a host that does not prompt is
+/// printed as a deny.
 pub fn format_hook_output(
     host_id: &str,
     event: &str,
@@ -444,8 +445,8 @@ fn regex(pattern: &str) -> Result<Regex, DfwError> {
     Regex::new(pattern).map_err(|err| DfwError::internal(err.to_string()))
 }
 
-/// `renderText(text, hostId)`: render host placeholders (`{{SKILL_DIR}}`, `<!-- host:id -->`
-/// blocks) in skill, reference and agent text.
+/// Render host placeholders (`{{SKILL_DIR}}`, `<!-- host:id -->` blocks) in skill, reference and
+/// agent text.
 pub fn render_text(text: &str, host_id: &str) -> Result<String, DfwError> {
     let host = get_host(Some(host_id))?;
     if host.text.is_none() {
@@ -460,7 +461,7 @@ pub fn render_text(text: &str, host_id: &str) -> Result<String, DfwError> {
             with_text.join(", ")
         )));
     }
-    // JS: /<!--\s*host:([\w,]+)\s*-->\n?([\s\S]*?)<!--\s*\/host\s*-->\n?/g
+    // As JavaScript writes it: /<!--\s*host:([\w,]+)\s*-->\n?([\s\S]*?)<!--\s*\/host\s*-->\n?/g
     let blocks = regex(&format!(
         r"<!--{JS_SPACE}*host:([A-Za-z0-9_,]+){JS_SPACE}*-->\n?((?s:.*?))<!--{JS_SPACE}*/host{JS_SPACE}*-->\n?"
     ))?;
@@ -471,7 +472,7 @@ pub fn render_text(text: &str, host_id: &str) -> Result<String, DfwError> {
             String::new()
         }
     });
-    // JS: /\{\{([A-Z_]+)\}\}/g
+    // As JavaScript writes it: /\{\{([A-Z_]+)\}\}/g
     let placeholders = regex(r"\{\{([A-Z_]+)\}\}")?;
     let out = placeholders.replace_all(&out, |c: &Captures| {
         host.text(&c[1]).unwrap_or(&c[0]).to_string()
@@ -506,7 +507,7 @@ mod tests {
         format_hook_output(host, event, &result).unwrap()
     }
 
-    /// host: supported hosts are Claude Code and GitHub Copilot; others planned (tests/unit/host.test.mjs)
+    /// Host: supported hosts are Claude Code and GitHub Copilot; others planned
     #[test]
     fn supported_hosts_are_claude_code_and_github_copilot_others_planned() {
         assert_eq!(supported_hosts(), [CLAUDE, COPILOT]);
@@ -515,9 +516,7 @@ mod tests {
         }
     }
 
-    /// host: normalizes Claude, Copilot PascalCase and Copilot camelCase payloads
-    /// (tests/unit/host.test.mjs; the two assertions on filesFromToolInput and filesFromPatch
-    /// belong to workflow/gates and are ported there)
+    /// Host: normalizes Claude, Copilot PascalCase and Copilot camelCase payloads
     #[test]
     fn normalizes_claude_copilot_pascal_case_and_copilot_camel_case_payloads() {
         let claude = normalize_hook_input(&json!({ "session_id": "s", "tool_name": tool::WRITE, "tool_input": { "file_path": "a.ts" } })).unwrap();
@@ -546,7 +545,7 @@ mod tests {
         assert_eq!(patch.tool_input, json!({ "input": body }));
     }
 
-    /// host: output formats per host (tests/unit/host.test.mjs)
+    /// Host: output formats per host
     #[test]
     fn output_formats_per_host() {
         assert_eq!(
@@ -598,7 +597,7 @@ mod tests {
         );
     }
 
-    /// host: renders skill text per host (tests/unit/host.test.mjs)
+    /// Host: renders skill text per host
     #[test]
     fn renders_skill_text_per_host() {
         const CLAUDE_ONLY: &str = "claude only";
@@ -761,7 +760,7 @@ mod tests {
         );
     }
 
-    /// l: host helpers answer with their own messages, not JavaScript errors (tests/unit/node-stable.test.mjs)
+    /// L: host helpers answer with their own messages, not JavaScript errors
     #[test]
     fn host_helpers_answer_with_their_own_messages() {
         assert_eq!(
@@ -793,7 +792,7 @@ mod tests {
         );
     }
 
-    /// o: a tool name that is not a string names no tool (tests/unit/node-stable.test.mjs)
+    /// O: a tool name that is not a string names no tool
     #[test]
     fn a_tool_name_that_is_not_a_string_names_no_tool() {
         for tool in [

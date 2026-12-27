@@ -1,5 +1,4 @@
-//! Ports `core/lib/gate.mjs`: the write gate decision (`decideWrite`) and the paths a tool call
-//! writes (`filesFromPatch`, `filesFromToolInput`).
+//! The write gate decision and the paths a tool call writes.
 
 use std::collections::HashMap;
 use std::fs;
@@ -529,7 +528,7 @@ fn shown(abs: &Path) -> String {
     }
 }
 
-/// `toPosix(path.relative(from, to))` for two absolute, normalized paths.
+/// The way from one folder to a path, with `/`; both are absolute and normalized.
 pub fn relative(from: &Path, to: &Path) -> String {
     let from: Vec<Component> = from.components().collect();
     let to: Vec<Component> = to.components().collect();
@@ -541,8 +540,8 @@ pub fn relative(from: &Path, to: &Path) -> String {
     up.chain(down).collect::<Vec<_>>().join("/")
 }
 
-/// `decideWrite({ root, state, config, absFile })`: decide whether a write to `abs_file` is
-/// allowed. `state` is `None` when the project has no workflow.
+/// Decide whether a write to `abs_file` is allowed. `state` is `None` when the project has no
+/// workflow.
 ///
 /// The decision is made on the real path. A path that cannot be resolved is decided by its
 /// written form, and is never "outside the project". Tests only: product code builds one
@@ -1332,8 +1331,7 @@ pub fn shell_refusal(
     None
 }
 
-/// `filesFromPatch(text)`: paths touched by an apply_patch body ("*** Update File: a/b.ts",
-/// "*** Move to: ...").
+/// Paths touched by an apply_patch body ("*** Update File: a/b.ts", "*** Move to: ...").
 pub fn files_from_patch(text: &str) -> Vec<String> {
     // The line ends of a JavaScript expression with the `m` flag.
     text.split(['\n', '\r', '\u{2028}', '\u{2029}'])
@@ -1343,8 +1341,8 @@ pub fn files_from_patch(text: &str) -> Vec<String> {
         .collect()
 }
 
-/// `filesFromToolInput(toolName, input)`: the files a tool call writes; empty for a tool that
-/// does not write. A path that is not text is an error (Node throws when it resolves it).
+/// The files a tool call writes; empty for a tool that does not write. A path that is not text is
+/// an error.
 pub fn files_from_tool_input(
     tool_name: Option<&str>,
     input: &Value,
@@ -1406,7 +1404,7 @@ mod tests {
     const REVIEW_ONLY: &str = "review-only";
     const OUTSIDE: &str = "outside the project";
 
-    /// write gate decisions (tests/unit/dfw.test.mjs)
+    /// Write gate decisions
     #[test]
     fn write_gate_decisions() {
         const SCREEN: &str = "a/a.html";
@@ -1494,8 +1492,7 @@ mod tests {
         assert!(decide_write(&root, Some(&s), &config, Path::new(SIBLING_FILE)).allow);
     }
 
-    /// d: the write gate applies to a file whose name starts with two dots
-    /// (tests/unit/node-stable.test.mjs)
+    /// D: the write gate applies to a file whose name starts with two dots
     #[test]
     fn the_write_gate_applies_to_a_file_whose_name_starts_with_two_dots() {
         let root = crate::core::util::test_dir("gate-dots");
@@ -1993,8 +1990,7 @@ mod tests {
         assert_eq!(rel("/a/b/c", "/a"), "../..");
     }
 
-    /// host: normalizes Claude, Copilot PascalCase and Copilot camelCase payloads
-    /// (tests/unit/host.test.mjs: the two assertions on filesFromToolInput and filesFromPatch)
+    /// Host: normalizes Claude, Copilot PascalCase and Copilot camelCase payloads
     #[test]
     fn host_normalizes_payloads_files_of_a_patch() {
         let page = rel::design(HTML_FILE);

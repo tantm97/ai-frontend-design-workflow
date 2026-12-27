@@ -59,10 +59,10 @@ pub(crate) fn thread_key(file_id: Option<&Value>, seq: Option<&Value>) -> String
     format!("{file_id}#{}", js::to_string(seq))
 }
 
-/// `continueThread`: a linked thread changed in Penpot. New designer messages are added to the
-/// dfw comment (and reopen it when it was fixed, resolved or dismissed); resolving the thread
-/// accepts a fix, or dismisses a comment that was not fixed yet. These are the user's own
-/// actions, like the Studio buttons.
+/// A linked thread changed in Penpot. New designer messages are added to the dfw comment (and
+/// reopen it when it was fixed, resolved or dismissed); resolving the thread accepts a fix, or
+/// dismisses a comment that was not fixed yet. These are the user's own actions, like the Studio
+/// buttons.
 pub(crate) fn continue_thread(
     root: &Path,
     threads: &mut Value,

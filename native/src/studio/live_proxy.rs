@@ -1,9 +1,9 @@
-//! Ports `core/lib/live.mjs`: `dfw review`, click-to-comment on the running app. A local reverse
-//! proxy (loopback only) in front of the app's dev server: it injects the Studio overlay helpers
-//! (overlay.js) and the live review UI (live.js) into HTML responses, passes everything else
-//! through (WebSocket upgrades too, so Vite/webpack/Next HMR keeps working) and writes comments to
-//! the same feedback contract as the Studio (`.dfw/reviews/`). Source file:line comes from
-//! code-inspector-plugin's `data-insp-path` when the project has it (`dfw inspector setup`).
+//! `dfw review`, click-to-comment on the running app. A local reverse proxy (loopback only) in
+//! front of the app's dev server: it injects the Studio overlay helpers (overlay.js) and the live
+//! review UI (live.js) into HTML responses, passes everything else through (WebSocket upgrades too,
+//! so Vite/webpack/Next HMR keeps working) and writes comments to the same feedback contract as the
+//! Studio (`.dfw/reviews/`). Source file:line comes from code-inspector-plugin's `data-insp-path`
+//! when the project has it (`dfw inspector setup`).
 //!
 //! A strict Content-Security-Policy gets the proxy origin and a per-response nonce for the
 //! injected scripts only; for a localhost app the proxy is served as `http://localhost:<port>/`
@@ -55,9 +55,9 @@ pub const DEFAULT_SHORTCUT: &str = "alt+c";
 /// The shortcut setting that turns comment mode's key off.
 pub const SHORTCUT_OFF: &str = "off";
 
-/// `normalizeShortcut(raw)`: a review shortcut ("Alt+C", "option+c", "ctrl+shift+k", "c",
-/// "off") in `ctrl+alt+shift+meta+<key>` order. One letter or digit plus optional modifiers;
-/// "off" disables it.
+/// A review shortcut ("Alt+C", "option+c", "ctrl+shift+k", "c", "off") in
+/// `ctrl+alt+shift+meta+<key>` order. One letter or digit plus optional modifiers; "off" disables
+/// it.
 pub fn normalize_shortcut(raw: &str) -> Result<String, DfwError> {
     let s = js::trim(raw).to_lowercase();
     if s.is_empty() || s == SHORTCUT_OFF || s == "none" || s == "false" {
@@ -103,7 +103,7 @@ pub fn normalize_shortcut(raw: &str) -> Result<String, DfwError> {
     }
 }
 
-/// `liveTags({ nonce, shortcut })`: the script tags injected into the app's HTML.
+/// The script tags injected into the app's HTML.
 pub fn live_tags(nonce: Option<&str>, shortcut: &str) -> String {
     let n = nonce.map_or(String::new(), |n| format!(" nonce=\"{}\"", escape_attr(n)));
     format!(
@@ -210,8 +210,7 @@ fn parse_url(raw: &str) -> Result<Target, Option<String>> {
     })
 }
 
-/// `assertLocalTarget(raw)`: the app URL must be a local http(s) server; dfw review never
-/// proxies to the network.
+/// The app URL must be a local http(s) server; dfw review never proxies to the network.
 pub fn assert_local_target(raw: &str) -> Result<Target, DfwError> {
     let t = parse_url(raw).map_err(|e| match e {
         None => DfwError::new(format!("Not a URL: {raw}")),
@@ -227,8 +226,8 @@ pub fn assert_local_target(raw: &str) -> Result<Target, DfwError> {
     Ok(t)
 }
 
-/// `proxyHost(target)`: the host the review URL is served with: localhost for a localhost app
-/// (cookies are host-scoped, not port-scoped).
+/// The host the review URL is served with: localhost for a localhost app (cookies are host-scoped,
+/// not port-scoped).
 pub fn proxy_host(t: &Target) -> &'static str {
     if t.hostname == "localhost" {
         "localhost"
@@ -237,11 +236,11 @@ pub fn proxy_host(t: &Target) -> &'static str {
     }
 }
 
-/// `patchCsp(value, { origin, nonce })`: let the injected scripts through a CSP value (header
-/// or meta; possibly several comma-separated policies) without weakening anything else: the
-/// proxy origin, and a nonce where host sources are not enough ('strict-dynamic', nonce/hash
-/// lists), are added to the directive that governs `<script src>` and to the one that governs
-/// fetch() (copied from default-src when absent). Nothing is removed, except a lone 'none'.
+/// Let the injected scripts through a CSP value (header or meta; possibly several comma-separated
+/// policies) without weakening anything else: the proxy origin, and a nonce where host sources are
+/// not enough ('strict-dynamic', nonce/hash lists), are added to the directive that governs
+/// `<script src>` and to the one that governs fetch() (copied from default-src when absent).
+/// Nothing is removed, except a lone 'none'.
 pub fn patch_csp(value: &str, origin: &str, nonce: Option<&str>) -> String {
     if value.is_empty() {
         return String::new();
@@ -325,7 +324,7 @@ pub fn patch_csp(value: &str, origin: &str, nonce: Option<&str>) -> String {
         .join(", ")
 }
 
-/// `patchMetaCsp(html, opts)`: the same for `<meta http-equiv="Content-Security-Policy">`.
+/// The same for `<meta http-equiv="Content-Security-Policy">`.
 pub fn patch_meta_csp(html: &str, origin: &str, nonce: Option<&str>) -> String {
     let (Some(meta), Some(content)) = (META_CSP.as_ref(), META_CONTENT.as_ref()) else {
         return html.to_string();
@@ -347,8 +346,8 @@ pub fn patch_meta_csp(html: &str, origin: &str, nonce: Option<&str>) -> String {
     .into_owned()
 }
 
-/// `fixSetCookie(cookies, host)`: drop a Set-Cookie Domain that names a different local host
-/// than the one the browser uses (127.0.0.1 vs localhost).
+/// Drop a Set-Cookie Domain that names a different local host than the one the browser uses
+/// (127.0.0.1 vs localhost).
 pub fn fix_set_cookie(cookies: &[String], host: &str) -> Vec<String> {
     let h = host.to_lowercase();
     let Some(domain) = COOKIE_DOMAIN.as_ref() else {
@@ -371,8 +370,8 @@ pub fn fix_set_cookie(cookies: &[String], host: &str) -> Vec<String> {
         .collect()
 }
 
-/// `injectLive(html, opts)`: add the overlay and live review scripts (head first: React 19
-/// tolerates extra head/body tags on hydration). Once only.
+/// Add the overlay and live review scripts (head first: React 19 tolerates extra head/body tags on
+/// hydration). Once only.
 pub fn inject_live(html: &str, nonce: Option<&str>, shortcut: &str) -> String {
     if html.contains("data-dfw-live") {
         return html.to_string();
@@ -387,8 +386,8 @@ pub fn inject_live(html: &str, nonce: Option<&str>, shortcut: &str) -> String {
     tags + html
 }
 
-/// `nearestBreakpoint(root, width)`: the id of the breakpoint closest to a viewport width
-/// (design.json's, else the config's); `None` without breakpoints.
+/// The id of the breakpoint closest to a viewport width (design.json's, else the config's); `None`
+/// without breakpoints.
 pub fn nearest_breakpoint(root: &Project, width: f64) -> Result<Option<Value>, DfwError> {
     let manifest = read_json(&project_paths(root).manifest, Some(serde_json::json!({})))?;
     let mut bps = manifest
@@ -410,7 +409,7 @@ pub fn nearest_breakpoint(root: &Project, width: f64) -> Result<Option<Value>, D
     let dist = |b: &Value| (crate::core::js::to_number(b.get(breakpoint::WIDTH)) - width).abs();
     let mut best = &list[0];
     for b in &list[1..] {
-        // NaN compares false, as in the reduce of live.mjs.
+        // NaN compares false: such a breakpoint never becomes the closest.
         if dist(b) < dist(best) {
             best = b;
         }

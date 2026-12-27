@@ -1,6 +1,5 @@
-//! Ports `changedScreens` and `markChecked` of `core/lib/layout.mjs`: which screens changed
-//! since the last layout check. The check itself (a browser measures the page) is
-//! `browser/layout_check`.
+//! Which screens changed since the last layout check. The check itself (a browser measures the
+//! page) is `browser/layout_check`.
 //!
 //! The key covers every input of a check (`performance.md` PF5): the masters, the tokens, the
 //! shared files, each screen file, every other file under `design/` a page can link (themes,
@@ -67,8 +66,8 @@ fn hash_bytes(bytes: impl AsRef<[u8]>) -> String {
     sha256(bytes)[..16].to_string()
 }
 
-/// `hash !== cached` of the Node code: an unreadable file is `null`, a key the cache does not
-/// have is `undefined`, and those two are different.
+/// Whether a file differs from the cache. An unreadable file is stored as `null`, which is not the
+/// same as a key the cache does not have.
 fn differs(hash: &Option<String>, cached: Option<&Value>) -> bool {
     match (hash, cached) {
         (Some(hash), Some(Value::String(cached))) => hash != cached,
@@ -323,8 +322,8 @@ fn is_page_pending(cache: &Value) -> bool {
     cache.get(key::SYSTEM_PAGE) == Some(&Value::Bool(false))
 }
 
-/// `changedScreens`: screens whose files (or the masters and shared files they use) changed
-/// since a check covered them ([`record_checked`]).
+/// Screens whose files (or the masters and shared files they use) changed since a check covered
+/// them ([`record_checked`]).
 pub fn changed_screens(root: &Project) -> Result<Changed, DfwError> {
     let p = project_paths(root);
     let cache = read_cache(&p);
@@ -364,9 +363,9 @@ pub fn changed_screens(root: &Project) -> Result<Changed, DfwError> {
 /// checked again (`process-and-io.md` P8).
 const LOCK_WAIT: Duration = Duration::from_millis(500);
 
-/// `markChecked`: record what a run covered in `.dfw/layout-cache.json` (the receipt of a check
-/// is tied to the exact content that was measured). The other screens keep their entries, unless
-/// a shared input changed: then they have none and are to be checked.
+/// Record what a run covered in `.dfw/layout-cache.json` (the receipt of a check is tied to the
+/// exact content that was measured). The other screens keep their entries, unless a shared input
+/// changed: then they have none and are to be checked.
 pub fn record_checked(root: &Project, run: &Covered) -> Result<(), DfwError> {
     let now = &run.snapshot.0;
     let nothing_to_render =
@@ -389,7 +388,7 @@ pub fn record_checked(root: &Project, run: &Covered) -> Result<(), DfwError> {
     )
 }
 
-/// The cache after `run`, in the order `markChecked` wrote it.
+/// The cache after `run`, in a fixed key order.
 fn next_cache(run: &Covered, old: &Value, shared_changed: bool) -> Map<String, Value> {
     let now = &run.snapshot.0;
     let value = |hash: &Option<String>| hash.clone().map_or(Value::Null, Value::String);

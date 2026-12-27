@@ -22,7 +22,7 @@ const HOOK_NAMES: [&str; 5] = [
     "stop",
 ];
 
-/// The `tool` names of check.mjs, lighthouse.mjs and a11y.mjs.
+/// The `tool` names of the check results.
 const CHECK_TOOLS: [&str; 7] = [
     "dfw-lint",
     "dfw-ds-audit",

@@ -85,7 +85,7 @@ fn split_verbatim(p: PathBuf) -> PathBuf {
 /// How a verbatim path starts: Windows takes the rest as it is.
 const VERBATIM: &str = r"\\?\";
 
-/// `toPosix`: the platform separator replaced by `/`.
+/// The platform separator replaced by `/`.
 pub fn to_posix(p: &str) -> String {
     p.split(MAIN_SEPARATOR).collect::<Vec<_>>().join("/")
 }
@@ -242,7 +242,7 @@ pub fn dfw_paths(root: &Path) -> DfwPaths {
     }
 }
 
-/// Well-known files and folders of a project (`projectPaths`): the design's, and [`DfwPaths`].
+/// Well-known files and folders of a project: the design's, and [`DfwPaths`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProjectPaths {
     pub root: PathBuf,
@@ -288,7 +288,7 @@ impl std::ops::Deref for ProjectPaths {
     }
 }
 
-/// `projectPaths(root)`.
+/// The well-known files and folders of `project`.
 pub fn project_paths(project: &Project) -> ProjectPaths {
     let design = project.join(project.places.folder());
     let system = design.join(file::SYSTEM);
@@ -359,8 +359,8 @@ pub fn percent_decoded(text: &str) -> String {
     String::from_utf8_lossy(&bytes).into_owned()
 }
 
-/// `pathToFileURL(path).href`: the absolute path percent-encoded as Node does it. A Windows
-/// drive path is `file:///C:/x` and a UNC path `file://host/share/x`.
+/// The `file:` URL of a path: absolute and percent-encoded. A Windows drive path is `file:///C:/x`
+/// and a UNC path `file://host/share/x`.
 pub fn file_url(path: &Path) -> String {
     let resolved = strip_verbatim(resolve(path)).to_string_lossy().into_owned();
     let text = if cfg!(windows) {
@@ -390,7 +390,7 @@ pub fn file_url(path: &Path) -> String {
     url
 }
 
-/// `fileURLToPath` for the `file:` URLs Chrome reports.
+/// The path of a `file:` URL as Chrome reports it.
 pub fn file_url_to_path(url: &str) -> PathBuf {
     let rest = url.strip_prefix("file:").unwrap_or(url);
     // An authority (`//host`) comes before the path; a local file has an empty one.
@@ -727,7 +727,7 @@ mod tests {
     use crate::core::util::test_dir;
     use std::fs;
 
-    /// File URLs both ways, as the browser and Node write them, for this platform's paths.
+    /// File URLs both ways, as the browser writes them, for this platform's paths.
     #[test]
     fn file_urls_are_percent_encoded_both_ways() {
         let (abs, dotted, base) = if cfg!(windows) {

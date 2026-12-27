@@ -1,7 +1,7 @@
-//! Ports the Penpot routes of `core/studio/server.mjs` (`/__dfw/penpot/*`). Penpot (in the user's
-//! browser) fetches the plugin manifest and code cross-origin; the plugin UI is served from here,
-//! so its data calls are same-origin. Writes accept only that origin (the Studio's `foreign`
-//! check runs before these routes).
+//! The Penpot routes of the Studio (`/__dfw/penpot/*`). Penpot (in the user's browser) fetches the
+//! plugin manifest and code cross-origin; the plugin UI is served from here, so its data calls are
+//! same-origin. Writes accept only that origin (the Studio's `foreign` check runs before these
+//! routes).
 //!
 //! The panel (`ui.html`) relays what Penpot's plugin sends into Studio writes, so a page that
 //! framed it could make it write comments the agent reads as the user's words. Three locks:
@@ -176,7 +176,7 @@ fn manifest() -> Value {
     })
 }
 
-/// `penpotRoute(req, res, p, url)`.
+/// Answer a request below `/__dfw/penpot/`.
 pub fn route(studio: &Studio, req: &Request) -> Result<Response, DfwError> {
     let method = req.head.method();
     let rel = req.path.strip_prefix(paths::PENPOT).unwrap_or_default();

@@ -1,5 +1,5 @@
-//! Ports `postToolUse` of `core/lib/hooks.mjs`: after an edit, checks on the files it touched
-//! and, for hosts without prompt context, new Studio comments.
+//! After an edit, checks on the files it touched and, for hosts without prompt context, new Studio
+//! comments.
 //!
 //! The checks: generated files are rebuilt when a token file or a component master changed (so
 //! the Studio live-reloads without an extra command), then dfw lint runs on the edited files
@@ -53,8 +53,8 @@ struct Edited {
     targets: Vec<String>,
 }
 
-/// The first part of `postToolUseChecks`: nothing when the project has no active workflow, the
-/// checks are off, or no edited file is one they look at.
+/// What the hook has to look at: nothing when the project has no active workflow, the checks are
+/// off, or no edited file is one they look at.
 fn edited(input: &HookInput) -> Result<Option<Edited>, DfwError> {
     let files = tool_files(input)?;
     if files.is_empty() {
@@ -84,7 +84,7 @@ fn edited(input: &HookInput) -> Result<Option<Edited>, DfwError> {
     }))
 }
 
-/// `postToolUseChecks(input)`: the report on the edited files, when it has MUST or SHOULD items.
+/// The report on the edited files, when it has MUST or SHOULD items.
 fn post_tool_use_checks(input: &HookInput) -> Result<Option<String>, DfwError> {
     let Some(Edited {
         root,
@@ -129,8 +129,8 @@ fn post_tool_use_checks(input: &HookInput) -> Result<Option<String>, DfwError> {
     )))
 }
 
-/// `postToolUse(input, host)`: the checks of the files just written and, on hosts that cannot
-/// add context to the prompt, the new Studio comments; `None` when there is nothing to say.
+/// The checks of the files just written and, on hosts that cannot add context to the prompt, the
+/// new Studio comments; `None` when there is nothing to say.
 pub fn post_tool_use(input: &HookInput, host: &Host) -> Result<Option<HookResult>, DfwError> {
     // Hosts that cannot add context to the user's prompt get new Studio comments here instead.
     // Checks first: reading the inbox marks the comments delivered, so nothing may fail after it.
@@ -195,7 +195,7 @@ mod tests {
         ));
     }
 
-    /// d: a file whose name starts with two dots is in the project (tests/unit/node-stable)
+    /// d: a file whose name starts with two dots is in the project
     #[test]
     fn only_dot_dot_and_dot_dot_slash_are_outside() {
         assert!(is_checked(&Places::default(), "..x.html"));

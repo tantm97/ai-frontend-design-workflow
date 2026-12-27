@@ -1,5 +1,5 @@
-//! Penpot string -> dfw value: colours, dimensions, weights, shadows and typography of a
-//! Penpot token as a dfw token (`tokenFromPenpot`).
+//! Penpot string -> dfw value: colours, dimensions, weights, shadows and typography of a Penpot
+//! token as a dfw token.
 
 use super::*;
 
@@ -60,8 +60,7 @@ fn alpha_of(text: Option<&str>) -> f64 {
     }
 }
 
-/// `parseColor`: a Penpot colour string as a DTCG colour object, or `None` when it is not a
-/// plain colour.
+/// A Penpot colour string as a DTCG colour object, or `None` when it is not a plain colour.
 pub fn parse_color(text: &str) -> Option<Value> {
     let t = js::trim(text);
     if let Some(m) = HEX_COLOR.captures(t) {
@@ -86,8 +85,8 @@ pub fn parse_color(text: &str) -> Option<Value> {
     None
 }
 
-/// `parseDimension`: `"16"`, `"16px"`, `"-2.5"`, `"1.5rem"` as `{ value, unit }` (no unit is
-/// px); `None` when it is an expression.
+/// `"16"`, `"16px"`, `"-2.5"`, `"1.5rem"` as `{ value, unit }` (no unit is px); `None` when it is
+/// an expression.
 pub fn parse_dimension(value: Option<&Value>) -> Option<Value> {
     if let Some(n @ Value::Number(_)) = value {
         return Some(json!({ (key::AMOUNT): n, (key::UNIT): unit::PX }));
@@ -194,9 +193,9 @@ fn alias_type(ty: Option<&str>) -> Option<&'static str> {
     })
 }
 
-/// `tokenFromPenpot`: one Penpot token as a dfw token. `prefer` is the current dfw type of the
-/// name (keeps a duration a duration); `warn` collects notes. An error is a value the Node code
-/// could not read at all (a `null` shadow).
+/// One Penpot token as a dfw token. `prefer` is the current dfw type of the name (keeps a duration
+/// a duration); `warn` collects notes. An error is a value that cannot be read at all (a `null`
+/// shadow).
 pub fn token_from_penpot(
     name: &str,
     token: &Token,

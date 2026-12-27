@@ -562,10 +562,10 @@ struct Gates {
     ds: bool,
 }
 
-/// `nextStep(state, data)`: what the agent does next in this phase. `components` is the number
-/// of component masters; `comments` the active and the fixed ones; `canvas` where the user
-/// reviews the screens; `handoff` where the handoff of the approved design stands, `None` for a
-/// draft (the design system is reviewed in the Studio either way).
+/// What the agent does next in this phase. `components` is the number of component masters;
+/// `comments` the active and the fixed ones; `canvas` where the user reviews the screens; `handoff`
+/// where the handoff of the approved design stands, `None` for a draft (the design system is
+/// reviewed in the Studio either way).
 fn next_step(
     places: &Places,
     state: &Value,
@@ -1235,10 +1235,10 @@ fn files_in(folder: &Path) -> String {
     format!("Its files: {}", folder.display())
 }
 
-/// `__debug hot <what> ...`: what the modules without a native command of their own compute,
+/// `__debug hot <what> ...`: what the modules without a command of their own compute,
 /// for the golden tests and the tests that need several processes.
-/// - `add-comments <root> <tag> <count>`: `addComment(root, { comment: tag + i })` in a loop;
-/// - `stack-detect <root>`: `JSON.stringify(detectStack(root))`.
+/// - `add-comments <root> <tag> <count>`: add `count` comments, one after the other;
+/// - `stack-detect <root>`: what the project's files say about its stack, as JSON.
 pub(super) fn debug_hot(ctx: &Ctx) -> Result<i32, DfwError> {
     let a = &ctx.args;
     let root = project::at(a.pos(3).unwrap_or_default())?;
