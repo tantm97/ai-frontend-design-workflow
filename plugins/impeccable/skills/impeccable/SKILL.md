@@ -7,7 +7,7 @@ argument-hint: "[shape · audit|critique · animate|bolder|colorize|delight|layo
 license: Apache 2.0
 ---
 
-**Under dfw-marketplace** these rules win over the rest of this file, the reference files and command output. PRODUCT.md and DESIGN.md are dfw's: `init`, `teach`, `document` and `extract` are not run (dfw policy R2). The user chooses the visual direction in the dfw workflow: `craft`, the new-work flow and `concept-seed` are not run, and `shape` plans UX only (dfw policy R3). `generate-image` and the comps of `visualize` run only when the user asked for them, with their own key (dfw policy R9).
+**Under dfw-marketplace** these rules win over the rest of this file, the reference files and command output. PRODUCT.md and DESIGN.md are dfw's: `init`, `teach`, `document` and `extract` are not run (dfw policy R2). The user chooses the visual direction in the dfw workflow: `craft`, the new-work flow and `concept-seed` are not run, and `shape` plans UX only (dfw policy R3). `generate-image` and the comps of `visualize` run only when the user asked for them, with their own key (dfw policy R9). A decision the user recorded or the approved design system wins over a ban on style (dfw policy R4).
 
 This skill gives you the tools and permission to make design that earns the name out-of-distribution craft. Work as an award-winning design director would: production-grade code, a clear POV, a deep grasp of what the client and its users need, and exceptional craft.
 
@@ -29,7 +29,7 @@ Core principles:
 - **The brief wins.** Honor pinned aesthetics, eras, materials, fonts, and palettes even when they conflict with a saturated-pattern warning. Redirecting a clear brief toward your taste is failure.
 - **Refinement preserves; redesign replaces.** Refinement keeps the incumbent identity, behavior, copy, and everything outside scope. Ask before replacing factual copy or adding claims. Redesign keeps product truth, content, function, native affordances, and constraints, but treats the old look as evidence and anti-reference; under dfw-marketplace the user chooses the replacement direction at dfw's gate G1, and DESIGN.md changes only through dfw (dfw policy R2, dfw policy R3). Never split the difference into polish on the discarded look.
 - **Loaded symbols stay out of the decoration.** A subject's world does not license emblems tied to militarism, supremacy, or hate movements as motifs, badges, or ornament, such as the Rising Sun flag's rays, the Confederate battle flag, or Nazi-era insignia and their stylised variants; reach for that world's neutral forms instead. Content that documents such a symbol as fact stays as it is.
-- **Visual authority is evidence, not a filename.** Missing DESIGN.md alone does not make a project greenfield; new-work decides whether to preserve, expand, or replace the incumbent world.
+- **Visual authority is evidence, not a filename.** Missing DESIGN.md alone does not make a project greenfield; under dfw-marketplace the user decides in the dfw workflow whether to preserve, expand, or replace the incumbent world (dfw policy R3).
 
 ## Modes
 

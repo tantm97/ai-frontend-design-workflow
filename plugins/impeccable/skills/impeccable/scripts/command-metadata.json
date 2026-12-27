@@ -1,18 +1,18 @@
 {
   "craft": {
-    "description": "Deprecated compatibility alias for an ordinary Impeccable new-work request. It adds no behavior; natural build and redesign requests use the same flow.",
+    "description": "Not available under dfw-marketplace (dfw policy R3): new visual work starts in the dfw workflow (dfw-marketplace overlay).",
     "argumentHint": "[feature description]"
   },
   "init": {
-    "description": "Sets up a project for impeccable. Runs a multi-round discovery interview when context is missing and writes PRODUCT.md (strategic: users, brand, principles); pre-configures live mode; then recommends the best commands to run next. Every other command reads these files before doing work. Use once per project.",
+    "description": "Not available under dfw-marketplace (dfw policy R2): PRODUCT.md comes from the dfw workflow (dfw-marketplace overlay).",
     "argumentHint": ""
   },
   "document": {
-    "description": "Generate a DESIGN.md file that captures the current visual design system. Auto-extracts colors, typography, spacing, radii, and component patterns from the codebase, then asks the user to confirm descriptive language for atmosphere and color character. Follows the Google Stitch DESIGN.md format so the file is tool-compatible. Use when you need a visual design spec an AI agent can follow to stay on-brand.",
+    "description": "Not available under dfw-marketplace (dfw policy R2): DESIGN.md comes from the dfw workflow (dfw-marketplace overlay).",
     "argumentHint": ""
   },
   "extract": {
-    "description": "Pull reusable patterns, components, and design tokens into the design system. Identifies repeated patterns and consolidates them. Use when you have drift across the codebase and want to bring things back to a consistent system.",
+    "description": "Not available under dfw-marketplace (dfw policy R2): the tokens and components change in the dfw workflow (dfw-marketplace overlay).",
     "argumentHint": "[target]"
   },
   "live": {

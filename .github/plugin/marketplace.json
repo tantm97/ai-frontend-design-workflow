@@ -19,7 +19,7 @@
       "name": "frontend-design",
       "source": "./plugins/frontend-design",
       "description": "Anthropic frontend-design: distinctive, intentional visual direction instead of templated defaults. Invoked by dfw.",
-      "version": "0.0.0-2c5958e",
+      "version": "0.0.0-2c5958e-29643ca9",
       "category": "design",
       "license": "Apache-2.0"
     },
@@ -27,7 +27,7 @@
       "name": "ux-research",
       "source": "./plugins/ux-research",
       "description": "Anthropic UX research and UX writing skills: research plans, synthesis of findings, interface copy.",
-      "version": "0.0.0-02717ef",
+      "version": "0.0.0-02717ef-a65e64e9",
       "category": "design",
       "license": "Apache-2.0"
     },
@@ -35,7 +35,7 @@
       "name": "ui-ux-pro-max",
       "source": "./plugins/ui-ux-pro-max",
       "description": "UI UX Pro Max core skill: searchable local database of styles, palettes, font pairings, UX guidelines and charts (Python 3). Adapted for use with dfw, which reads it as data: it detects no stack and writes no design system. For standalone use, take the upstream project.",
-      "version": "0.0.0-6ae86f6",
+      "version": "0.0.0-6ae86f6-5c4880a7",
       "category": "design",
       "license": "MIT"
     },
@@ -43,7 +43,7 @@
       "name": "impeccable",
       "source": "./plugins/impeccable",
       "description": "Impeccable design commands (critique, audit, polish, harden, typeset, layout, ...) and its 62-rule detector. Adapted for use with dfw: init, document, extract, craft and the new-work flow are not available, hooks are removed, telemetry and update checks are off. For standalone use, take the upstream project.",
-      "version": "0.0.0-c4cd192",
+      "version": "0.0.0-c4cd192-b0ff02b2",
       "category": "design",
       "license": "Apache-2.0"
     },
@@ -51,7 +51,7 @@
       "name": "emil-design-eng",
       "source": "./plugins/emil-design-eng",
       "description": "Emil Kowalski's design engineering skills used by dfw: animate, review-animations, pick-ui-library.",
-      "version": "0.0.0-f7ce8c0",
+      "version": "0.0.0-f7ce8c0-fa741827",
       "category": "design",
       "license": "MIT"
     },
@@ -59,7 +59,7 @@
       "name": "hallmark",
       "source": "./plugins/hallmark",
       "description": "Hallmark: anti-generic design skill for websites and landing pages, with sloplint. Adapted for use with dfw, which calls it for marketing surfaces: it writes no design.md, makes generated images only on request, and its edit hook is not installed. For standalone use, take the upstream project.",
-      "version": "0.0.0-04977e1",
+      "version": "0.0.0-04977e1-66fe1f5e",
       "category": "design",
       "license": "MIT"
     },
@@ -67,7 +67,7 @@
       "name": "taste-reference",
       "source": "./plugins/taste-reference",
       "description": "Reference material from Taste (company-website copy, voice, sections, layout) and its copy-lint script. No hooks, no kit, no dealing scripts. Used by dfw as inspiration for marketing pages.",
-      "version": "0.0.0-f6b7657",
+      "version": "0.0.0-f6b7657-9e830bb6",
       "category": "design",
       "license": "MIT"
     }

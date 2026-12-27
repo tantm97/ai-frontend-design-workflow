@@ -53,7 +53,7 @@
     {
       "op": "replace",
       "file": "skills/impeccable/SKILL.md",
-      "why": "R2, R3, R9: the agent reads the rulings before the text they overrule."
+      "why": "R2, R3, R4, R9: the agent reads the rulings before the text they overrule."
     },
     {
       "op": "replace",
@@ -204,6 +204,76 @@
       "op": "replace",
       "file": "skills/impeccable/reference/doctor.md",
       "why": "R2: the page gave the two documents to the commands dfw does not run."
+    },
+    {
+      "op": "replace",
+      "file": "skills/impeccable/SKILL.md",
+      "why": "R3: the sentence gave the choice to new-work."
+    },
+    {
+      "op": "replace",
+      "file": "skills/impeccable/reference/live.md",
+      "why": "R2: the page offered init and document after the session."
+    },
+    {
+      "op": "replace",
+      "file": "skills/impeccable/reference/craft-floor.md",
+      "why": "R4: the ban was absolute."
+    },
+    {
+      "op": "replace",
+      "file": "skills/impeccable/reference/bolder.md",
+      "why": "R3: the word led to a new deal of directions."
+    },
+    {
+      "op": "replace",
+      "file": "skills/impeccable/reference/critique.md",
+      "why": "R2: PRODUCT.md does not come from init."
+    },
+    {
+      "op": "replace",
+      "file": "skills/impeccable/reference/doctor.md",
+      "why": "R2: the page let the user ask for init and document."
+    },
+    {
+      "op": "replace",
+      "file": "skills/impeccable/reference/visualize.md",
+      "why": "R2, R3: the page took its rules and its world from a flow that is not run."
+    },
+    {
+      "op": "replace",
+      "file": "skills/impeccable/reference/visualize.md",
+      "why": "R3: new-work started the phases with the reference of its roll."
+    },
+    {
+      "op": "replace",
+      "file": "skills/impeccable/reference/visualize.md",
+      "why": "R3: the approval led back into new-work."
+    },
+    {
+      "op": "replace",
+      "file": "skills/impeccable/reference/visualize.md",
+      "why": "R3: the page named a section of a flow that is not run."
+    },
+    {
+      "op": "replace",
+      "file": "skills/impeccable/scripts/command-metadata.json",
+      "why": "R3: the list of commands described craft as one to use."
+    },
+    {
+      "op": "replace",
+      "file": "skills/impeccable/scripts/command-metadata.json",
+      "why": "R2: the list of commands described init as one to use."
+    },
+    {
+      "op": "replace",
+      "file": "skills/impeccable/scripts/command-metadata.json",
+      "why": "R2: the list of commands described document as one to use."
+    },
+    {
+      "op": "replace",
+      "file": "skills/impeccable/scripts/command-metadata.json",
+      "why": "R2: the list of commands described extract as one to use."
     }
   ],
   "mode": "plugin"

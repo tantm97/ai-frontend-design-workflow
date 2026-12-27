@@ -1,6 +1,6 @@
 {
   "name": "hallmark",
-  "version": "0.0.0-04977e1",
+  "version": "0.0.0-04977e1-66fe1f5e",
   "description": "Hallmark: anti-generic design skill for websites and landing pages, with sloplint. Adapted for use with dfw, which calls it for marketing surfaces: it writes no design.md, makes generated images only on request, and its edit hook is not installed. For standalone use, take the upstream project.",
   "author": {
     "name": "Nutlope"

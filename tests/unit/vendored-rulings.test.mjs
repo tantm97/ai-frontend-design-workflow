@@ -1,4 +1,4 @@
-// The dfw rulings (R1, R2, R3, R7, R9) in the installed text of Impeccable, Hallmark and UI UX Pro
+// The dfw rulings (R1 to R4, R7 to R9) in the installed text of Impeccable, Hallmark and UI UX Pro
 // Max. These tests read the committed plugins/, the overlays, the conflict baseline and conflicts.md.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -30,8 +30,8 @@ const blockOf = (/** @type {string} */ text) =>
     .split('\n')[0];
 
 const SKILLS = [
-  { id: 'impeccable', text: impeccable('SKILL.md'), rulings: ['R2', 'R3', 'R9'] },
-  { id: 'hallmark', text: hallmark('SKILL.md'), rulings: ['R2', 'R3', 'R9'] },
+  { id: 'impeccable', text: impeccable('SKILL.md'), rulings: ['R2', 'R3', 'R4', 'R9'] },
+  { id: 'hallmark', text: hallmark('SKILL.md'), rulings: ['R2', 'R3', 'R4', 'R8', 'R9'] },
   { id: 'ui-ux-pro-max', text: uiUx('SKILL.md'), rulings: ['R1', 'R2', 'R7'] },
 ];
 
@@ -105,7 +105,57 @@ test('rulings: the commands dfw uses recommend and route to none it rules out', 
     assert.match(text, /\bgo(es)? back to the dfw workflow[^\n]*dfw policy R3/, page);
   }
   assert.doesNotMatch(impeccable('reference/generate.md'), /offer `init`/);
-  assert.doesNotMatch(impeccable('reference/doctor.md'), /`document` owns DESIGN\.md/);
+  const doctor = impeccable('reference/doctor.md');
+  assert.doesNotMatch(doctor, /`document` owns DESIGN\.md|are conversations/);
+  assert.match(lineOf(doctor, '- **`route`**'), /`init` and `document` are not run.*dfw policy R2/);
+  assert.match(
+    lineOf(impeccable('reference/live.md'), 'Output JSON: `{ ok, serverPort'),
+    /`init` and `document` are not offered.*dfw policy R2/,
+  );
+  assert.doesNotMatch(impeccable('reference/critique.md'), /written by `impeccable init`/);
+  const bolder = lineOf(impeccable('reference/bolder.md'), 'An open direction round');
+  assert.doesNotMatch(bolder, /new-work|fresh deal/);
+  assert.match(bolder, /dfw policy R3/);
+  assert.match(lineOf(impeccable('SKILL.md'), '- **Visual authority is evidence'), /the user decides in the dfw workflow.*dfw policy R3/);
+  const metadata = JSON.parse(impeccable('scripts/command-metadata.json'));
+  for (const command of ['init', 'document', 'extract', 'craft'])
+    assert.match(metadata[command].description, /^Not available under dfw-marketplace \(dfw policy R[23]/, command);
+});
+
+test('rulings: the conflict lint finds a sentence that offers a command dfw does not run', () => {
+  const rule = JSON.parse(read('registry/stack-lint.json')).rules.find(
+    (/** @type {{ id: string }} */ r) => r.id === 'offers-owned-command',
+  );
+  const re = new RegExp(rule.pattern, 'i');
+  for (const upstream of [
+    'Work from the page as below, and offer `init` or `document` after the session, not before it.',
+    'Skip the interview: offer `init` in one line after the session ends.',
+    'offering init afterward',
+    '`init` and `document` are conversations, not repairs you perform unattended.',
+  ])
+    assert.match(upstream, re);
+  for (const page of ['live', 'generate', 'doctor'])
+    for (const line of impeccable(`reference/${page}.md`).split('\n')) assert.doesNotMatch(line, re, page);
+});
+
+test('rulings: a ban of taste yields to a recorded decision and to the approved design system', () => {
+  for (const { id, text } of SKILLS.slice(0, 2))
+    assert.match(blockOf(text), /decision the user recorded or the approved design system wins over a ban on style/, id);
+  // The floor of access and honesty is not a matter of style.
+  assert.match(blockOf(hallmark('SKILL.md')), /the user's own copy over the word budget \(dfw policy R4, dfw policy R8\)/);
+  const where = /a decision the user recorded or the approved design system .*dfw policy R4/;
+  assert.match(lineOf(impeccable('reference/craft-floor.md'), '- A kicker or eyebrow'), where);
+  assert.doesNotMatch(impeccable('reference/craft-floor.md'), /no brief earns it back/);
+  const gates = hallmark('references/gates.md');
+  assert.match(lineOf(gates, '- **Floor.**'), where);
+  assert.match(lineOf(gates, '- **Reflex.**'), /dfw's design system \(dfw policy R2\)/);
+  assert.doesNotMatch(hallmark('scripts/sloplint.mjs'), /Lock it into a design\.md/);
+});
+
+test('rulings: the user picks among the themes Hallmark deals', () => {
+  const line = lineOf(hallmark('SKILL.md'), 'It deals three themes');
+  assert.match(line, /Show the user the three pictures.*the user picks \(dfw policy R3\)/);
+  assert.doesNotMatch(line, /pick the one whose material/);
 });
 
 test('rulings: the pages of Impeccable flows dfw does not run start with a note that names the ruling', () => {
@@ -128,7 +178,10 @@ test('rulings: the pages of Impeccable flows dfw does not run start with a note 
     /only when the user asked for generated comps, with their own key.*never as a step of new-work.*dfw policy R9/,
   );
   assert.doesNotMatch(noteOf(visualize), /is not run/);
-  assert.doesNotMatch(visualize, /\]\(new-work\.md/, 'a page that may run sends nobody to new-work');
+  assert.doesNotMatch(visualize.split('\n').slice(1).join('\n'), /new-work/i, 'a page that may run sends nobody to new-work');
+  assert.match(visualize, /build-phase start --direction none/);
+  assert.doesNotMatch(visualize, /start --direction <seed reference>/);
+  for (const mode of ['persuade', 'operate', 'read']) assert.ok(visualize.includes(`(mode-${mode}.md)`), mode);
 });
 
 test('rulings: Hallmark ranks DESIGN.md below a recorded user decision, never writes it and offers no lock', () => {
@@ -147,7 +200,7 @@ test('rulings: Hallmark ranks DESIGN.md below a recorded user decision, never wr
     /neither writes nor refreshes a root `design\.md` or `DESIGN\.md` \(dfw policy R2\)/,
   );
   assert.match(lineOf(hallmark('references/redesign.md'), '- **More than one page**'), /dfw policy R2/);
-  assert.doesNotMatch(hallmark('references/redesign.md'), /lock the system once/);
+  assert.doesNotMatch(hallmark('references/redesign.md'), /lock the system once|with `design\.md`/);
   assert.match(lineOf(hallmark('references/export-formats.md'), 'Loaded when'), /not refreshed \(dfw policy R2\)/);
 });
 
@@ -202,6 +255,11 @@ test('rulings: every ruling an overlay cites is in conflicts.md, in words that c
       /Never use UI UX Pro Max `--persist`/,
     ],
     R3: [/`shape` is allowed for UX planning only/, /never run `concept-seed`, `craft` or new-work/],
+    R4: [
+      /absolute bans of the two skills yield to both/,
+      /A user request \(level 1\) or an approved design system \(level 3\) can bring them back/,
+    ],
+    R8: [/user-supplied copy is verbatim \(level 1\)/, /the word budget yields to it/],
     R7: [/UI UX Pro Max's Pre-Delivery Checklist is input to the review, never a gate/],
     R9: [/only on explicit user request with their own key/, /a key in the environment is not a request/],
   };
@@ -211,15 +269,18 @@ test('rulings: every ruling an overlay cites is in conflicts.md, in words that c
   const cited = new Set();
   for (const { id } of SKILLS)
     for (const op of loadOverlay(REPO, id).ops) for (const m of String(op.with ?? '').matchAll(/dfw policy (R\d+)/g)) cited.add(m[1]);
-  assert.deepEqual([...cited].sort(), ['R1', 'R10', 'R2', 'R3', 'R7', 'R9']);
+  assert.deepEqual([...cited].sort(), ['R1', 'R10', 'R2', 'R3', 'R4', 'R7', 'R8', 'R9']);
 
   // An op that rewrites a sentence holds all of it, so any rewording upstream stops the build.
   for (const { id } of SKILLS)
     for (const op of loadOverlay(REPO, id).ops)
-      if (/dfw policy R[12379]\b/.test(op.with ?? '')) assert.ok(!op.pattern.includes('.*'), `${id}: ${op.pattern}`);
+      if (/dfw policy R[1-47-9]\b/.test(op.with ?? '')) {
+        assert.ok(!op.pattern.includes('.*'), `${id}: ${op.pattern}`);
+        assert.equal(op.min, undefined, `${id}: an exact count, so a second copy of the sentence upstream stops the build: ${op.pattern}`);
+      }
 
   const intro = policy.slice(0, policy.indexOf('## R1.'));
-  assert.match(intro, /R1, R2, R3, R7, R9 and R10 are also written into the installed text/);
+  assert.match(intro, /R1 to R4 and R7 to R10 are also written into the installed text/);
   for (const kind of ['settings', 'hooks', 'paid services', 'telemetry', 'PRODUCT.md or DESIGN.md', 'dependency'])
     assert.ok(intro.includes(kind), kind);
   assert.match(intro, /does not find every conflicting line/);

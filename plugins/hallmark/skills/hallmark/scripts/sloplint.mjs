@@ -986,7 +986,8 @@ function applyWaivers(ctx, dir) {
     findings.push({
       gate: 'waive', grade: 'NOTE', tier: 'ledger', file: rel(file), line: 1,
       evidence: trunc(`${WAIVED.size} reflex gates waived (${[...WAIVED].join(', ')}): that is a house style, not a set of exceptions`),
-      fix: 'Lock it into a design.md so later pages inherit it instead of re-arguing it',
+      // dfw-marketplace overlay: DESIGN.md is dfw's (dfw policy R2).
+      fix: 'Record it in the design system of the dfw workflow, so later pages inherit it instead of re-arguing it',
     });
   }
 

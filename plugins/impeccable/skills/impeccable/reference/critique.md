@@ -800,7 +800,7 @@ Choose personas based on the interface type:
 
 #### Project-Specific Personas
 
-If PRODUCT.md has a `## Users` section (written by `impeccable init`), derive 1–2 additional personas from it and from `## Brand Commitments`:
+If PRODUCT.md has a `## Users` section (written by the dfw workflow), derive 1–2 additional personas from it and from `## Brand Commitments`:
 
 1. Read the target audience description
 2. Identify the primary user archetype not covered by the 5 predefined personas

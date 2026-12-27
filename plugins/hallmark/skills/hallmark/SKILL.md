@@ -7,7 +7,7 @@ metadata:
   opencode/slash: "true"
 ---
 
-**Under dfw-marketplace** these rules win over the rest of this file, the reference files and command output: DESIGN.md is dfw's and never written here (dfw policy R2); the user picks the direction, in custom mode or among dealt themes (dfw policy R3); generated images only on the user's request (dfw policy R9).
+**Under dfw-marketplace** these rules win over the rest of this file, the reference files and command output: DESIGN.md is dfw's and never written here (dfw policy R2); the user picks the direction, custom or dealt (dfw policy R3); generated images only on the user's request (dfw policy R9). A decision the user recorded or the approved design system wins over a ban on style, the user's own copy over the word budget (dfw policy R4, dfw policy R8).
 
 # Hallmark
 
@@ -97,7 +97,7 @@ The first match wins.
 node ${CLAUDE_SKILL_DIR}/scripts/theme.mjs deal --genre <genre> --prompt "<the prompt>" [--log .hallmark/log.json]
 ```
 
-It deals three themes that fit the prompt and clear the log. Look at the three pictures, pick the one whose material can carry the prompt (motion, photographs, code), say which and why, and load only `references/themes/<slug>.md`. Re-deal only when asked (`--reroll 1`). No Node: pick from `references/themes/index.json` by hand and stamp `deal: manual`.
+It deals three themes that fit the prompt and clear the log. Show the user the three pictures, say whose material carries the prompt (motion, photographs, code) and why; the user picks (dfw policy R3). Load only `references/themes/<slug>.md`. Re-deal only when asked (`--reroll 1`). No Node: offer three of `references/themes/index.json` and stamp `deal: manual`.
 
 A theme is a material, not a plan: it never sets what the page contains or in what order. Where it and a shape, genre or craft file disagree on material, controls or motion, the theme wins; the Floor and the user's own words beat both.
 

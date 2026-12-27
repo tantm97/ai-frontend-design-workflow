@@ -10,7 +10,7 @@ This plugin is a copy of https://github.com/pbakaus/impeccable at commit `c4cd19
 - `skills/impeccable/reference/doctor.md`: text replaced. `doctor --fix` can rewrite hook entries in host settings without asking; dfw forbids enabling or repairing Impeccable hooks.
 - `skills/impeccable/scripts/impeccable`: text replaced. Applies the approved privacy defaults to every invocation, including ones the model runs from the skill text.
 - `skills/impeccable/scripts/impeccable.cmd`: text replaced. Windows twin of the sh launcher defaults; after setlocal so they reach the engine process without leaking into the caller shell.
-- `skills/impeccable/SKILL.md`: text replaced. R2, R3, R9: the agent reads the rulings before the text they overrule.
+- `skills/impeccable/SKILL.md`: text replaced. R2, R3, R4, R9: the agent reads the rulings before the text they overrule.
 - `skills/impeccable/SKILL.md`: text replaced. R2: the hint offered three commands that write PRODUCT.md, DESIGN.md or the design system.
 - `skills/impeccable/SKILL.md`: text replaced. R2: the command table offered the three commands that write PRODUCT.md, DESIGN.md and the design system.
 - `skills/impeccable/SKILL.md`: text replaced. R3: the row offered an alias for the new-work flow.
@@ -41,3 +41,17 @@ This plugin is a copy of https://github.com/pbakaus/impeccable at commit `c4cd19
 - `skills/impeccable/reference/region-map.md`: text replaced. R3: a build from a comp continued in new-work.
 - `skills/impeccable/reference/generate.md`: text replaced. R2: the page offered init after the session.
 - `skills/impeccable/reference/doctor.md`: text replaced. R2: the page gave the two documents to the commands dfw does not run.
+- `skills/impeccable/SKILL.md`: text replaced. R3: the sentence gave the choice to new-work.
+- `skills/impeccable/reference/live.md`: text replaced. R2: the page offered init and document after the session.
+- `skills/impeccable/reference/craft-floor.md`: text replaced. R4: the ban was absolute.
+- `skills/impeccable/reference/bolder.md`: text replaced. R3: the word led to a new deal of directions.
+- `skills/impeccable/reference/critique.md`: text replaced. R2: PRODUCT.md does not come from init.
+- `skills/impeccable/reference/doctor.md`: text replaced. R2: the page let the user ask for init and document.
+- `skills/impeccable/reference/visualize.md`: text replaced. R2, R3: the page took its rules and its world from a flow that is not run.
+- `skills/impeccable/reference/visualize.md`: text replaced. R3: new-work started the phases with the reference of its roll.
+- `skills/impeccable/reference/visualize.md`: text replaced. R3: the approval led back into new-work.
+- `skills/impeccable/reference/visualize.md`: text replaced. R3: the page named a section of a flow that is not run.
+- `skills/impeccable/scripts/command-metadata.json`: text replaced. R3: the list of commands described craft as one to use.
+- `skills/impeccable/scripts/command-metadata.json`: text replaced. R2: the list of commands described init as one to use.
+- `skills/impeccable/scripts/command-metadata.json`: text replaced. R2: the list of commands described document as one to use.
+- `skills/impeccable/scripts/command-metadata.json`: text replaced. R2: the list of commands described extract as one to use.

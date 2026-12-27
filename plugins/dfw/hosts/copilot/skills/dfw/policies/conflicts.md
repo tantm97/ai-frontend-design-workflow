@@ -1,6 +1,6 @@
 # Rulings for known conflicts between external skills (level 4)
 
-Each ruling names the conflicting instructions and decides. R1, R2, R3, R7, R9 and R10 are also written into the installed text of the skills they overrule, where it cites them as "dfw policy R2".
+Each ruling names the conflicting instructions and decides. R1 to R4 and R7 to R10 are also written into the installed text of the skills they overrule, where it cites them as "dfw policy R2".
 
 Validation of `dfw-marketplace` fails on a new upstream line of the kinds its conflict lint looks for: settings, hooks, paid services, telemetry, installing a dependency, writing PRODUCT.md or DESIGN.md, and the commands, flows and options ruled out here by name. It does not find every conflicting line: re-check this file after every external skill update.
 
@@ -18,7 +18,7 @@ Validation of `dfw-marketplace` fails on a new upstream line of the kinds its co
 
 ## R4. Eyebrows, labels and typographic tics
 - Conflict: Impeccable and Hallmark ban eyebrow/kicker labels absolutely; frontend-design discourages them but lets the brief win.
-- Ruling: default to no eyebrows / tracked-caps labels. A user request (level 1) or an approved design system (level 3) can bring them back; record it. The `font.eyebrow.*` tokens of every style and the eyebrow variant of the kit's `text` reference exist for that opt-in only. `dfw check` reports eyebrows as SHOULD findings (sloplint `hallmark-54` and `hallmark-67`, Impeccable `kicker-above-heading`); with the decision recorded, they are answered.
+- Ruling: default to no eyebrows / tracked-caps labels. A user request (level 1) or an approved design system (level 3) can bring them back; record it. The absolute bans of the two skills yield to both; correctness, accessibility and honesty are not a matter of style. The `font.eyebrow.*` tokens of every style and the eyebrow variant of the kit's `text` reference exist for that opt-in only. `dfw check` reports eyebrows as SHOULD findings (sloplint `hallmark-54` and `hallmark-67`, Impeccable `kicker-above-heading`); with the decision recorded, they are answered.
 
 ## R5. Motion amount
 - Conflict: Taste references require a hero entrance, card hover lifts and 1-2 "moments"; frontend-design calls per-section entrances and hover on every card AI tells; Hallmark allows "one reveal at most"; Emil: purposeful, short, interruptible.
@@ -34,7 +34,7 @@ Validation of `dfw-marketplace` fails on a new upstream line of the kinds its co
 
 ## R8. Copy
 - Conflict: Hallmark's word budgets (~80 words/screen), Taste copy rules, ux-copy guidance, the user's own copy.
-- Ruling: user-supplied copy is verbatim (level 1). Product UI microcopy follows `ux-copy`. Marketing copy may use Taste copy references and Hallmark budgets as guidance; `copy: verbatim` waivers when the user's copy is longer.
+- Ruling: user-supplied copy is verbatim (level 1), and the word budget yields to it. Product UI microcopy follows `ux-copy`. Marketing copy may use Taste copy references and Hallmark budgets as guidance; `copy: verbatim` waivers when the user's copy is longer.
 
 ## R9. Images and paid services
 - Ruling: no paid APIs by default. Hallmark `imagegen` (Together AI key) and Impeccable `generate-image` and its `visualize` flow (OpenAI key) only on explicit user request with their own key; a key in the environment is not a request. Use user assets, real product screenshots, or clearly marked placeholders.
