@@ -68,7 +68,7 @@
     },
     {
       "code": 0,
-      "stdout": "{\"detectedAt\":\"<now>\",\"kind\":\"dart\",\"framework\":{\"name\":\"Flutter/Dart\"},\"styling\":[],\"uiLibraries\":[],\"language\":null,\"packageManager\":null,\"evidence\":[\"pubspec.yaml\"],\"isNewProject\":false}",
+      "stdout": "{\"detectedAt\":\"<now>\",\"kind\":\"dart\",\"framework\":{\"name\":\"Dart\"},\"styling\":[],\"uiLibraries\":[],\"language\":null,\"packageManager\":null,\"evidence\":[\"pubspec.yaml\"],\"isNewProject\":false}",
       "stderr": "",
       "files": {
         "pubspec.yaml": ""

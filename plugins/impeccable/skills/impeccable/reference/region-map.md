@@ -7,7 +7,7 @@ A region map names what is actually visible in the approved comp before asset pr
 3. Run `"<skill-base-dir>/scripts/impeccable" comp-spec --comp <comp.png> --regions regions.json --inspect-map`. The output points to a report, overlay, exact crops and `COMPARE` sheets of masked references. The default prints findings; `--json` prints the entire report, with sheet paths in `comparisonSheets`.
 4. Open the comparison sheets first to inspect affected crops together, then open individual crops where more detail is needed. Compare their bounds with the original. Inspect excluded foreground pixels as well as geometry errors. Every overlapping non-container code box is masked in full, including empty space inside it. Bound separate text elements separately so artwork in the gaps stays visible; a container describes their layout extent and never replaces its children. Correct the map and inspect again; use a new output directory each time. Zero errors does not certify crop accuracy. Coverage warnings are hints, not proof of completeness.
 
-If the request ends at mapping, stop with the map, inspection report and unresolved findings. To continue a build, measure the inspected map with `comp-spec --comp <comp.png> --regions regions.json` and follow [new-work.md](new-work.md).
+If the request ends at mapping, stop with the map, inspection report and unresolved findings. To continue a build, measure the inspected map with `comp-spec --comp <comp.png> --regions regions.json` and go back to the dfw workflow, which leads the build (dfw policy R3).
 
 `--auto` produces horizontal band scaffolding, not element identification. It is optional and does not replace authoring a map.
 
@@ -24,3 +24,4 @@ Split regions by what varies independently: content the site swaps (room photos,
 When measuring, `comp-spec` flags a `text`, `control` or `chrome` region, containers included, whose crop looks painted (`painted-pixels`: many colours, soft gradients) and lists it in its summary. The plan and asset review shows flagged regions, and those marked `codeDrawn` (painted material you chose to draw in code), to the user first. Do not leave the catch to them: if a region is painted material (a figure, a photograph, a metal or paper surface), classify it `plate`, `image` or `texture` now.
 
 Comp crops are reference evidence only, never production assets. The map inspector marks its PNGs as comp-derived.
+<!-- dfw-marketplace: this file differs from upstream; see MODIFICATIONS.md at the plugin root. -->

@@ -36,7 +36,7 @@ Never ask for CSS values or canned aesthetic lanes. New-work owns visual-world a
 
 ## Phase 2: Resolve the design direction
 
-For new surfaces, brand expansion, or replacement, follow [new-work.md](new-work.md) through visual authority, any world workshop, and concept choice. Reuse discovery, then return before its contract, persistence, or implementation. Inside an established world, use its concept process only when composition or interaction remains materially open.
+Under dfw-marketplace `shape` ends with task discovery: do not enter new-work and do not run `concept-seed`. The user chooses the visual direction in the dfw workflow (dfw policy R3). Write the brief of Phase 3 without a selected direction, mark the direction as open, and hand it back.
 
 ## Phase 3: Write the brief
 
@@ -57,3 +57,4 @@ Use three to five bullets when the task is settled; use the full structure only 
 Present the brief for explicit confirmation or one correction round, then stop: shape never writes code or a direction contract.
 
 When no human or structured answer mechanism exists, mark assumptions plainly, return the brief, and stop.
+<!-- dfw-marketplace: this file differs from upstream; see MODIFICATIONS.md at the plugin root. -->

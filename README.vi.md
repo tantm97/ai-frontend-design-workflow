@@ -109,7 +109,7 @@ Khoá giúp tránh sửa nhầm; nó không chặn được một agent cố tì
 - **Mọi người trong một dự án rời bản 0.6 cùng lúc.** Bản 0.6 không biết các tên mới trong `.dfw/state.json`, vẫn tiếp tục từ chối code, và có thể làm mất một phiên bản đã duyệt.
 - **Nếu thiết kế sẽ nằm ở thư mục khác (`paths.design` hoặc `paths.docs`), mọi máy phải có 0.9.0 trước.** Với bản dfw cũ hơn, các lệnh sẽ dừng lại, nhưng **hook của nó không bảo vệ thiết kế ở nơi đó: agent có thể sửa hoặc xoá thiết kế đã duyệt.** Khi đã có một phiên bản được duyệt ở nơi mới thì mọi máy vẫn phải dùng 0.9.0 trở lên, kể cả khi bạn chuyển thư mục về chỗ cũ. [Cách chuyển](guide/versions.md#the-design-in-another-folder).
 - **Commit sau mỗi lần duyệt.** Khoá không sao chép gì cả: git giữ các phiên bản. Squash merge hoặc sửa lại commit (amend) có thể làm mất một phiên bản. [Git giữ những gì](guide/versions.md#approved-versions-and-git).
-- **Cập nhật** bằng cách chạy lại dòng lệnh cài đặt, rồi chạy `dfw doctor` trong terminal: nó báo khi công cụ AI của bạn vẫn chạy phiên bản khác. Nếu trước đây bạn từng cài với `--source ...#v...` thì bạn vẫn ở nguyên phiên bản đó: `dfw install` báo điều này ở gần cuối, kèm lệnh để rời khỏi nó cho từng công cụ AI. Dự án có dfw cài riêng thì cần thêm lại `--scope project`. [Cách cập nhật](guide/install.md#update-and-remove).
+- **Cập nhật** bằng cách chạy lại dòng lệnh cài đặt (nếu chỉ cập nhật plugin `dfw` qua công cụ AI thì các skill còn lại vẫn ở bản cũ), rồi chạy `dfw doctor` trong terminal: nó báo khi công cụ AI của bạn vẫn chạy phiên bản khác. Nếu trước đây bạn từng cài với `--source ...#v...` thì bạn vẫn ở nguyên phiên bản đó: `dfw install` báo điều này ở gần cuối, kèm lệnh để rời khỏi nó cho từng công cụ AI. Dự án có dfw cài riêng thì cần thêm lại `--scope project`. [Cách cập nhật](guide/install.md#update-and-remove).
 
 ## Hướng dẫn chi tiết
 
@@ -192,6 +192,14 @@ Giới hạn thuộc về chủ đề nào thì nằm ở trang của chủ đ�
 | `emil-design-eng` | [emilkowalski/skills](https://github.com/emilkowalski/skills) (MIT) | Làm và xem lại chuyển động; chọn thư viện khi bạn hỏi (ba skill: `animate`, `review-animations`, `pick-ui-library`) |
 | `hallmark` | [nutlope/hallmark](https://github.com/nutlope/hallmark) (MIT) | Dẫn dắt trang marketing/landing; `sloplint` được `dfw check` dùng |
 | `taste-reference` | [Leonxlnx/taste-skill](https://github.com/Leonxlnx/taste-skill) (MIT) | Chỉ để tham khảo: câu chữ và các phần của website + `copy-lint` |
+
+Các bản `impeccable`, `hallmark` và `ui-ux-pro-max` ở đây đã được chỉnh, để theo quy tắc của dfw ở những chỗ hai bên khác nhau:
+
+- `impeccable`: không dùng được `init`, `teach`, `document`, `extract` và `craft`, còn `shape` dừng ở bản tóm tắt yêu cầu. dfw viết tài liệu sản phẩm, tài liệu thiết kế và các token, còn màn hình mới đi qua `/dfw`.
+- `hallmark`: không khoá hệ thống thiết kế và không ghi `design.md`.
+- `ui-ux-pro-max`: không tự chọn stack và không lưu hệ thống thiết kế riêng.
+
+Mọi chỗ đã sửa đều được liệt kê: [impeccable](plugins/impeccable/MODIFICATIONS.md), [hallmark](plugins/hallmark/MODIFICATIONS.md), [ui-ux-pro-max](plugins/ui-ux-pro-max/MODIFICATIONS.md). Muốn dùng một skill mà không có dfw thì cài bản gốc.
 
 Cũng được dùng, ghim phiên bản và không sửa đổi:
 

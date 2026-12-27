@@ -6,8 +6,8 @@ The one list of what Hallmark refuses. § 1 to § 4 load at Step 4 (§ 1 to § 3
 
 Every gate carries a **tier**, which says whether you may disagree with it:
 
-- **Floor.** Never waivable. A gate is Floor when no admired page breaks it on purpose (correctness, access, honesty, the bans), or when it is a **house rule**, a reflex so reliably machine-made that Hallmark is stricter than the field: 54 (the eyebrow), 58 (the screen budget), 63 (template punctuation) and 67 (the tracked-caps label), and no others.
-- **Reflex.** A default a language model falls into. A build with a real reason may waive one on the record; past three waivers sloplint notes a house style, which belongs in a `design.md`.
+- **Floor.** Never waivable, except that under dfw-marketplace a decision the user recorded or the approved design system wins over a ban on style, the user's own copy over the word budget (dfw policy R4, dfw policy R8); correctness, access and honesty are not a matter of style. A gate is Floor when no admired page breaks it on purpose (correctness, access, honesty, the bans), or when it is a **house rule**, a reflex so reliably machine-made that Hallmark is stricter than the field: 54 (the eyebrow), 58 (the screen budget), 63 (template punctuation) and 67 (the tracked-caps label), and no others.
+- **Reflex.** A default a language model falls into. A build with a real reason may waive one on the record; past three waivers sloplint notes a house style, which belongs in dfw's design system (dfw policy R2).
 - **Finish.** Craft detail, invisible at arm's length: the F-checks (§ 5). Reported and answered, never blocking.
 - **Ledger.** Bookkeeping about repetition (32). Reports at `NOTE`, never counts toward the verdict.
 

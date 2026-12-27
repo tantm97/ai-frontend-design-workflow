@@ -3,6 +3,8 @@ name: ui-ux-pro-max
 description: "Searchable UI/UX data (Python 3): product-type design systems, palettes, font pairings, UX guidelines, charts, icons, stack notes. Invoked by the dfw workflow as a data source; its picks are recommendations, not decisions. Use directly only when the user names UI UX Pro Max."
 ---
 
+**Under dfw-marketplace** these rules win over the rest of this file, the reference files and command output. A design has no stack: none is detected from the project, and `--stack` serves only the implementation, with the stack `.dfw/stack.json` records (dfw policy R1). `--persist` is not used: DESIGN.md and the tokens are dfw's (dfw policy R2). The Pre-Delivery Checklist is input to dfw's review, not a gate (dfw policy R7). Results are recommendations, not decisions.
+
 # UI/UX Pro Max - Design Intelligence
 
 Searchable local UI/UX guidance: 80 searchable styles (51 active), 192 product palettes and exact reasoning profiles, 74 font pairings, 120 UX guidelines, 105 curated icons, 17 GSAP presets, 25 chart types, and 22 technology stacks.
@@ -52,13 +54,13 @@ Choose the smallest search mode that fits the request:
 
 1. **New project/page or system-wide visual direction** → use `--design-system`.
 2. **Targeted concern or component bug** → use one explicit `--domain`.
-3. **Known implementation stack** → use `--stack`; add a separate domain search only for a distinct design concern.
+3. **Implementation with a recorded stack** (`.dfw/stack.json`, dfw policy R1; none for a design) → use `--stack`; add a separate domain search only for a distinct design concern.
 
 Build each query around **one dominant intent**, using **2–5 meaningful terms** and one useful constraint such as product, platform, or interaction. Verify the returned domain/category, top result identity, and fit for the user's product and platform before applying it. **Retry once** with a narrower rewrite or explicit domain/stack when output is empty or off-topic. If that retry fails, state that no verified match was found and label any general guidance as a fallback. **Do not persist unverified output.**
 
 For accessibility work, search one observable outcome at a time and use explicit accessibility outcome terms. Query the semantic outcome first (`"error summary validation" --domain ux`), then a component-specific domain if needed (`"decorative icon aria hidden" --domain icons` or `"icon button accessible label" --domain icons`), and only then the implementation stack. Other useful outcome queries include `"focus not obscured" --domain ux`, `"dragging movements" --domain ux`, and `"accessible authentication" --domain ux`. Do not accept a generic accessibility result for a specific interaction or WCAG criterion.
 
-For text-layout and compact-component bugs, search the **semantic UX outcome first, then the detected stack** for implementation details. Useful outcome queries include `"orphan heading line balance" --domain ux`, `"badge chip label wraps" --domain ux`, `"live badge count screen reader" --domain ux`, and `"rapid chip animation interrupted" --domain ux`. After choosing the applicable UX guidance, use a separate stack query such as `"chip badge overflow nowrap" --stack html-tailwind`; do not replace the outcome search with a framework keyword.
+For text-layout and compact-component bugs, search the **semantic UX outcome first**; only for an implementation, then the stack `.dfw/stack.json` records (dfw policy R1). Useful outcome queries include `"orphan heading line balance" --domain ux`, `"badge chip label wraps" --domain ux`, `"live badge count screen reader" --domain ux`, and `"rapid chip animation interrupted" --domain ux`. After choosing the applicable UX guidance, use a separate stack query such as `"chip badge overflow nowrap" --stack html-tailwind`; do not replace the outcome search with a framework keyword.
 
 For right-to-left interfaces (Arabic, Hebrew, Persian, Urdu, or an explicit `dir="rtl"` / `rtl:` request), add `--rtl` to the `style` and `product` searches and respect the returned `rtl_level`: `full` needs no directional rework, `partial` mirrors but requires per-component checks (icons, carousels, motion paths, charts), and `caveats` means the style or product encodes reading direction — say so before recommending it, and propose a mirrorable alternative when the user needs a strict RTL build. `--rtl=full` restricts the search to the safest rows; `--rtl` alone keeps every level.
 
@@ -70,7 +72,7 @@ Extract from the user request:
 - **Product type**: SaaS, e-commerce, portfolio, dashboard, entertainment, tool, productivity, or hybrid
 - **Target audience & context**: age group, usage context (commute, leisure, work)
 - **Style keywords**: playful, vibrant, minimal, dark mode, content-first, immersive, etc.
-- **Stack**: detect from the project — check `package.json` deps (react/next/vue/svelte/nuxt/@angular), `pubspec.yaml` (Flutter), `*.xcodeproj`/`Package.swift` (SwiftUI), `composer.json` (Laravel), or React Native markers (`app.json` + `react-native` dep). If nothing is detectable and stack guidance matters, ask the user. **Never assume a stack** — a hardcoded default silently misroutes every recommendation.
+- **Stack**: none for a design. For an implementation, the stack `.dfw/stack.json` records, and no other (dfw policy R1). **Never assume a stack**: a hardcoded default silently misroutes every recommendation.
 
 ### Step 2: Generate Design System (REQUIRED for new pages/projects)
 
@@ -88,6 +90,8 @@ python3 "${CLAUDE_PLUGIN_ROOT}/.claude/skills/ui-ux-pro-max/scripts/search.py" "
 ```
 
 ### Step 2b: Persist Design System (Master + Overrides Pattern)
+
+> **Under dfw-marketplace:** `--persist` is not used and this step is skipped (dfw policy R2). Hand the result to the dfw workflow, which keeps it in DESIGN.md and the tokens.
 
 To save the design system for retrieval across sessions, add `--persist` **and always pass `--output-dir` pointed at the project root** — without it, files are written relative to whatever directory the tool happens to run from:
 
@@ -163,7 +167,7 @@ Domain is auto-detected from the query if `--domain` is omitted — but auto-det
 python3 "${CLAUDE_PLUGIN_ROOT}/.claude/skills/ui-ux-pro-max/scripts/search.py" "<keyword>" --stack <stack>
 ```
 
-**Available stacks:** `react`, `nextjs`, `vue`, `svelte`, `astro`, `nuxtjs`, `nuxt-ui`, `angular`, `laravel`, `swiftui`, `react-native`, `flutter`, `jetpack-compose`, `html-tailwind`, `shadcn`, `threejs`, `javafx`, `wpf`, `winui`, `avalonia`, `uno`, `uwp`. Use the stack detected in Step 1.
+**Available stacks:** `react`, `nextjs`, `vue`, `svelte`, `astro`, `nuxtjs`, `nuxt-ui`, `angular`, `laravel`, `swiftui`, `react-native`, `flutter`, `jetpack-compose`, `html-tailwind`, `shadcn`, `threejs`, `javafx`, `wpf`, `winui`, `avalonia`, `uno`, `uwp`. Under dfw-marketplace use the stack `.dfw/stack.json` records, for an implementation only; skip this step for a design (dfw policy R1).
 
 ---
 
@@ -176,7 +180,7 @@ Do not fabricate output. Instead:
 
 ## Example Workflow
 
-**User request:** "Make an AI search homepage." (stack detected as Next.js from `package.json`)
+**User request:** "Make an AI search homepage." (an implementation; `.dfw/stack.json` records Next.js, dfw policy R1)
 
 ```bash
 # Step 2: design system
@@ -200,7 +204,7 @@ Then synthesize the design system + detailed searches and implement.
 - Keep one dominant intent and 2–5 meaningful terms per query: `"keyboard focus modal"`, not a full audit checklist
 - Retry once with a narrower phrase or explicit domain/stack; do not cycle through unrelated keywords
 - Use `--design-system` for a new project/page and `--domain` for a focused concern
-- Pass the detected stack explicitly for implementation-specific guidance
+- Pass the recorded stack (`.dfw/stack.json`) explicitly, for an implementation only (dfw policy R1)
 
 | Problem | What to Do |
 |---------|------------|
@@ -214,5 +218,5 @@ Then synthesize the design system + detailed searches and implement.
 
 ## Before Delivering App UI
 
-Read `references/pro-rules.md` and run through its canonical Pre-Delivery Checklist. It covers icon/visual-element discipline, interaction feedback, light/dark contrast, safe-area layout, and accessibility — scoped to native/mobile app UI (iOS/Android/React Native/Flutter).
+Read `references/pro-rules.md` and its Pre-Delivery Checklist: under dfw-marketplace it is input to dfw's review, not a gate of its own (dfw policy R7). It covers icon/visual-element discipline, interaction feedback, light/dark contrast, safe-area layout, and accessibility — scoped to native/mobile app UI (iOS/Android/React Native/Flutter).
 <!-- dfw-marketplace: this file differs from upstream; see MODIFICATIONS.md at the plugin root. -->

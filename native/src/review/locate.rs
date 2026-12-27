@@ -10,7 +10,7 @@ use crate::core::config::{allow_unverified_engine, global_config_path, key as co
 use crate::core::error::DfwError;
 use crate::core::host::HOSTS;
 use crate::core::js;
-use crate::core::marketplace::claude_search;
+use crate::core::marketplace::{claude_search, installed_dir};
 use crate::core::paths::{
     claude_dir, file, find_project_root, global_dir, manifest_path, plugin_root, resolve,
 };
@@ -21,12 +21,17 @@ use crate::core::util::{read_json, sha256, write_json};
 /// The Impeccable plugin, its skill, its launcher and its engine binary share this name.
 pub(crate) const IMPECCABLE: &str = "impeccable";
 
-/// The most recently changed folder directly under `dir`.
+/// The file Claude Code writes into the folder of a version it no longer uses, some days before it
+/// deletes the folder.
+const ORPHANED: &str = ".orphaned_at";
+
+/// The most recently changed folder directly under `dir` that the host has not left.
 fn newest_dir(dir: &Path) -> Option<PathBuf> {
     let mut subs: Vec<(SystemTime, PathBuf)> = fs::read_dir(dir)
         .ok()?
         .filter_map(Result::ok)
         .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+        .filter(|e| !e.path().join(ORPHANED).exists())
         .filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path())))
         .collect();
     subs.sort_by_key(|sub| std::cmp::Reverse(sub.0));
@@ -74,7 +79,12 @@ fn plugin_root_in(
     let cache = claude.join("plugins").join("cache");
     if let Some(cached) = claude_search(claude, own_root, project)
         .iter()
-        .find_map(|market| newest_dir(&cache.join(market).join(name)).filter(|c| is_plugin(c)))
+        .find_map(|market| {
+            // The version Claude Code names; the folder of an earlier one stays for days.
+            installed_dir(claude, name, market, project)
+                .filter(|dir| is_plugin(dir))
+                .or_else(|| newest_dir(&cache.join(market).join(name)).filter(|c| is_plugin(c)))
+        })
     {
         return Ok(Some(cached));
     }
@@ -488,6 +498,7 @@ pub fn taste_copy_lint_script() -> Result<Option<PathBuf>, DfwError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::marketplace::{installed, installed_plugins_file, scope};
     use crate::core::util::{test_dir, MARKETPLACE_NAME};
 
     fn plugin(dir: &Path) {
@@ -873,6 +884,57 @@ mod tests {
             launcher_command(POSIX_LAUNCHER, &["a".to_string()], os::LINUX),
             Spawn::direct(POSIX_LAUNCHER, vec!["a".into()])
         );
+    }
+
+    /// An update leaves the folder of the old version for days, and Claude Code writes a file into it
+    /// after the new one is made: the old one has the newest date.
+    #[test]
+    fn the_version_the_host_names_wins_over_a_folder_it_left() {
+        let tmp = test_dir("locate-update");
+        let (claude, here) = (tmp.join("claude"), tmp.join("here"));
+        let cache = claude
+            .join("plugins/cache")
+            .join(MARKETPLACE_NAME)
+            .join(IMPECCABLE);
+        let versions = ["new", "other", "old"].map(|v| cache.join(v));
+        for dir in &versions {
+            plugin(dir);
+            // The dates of two folders must differ on every file system.
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        let [new, other, old] = &versions;
+        let find = || plugin_root_in(IMPECCABLE, None, &claude, &[], &tmp, &here).unwrap();
+        // The host says nothing: the newest, but none that it marked as left.
+        assert_eq!(find().as_ref(), Some(old));
+        fs::write(old.join(ORPHANED), "1").unwrap();
+        assert_eq!(find().as_ref(), Some(other));
+        let list = |entries: Value| {
+            let id = format!("{IMPECCABLE}@{MARKETPLACE_NAME}");
+            let text = json!({ (installed::PLUGINS): { (id): entries } }).to_string();
+            fs::write(installed_plugins_file(&claude), text).unwrap();
+        };
+        let entry = |scope: &str, project: &Path, dir: &Path| json!({ (installed::SCOPE): scope, (installed::PROJECT_PATH): project, (installed::INSTALL_PATH): dir });
+        list(json!([entry(scope::USER, &here, new)]));
+        assert_eq!(find().as_ref(), Some(new));
+        // One for this folder wins over the user's; one for another folder does not count.
+        list(json!([
+            entry(scope::USER, &here, new),
+            entry(scope::PROJECT, &here, old)
+        ]));
+        assert_eq!(find().as_ref(), Some(old));
+        list(json!([
+            entry(scope::PROJECT, &tmp, old),
+            entry(scope::USER, &here, new)
+        ]));
+        assert_eq!(find().as_ref(), Some(new));
+        // Its folder is gone: as if the host said nothing.
+        list(json!([entry(scope::USER, &here, &tmp.join("gone"))]));
+        assert_eq!(find().as_ref(), Some(other));
+        // Only what the host left: not installed.
+        for dir in [new, other] {
+            fs::write(dir.join(ORPHANED), "1").unwrap();
+        }
+        assert_eq!(find(), None);
     }
 
     #[test]

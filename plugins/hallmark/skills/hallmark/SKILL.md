@@ -7,6 +7,8 @@ metadata:
   opencode/slash: "true"
 ---
 
+**Under dfw-marketplace** these rules win over the rest of this file, the reference files and command output: DESIGN.md is dfw's and never written here (dfw policy R2); the user picks the direction, custom or dealt (dfw policy R3); generated images only on the user's request (dfw policy R9). A decision the user recorded or the approved design system wins over a ban on style, the user's own copy over the word budget (dfw policy R4, dfw policy R8).
+
 # Hallmark
 
 Makes the UIs a coding assistant generates look made, not generated: a hard floor against the defaults every model was trained into, a dealt direction so consecutive builds do not converge, one idea per screen. Above the floor the page is yours: you are a capable designer.
@@ -53,7 +55,7 @@ Codex CLI and OpenCode read `references/flow.md` § Harnesses first; other harne
 
 ### 0. Pre-flight
 
-Signals, in order: `design.md` or `DESIGN.md` at the root (a locked system: it overrides everything below, and pages share it); `.hallmark/brand-spec.md` or a prompt naming a real brand (run [`references/brand-truth.md`](references/brand-truth.md); never theme a real brand from memory); the project's fonts, palette, spacing, motion libraries and framework (`package.json`, Tailwind config, `:root`, tokens, font links); **the product itself**: a URL, a running dev server, a project that starts with one command or an app on the machine, which the build captures with `scripts/capture.mjs` (`imagery.md` § 4); an Inspo MCP server (`mcp__inspo__*` tools: signal 8, `flow.md` § Signal 8; a `/hallmark` prompt, Hallmark named or a custom ask beats it); `TOGETHER_API_KEY` set (signal 9, the comp step).
+Signals, in order: `design.md` or `DESIGN.md` at the root (dfw's file: it overrides the signals below, and a decision the user recorded in dfw (level 1 or 2) overrides it; dfw policy R2); `.hallmark/brand-spec.md` or a prompt naming a real brand (run [`references/brand-truth.md`](references/brand-truth.md); never theme a real brand from memory); the project's fonts, palette, spacing, motion libraries and framework (`package.json`, Tailwind config, `:root`, tokens, font links); **the product itself**: a URL, a running dev server, a project that starts with one command or an app on the machine, which the build captures with `scripts/capture.mjs` (`imagery.md` § 4); an Inspo MCP server (`mcp__inspo__*` tools: signal 8, `flow.md` § Signal 8; a `/hallmark` prompt, Hallmark named or a custom ask beats it); `TOGETHER_API_KEY` set and the user asked for generated images (signal 9, the comp step; dfw policy R9).
 
 Output one block (file:line citations, what is preserved, what is introduced), cached in `.hallmark/preflight.json` (`flow.md` § Pre-flight).
 
@@ -95,7 +97,7 @@ The first match wins.
 node ${CLAUDE_SKILL_DIR}/scripts/theme.mjs deal --genre <genre> --prompt "<the prompt>" [--log .hallmark/log.json]
 ```
 
-It deals three themes that fit the prompt and clear the log. Look at the three pictures, pick the one whose material can carry the prompt (motion, photographs, code), say which and why, and load only `references/themes/<slug>.md`. Re-deal only when asked (`--reroll 1`). No Node: pick from `references/themes/index.json` by hand and stamp `deal: manual`.
+It deals three themes that fit the prompt and clear the log. Show the user the three pictures, say whose material carries the prompt (motion, photographs, code) and why; the user picks (dfw policy R3). Load only `references/themes/<slug>.md`. Re-deal only when asked (`--reroll 1`). No Node: offer three of `references/themes/index.json` and stamp `deal: manual`.
 
 A theme is a material, not a plan: it never sets what the page contains or in what order. Where it and a shape, genre or craft file disagree on material, controls or motion, the theme wins; the Floor and the user's own words beat both.
 
@@ -103,7 +105,7 @@ A theme is a material, not a plan: it never sets what the page contains or in wh
 
 Exactly these, for a page build: [`references/layout.md`](references/layout.md) · [`references/anatomy.md`](references/anatomy.md), the job's part · [`references/imagery.md`](references/imagery.md) · [`references/craft.md`](references/craft.md) · `references/genres/<genre>.md` · `references/themes/<slug>.md` and its picture, already seen at the deal (a named theme: look at `<slug>.jpg` now). From the theme take its palette balance, type voice, surfaces and its Range (the sections it makes without a photograph), never its layout · [`references/gates.md`](references/gates.md) § 1 to § 4. A custom run loads `direction.md` instead of the layout, genre and theme files.
 
-Only when needed, in `references/`: one macrostructure file · `microinteractions.md` for stateful UI · `interaction-and-states.md` for forms · `responsive.md` for an unusual layout · `texture.md` when the theme names texture · `scroll-choreography.md` for a scroll story · `dark-mode.md` for both modes · `data-viz.md` for charts · `fonts.md` on custom runs · `comp.md` on signal 9 (comps, generated stills) · `design-md.md` to lock the system.
+Only when needed, in `references/`: one macrostructure file · `microinteractions.md` for stateful UI · `interaction-and-states.md` for forms · `responsive.md` for an unusual layout · `texture.md` when the theme names texture · `scroll-choreography.md` for a scroll story · `dark-mode.md` for both modes · `data-viz.md` for charts · `fonts.md` on custom runs · `comp.md` on signal 9 (comps, generated stills).
 
 `gates.md` § 5 waits for Step 7, § 6 for the reviews; loading more is the largest avoidable cost.
 
@@ -124,7 +126,7 @@ The run's only recital of its decisions, and the user's redirect window:
 - **Sweep** · run after build
 ```
 
-A custom run's rows are in `direction.md`. Then one quiet line, skipped in component scope or when `design.md` exists: *System portable? Say `lock the system` for a `design.md`.* On signal 9, `comp.md` runs here.
+A custom run's rows are in `direction.md`. `lock the system` is not offered (dfw policy R2). On signal 9, when the user asked for generated images, `comp.md` runs here (dfw policy R9).
 
 ### 6. Build
 

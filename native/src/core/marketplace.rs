@@ -387,6 +387,16 @@ pub fn own_marketplaces(installs: &[Install], reach: Reach) -> Vec<String> {
     names
 }
 
+/// The folder of `plugin` from `market` that Claude Code uses for a session in `project`: an install
+/// for that folder wins over one for the user.
+pub fn installed_dir(claude: &Path, plugin: &str, market: &str, project: &Path) -> Option<PathBuf> {
+    claude_installs(claude, plugin)
+        .into_iter()
+        .filter(|i| i.market == market && i.counts(Reach::Here(project)))
+        .min_by_key(|i| !matches!(i.scope.as_str(), scope::PROJECT | scope::LOCAL))?
+        .dir
+}
+
 /// The marketplace named by the path of the running plugin, `<base>/<marketplace>/dfw[/...]`.
 fn from_path(own_root: Option<&Path>, base: &Path) -> Option<String> {
     let (own, base) = (canonicalize(own_root?).ok()?, canonicalize(base).ok()?);

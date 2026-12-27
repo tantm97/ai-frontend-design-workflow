@@ -113,7 +113,7 @@ pub mod package_json {
 }
 
 /// The stack guides of the workflow skill, by a word of the framework's name.
-const GUIDES: [(&str, &str); 9] = [
+const GUIDES: [(&str, &str); 10] = [
     ("react", "stacks/react.md"),
     ("next", "stacks/react.md"),
     ("remix", "stacks/react.md"),
@@ -122,6 +122,7 @@ const GUIDES: [(&str, &str); 9] = [
     ("angular", "stacks/angular.md"),
     ("svelte", "stacks/svelte.md"),
     ("sveltekit", "stacks/svelte.md"),
+    ("flutter", "stacks/flutter.md"),
     ("html", "stacks/html.md"),
 ];
 
@@ -216,6 +217,8 @@ use crate::core::paths::file::PACKAGE_JSON;
 /// The config of shadcn/ui.
 const SHADCN_CONFIG: &str = "components.json";
 const YARN_LOCK: &str = "yarn.lock";
+/// The manifest of a Dart package: a Flutter app, or a program without widgets.
+const PUBSPEC: &str = "pubspec.yaml";
 const DJANGO_MARKER: &str = "manage.py";
 const PYPROJECT: &str = "pyproject.toml";
 const CARGO_TOML: &str = "Cargo.toml";
@@ -237,11 +240,59 @@ const OTHER: [(&str, &str, &str); 7] = [
     ),
     ("Gemfile", "ruby", "Ruby (check for Rails)"),
     ("go.mod", "go", "Go"),
-    ("pubspec.yaml", "dart", "Flutter/Dart"),
+    (PUBSPEC, "dart", "Dart"),
     (DJANGO_MARKER, "python", "Django"),
     (PYPROJECT, "python", "Python"),
     (CARGO_TOML, "rust", "Rust"),
 ];
+
+/// Whether a pubspec takes a package from the Flutter SDK (`sdk: flutter`), as every Flutter project
+/// does (docs.flutter.dev, "Flutter pubspec options"). Quotes, spaces and comments do not count.
+fn is_flutter(pubspec: &str) -> bool {
+    const FROM_THE_SDK: &str = "sdk:flutter";
+    pubspec.lines().any(|line| {
+        let code = line.split('#').next().unwrap_or_default();
+        let bare: String = code
+            .chars()
+            .filter(|c| !c.is_whitespace() && !matches!(c, '"' | '\''))
+            .collect();
+        bare.match_indices(FROM_THE_SDK).any(|(at, found)| {
+            !bare[at + found.len()..].starts_with(|c: char| c.is_alphanumeric() || c == '_')
+        })
+    })
+}
+
+/// The members a pub workspace root lists under `workspace:`, as a block or in brackets.
+fn pub_members(pubspec: &str) -> Vec<String> {
+    const LIST: &str = "workspace:";
+    let mut lines = pubspec
+        .lines()
+        .map(|line| line.split('#').next().unwrap_or_default().trim_end())
+        .skip_while(|line| !line.starts_with(LIST));
+    let first = lines.next().unwrap_or_default().trim_start_matches(LIST);
+    std::iter::once(first)
+        .chain(lines.take_while(|line| line.is_empty() || line.starts_with([' ', '\t', '-', ']'])))
+        .flat_map(|line| line.split([',', '[', ']']))
+        .map(|item| {
+            item.trim()
+                .trim_start_matches("- ")
+                .trim_matches([' ', '"', '\''])
+        })
+        .filter(|item| !item.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
+/// Whether the pubspec in `root`, or one of a member of its pub workspace, is Flutter's. One that
+/// cannot be read says nothing about Flutter.
+fn has_flutter(root: &Path) -> bool {
+    let read = |dir: &Path| fs::read_to_string(dir.join(PUBSPEC)).unwrap_or_default();
+    let own = read(root);
+    is_flutter(&own)
+        || pub_members(&own)
+            .iter()
+            .any(|member| is_flutter(&read(&root.join(member))))
+}
 
 /// Every listed package the project depends on, as `{ name, package, version }`.
 fn found(deps: &Map<String, Value>, table: &[(&str, &str)]) -> Vec<Value> {
@@ -304,7 +355,8 @@ pub fn detect_stack(root: &Path) -> Result<Value, DfwError> {
             evidence.push(file.into());
             if kind == "unknown" {
                 kind = other_kind;
-                framework = json!({ (field::NAME): name });
+                let flutter = file == PUBSPEC && has_flutter(root);
+                framework = json!({ (field::NAME): if flutter { "Flutter" } else { name } });
             }
         }
     }
@@ -407,6 +459,90 @@ mod tests {
         assert_eq!(guide("Next.js (React)"), Some("stacks/react.md"));
         for none in ["Preact", "Qwik", ""] {
             assert_eq!(guide(none), None, "{none}");
+        }
+    }
+
+    /// Every guide of the skill has a name that finds it, and the detected name of a Flutter
+    /// project is one.
+    #[test]
+    fn every_guide_file_has_a_name() {
+        let mut named: Vec<&str> = GUIDES.iter().map(|(_, file)| *file).collect();
+        named.sort_unstable();
+        named.dedup();
+        let mut files: Vec<String> =
+            crate::assets::file_names(crate::assets::Folder::Workflow, "stacks")
+                .iter()
+                .map(|name| format!("stacks/{name}"))
+                .collect();
+        files.sort_unstable();
+        assert_eq!(named, files);
+
+        // The name 0.11 and earlier recorded.
+        assert_eq!(guide("Flutter/Dart"), Some("stacks/flutter.md"));
+    }
+
+    /// A pubspec is Flutter's when it takes a package from the Flutter SDK; a server in Dart has no
+    /// widgets, so it has no guide.
+    #[test]
+    fn a_pubspec_is_flutter_only_with_the_flutter_sdk() {
+        const FLUTTER: (&str, Option<&str>) = ("Flutter", Some("stacks/flutter.md"));
+        const DART: (&str, Option<&str>) = ("Dart", None);
+        for (text, (name, page)) in [
+            (
+                "name: a\ndependencies:\n  flutter:\n    sdk: flutter\n",
+                FLUTTER,
+            ),
+            (
+                "dependencies:\r\n  flutter:\r\n    sdk:   \"flutter\" # the SDK\r\n",
+                FLUTTER,
+            ),
+            (
+                "dependencies: { flutter: { sdk: flutter } }\n",
+                FLUTTER,
+            ),
+            (
+                "name: server\nenvironment:\n  sdk: ^3.13.0\ndependencies:\n  shelf: ^1.4.0\n",
+                DART,
+            ),
+            (
+                "name: server\n# flutter: { sdk: flutter }\ndependencies:\n  x: { sdk: flutter_x }\n",
+                DART,
+            ),
+            ("", DART),
+        ] {
+            let root = test_dir("stack-pubspec");
+            fs::write(root.join(PUBSPEC), text).unwrap();
+            let detected = detect_stack(&root).unwrap();
+            assert_eq!(framework_name(&detected), Some(name), "{text}");
+            assert_eq!(detected[KIND], "dart");
+            assert_eq!(guide(name), page, "{text}");
+        }
+    }
+
+    /// The root of a pub workspace names its members; the SDK stands in theirs.
+    #[test]
+    fn a_pub_workspace_is_flutter_when_a_member_is() {
+        const APP: &str = "apps/shop";
+        for (text, flutter) in [
+            (
+                "name: all\nworkspace:\n  - tool # ours\n  - apps/shop\n",
+                true,
+            ),
+            ("workspace: [tool, 'apps/shop']\ndev_dependencies:\n", true),
+            ("workspace:\n- tool\ndependencies:\n  - apps/shop\n", false),
+            ("# workspace: [apps/shop]\n", false),
+        ] {
+            let root = test_dir("stack-pub-workspace");
+            fs::create_dir_all(root.join(APP)).unwrap();
+            fs::write(
+                root.join(APP).join(PUBSPEC),
+                "dependencies: { flutter: { sdk: flutter } }",
+            )
+            .unwrap();
+            fs::write(root.join(PUBSPEC), text).unwrap();
+            let detected = detect_stack(&root).unwrap();
+            let found = guide(framework_name(&detected).unwrap());
+            assert_eq!(found.is_some(), flutter, "{text}");
         }
     }
 

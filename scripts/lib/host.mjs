@@ -18,8 +18,9 @@ export const HOSTS = {
       INVOKE_SKILL: 'Invoke skills with the Skill tool by their full `plugin:skill` name.',
     },
     qualifiedSkillNames: true,
-    /** How a maintainer loads a rebuilt marketplace into this host. */
-    pluginUpdate: (market) => `claude plugin marketplace update ${market} && /reload-plugins`,
+    /** How a maintainer loads a rebuilt marketplace into this host: updating the marketplace alone leaves an installed plugin at its version. */
+    pluginUpdate: (market, plugin) =>
+      `claude plugin marketplace update ${market} && claude plugin update ${plugin}@${market}, then /reload-plugins in an open session`,
   },
   copilot: {
     id: 'copilot',

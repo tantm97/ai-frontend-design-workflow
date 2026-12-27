@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { REPO_ROOT, RETIRED_PLUGINS, MODIFICATIONS, readJson, listFiles, releaseRepo, rootDefaults } from './build.mjs';
+import { REPO_ROOT, RETIRED_PLUGINS, MODIFICATIONS, loadRegistry, readJson, listFiles, releaseRepo, rootDefaults } from './build.mjs';
 import { split, topLevelKeys } from './frontmatter.mjs';
 import { releaseTargets } from '../crate-licenses.mjs';
 
@@ -581,6 +581,24 @@ export function layoutCheck({ pluginsRoot = path.join(REPO_ROOT, 'plugins'), roo
       if (e.version !== version) errors.push(`${file}: dfw version ${e.version}, core/manifest.json says ${version}`);
     }
   }
+  return errors;
+}
+
+/**
+ * A host decides from the version in the marketplace whether an installed plugin has an update, so
+ * each entry has the version of the manifest in its folder.
+ */
+export function marketplaceVersionCheck(root = REPO_ROOT) {
+  const errors = [];
+  for (const file of [path.join('.claude-plugin', 'marketplace.json'), path.join('.github', 'plugin', 'marketplace.json')])
+    for (const s of loadRegistry(root).skills) {
+      const listed = readJson(path.join(root, file)).plugins.find((p) => p.name === s.plugin)?.version;
+      const manifest = path.join(root, 'plugins', s.plugin, '.claude-plugin', 'plugin.json');
+      if (!fs.existsSync(manifest)) continue; // not built: the check of the lock says so
+      const built = readJson(manifest).version;
+      if (listed !== built)
+        errors.push(`${file}: ${s.plugin} version ${listed ?? '(not listed)'}, plugins/${s.plugin} says ${built} (npm run build)`);
+    }
   return errors;
 }
 

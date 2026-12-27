@@ -109,7 +109,7 @@ The lock catches mistakes; it does not stop a determined agent: [what gets past 
 - **Everybody on one project leaves 0.6 together.** 0.6 does not know the new names in `.dfw/state.json`, goes on refusing code, and can lose an approved version.
 - **If the design is to live in another folder (`paths.design` or `paths.docs`), every machine needs 0.9.0 first.** An older dfw stops in its commands, but **its hook does not protect the design there: the agent can change or delete the approved design.** Once a version was approved in the new place, this stays so, also when you move the folder back. [How to move it](guide/versions.md#the-design-in-another-folder).
 - **Commit after each approval.** The lock copies nothing: git holds the versions. A squash merge or an amended commit can lose one. [What git keeps](guide/versions.md#approved-versions-and-git).
-- **Update** by running the install line again, then `dfw doctor` in a terminal: it says so when your AI tool still runs another version. If you once installed with `--source ...#v...`, you stay on that version: `dfw install` says so near its end, with the command that leaves it for each AI tool. A project with a dfw of its own needs `--scope project` again. [How to update](guide/install.md#update-and-remove).
+- **Update** by running the install line again (updating only the plugin `dfw` through your AI tool leaves the other skills as they are), then `dfw doctor` in a terminal: it says so when your AI tool still runs another version. If you once installed with `--source ...#v...`, you stay on that version: `dfw install` says so near its end, with the command that leaves it for each AI tool. A project with a dfw of its own needs `--scope project` again. [How to update](guide/install.md#update-and-remove).
 
 ## The guide
 
@@ -190,6 +190,14 @@ The limits that belong to one subject are on its page: [install, Windows and `df
 | `emil-design-eng` | [emilkowalski/skills](https://github.com/emilkowalski/skills) (MIT) | Motion craft and review; library picks when you ask (three skills: `animate`, `review-animations`, `pick-ui-library`) |
 | `hallmark` | [nutlope/hallmark](https://github.com/nutlope/hallmark) (MIT) | Lead for marketing/landing pages; `sloplint` used by `dfw check` |
 | `taste-reference` | [Leonxlnx/taste-skill](https://github.com/Leonxlnx/taste-skill) (MIT) | Reference mode only: website copy/section references + `copy-lint` |
+
+The copies of `impeccable`, `hallmark` and `ui-ux-pro-max` are adapted, so that they follow the rules of dfw instead of their own where the two differ:
+
+- `impeccable`: `init`, `teach`, `document`, `extract` and `craft` are not available, and `shape` ends with a brief. dfw writes the product and design documents and the tokens, and new screens go through `/dfw`.
+- `hallmark`: it locks no design system and writes no `design.md`.
+- `ui-ux-pro-max`: it does not pick a stack by itself and saves no design system of its own.
+
+Every change is listed: [impeccable](plugins/impeccable/MODIFICATIONS.md), [hallmark](plugins/hallmark/MODIFICATIONS.md), [ui-ux-pro-max](plugins/ui-ux-pro-max/MODIFICATIONS.md). To use one of them without dfw, install the original.
 
 Also used, pinned and unmodified:
 

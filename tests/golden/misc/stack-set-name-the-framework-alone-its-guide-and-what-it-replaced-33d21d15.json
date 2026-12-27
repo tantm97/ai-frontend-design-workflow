@@ -11,7 +11,7 @@
     },
     {
       "code": 0,
-      "stdout": "Stack written to .dfw/stack.json.\nNo guide for \"Qwik\"; the handoff names the stack without one. There are guides for: react, next, remix, vue, nuxt, angular, svelte, sveltekit, html.\n",
+      "stdout": "Stack written to .dfw/stack.json.\nNo guide for \"Qwik\"; the handoff names the stack without one. There are guides for: react, next, remix, vue, nuxt, angular, svelte, sveltekit, flutter, html.\n",
       "stderr": "",
       "files": {
         ".dfw/stack.json": "{\n  \"framework\": {\n    \"name\": \"Qwik\"\n  }\n}\n"

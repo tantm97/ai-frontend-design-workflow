@@ -20,7 +20,7 @@ Read DESIGN.md, tokens, assets, current themes, and representative states. Ident
 - light/dark or data-visualization requirements;
 - whether the task asks for more color or a new identity.
 
-If a new identity is required, use [new-work.md](new-work.md). Ask only when a binding brand decision cannot be inferred.
+If a new identity is required, the request goes back to the dfw workflow, where the user chooses it (dfw policy R3). Ask only when a binding brand decision cannot be inferred.
 
 ## Choose a strategy
 
@@ -84,3 +84,4 @@ When invoked from live mode, every variant declares a `color-amount` parameter. 
 ```
 
 Add at most two variant-specific parameters, such as palette, temperature, or tint behavior. Follow [live.md](live.md)'s parameter contract.
+<!-- dfw-marketplace: this file differs from upstream; see MODIFICATIONS.md at the plugin root. -->

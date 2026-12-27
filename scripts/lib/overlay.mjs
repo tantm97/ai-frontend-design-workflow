@@ -1,5 +1,8 @@
 // Declarative overlays applied to vendored upstream files at build time.
 // Every op must apply; a patch that no longer matches upstream fails the build.
+// A `replace` op expects its pattern exactly `count` times (1 when it says nothing), so a sentence
+// upstream says a second time stops the build instead of staying as it was. `min` is for an op that
+// replaces a placeholder wherever it stands.
 import fs from 'node:fs';
 import path from 'node:path';
 import { setKey, dropKeys } from './frontmatter.mjs';
@@ -38,12 +41,17 @@ export function applyOverlay(pluginDir, overlay, repoRoot) {
         break;
       }
       case 'replace': {
-        const re = new RegExp(op.pattern, op.flags ?? 'g');
+        const flags = op.flags ?? 'g';
+        const re = new RegExp(op.pattern, flags);
+        if (op.count !== undefined && op.min !== undefined) throw new OverlayError(`${where}: give count or min, not both.`);
+        const exact = op.min === undefined ? (op.count ?? 1) : null;
+        if (exact !== null && exact > 1 && !flags.includes('g'))
+          throw new OverlayError(`${where}: count ${exact} needs the flag g, or only the first place changes.`);
         const text = read();
-        const count = (text.match(new RegExp(op.pattern, (op.flags || '').includes('g') ? op.flags : `${op.flags || ''}g`)) || []).length;
-        if (count < (op.min ?? 1))
+        const count = (text.match(new RegExp(op.pattern, flags.includes('g') ? flags : `${flags}g`)) || []).length;
+        if (exact === null ? count < op.min : count !== exact)
           throw new OverlayError(
-            `${where}: pattern /${op.pattern}/ matched ${count} time(s), expected >= ${op.min ?? 1}. Review the patch.`,
+            `${where}: pattern /${op.pattern}/ matched ${count} time(s), expected ${exact ?? `>= ${op.min}`}. Review the patch.`,
           );
         fs.writeFileSync(file, text.replace(re, op.with));
         break;

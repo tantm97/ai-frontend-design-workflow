@@ -77,10 +77,12 @@ npm test && npm run build:check && npm run validate
 
 Proposal reports cover: trigger/description changes, added/changed executable code and hooks, files dfw depends on (cross-reference check), new conflict-lint hits (each with the baseline entry to write), and instruction size.
 
+What dfw changes in an external skill stands in its overlay (`overlays/<skill>.json`, whole files under `overlays/files/`), as text that is looked for and replaced; `count` says exactly how often it must be found (1 when left out). The build gives the plugin the version `0.0.0-<upstream commit>-<digest of the shipped files>`, so a changed overlay reaches the people who installed the plugin before. Two branches that change the same skill conflict on that line: take either side and run `npm run build`.
+
 A proposal is blocked by an overlay op that no longer applies, a new line of a conflict-lint rule that is not in `registry/conflict-baseline.json` (only a warning for `imposes-stack`), a skill or agent the dfw workflow does not name, or a file over its size limit; a failed `apply` leaves the lock and the plugin as they were, and so does a `rollback` whose build fails (a rollback that builds and then fails validation stays at the old pin and says why).
 
 A weekly GitHub Action (`.github/workflows/upstream-check.yml`) opens one PR per update (merging is the approval) and starts `validate.yml` on it, or opens an issue when an update is blocked (one issue per upstream commit). An update counts as proposed when a PR exists for its branch `upstream/<skill>-<sha>`: an open PR is left alone, a closed one is not proposed again (reopen it to take the update), and a branch for the same upstream commit without a PR is rebuilt (a branch left for an older commit is not touched: delete it by hand). A skill that fails does not stop the others; the run then ends red with a summary.
 
 The repository needs Settings -> Actions -> General -> Workflow permissions -> "Allow GitHub Actions to create and approve pull requests" (in an organization, its Actions settings must allow it first); without it the action removes the branch it pushed, opens one issue that names the setting and fails.
 
-After merging: in Claude Code `claude plugin marketplace update dfw-marketplace` and `/reload-plugins`; in GitHub Copilot CLI `copilot plugin marketplace update dfw-marketplace` and `copilot plugin update <plugin>` (`skills.mjs apply` prints both).
+After merging: in Claude Code `claude plugin marketplace update dfw-marketplace`, `claude plugin update <plugin>@dfw-marketplace` and `/reload-plugins`; in GitHub Copilot CLI `copilot plugin marketplace update dfw-marketplace` and `copilot plugin update <plugin>` (`skills.mjs apply` prints both).

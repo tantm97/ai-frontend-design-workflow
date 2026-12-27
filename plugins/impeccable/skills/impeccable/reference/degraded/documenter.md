@@ -1,3 +1,5 @@
+> **Under dfw-marketplace:** this role is not run (dfw policy R2). DESIGN.md and its sidecar are written in the dfw workflow, not from here.
+
 <!-- Generated from skill/agents/ at build time. Do not edit; edit the agent definition. -->
 This harness has no subagent capability, so you are running this role inline. Step fully out of the work you just finished, adopt only this file's instructions for the pass, and disclose the substitution in one line of your closing message to the user, outside the output contract. Where the text below addresses a parent agent, you are both parties: produce the full output contract first, then act on it yourself.
 
@@ -22,3 +24,4 @@ Expect: the project root; the artifact path(s); the direction contract text (THE
 ## Output Contract
 
 Return: paths written, or “No changes” with the source and system files checked and, when an existing DESIGN.md stopped the write, the choice owed; a five-line system summary (palette, type ramp, named rules); and one line naming defects or drift not canonized or repaired, and why. No other prose.
+<!-- dfw-marketplace: this file differs from upstream; see MODIFICATIONS.md at the plugin root. -->

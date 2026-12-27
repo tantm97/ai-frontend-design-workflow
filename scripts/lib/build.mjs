@@ -1,6 +1,7 @@
 // Build vendored plugins from registry/skills.json + registry/skills.lock.json + overlays/.
 import fs from 'node:fs';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { fetchAt } from './git.mjs';
 import { loadOverlay, applyOverlay } from './overlay.mjs';
@@ -122,6 +123,24 @@ function closeChangedFiles(dir, log) {
   }
 }
 
+/**
+ * The version of a vendored plugin: the upstream commit, then a digest of every file the plugin
+ * ships. A host updates an installed plugin only when its version changed, and an overlay changes the
+ * files at the same upstream commit. The digest reads names and bytes in one order, so it is the same
+ * on every machine; `manifest` is plugin.json without a version. The hyphen keeps the pre-release one
+ * identifier with a letter or hyphen in it: semver refuses a number with a leading zero.
+ */
+function vendoredVersion(dir, sha, manifest) {
+  const hash = createHash('sha256');
+  const add = (name, bytes) => hash.update(`${name}\0${bytes.length}\0`).update(bytes);
+  for (const rel of listFiles(dir)) add(rel, fs.readFileSync(path.join(dir, rel)));
+  add(PLUGIN_JSON, Buffer.from(JSON.stringify(manifest)));
+  return `0.0.0-${sha.slice(0, 7)}-${hash.digest('hex').slice(0, 8)}`;
+}
+
+/** Where Claude Code and Copilot read the manifest of a vendored plugin. */
+const PLUGIN_JSON = '.claude-plugin/plugin.json';
+
 /** Copy the included upstream files into `dest`, apply the overlay, write the manifest and the notes. */
 function assemblePlugin(skill, sha, dest, { root, cache }) {
   const src = fetchAt(skill.repo, sha, cache, [...skill.include.map((i) => i.from), ...(skill.licenseFiles || [])]);
@@ -142,7 +161,6 @@ function assemblePlugin(skill, sha, dest, { root, cache }) {
   if (log.length) fs.writeFileSync(path.join(dest, MODIFICATIONS), modificationsText(skill, sha, log));
   const manifest = {
     name: skill.plugin,
-    version: `0.0.0-${sha.slice(0, 7)}`,
     description: skill.description,
     author: { name: skill.author },
     license: skill.license,
@@ -150,7 +168,6 @@ function assemblePlugin(skill, sha, dest, { root, cache }) {
     repository: `https://github.com/${skill.repo}`,
   };
   if (skill.skillsPath) manifest.skills = skill.skillsPath;
-  writeJson(path.join(dest, '.claude-plugin', 'plugin.json'), manifest);
   const upstream = {
     id: skill.id,
     repo: skill.repo,
@@ -161,6 +178,9 @@ function assemblePlugin(skill, sha, dest, { root, cache }) {
     mode: skill.mode || 'plugin',
   };
   writeJson(path.join(dest, 'UPSTREAM.json'), upstream);
+  // Last: the version names everything else in the folder.
+  const { name, ...rest } = manifest;
+  writeJson(path.join(dest, PLUGIN_JSON), { name, version: vendoredVersion(dest, sha, manifest), ...rest });
   return upstream;
 }
 
@@ -338,13 +358,13 @@ export function assembleDfw({ root = REPO_ROOT, outRoot = path.join(root, 'plugi
  */
 export function writeMarketplace(registry, lock, { root = REPO_ROOT } = {}) {
   const skills = registry.skills.map((s) => {
-    const sha = lock.skills[s.id]?.sha;
-    if (!sha) throw new Error(`No lock entry for ${s.id}`);
+    if (!lock.skills[s.id]?.sha) throw new Error(`No lock entry for ${s.id}`);
     return {
       name: s.plugin,
       source: `./plugins/${s.plugin}`,
       description: s.description,
-      version: `0.0.0-${sha.slice(0, 7)}`,
+      // Of the built plugin: a host compares this one with what it has installed.
+      version: readJson(path.join(root, 'plugins', s.plugin, PLUGIN_JSON)).version,
       category: 'design',
       license: s.license,
     };

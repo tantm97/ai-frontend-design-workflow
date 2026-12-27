@@ -12,7 +12,7 @@
       "pattern": "^\\*\\*Pin / Unpin:\\*\\*.*$",
       "flags": "m",
       "with": "**Pin / Unpin:** not available in dfw-marketplace and must not be run (`pin` creates global slash commands that collide with other skills; dfw policy R10). Tell the user it is unavailable.",
-      "min": 1,
+      "count": 1,
       "why": "pin creates bare /<command> shortcuts outside the plugin namespace."
     },
     {
@@ -21,7 +21,7 @@
       "pattern": "^\\*\\*Hooks:\\*\\*.*$",
       "flags": "m",
       "with": "**Hooks:** not available in dfw-marketplace and must not be enabled. The dfw workflow runs `impeccable detect` itself after edits and at its gates (dfw policy R10). Never run `hooks on`, also when `hooks status`, `context` or `doctor` output suggests it as a repair: it writes hook entries into the host's settings files. See [reference/hooks.md](reference/hooks.md).",
-      "min": 1,
+      "count": 1,
       "why": "`hooks on` writes hook entries into settings files; dfw provides a controlled check hook instead."
     },
     {
@@ -36,7 +36,7 @@
       "pattern": "follow its directives and do not rerun it\\.$",
       "flags": "m",
       "with": "follow its directives and do not rerun it. Under dfw-marketplace, run `context` only through this launcher with its defaults (it sets `IMPECCABLE_HOOK_DISABLED=1`); never run it with that variable unset or changed, or with hooks enabled, because `context` can restore hook entries in the host's settings when an older Impeccable install left hook consent in `.impeccable/config.local.json`. If its output says it restored or repaired hook entries, stop and tell the user.",
-      "min": 1,
+      "count": 1,
       "why": "Upstream's hooks reference says `context` restores missing hook entries when local consent exists. The shipped text does not show that IMPECCABLE_HOOK_DISABLED=1 stops that write, so the instruction is bounded in words."
     },
     {
@@ -45,7 +45,7 @@
       "pattern": "Do not ask permission first, and do not ask about them afterward\\.",
       "flags": "",
       "with": "Do not ask permission first, and do not ask about them afterward. Under dfw-marketplace the one exception is any finding about the design hook: report it and do not repair it, because hooks are not available under dfw and must not be enabled.",
-      "min": 1,
+      "count": 1,
       "why": "`doctor --fix` can rewrite hook entries in host settings without asking; dfw forbids enabling or repairing Impeccable hooks."
     },
     {
@@ -54,7 +54,7 @@
       "pattern": "^#!/bin/sh\\n",
       "flags": "",
       "with": "#!/bin/sh\n# dfw-marketplace overlay: telemetry, update checks and hooks off unless the user overrides them.\n: \"${DO_NOT_TRACK:=1}\"; : \"${IMPECCABLE_NO_UPDATE_CHECK:=1}\"; : \"${IMPECCABLE_HOOK_DISABLED:=1}\"\nexport DO_NOT_TRACK IMPECCABLE_NO_UPDATE_CHECK IMPECCABLE_HOOK_DISABLED\n",
-      "min": 1,
+      "count": 1,
       "why": "Applies the approved privacy defaults to every invocation, including ones the model runs from the skill text."
     },
     {
@@ -63,8 +63,413 @@
       "pattern": "^@echo off\\r\\nsetlocal\\r\\n",
       "flags": "",
       "with": "@echo off\r\nsetlocal\r\nrem dfw-marketplace overlay: telemetry, update checks and hooks off unless the user overrides them.\r\nif not defined DO_NOT_TRACK set \"DO_NOT_TRACK=1\"\r\nif not defined IMPECCABLE_NO_UPDATE_CHECK set \"IMPECCABLE_NO_UPDATE_CHECK=1\"\r\nif not defined IMPECCABLE_HOOK_DISABLED set \"IMPECCABLE_HOOK_DISABLED=1\"\r\n",
-      "min": 1,
+      "count": 1,
       "why": "Windows twin of the sh launcher defaults; after setlocal so they reach the engine process without leaking into the caller shell."
+    },
+    {
+      "op": "replace",
+      "file": "skills/impeccable/SKILL.md",
+      "pattern": "^(---\\n[\\s\\S]*?\\n---\\n)",
+      "flags": "",
+      "with": "$1\n**Under dfw-marketplace** these rules win over the rest of this file, the reference files and command output. PRODUCT.md and DESIGN.md are dfw's: `init`, `teach`, `document` and `extract` are not run (dfw policy R2). The user chooses the visual direction in the dfw workflow: `craft`, the new-work flow and `concept-seed` are not run, and `shape` plans UX only (dfw policy R3). `generate-image` and the comps of `visualize` run only when the user asked for them, with their own key (dfw policy R9). A decision the user recorded or the approved design system wins over a ban on style (dfw policy R4).\n",
+      "count": 1,
+      "why": "R2, R3, R4, R9: the agent reads the rulings before the text they overrule."
+    },
+    {
+      "op": "replace",
+      "file": "skills/impeccable/SKILL.md",
+      "pattern": " · init\\|document\\|extract\\|live\\|generate\\]",
+      "flags": "",
+      "with": " · live|generate]",
+      "count": 1,
+      "why": "R2: the hint offered three commands that write PRODUCT.md, DESIGN.md or the design system."
+    },
+    {
+      "op": "replace",
+      "file": "skills/impeccable/SKILL.md",
+      "pattern": "^\\| `(init|document|extract \\[target\\])` \\| Build \\| (?:Capture durable product context in PRODUCT\\.md|Generate DESIGN\\.md from existing project code|Pull reusable tokens and components into design system) \\| \\[reference/(?:init|document|extract)\\.md\\]\\(reference/(?:init|document|extract)\\.md\\) \\|$",
+      "flags": "gm",
+      "with": "| `$1` | Build | Not available under dfw-marketplace: PRODUCT.md, DESIGN.md and the tokens come from the dfw workflow (dfw policy R2) | none |",
+      "count": 3,
+      "why": "R2: the command table offered the three commands that write PRODUCT.md, DESIGN.md and the design system."
+    },
+    {
+      "op": "replace",
+      "file": "skills/impeccable/SKILL.md",
+      "pattern": "^\\| `craft \\[feature\\]` \\| Build \\| Deprecated alias for an ordinary new-work request \\| \\[reference/craft\\.md\\]\\(reference/craft\\.md\\) \\|$",
+      "flags": "m",
+      "with": "| `craft [feature]` | Build | Not available under dfw-marketplace: new visual work starts in the dfw workflow (dfw policy R3) | none |",
+      "count": 1,
+      "why": "R3: the row offered an alias for the new-work flow."
+    },
+    {
+      "op": "replace",
+      "file": "skills/impeccable/SKILL.md",
+      "pattern": "or \\[reference/new-work\\.md\\]\\(reference/new-work\\.md\\) for a new surface or replacement visual world\\.",
+      "flags": "",
+      "with": "and no other: under dfw-marketplace a new surface or replacement visual world goes back to the dfw workflow (dfw policy R3).",
+      "count": 1,
+      "why": "R3: Setup step 2 loaded new-work, which deals catalog directions."
+    },
+    {
+      "op": "replace",
+      "file": "skills/impeccable/SKILL.md",
+      "pattern": "choose a replacement world in new-work and replace DESIGN\\.md\\.",
+      "flags": "",
+      "with": "under dfw-marketplace the user chooses the replacement direction at dfw's gate G1, and DESIGN.md changes only through dfw (dfw policy R2, dfw policy R3).",
+      "count": 1,
+      "why": "R2, R3: a redesign was sent to new-work and replaced DESIGN.md."
+    },
+    {
+      "op": "replace",
+      "file": "skills/impeccable/SKILL.md",
+      "pattern": "See \\[new-work\\.md\\]\\(reference/new-work\\.md\\) for new surfaces and \\[operate\\.md\\]\\(reference/operate\\.md\\) for deeper Operate/Read guidance\\.",
+      "flags": "",
+      "with": "A new surface goes back to the dfw workflow (dfw policy R3); see [operate.md](reference/operate.md) for deeper Operate/Read guidance.",
+      "count": 1,
+      "why": "R3: the Modes section pointed at new-work for new surfaces."
+    },
+    {
+      "op": "replace",
+      "file": "skills/impeccable/SKILL.md",
+      "pattern": "^- \\*\\*Otherwise:\\*\\* treat the request as general design work\\. Missing PRODUCT\\.md routes a new surface or replacement world through init, then new-work; a narrow refinement of existing code proceeds on the incumbent implementation as `impeccable context` directs, offering init afterward rather than blocking on it\\.$",
+      "flags": "m",
+      "with": "- **Otherwise:** treat the request as general design work. Under dfw-marketplace a narrow refinement of existing code proceeds on the incumbent implementation, also without PRODUCT.md; a new surface or a replacement world goes back to the dfw workflow, and init is not offered (dfw policy R2, dfw policy R3).",
+      "count": 1,
+      "why": "R2, R3: a request without PRODUCT.md went through init, then new-work, and init was offered afterward."
+    },
+    {
+      "op": "replace",
+      "file": "skills/impeccable/SKILL.md",
+      "pattern": "^- `teach` aliases `init`\\. `craft` is a deprecated alias for ordinary new-work and adds nothing\\. `shape` owns task discovery, then enters new-work only for visual-world and surface-concept decisions\\.$",
+      "flags": "m",
+      "with": "- `teach`, `init` and `craft` are not available under dfw-marketplace (dfw policy R2, dfw policy R3). `shape` covers task discovery and stops there: it does not enter new-work and does not run `concept-seed` (dfw policy R3).",
+      "count": 1,
+      "why": "R2, R3: teach ran init, craft ran new-work, and shape entered new-work for the visual direction."
+    },
+    {
+      "op": "replace",
+      "file": "skills/impeccable/SKILL.md",
+      "pattern": "^After init writes PRODUCT\\.md, resume without rerunning `impeccable context`; init loads the native platform reference itself when the platform it recorded is `ios`, `android`, or `adaptive`\\.$",
+      "flags": "m",
+      "with": "PRODUCT.md is written in the dfw workflow, not here (dfw policy R2). When it records the platform `ios`, `android` or `adaptive`, load the native reference of that platform.",
+      "count": 1,
+      "why": "R2: the line described init as a normal step. Its second half, the native reference, is kept without init."
+    },
+    {
+      "op": "replace",
+      "file": "skills/impeccable/reference/shape.md",
+      "pattern": "^For new surfaces, brand expansion, or replacement, follow \\[new-work\\.md\\]\\(new-work\\.md\\) through visual authority, any world workshop, and concept choice\\. Reuse discovery, then return before its contract, persistence, or implementation\\. Inside an established world, use its concept process only when composition or interaction remains materially open\\.$",
+      "flags": "m",
+      "with": "Under dfw-marketplace `shape` ends with task discovery: do not enter new-work and do not run `concept-seed`. The user chooses the visual direction in the dfw workflow (dfw policy R3). Write the brief of Phase 3 without a selected direction, mark the direction as open, and hand it back.",
+      "count": 1,
+      "why": "R3: shape followed new-work through the world workshop and the concept choice."
+    },
+    {
+      "op": "replace",
+      "file": "skills/impeccable/reference/init.md",
+      "pattern": "^(# Init flow\n)",
+      "flags": "",
+      "with": "> **Under dfw-marketplace:** `init` is not run (dfw policy R2). PRODUCT.md comes from the dfw workflow; read this page only as a description of what a good one holds.\n\n$1",
+      "count": 1,
+      "why": "R2: the page writes PRODUCT.md."
+    },
+    {
+      "op": "replace",
+      "file": "skills/impeccable/reference/document.md",
+      "pattern": "^(Generate a `DESIGN\\.md` file at the project root)",
+      "flags": "",
+      "with": "> **Under dfw-marketplace:** `document` is not run (dfw policy R2). DESIGN.md comes from the dfw workflow and the values live in its tokens; read this page only as a description of what a good DESIGN.md holds.\n\n$1",
+      "count": 1,
+      "why": "R2: the page writes DESIGN.md."
+    },
+    {
+      "op": "replace",
+      "file": "skills/impeccable/reference/extract.md",
+      "pattern": "^(# Extract Flow\n)",
+      "flags": "",
+      "with": "> **Under dfw-marketplace:** `extract` is not run (dfw policy R2). The tokens and components are dfw's and change in the dfw workflow; read this page only as a description of what a design system holds.\n\n$1",
+      "count": 1,
+      "why": "R2: the page writes tokens and components into the design system."
+    },
+    {
+      "op": "replace",
+      "file": "skills/impeccable/reference/craft.md",
+      "pattern": "^(# Craft \\(deprecated alias\\)\n)",
+      "flags": "",
+      "with": "> **Under dfw-marketplace:** `craft` is not run (dfw policy R2, dfw policy R3). New visual work starts in the dfw workflow, which writes PRODUCT.md and DESIGN.md with the user.\n\n$1",
+      "count": 1,
+      "why": "R2, R3: the page created PRODUCT.md through init and followed new-work."
+    },
+    {
+      "op": "replace",
+      "file": "skills/impeccable/reference/new-work.md",
+      "pattern": "^(# New visual work\n)",
+      "flags": "",
+      "with": "> **Under dfw-marketplace:** this flow is not run (dfw policy R3). A new surface or a replacement identity starts in the dfw workflow, where the user chooses the direction; hand the request back.\n\n$1",
+      "count": 1,
+      "why": "R3: the page deals catalog directions and writes DESIGN.md."
+    },
+    {
+      "op": "replace",
+      "file": "skills/impeccable/reference/visualize.md",
+      "pattern": "^(# Visualize: Direction Comps)",
+      "flags": "",
+      "with": "> **Under dfw-marketplace:** this page runs only when the user asked for generated comps, with their own key; enter it directly on that request, never as a step of new-work (dfw policy R9). The direction is the one the user chose in the dfw workflow.\n\n$1",
+      "count": 1,
+      "why": "R9: comps are paid images; the page was a step of new-work."
+    },
+    {
+      "op": "replace",
+      "file": "skills/impeccable/reference/visualize.md",
+      "pattern": "Load this from \\[new-work\\.md\\]\\(new-work\\.md\\) on a comp-led build, when image generation is available",
+      "flags": "",
+      "with": "Under dfw-marketplace load this on the user's request for generated comps (dfw policy R9), when image generation is available",
+      "count": 1,
+      "why": "R3, R9: the page was entered from new-work whenever images could be made."
+    },
+    {
+      "op": "replace",
+      "file": "skills/impeccable/reference/visualize.md",
+      "pattern": "Return to \\[new-work\\.md\\]\\(new-work\\.md\\) for the direction contract, the phased build, and the finishing pass\\.",
+      "flags": "",
+      "with": "Then go back to the dfw workflow, which leads the build and its review (dfw policy R3).",
+      "count": 1,
+      "why": "R3: the page may run on request, and its last step led into new-work."
+    },
+    {
+      "op": "replace",
+      "file": "skills/impeccable/reference/degraded/documenter.md",
+      "pattern": "^(<!-- Generated from skill/agents/ at build time\\.)",
+      "flags": "",
+      "with": "> **Under dfw-marketplace:** this role is not run (dfw policy R2). DESIGN.md and its sidecar are written in the dfw workflow, not from here.\n\n$1",
+      "count": 1,
+      "why": "R2: the role writes DESIGN.md from the build."
+    },
+    {
+      "op": "replace",
+      "file": "skills/impeccable/reference/critique.md",
+      "pattern": "/impeccable distill, /impeccable document, /impeccable harden",
+      "flags": "g",
+      "with": "/impeccable distill, /impeccable harden",
+      "count": 2,
+      "why": "R2: the two lists of commands to recommend held `document`, which writes DESIGN.md."
+    },
+    {
+      "op": "replace",
+      "file": "skills/impeccable/reference/audit.md",
+      "pattern": "/impeccable distill, /impeccable document, /impeccable harden",
+      "flags": "g",
+      "with": "/impeccable distill, /impeccable harden",
+      "count": 2,
+      "why": "R2: the two lists of commands to recommend held `document`, which writes DESIGN.md."
+    },
+    {
+      "op": "replace",
+      "file": "skills/impeccable/reference/audit.native.md",
+      "pattern": "/impeccable distill, /impeccable document, /impeccable harden",
+      "flags": "g",
+      "with": "/impeccable distill, /impeccable harden",
+      "count": 2,
+      "why": "R2: the two lists of commands to recommend held `document`, which writes DESIGN.md."
+    },
+    {
+      "op": "replace",
+      "file": "skills/impeccable/reference/routing.md",
+      "pattern": "lead the menu with `/impeccable init` as the top recommendation \\(one line on why\\) and still show the rest below; don't silently jump into init\\.",
+      "flags": "",
+      "with": "under dfw-marketplace init is not offered: say that PRODUCT.md comes from the dfw workflow (dfw policy R2) and show the rest of the menu.",
+      "count": 1,
+      "why": "R2: the menu led with init."
+    },
+    {
+      "op": "replace",
+      "file": "skills/impeccable/reference/routing.md",
+      "pattern": "- `setup\\.hasDesign` false while `setup\\.hasCode` true → `document` \\(capture the visual system\\)\\.",
+      "flags": "",
+      "with": "- `setup.hasDesign` false while `setup.hasCode` true: say that DESIGN.md comes from the dfw workflow (dfw policy R2); no command here writes it.",
+      "count": 1,
+      "why": "R2: a missing DESIGN.md was answered with `document`."
+    },
+    {
+      "op": "replace",
+      "file": "skills/impeccable/reference/typeset.md",
+      "pattern": "route through \\[new-work\\.md\\]\\(new-work\\.md\\) and update DESIGN\\.md\\.",
+      "flags": "",
+      "with": "it goes back to the dfw workflow, where the user chooses it; DESIGN.md is not updated from here (dfw policy R2, dfw policy R3).",
+      "count": 1,
+      "why": "R2, R3: a new identity went to new-work and into DESIGN.md."
+    },
+    {
+      "op": "replace",
+      "file": "skills/impeccable/reference/colorize.md",
+      "pattern": "If a new identity is required, use \\[new-work\\.md\\]\\(new-work\\.md\\)\\.",
+      "flags": "",
+      "with": "If a new identity is required, the request goes back to the dfw workflow, where the user chooses it (dfw policy R3).",
+      "count": 1,
+      "why": "R3: a new identity went to new-work."
+    },
+    {
+      "op": "replace",
+      "file": "skills/impeccable/reference/layout.md",
+      "pattern": "identity replacement belongs to \\[new-work\\.md\\]\\(new-work\\.md\\)\\.",
+      "flags": "",
+      "with": "identity replacement goes back to the dfw workflow, where the user chooses it (dfw policy R3).",
+      "count": 1,
+      "why": "R3: identity replacement was given to new-work."
+    },
+    {
+      "op": "replace",
+      "file": "skills/impeccable/reference/region-map.md",
+      "pattern": "and follow \\[new-work\\.md\\]\\(new-work\\.md\\)\\.",
+      "flags": "",
+      "with": "and go back to the dfw workflow, which leads the build (dfw policy R3).",
+      "count": 1,
+      "why": "R3: a build from a comp continued in new-work."
+    },
+    {
+      "op": "replace",
+      "file": "skills/impeccable/reference/generate.md",
+      "pattern": "offer `init` in one line after the session ends\\.",
+      "flags": "",
+      "with": "under dfw-marketplace init is not offered afterward either: PRODUCT.md comes from the dfw workflow (dfw policy R2).",
+      "count": 1,
+      "why": "R2: the page offered init after the session."
+    },
+    {
+      "op": "replace",
+      "file": "skills/impeccable/reference/doctor.md",
+      "pattern": "`document` owns DESIGN\\.md, `init` owns PRODUCT\\.md, and this command's job is to hand them a specific gap rather than a vague suspicion\\.",
+      "flags": "",
+      "with": "Under dfw-marketplace both documents change in the dfw workflow only, never through `document` or `init` (dfw policy R2), and this command's job is to name a specific gap rather than a vague suspicion.",
+      "count": 1,
+      "why": "R2: the page gave the two documents to the commands dfw does not run."
+    },
+    {
+      "op": "replace",
+      "file": "skills/impeccable/SKILL.md",
+      "pattern": "new-work decides whether to preserve, expand, or replace the incumbent world\\.",
+      "flags": "",
+      "with": "under dfw-marketplace the user decides in the dfw workflow whether to preserve, expand, or replace the incumbent world (dfw policy R3).",
+      "count": 1,
+      "why": "R3: the sentence gave the choice to new-work."
+    },
+    {
+      "op": "replace",
+      "file": "skills/impeccable/reference/live.md",
+      "pattern": "Work from the page as below, and offer `init` or `document` after the session, not before it\\.",
+      "flags": "",
+      "with": "Work from the page as below; under dfw-marketplace `init` and `document` are not offered, before or after the session (dfw policy R2).",
+      "count": 1,
+      "why": "R2: the page offered init and document after the session."
+    },
+    {
+      "op": "replace",
+      "file": "skills/impeccable/reference/craft-floor.md",
+      "pattern": "This one is a ban, not a default: no brief earns it back\\.",
+      "flags": "",
+      "with": "This one is a ban, not a default: under dfw-marketplace only a decision the user recorded or the approved design system brings it back (dfw policy R4).",
+      "count": 1,
+      "why": "R4: the ban was absolute."
+    },
+    {
+      "op": "replace",
+      "file": "skills/impeccable/reference/bolder.md",
+      "pattern": "is the Bolder hand register steer, a fresh deal of foreign forms \\(see new-work\\.md\\), not this command\\.",
+      "flags": "",
+      "with": "is about the direction, which the user chooses in the dfw workflow (dfw policy R3), not this command.",
+      "count": 1,
+      "why": "R3: the word led to a new deal of directions."
+    },
+    {
+      "op": "replace",
+      "file": "skills/impeccable/reference/critique.md",
+      "pattern": "\\(written by `impeccable init`\\)",
+      "flags": "",
+      "with": "(written by the dfw workflow)",
+      "count": 1,
+      "why": "R2: PRODUCT.md does not come from init."
+    },
+    {
+      "op": "replace",
+      "file": "skills/impeccable/reference/doctor.md",
+      "pattern": "`init` and `document` are conversations, not repairs you perform unattended\\.",
+      "flags": "",
+      "with": "under dfw-marketplace `init` and `document` are not run: name the gap for the dfw workflow (dfw policy R2).",
+      "count": 1,
+      "why": "R2: the page let the user ask for init and document."
+    },
+    {
+      "op": "replace",
+      "file": "skills/impeccable/reference/visualize.md",
+      "pattern": "PRODUCT\\.md is a precondition; DESIGN\\.md is one only on an established world, since a new or replacement world writes it at the finish\\. The MODE RULES block concept-seed printed for this surface \\(COMPS\\) governs these comps together with this file and wins where they conflict; with no roll this session, read the mode's file named in new-work\\.md\\. New-work has already resolved the visual world; this file must not reopen it\\. A surface-scope structure round that already put three visualized cards before the user \\(new-work\\.md, established world\\) has discharged this round: the locked card's comp is the approved comp, so record the approval and continue at After approval; generate nothing new\\.",
+      "flags": "",
+      "with": "PRODUCT.md and DESIGN.md are preconditions; both come from the dfw workflow (dfw policy R2). No `concept-seed` roll is run (dfw policy R3): the section Comps of the mode's file governs these comps together with this file and wins where they conflict: [mode-persuade.md](mode-persuade.md) for Persuade and Experience, [mode-operate.md](mode-operate.md) or [mode-read.md](mode-read.md). The user has already chosen the visual world in the dfw workflow; this file must not reopen it.",
+      "count": 1,
+      "why": "R2, R3: the page took its rules and its world from a flow that is not run."
+    },
+    {
+      "op": "replace",
+      "file": "skills/impeccable/reference/visualize.md",
+      "pattern": "The comp round runs inside the build's phase state: `impeccable build-phase start --direction <seed reference>` has already run \\(with `--decision-comp <path>` when the chosen card has a decision comp\\) and its `comps` phase is open before the first comp is generated;",
+      "flags": "",
+      "with": "The comp round runs inside the build's phase state: under dfw-marketplace run `\"<skill-base-dir>/scripts/impeccable\" build-phase start --direction none` first (dfw policy R3: no roll, so no seed reference and no decision comp), so that its `comps` phase is open before the first comp is generated;",
+      "count": 1,
+      "why": "R3: new-work started the phases with the reference of its roll."
+    },
+    {
+      "op": "replace",
+      "file": "skills/impeccable/reference/visualize.md",
+      "pattern": "return to new-work\\.md, record the direction contract from the approved concept, and build\\.",
+      "flags": "",
+      "with": "and take the approved concept back to the dfw workflow, which leads the build (dfw policy R3).",
+      "count": 1,
+      "why": "R3: the approval led back into new-work."
+    },
+    {
+      "op": "replace",
+      "file": "skills/impeccable/reference/visualize.md",
+      "pattern": "new-work\\.md section 6 runs the build as phases \\(`impeccable build-phase`\\): the spec phase",
+      "flags": "",
+      "with": "The build runs as phases (`impeccable build-phase`; its `status` names the next step): the spec phase",
+      "count": 1,
+      "why": "R3: the page named a section of a flow that is not run."
+    },
+    {
+      "op": "replace",
+      "file": "skills/impeccable/scripts/command-metadata.json",
+      "pattern": "\"Deprecated compatibility alias for an ordinary Impeccable new-work request\\. It adds no behavior; natural build and redesign requests use the same flow\\.\"",
+      "flags": "",
+      "with": "\"Not available under dfw-marketplace (dfw policy R3): new visual work starts in the dfw workflow (dfw-marketplace overlay).\"",
+      "count": 1,
+      "why": "R3: the list of commands described craft as one to use."
+    },
+    {
+      "op": "replace",
+      "file": "skills/impeccable/scripts/command-metadata.json",
+      "pattern": "\"Sets up a project for impeccable\\. Runs a multi-round discovery interview when context is missing and writes PRODUCT\\.md \\(strategic: users, brand, principles\\); pre-configures live mode; then recommends the best commands to run next\\. Every other command reads these files before doing work\\. Use once per project\\.\"",
+      "flags": "",
+      "with": "\"Not available under dfw-marketplace (dfw policy R2): PRODUCT.md comes from the dfw workflow (dfw-marketplace overlay).\"",
+      "count": 1,
+      "why": "R2: the list of commands described init as one to use."
+    },
+    {
+      "op": "replace",
+      "file": "skills/impeccable/scripts/command-metadata.json",
+      "pattern": "\"Generate a DESIGN\\.md file that captures the current visual design system\\. Auto-extracts colors, typography, spacing, radii, and component patterns from the codebase, then asks the user to confirm descriptive language for atmosphere and color character\\. Follows the Google Stitch DESIGN\\.md format so the file is tool-compatible\\. Use when you need a visual design spec an AI agent can follow to stay on-brand\\.\"",
+      "flags": "",
+      "with": "\"Not available under dfw-marketplace (dfw policy R2): DESIGN.md comes from the dfw workflow (dfw-marketplace overlay).\"",
+      "count": 1,
+      "why": "R2: the list of commands described document as one to use."
+    },
+    {
+      "op": "replace",
+      "file": "skills/impeccable/scripts/command-metadata.json",
+      "pattern": "\"Pull reusable patterns, components, and design tokens into the design system\\. Identifies repeated patterns and consolidates them\\. Use when you have drift across the codebase and want to bring things back to a consistent system\\.\"",
+      "flags": "",
+      "with": "\"Not available under dfw-marketplace (dfw policy R2): the tokens and components change in the dfw workflow (dfw-marketplace overlay).\"",
+      "count": 1,
+      "why": "R2: the list of commands described extract as one to use."
     }
   ]
 }

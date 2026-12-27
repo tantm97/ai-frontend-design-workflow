@@ -14,6 +14,7 @@ import {
   leftoverCheck,
   layoutCheck,
   repositoryCheck,
+  marketplaceVersionCheck,
   trackedToolingCheck,
   vendoredChecks,
   workflowPipeCheck,
@@ -73,6 +74,8 @@ for (const file of [path.join('.claude-plugin', 'marketplace.json'), path.join('
 }
 // The one dfw plugin folder for every host: layout, manifests, host text, marketplace entries.
 errors.push(...layoutCheck());
+// The version of each vendored plugin is the same in its folder and in the marketplaces.
+errors.push(...marketplaceVersionCheck());
 // install.sh downloads from the repository of core/manifest.json.
 errors.push(...repositoryCheck());
 // Local tooling (AGENTS.md, openspec/, docs/, .claude/) is never tracked.

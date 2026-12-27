@@ -17,10 +17,7 @@
     },
     {
       "op": "delete",
-      "paths": [
-        "skills/hallmark/scripts/install-hook.mjs",
-        "skills/hallmark/scripts/lint-hook.mjs"
-      ],
+      "paths": ["skills/hallmark/scripts/install-hook.mjs", "skills/hallmark/scripts/lint-hook.mjs"],
       "why": "install-hook.mjs writes a hook into Claude Code settings; upstream hooks are never installed from dfw-marketplace (dfw policy R10). lint-hook.mjs is only that hook."
     },
     {
@@ -29,7 +26,7 @@
       "pattern": "^On Claude Code, `node <skill-dir>/scripts/install-hook\\.mjs`.*$",
       "flags": "m",
       "with": "Disabled in dfw-marketplace: no edit-time hook is installed and the installer script is not shipped (dfw policy R10). The dfw workflow runs sloplint itself through `dfw check` after edits and at its gates; Step 7 still runs.",
-      "min": 1,
+      "count": 1,
       "why": "The line told the model to run the settings-writing hook installer."
     },
     {
@@ -38,7 +35,7 @@
       "pattern": "\\| PostToolUse via `install-hook\\.mjs` \\|",
       "flags": "g",
       "with": "| none in dfw-marketplace; `dfw check` runs sloplint |",
-      "min": 1,
+      "count": 1,
       "why": "Same: the harness table must not point at the removed hook installer."
     },
     {
@@ -101,7 +98,7 @@
       "pattern": "(function firstFamily\\(value\\) \\{\\n  const first = [^\\n]*\\n)  return first;\\n",
       "flags": "",
       "with": "$1  // dfw overlay: a --font-* token that holds a size, weight, tracking or case is no family.\n  return /^[-+.\\d]/.test(first) || ['normal', 'none', 'uppercase', 'lowercase', 'capitalize', 'italic', 'oblique', 'bold', 'bolder', 'lighter', 'small-caps'].includes(first) ? '' : first;\n",
-      "min": 1,
+      "count": 1,
       "why": "sloplint reads every --font-* custom property as a font family (the Tailwind names); dfw's tokens also write --font-size-*, --font-weight-*, --font-leading-*, --font-tracking-* and --font-eyebrow-*, so gate 37 reported '28 font families: dm sans, newsreader, jetbrains mono, 11px, 12px, ...'. A value that is a number, a length or a keyword is not a family."
     },
     {
@@ -110,8 +107,179 @@
       "pattern": "    if \\(/\\^--font-/\\.test\\(prop\\)\\) fams\\.add\\(famKey\\(firstFamily\\(resolveVars\\(val, ctx\\.tokens\\)\\)\\)\\);\\n",
       "flags": "",
       "with": "    const fam = /^--font-/.test(prop) && firstFamily(resolveVars(val, ctx.tokens)); // dfw overlay: sizes are no family\n    if (fam) fams.add(famKey(fam));\n",
-      "min": 1,
+      "count": 1,
       "why": "The family count of gates 1 and 37 skips the --font-* tokens that are not families (see the op on firstFamily): without it every size token counted as one more family."
+    },
+    {
+      "op": "replace",
+      "file": "skills/hallmark/SKILL.md",
+      "pattern": "^(---\\n[\\s\\S]*?\\n---\\n)",
+      "flags": "",
+      "with": "$1\n**Under dfw-marketplace** these rules win over the rest of this file, the reference files and command output: DESIGN.md is dfw's and never written here (dfw policy R2); the user picks the direction, custom or dealt (dfw policy R3); generated images only on the user's request (dfw policy R9). A decision the user recorded or the approved design system wins over a ban on style, the user's own copy over the word budget (dfw policy R4, dfw policy R8).\n",
+      "count": 1,
+      "why": "R2, R3, R4, R8, R9: the agent reads the rulings before the text they overrule."
+    },
+    {
+      "op": "replace",
+      "file": "skills/hallmark/SKILL.md",
+      "pattern": "\\(a locked system: it overrides everything below, and pages share it\\)",
+      "flags": "",
+      "with": "(dfw's file: it overrides the signals below, and a decision the user recorded in dfw (level 1 or 2) overrides it; dfw policy R2)",
+      "count": 1,
+      "why": "R2: a root DESIGN.md outranked everything, also a decision of the user."
+    },
+    {
+      "op": "replace",
+      "file": "skills/hallmark/SKILL.md",
+      "pattern": "`TOGETHER_API_KEY` set \\(signal 9, the comp step\\)\\.",
+      "flags": "",
+      "with": "`TOGETHER_API_KEY` set and the user asked for generated images (signal 9, the comp step; dfw policy R9).",
+      "count": 1,
+      "why": "R9: a key in the environment was the signal that starts the paid comp step."
+    },
+    {
+      "op": "replace",
+      "file": "skills/hallmark/SKILL.md",
+      "pattern": " · `design-md\\.md` to lock the system\\.",
+      "flags": "",
+      "with": ".",
+      "count": 1,
+      "why": "R2: the page writes a root design.md."
+    },
+    {
+      "op": "replace",
+      "file": "skills/hallmark/SKILL.md",
+      "pattern": "Then one quiet line, skipped in component scope or when `design\\.md` exists: \\*System portable\\? Say `lock the system` for a `design\\.md`\\.\\* On signal 9, `comp\\.md` runs here\\.",
+      "flags": "",
+      "with": "`lock the system` is not offered (dfw policy R2). On signal 9, when the user asked for generated images, `comp.md` runs here (dfw policy R9).",
+      "count": 1,
+      "why": "R2, R9: the run offered to write a root design.md, and the comp step started on a key alone."
+    },
+    {
+      "op": "replace",
+      "file": "skills/hallmark/references/design-md.md",
+      "pattern": "^(# design\\.md: the locked system\n)",
+      "flags": "",
+      "with": "> **Under dfw-marketplace:** Hallmark neither writes nor refreshes a root `design.md` or `DESIGN.md` (dfw policy R2). The file is dfw's; a request to lock or export the system goes back to the dfw workflow.\n\n$1",
+      "count": 1,
+      "why": "R2: the page writes design.md and refreshes the Exports of an existing one."
+    },
+    {
+      "op": "replace",
+      "file": "skills/hallmark/references/redesign.md",
+      "pattern": "lock the system once the scaffold has run \\(`design-md\\.md`\\)\\. Every page reads it",
+      "flags": "",
+      "with": "under dfw-marketplace the shared system is dfw's DESIGN.md and tokens; write no `design.md` (dfw policy R2). Every page reads it",
+      "count": 1,
+      "why": "R2: a redesign of several pages wrote a root design.md."
+    },
+    {
+      "op": "replace",
+      "file": "skills/hallmark/references/export-formats.md",
+      "pattern": "Loaded when a `design\\.md` exists and its `## Exports` need refreshing, or when the user asks for the tokens in another format\\.",
+      "flags": "",
+      "with": "Loaded when the user asks for the tokens in another format; under dfw-marketplace the `## Exports` of a root `design.md` are not refreshed (dfw policy R2).",
+      "count": 1,
+      "why": "R2: the page was loaded to refresh an existing design.md."
+    },
+    {
+      "op": "replace",
+      "file": "skills/hallmark/references/flow.md",
+      "pattern": "Fires only when `TOGETHER_API_KEY` is set\\.",
+      "flags": "",
+      "with": "Fires only when `TOGETHER_API_KEY` is set and, under dfw-marketplace, the user asked for generated images (dfw policy R9).",
+      "count": 1,
+      "why": "R9: the comp step started on a key alone."
+    },
+    {
+      "op": "replace",
+      "file": "skills/hallmark/references/comp.md",
+      "pattern": "^(Loaded \\*\\*only\\*\\* when the pre-flight found `TOGETHER_API_KEY`)",
+      "flags": "m",
+      "with": "> **Under dfw-marketplace:** this page is loaded only when the user asked for generated images; a key in the environment is not a request (dfw policy R9).\n\n$1",
+      "count": 1,
+      "why": "R9: the page was loaded because a key is set."
+    },
+    {
+      "op": "replace",
+      "file": "skills/hallmark/references/comp.md",
+      "pattern": "and the user asked for generated images, or for a subject the library cannot reach \\(`imagery\\.md` § 1\\)\\.",
+      "flags": "",
+      "with": "and the user asked for generated images; a subject the library cannot reach is no reason of its own under dfw-marketplace (dfw policy R9).",
+      "count": 1,
+      "why": "R9: a paid image could start without the user's request."
+    },
+    {
+      "op": "replace",
+      "file": "skills/hallmark/references/imagery.md",
+      "pattern": "and the user asked for generated images, or for a subject the library cannot reach: `comp\\.md` § Generated stills\\.",
+      "flags": "",
+      "with": "and the user asked for generated images (`comp.md` § Generated stills); a subject the library cannot reach is no reason of its own under dfw-marketplace (dfw policy R9).",
+      "count": 1,
+      "why": "R9: a paid image could start without the user's request."
+    },
+    {
+      "op": "replace",
+      "file": "skills/hallmark/SKILL.md",
+      "pattern": "Look at the three pictures, pick the one whose material can carry the prompt \\(motion, photographs, code\\), say which and why, and load only",
+      "flags": "",
+      "with": "Show the user the three pictures, say whose material carries the prompt (motion, photographs, code) and why; the user picks (dfw policy R3). Load only",
+      "count": 1,
+      "why": "R3: the agent picked the theme."
+    },
+    {
+      "op": "replace",
+      "file": "skills/hallmark/SKILL.md",
+      "pattern": "No Node: pick from `references/themes/index\\.json` by hand",
+      "flags": "",
+      "with": "No Node: offer three of `references/themes/index.json`",
+      "count": 1,
+      "why": "R3: the agent picked the theme."
+    },
+    {
+      "op": "replace",
+      "file": "skills/hallmark/references/gates.md",
+      "pattern": "- \\*\\*Floor\\.\\*\\* Never waivable\\.",
+      "flags": "",
+      "with": "- **Floor.** Never waivable, except that under dfw-marketplace a decision the user recorded or the approved design system wins over a ban on style, the user's own copy over the word budget (dfw policy R4, dfw policy R8); correctness, access and honesty are not a matter of style.",
+      "count": 1,
+      "why": "R4, R8: the bans on style were absolute."
+    },
+    {
+      "op": "replace",
+      "file": "skills/hallmark/references/gates.md",
+      "pattern": "past three waivers sloplint notes a house style, which belongs in a `design\\.md`\\.",
+      "flags": "",
+      "with": "past three waivers sloplint notes a house style, which belongs in dfw's design system (dfw policy R2).",
+      "count": 1,
+      "why": "R2: Hallmark writes no design.md."
+    },
+    {
+      "op": "replace",
+      "file": "skills/hallmark/references/redesign.md",
+      "pattern": "with `design\\.md`, the page's files and this file\\.",
+      "flags": "",
+      "with": "with dfw's DESIGN.md, the page's files and this file.",
+      "count": 1,
+      "why": "R2: there is no design.md of Hallmark."
+    },
+    {
+      "op": "replace",
+      "file": "skills/hallmark/scripts/sloplint.mjs",
+      "pattern": "      fix: 'Lock it into a design\\.md so later pages inherit it instead of re-arguing it',\n",
+      "flags": "",
+      "with": "      // dfw-marketplace overlay: DESIGN.md is dfw's (dfw policy R2).\n      fix: 'Record it in the design system of the dfw workflow, so later pages inherit it instead of re-arguing it',\n",
+      "count": 1,
+      "why": "R2: Hallmark writes no design.md."
+    },
+    {
+      "op": "replace",
+      "file": "skills/hallmark/scripts/theme.mjs",
+      "pattern": "  console\\.log\\(`next: look at the pictures, pick the material this prompt wants, read ",
+      "flags": "",
+      "with": "  // dfw-marketplace overlay: the user picks (dfw policy R3).\n  console.log(`next: show the user the pictures, the user picks (dfw policy R3), read ",
+      "count": 1,
+      "why": "R3: the output told the agent to pick the theme."
     }
   ]
 }

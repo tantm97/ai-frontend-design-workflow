@@ -1,3 +1,5 @@
+> **Under dfw-marketplace:** `extract` is not run (dfw policy R2). The tokens and components are dfw's and change in the dfw workflow; read this page only as a description of what a design system holds.
+
 # Extract Flow
 
 Identify reusable patterns, components, and design tokens, then extract and consolidate them into the design system for systematic reuse.
@@ -67,3 +69,4 @@ Update design system documentation:
 - Create tokens for every single value (tokens should have semantic meaning)
 - Extract things that differ in intent (two buttons that look similar but serve different purposes should stay separate)
 
+<!-- dfw-marketplace: this file differs from upstream; see MODIFICATIONS.md at the plugin root. -->

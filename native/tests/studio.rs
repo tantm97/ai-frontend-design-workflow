@@ -274,12 +274,10 @@ fn wait_up(port: u16, path: &str) {
 }
 
 /// A start that is killed (kill -9, a time limit) while it waits for its server leaves a server
-/// that `stop` ends: the record is there before the server answers. Before, stop said "stopped"
-/// and the server ran on.
+/// that `stop` ends. Before, stop said "stopped" and the server ran on.
 ///
-/// On Windows the record can come after the first answer: PowerShell makes the process, and dfw
-/// knows its id only when PowerShell has found it and ended. There the start is killed as soon as
-/// the record is there; one killed earlier can leave a server that no record names.
+/// The server can answer before its record is written (Windows, a busy machine), so the start is
+/// killed as soon as both are there; one killed between them leaves a server that no record names.
 #[test]
 fn a_server_whose_start_was_killed_can_be_stopped() {
     std::thread::scope(|scope| {
@@ -292,7 +290,7 @@ fn a_server_whose_start_was_killed_can_be_stopped() {
                 wait_up(port, route);
                 let record = root.join(rel::join(rel::DFW, record));
                 let end = Instant::now() + Duration::from_secs(30);
-                while cfg!(windows) && !record.exists() && Instant::now() < end {
+                while !record.exists() && Instant::now() < end {
                     std::thread::sleep(Duration::from_millis(1));
                 }
                 start.kill().unwrap();

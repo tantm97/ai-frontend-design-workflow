@@ -15,6 +15,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import {
   buildPlugin,
   buildAll,
+  writeMarketplace,
   noticesText,
   loadRegistry,
   loadLock,
@@ -33,8 +34,11 @@ import {
   candidateFindings,
   leftoverCheck,
   readBaseline,
+  marketplaceVersionCheck,
   CONFLICT_BASELINE,
 } from '../../scripts/lib/checks.mjs';
+import { applyOverlay } from '../../scripts/lib/overlay.mjs';
+import { fetchAt } from '../../scripts/lib/git.mjs';
 import {
   applySkill,
   rollbackSkill,
@@ -199,6 +203,79 @@ test('overlay: a failed op leaves the previous plugin folder untouched and no ot
     assert.deepEqual(fs.readdirSync(stagingDir(path.join(f.root, 'plugins'), f.root)), [], 'no staging folder is left');
   } finally {
     f.cleanup();
+  }
+});
+
+test('version: it changes when a shipped file changes, only then, and is the same in the manifest and both marketplaces', () => {
+  const f = fixture();
+  try {
+    const overlayFile = path.join(f.root, 'overlays/demo.json');
+    const upstreamVersion = `0.0.0-${f.shaA.slice(0, 7)}`;
+    /** The version a build gives the plugin; the marketplaces, written after it, must say the same. */
+    const build = () => {
+      f.pin(f.shaA);
+      writeMarketplace(loadRegistry(f.root), loadLock(f.root), { root: f.root });
+      const { version } = JSON.parse(read(path.join(f.plugin, '.claude-plugin/plugin.json')));
+      for (const file of ['.claude-plugin/marketplace.json', '.github/plugin/marketplace.json'])
+        assert.equal(JSON.parse(read(path.join(f.root, file))).plugins.find((p) => p.name === 'demo').version, version, file);
+      assert.deepEqual(marketplaceVersionCheck(f.root), []);
+      return version;
+    };
+    const editOverlay = (change) => {
+      const overlay = JSON.parse(read(overlayFile));
+      change(overlay.ops[1]);
+      json(overlayFile, overlay);
+    };
+    const first = build();
+    // One pre-release identifier with a hyphen: never a number, so a digest of digits with a leading zero is valid too.
+    assert.match(first, /^0\.0\.0-[0-9a-f]{7}-[0-9a-f]{8}$/);
+    assert.ok(first.startsWith(`${upstreamVersion}-`), 'it still names the upstream commit, and sorts after the version without a digest');
+
+    assert.equal(build(), first, 'the same input');
+    const file = path.join(f.plugin, 'skills/demo/SKILL.md');
+    fs.utimesSync(file, 1, 1);
+    assert.equal(build(), first, 'no time, no folder and no earlier build in it');
+    editOverlay((op) => (op.flags = 'g'));
+    assert.equal(build(), first, 'an overlay written in another way that ships the same files');
+
+    editOverlay((op) => (op.with = 'Kept by dfw, in other words.'));
+    const second = build();
+    assert.notEqual(second, first, 'an overlay that changes a file, at the same upstream commit');
+    assert.ok(second.startsWith(`${upstreamVersion}-`));
+    editOverlay((op) => (op.with = 'Kept by dfw.'));
+    assert.equal(build(), first, 'the files as they were have the version they had');
+
+    // A marketplace entry left at another version tells the hosts that there is nothing to update.
+    const market = path.join(f.root, '.github/plugin/marketplace.json');
+    fs.writeFileSync(market, read(market).replace(first, upstreamVersion));
+    assert.match(marketplaceVersionCheck(f.root).join('\n'), /\.github.plugin.marketplace\.json: demo version .* plugins\/demo says /);
+  } finally {
+    f.cleanup();
+  }
+});
+
+test('version: the committed plugins and marketplaces agree', () => assert.deepEqual(marketplaceVersionCheck(), []));
+
+test('overlay: `count` is exact, `min` a lower bound, and one of them is enough', () => {
+  const dir = tmp('count');
+  try {
+    const file = path.join(dir, 'a.md');
+    const apply = (text, op) => {
+      write(file, text);
+      applyOverlay(dir, { ops: [{ op: 'replace', file: 'a.md', pattern: 'Old line\\.', with: 'New line.', why: 'x', ...op }] }, dir);
+      return read(file);
+    };
+    assert.equal(apply('Old line.', { count: 1, flags: '' }), 'New line.');
+    // Upstream says it a second time: the first place alone would be rewritten.
+    assert.throws(() => apply('Old line. Old line.', { count: 1, flags: '' }), /matched 2 time\(s\), expected 1\. Review the patch/);
+    assert.throws(() => apply('Old line. Old line.', { flags: '' }), /matched 2 time\(s\), expected 1\./, 'exact by default');
+    assert.throws(() => apply('Old line.', { count: 2, flags: 'g' }), /matched 1 time\(s\), expected 2\./);
+    assert.equal(apply('Old line. Old line.', { count: 2, flags: 'g' }), 'New line. New line.');
+    assert.equal(apply('Old line. Old line.', { min: 1, flags: 'g' }), 'New line. New line.');
+    assert.throws(() => apply('Old line. Old line.', { count: 2, flags: '' }), /needs the flag g/);
+    assert.throws(() => apply('Old line.', { count: 1, min: 1 }), /count or min, not both/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
   }
 });
 
@@ -1043,38 +1120,6 @@ test('texts: Impeccable ships no agents and the motion plugin exactly three skil
   );
 });
 
-test('texts: every pending baseline entry names a ruling in its why; the init, document, extract and craft rows and the two routing lines of Impeccable’s SKILL.md are pending', () => {
-  const entries = readBaseline().hits;
-  const pending = entries.filter((e) => e.pending !== undefined);
-  assert.ok(pending.length > 0);
-  for (const e of pending) {
-    assert.match(e.why, /\bR(1|2|3|9)\b/, `${e.rule} ${e.file}: a pending entry says which ruling its line contradicts`);
-    assert.match(e.why, /^Contradicts /, `${e.rule} ${e.file}`);
-  }
-  // A line that contradicts a ruling is never recorded as harmless.
-  for (const e of entries.filter((x) => x.pending === undefined)) assert.doesNotMatch(e.why, /^Contradicts /, `${e.rule} ${e.file}`);
-  const inSkill = (start) =>
-    entries.find(
-      (e) =>
-        e.plugin === 'impeccable' &&
-        e.file === 'skills/impeccable/SKILL.md' &&
-        e.rule === 'offers-owned-command' &&
-        e.text.startsWith(start),
-    );
-  for (const start of [
-    '| `init` |',
-    '| `document` |',
-    '| `extract [target]` |',
-    '| `craft [feature]` |',
-    '- **Otherwise:**',
-    '- `teach` aliases `init`',
-  ]) {
-    const e = inSkill(start);
-    assert.ok(e, `an entry for the line that starts ${start}`);
-    assert.equal(e.pending, 'vendored-rulings-in-overlays', start);
-  }
-});
-
 test('texts: the maintenance guide and the steward name skills.mjs baseline; the steward says what it may write, returns a baseline entry to the main assistant instead of writing its reason, records no gate and does not talk to the user; the guide’s drop commands do not name registry or overlays as a whole', () => {
   const guide = read(path.join(REPO, 'core/workflow/references/skills-maintenance.md'));
   const steward = read(path.join(REPO, 'core/workflow/agents/skill-steward.md'));
@@ -1413,4 +1458,34 @@ test('skills: the command line exits 2 for a blocked proposal and 1 for a rollba
   } finally {
     f.cleanup();
   }
+});
+
+test('version: upstream files are read with their own line ends, whatever git is set to', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dfw-eol-'));
+  const upstream = path.join(dir, 'up');
+  const before = process.env.GIT_CONFIG_GLOBAL;
+  t.after(() => {
+    if (before === undefined) delete process.env.GIT_CONFIG_GLOBAL;
+    else process.env.GIT_CONFIG_GLOBAL = before;
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  const config = path.join(dir, 'gitconfig');
+  fs.writeFileSync(
+    config,
+    '[user]\n  name = t\n  email = t@example.invalid\n[uploadpack]\n  allowAnySHA1InWant = true\n  allowFilter = true\n',
+  );
+  process.env.GIT_CONFIG_GLOBAL = config;
+  const git = (...args) => execFileSync('git', args, { cwd: upstream, encoding: 'utf8' }).trim();
+  fs.mkdirSync(upstream);
+  git('init', '-q');
+  const files = { '.gitattributes': 'auto.md text=auto\n', 'a.md': 'one\ntwo\n', 'auto.md': 'one\ntwo\n' };
+  for (const [name, text] of Object.entries(files)) fs.writeFileSync(path.join(upstream, name), text);
+  git('add', ...Object.keys(files));
+  git('commit', '-qm', 'one');
+  // As Git for Windows is installed.
+  fs.appendFileSync(config, '[core]\n  autocrlf = true\n  eol = crlf\n');
+  const out = fetchAt(upstream, git('rev-parse', 'HEAD'), path.join(dir, 'cache'), ['.gitattributes', 'a.md']);
+  assert.equal(fs.readFileSync(path.join(out, 'a.md'), 'utf8'), files['a.md']);
+  fetchAt(upstream, git('rev-parse', 'HEAD'), path.join(dir, 'cache'), ['auto.md']);
+  assert.equal(fs.readFileSync(path.join(out, 'auto.md'), 'utf8'), files['auto.md'], 'a file added to the same checkout');
 });
