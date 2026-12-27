@@ -554,6 +554,7 @@ describe('user flow smoke (install.sh, launchers, hook command lines, Studio)', 
     for (const launch of WINDOWS ? [dfw, dfwSh] : [dfw]) {
       const at = path.join(root, launch.name);
       const plain = smokeEnv(at);
+      /** @type {Record<string, string>} */
       const env = { ...plain, PATH: [plain.PATH, ...git].join(path.delimiter) };
       const project = path.join(at, 'project');
       fs.mkdirSync(path.join(project, '.dfw'), { recursive: true });
