@@ -15,9 +15,7 @@ use crate::core::paths::global_dir;
 use crate::core::platform::{dfw_version, node_arch, node_platform};
 use crate::core::util::sha256;
 
-/// The GitHub repository whose releases carry the binaries (also the default marketplace source):
-/// `repository` of `core/manifest.json`, fixed when the binary is built (`build.rs`).
-pub const RELEASE_REPO: &str = env!("DFW_RELEASE_REPO");
+pub use crate::core::platform::RELEASE_REPO;
 
 /// The install line of the README, for a machine without a `dfw`; options go after ` -s --`.
 pub fn installer() -> String {
@@ -40,28 +38,6 @@ pub fn binary_path(version: &str) -> PathBuf {
 fn binary_path_in(bins: &Path, version: &str) -> PathBuf {
     let exe = if cfg!(windows) { "dfw.exe" } else { "dfw" };
     bins.join(version).join(exe)
-}
-
-/// `binaryStatus()`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct BinaryStatus {
-    /// True inside the dfw binary: always, here.
-    pub running: bool,
-    pub installed: bool,
-    pub path: PathBuf,
-    pub version: String,
-}
-
-/// Whether the binary of this plugin version is installed, and where it would be.
-pub fn binary_status() -> BinaryStatus {
-    let version = dfw_version();
-    let path = binary_path(&version);
-    BinaryStatus {
-        running: true,
-        installed: path.exists(),
-        path,
-        version,
-    }
 }
 
 /// Where a release's files come from: its checksum list (only read) and its binaries

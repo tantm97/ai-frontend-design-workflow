@@ -19,12 +19,12 @@ use crate::core::marketplace::{
     Owner, Reach, State, Why, PLUGIN,
 };
 use crate::core::paths::{claude_dir, global_dir, Project};
+use crate::core::platform::PROGRAM_VERSION;
 use crate::core::process::{find_executable, plan_for, run_timed};
 use crate::core::util::{read_json, MARKETPLACE_NAME};
 use crate::review::locate::{
     impeccable_engine, plugin_root_of, sloplint_script, taste_copy_lint_script,
 };
-use crate::tools::binary::binary_status;
 use crate::tools::install::copilot_plugin_state;
 use crate::tools::mcp_install::mcp_installed;
 use crate::workflow::committed::History;
@@ -180,14 +180,13 @@ fn check_path_dfw(report: &mut Report, root: &Path) {
 
 /// The running binary: its version and where it is.
 fn check_runtime(report: &mut Report) {
-    let bin = binary_status();
     let exe = env::current_exe()
         .map(|p| p.display().to_string())
         .unwrap_or_default();
     report.add(
         "dfw runtime",
         true,
-        &format!("binary {} ({exe})", bin.version),
+        &format!("binary {PROGRAM_VERSION} ({exe})"),
     );
 }
 

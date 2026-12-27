@@ -78,13 +78,14 @@ let ENV = {};
 let studio = null;
 
 /** `dfw <args>` through the plugin launcher: dfw.cmd from cmd.exe on Windows, bin/dfw elsewhere. */
-function dfw(/** @type {string} */ line, { env = ENV, cwd = PROJECT, plugin = PLUGIN } = {}) {
+function dfw(/** @type {string} */ line, { env = ENV, cwd = PROJECT, plugin = PLUGIN, input = '' } = {}) {
   if (WINDOWS) {
     const launcher = path.join(plugin, 'bin', 'dfw.cmd');
     const e = { ...env, DFW_SMOKE_LAUNCHER: launcher };
     const r = run(/** @type {string} */ (tools.cmd), ['/d', '/s', '/c', `""%DFW_SMOKE_LAUNCHER%" ${line}"`], {
       env: e,
       cwd,
+      input,
       verbatim: true,
     });
     // cmd.exe says only "The system cannot find the path specified."; name what it could not find.
@@ -92,13 +93,13 @@ function dfw(/** @type {string} */ line, { env = ENV, cwd = PROJECT, plugin = PL
     if (r.code !== 0 && !fs.existsSync(cwd)) r.stderr += `(smoke: the working folder ${cwd} does not exist)\n`;
     return r;
   }
-  return run(path.join(plugin, 'bin', 'dfw'), line.split(' '), { env, cwd });
+  return run(path.join(plugin, 'bin', 'dfw'), line.split(' '), { env, cwd, input });
 }
 
 /** `dfw <args>` through the sh launcher (Git Bash on Windows), the launcher path from the env. */
-function dfwSh(/** @type {string} */ line, { env = ENV, cwd = PROJECT, plugin = PLUGIN } = {}) {
+function dfwSh(/** @type {string} */ line, { env = ENV, cwd = PROJECT, plugin = PLUGIN, input = '' } = {}) {
   const e = { ...env, DFW_SMOKE_LAUNCHER: path.join(plugin, 'bin', 'dfw') };
-  return run(tools.sh, ['-c', `"$DFW_SMOKE_LAUNCHER" ${line}`], { env: e, cwd });
+  return run(tools.sh, ['-c', `"$DFW_SMOKE_LAUNCHER" ${line}`], { env: e, cwd, input });
 }
 
 /** A payload template of tests/fixtures/hooks with {{PROJECT}} filled into every string. */
@@ -283,12 +284,17 @@ function projectHashes(project = PROJECT) {
   return out;
 }
 
-/** install.sh, with the release binary served by a fake release, under sh (Git Bash on Windows). */
-function installSh(/** @type {Record<string, string>} */ env, /** @type {string} */ root) {
+/** The release binary in a fake release, and the fake curl that serves it, under `root`. */
+function fakeRelease(/** @type {string} */ root) {
   const release = path.join(root, 'release');
   const arch = process.arch === 'arm64' ? 'arm64' : 'x64';
   writeRelease(release, assetName({ version: VERSION, os: process.platform, arch }), fs.readFileSync(BIN));
   writeFakeCurl(path.join(root, 'fakebin'), release);
+}
+
+/** install.sh, with the release binary served by a fake release, under sh (Git Bash on Windows). */
+function installSh(/** @type {Record<string, string>} */ env, /** @type {string} */ root) {
+  fakeRelease(root);
   return run(tools.sh, [path.join(REPO, 'install.sh'), '--no-runtime', '--host', 'all'], {
     env: { ...env, DFW_VERSION: VERSION },
     cwd: root,
@@ -539,6 +545,31 @@ describe('user flow smoke (install.sh, launchers, hook command lines, Studio)', 
     // Windows PowerShell 5.1 may wrap a native command's stderr (NativeCommandError): contains.
     assert.match(p.stderr, HOOK_SKIPPED);
     if (!WINDOWS) assert.equal(lines(p.stderr).length, 1, p.stderr);
+  });
+
+  test('no binary installed: a session says so, the download is asked about, and dfw setup --binary installs it', () => {
+    const root = path.join(base, 'setup ü');
+    // Git's own folder too: dfw.cmd asks git where its sh is.
+    const git = WINDOWS ? [path.join(path.dirname(tools.sh), '..', '..', 'cmd')] : [];
+    for (const launch of WINDOWS ? [dfw, dfwSh] : [dfw]) {
+      const at = path.join(root, launch.name);
+      const plain = smokeEnv(at);
+      const env = { ...plain, PATH: [plain.PATH, ...git].join(path.delimiter) };
+      const project = path.join(at, 'project');
+      fs.mkdirSync(path.join(project, '.dfw'), { recursive: true });
+      fs.writeFileSync(path.join(project, '.dfw', 'state.json'), '{\n  "active": true\n}\n');
+      const where = { env, cwd: project };
+      const notice = launch('hook session-start', where);
+      assert.match(JSON.parse(notice.stdout).systemMessage, /approval locks/, notice.stderr);
+      const call = { permission_mode: 'default', tool_name: 'Bash', tool_input: { command: 'dfw setup --binary' } };
+      const asked = launch('hook pre-tool-use', { ...where, input: JSON.stringify(call) });
+      assert.equal(JSON.parse(asked.stdout).hookSpecificOutput.permissionDecision, 'ask', asked.stderr);
+      fakeRelease(at);
+      const r = launch('setup --binary', where);
+      assert.equal(r.code, 0, `${r.stdout}\n${r.stderr}`);
+      assert.ok(fs.existsSync(path.join(env.DFW_HOME, 'bin', VERSION, `dfw${EXE}`)), r.stdout);
+      assert.equal(launch('version', where).stdout.trim(), `dfw ${VERSION} (native)`);
+    }
   });
 
   test('the Studio starts, answers, says it runs and stops through the launcher', async () => {

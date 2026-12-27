@@ -7,7 +7,14 @@ use std::path::Path;
 use super::paths::{env_nonempty, MANIFEST_VERSION};
 use super::util::plugin_manifest;
 
-/// The dfw version: the plugin manifest's version, else `DFW_VERSION`, else the version this
+/// The version of the program that runs, whatever plugin started it.
+pub const PROGRAM_VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// The GitHub repository whose releases carry the binaries (also the default marketplace source):
+/// `repository` of `core/manifest.json`, fixed when the binary is built (`build.rs`).
+pub const RELEASE_REPO: &str = env!("DFW_RELEASE_REPO");
+
+/// The version of the plugin that started dfw, whose binary "dfw setup --binary" fetches: the plugin manifest's version, else `DFW_VERSION`, else the version this
 /// binary was built as.
 pub fn dfw_version() -> String {
     let manifest = plugin_manifest(None).ok();
@@ -18,9 +25,7 @@ pub fn dfw_version() -> String {
         .filter(|v| !v.is_empty());
     match from_manifest {
         Some(v) => v.to_string(),
-        None => {
-            env_nonempty("DFW_VERSION").unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_string())
-        }
+        None => env_nonempty("DFW_VERSION").unwrap_or_else(|| PROGRAM_VERSION.to_string()),
     }
 }
 

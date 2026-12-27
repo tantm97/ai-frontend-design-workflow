@@ -319,7 +319,9 @@ impl PathDfw {
         if self.version.is_none() {
             let exe = self.file.display().to_string();
             let plan = plan_for(&exe, vec![command::VERSION.into()], cfg!(windows));
-            let ran = run_timed(&plan, None, &[], PATIENCE);
+            // Up to 0.10.1 a dfw gives the version of the plugin this variable names.
+            let own = [("DFW_PLUGIN_ROOT".to_string(), String::new())];
+            let ran = run_timed(&plan, None, &own, PATIENCE);
             // "dfw 1.2.3 (native)"; another program of that name says something else.
             let mut words = ran.stdout.split_whitespace();
             self.version = words

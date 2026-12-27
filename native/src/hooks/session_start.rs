@@ -11,11 +11,13 @@ use crate::core::error::DfwError;
 use crate::core::host::{HookInput, HookResult, Host};
 use crate::core::js;
 use crate::core::paths::env_nonempty;
+use crate::core::platform::{dfw_version, PROGRAM_VERSION};
 use crate::design::pages::system_link;
 use crate::review::comments::all_comments;
 use crate::review::inbox::{in_background, is_listening, WAIT_COMMAND};
 use crate::review::status::{self, Status};
 use crate::tools::path_dfw::{on_path, relative_first, update_of, LABEL};
+use crate::workflow::gate_command::setup_line;
 use crate::workflow::lang::prune_sessions;
 use crate::workflow::server::running_studio;
 use crate::workflow::state::{field, load_state, summarize};
@@ -62,6 +64,7 @@ pub fn session_start(input: &HookInput, host: &Host) -> Result<Option<HookResult
     ];
     lines.extend(studio_lines(&root, host)?);
     lines.extend(path_dfw_line(&root, host));
+    lines.extend(newer_plugin_line());
     lines.extend([
         format!(
             "Session id for \"dfw lang\": {}.",
@@ -75,10 +78,16 @@ pub fn session_start(input: &HookInput, host: &Host) -> Result<Option<HookResult
 /// One line when the `dfw` a shell finds has another version than this one, which runs the hooks.
 /// Read from files only: a hook pays for every process it starts.
 fn path_dfw_line(root: &Path, host: &Host) -> Option<String> {
-    let own = env!("CARGO_PKG_VERSION");
+    let own = PROGRAM_VERSION;
     let line =
         relative_first().or_else(|| on_path()?.differs_from(own, || update_of(host, own, root)))?;
     Some(format!("{LABEL}: {line}"))
+}
+
+/// One line when the plugin was updated without its binary: the launcher then runs this one.
+fn newer_plugin_line() -> Option<String> {
+    let plugin = dfw_version();
+    (plugin != PROGRAM_VERSION).then(|| format!("dfw: the plugin is {plugin}, the dfw binary that runs is {PROGRAM_VERSION}. Offer the user the download once, as in \"When the dfw binary is missing\" of the dfw skill: {}", setup_line()))
 }
 
 /// With a running Studio: its links and whether a wait listens, and, when none does, how to
