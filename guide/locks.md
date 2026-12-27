@@ -26,7 +26,7 @@ By default the write gate keeps `design/approval.lock.json`, `design/CHANGELOG.m
 
 ## Shell commands
 
-For shell commands (Claude Code's Bash, Copilot's bash tool on macOS and Linux; on Windows Copilot names its PowerShell tool `Bash` too, so the check does not run there) the write gate is a guard rail that catches common shell writes early, not a protection against a determined agent: it reads the command text and refuses the usual forms (redirections, `tee`, `sed -i`, `perl -i`, `cp`, `mv`, `rm`, `ln`, `touch`, `mkdir`, `chmod` and the like, `dd of=`, `git checkout -- <paths>`, `git restore`, `git rm`, `git mv`, through `;`, `&&`, pipes, `if`/`for`/`case`, functions, wrappers such as `sudo`, `env` and `timeout`, a `cd`, one level of `sh -c` and `$( )`). It also refuses a command on a protected folder itself, a link or not: `rm`, `unlink`, `chmod` (and `chown`, `chgrp`, `chflags`, `setfacl`) without `-R`, and an `ln`, `mv` or `install` that replaces a link (`ln -sfn`, `mv -T`) on `design/approved`, `.dfw` or `.dfw/reviews`, and a mode change of the project folder or a folder that holds it or dfw's global folder (`chmod 000 .`); a glob is decided for each match, so `rm design/*` or `chmod 644 *` at the project root is refused when it matches `design/approved` or `design`.
+For shell commands (Claude Code's Bash, Copilot's bash tool on macOS and Linux; on Windows Copilot names its PowerShell tool `Bash` too, so the check does not run there; Claude Code's PowerShell tool is [below](#what-gets-past-the-question)) the write gate is a guard rail that catches common shell writes early, not a protection against a determined agent: it reads the command text and refuses the usual forms (redirections, `tee`, `sed -i`, `perl -i`, `cp`, `mv`, `rm`, `ln`, `touch`, `mkdir`, `chmod` and the like, `dd of=`, `git checkout -- <paths>`, `git restore`, `git rm`, `git mv`, through `;`, `&&`, pipes, `if`/`for`/`case`, functions, wrappers such as `sudo`, `env` and `timeout`, a `cd`, one level of `sh -c` and `$( )`). It also refuses a command on a protected folder itself, a link or not: `rm`, `unlink`, `chmod` (and `chown`, `chgrp`, `chflags`, `setfacl`) without `-R`, and an `ln`, `mv` or `install` that replaces a link (`ln -sfn`, `mv -T`) on `design/approved`, `.dfw` or `.dfw/reviews`, and a mode change of the project folder or a folder that holds it or dfw's global folder (`chmod 000 .`); a glob is decided for each match, so `rm design/*` or `chmod 644 *` at the project root is refused when it matches `design/approved` or `design`.
 
 **It does not read:**
 
@@ -41,7 +41,7 @@ For shell commands (Claude Code's Bash, Copilot's bash tool on macOS and Linux; 
 - abbreviated GNU long options (`--no-deref`)
 - the real folder a linked `.dfw` leads to (written by its own name)
 - a mode change of the host's plugin launcher
-- PowerShell, and Git Bash paths such as `/c/...`
+- PowerShell (what a command there writes is not checked, while its dfw commands are asked about in Claude Code), and Git Bash paths such as `/c/...`
 
 A shell command longer than 1 MB is not read and goes through, also while a design is locked; the hook says so on stderr. Real enforcement needs the host's operating-system sandbox. Each shell call starts the hook: about 5 ms for the binary itself and about 14 ms through the plugin's launcher script (median, Apple M1 Pro).
 
@@ -51,7 +51,9 @@ OpenCode, Codex and Cursor use dfw through MCP, which cannot block their own wri
 
 ## What gets past the question
 
-The question before a dfw command that records your decision is the same kind of guard rail. These forms run without a question and are recorded `cli`: a program name that holds a variable (`"$HOME/.local/bin/dfw"`), `eval`, `source`, a command piped into a shell, a second level of `sh -c`, an alias, a script, interpreter code, a substitution in the head of a `for` or in `[[ ]]`, any other program that starts dfw (`npx dfw`, `xargs`, `find -exec`), PowerShell, and a tool the hook does not run for (a shell of another MCP server, Claude Code's Monitor tool before v2.1.314). `dfw config set`, `dfw comments resolve` and `dismiss`, and `dfw penpot import` are not asked about yet.
+The question before a dfw command that records your decision is the same kind of guard rail, and so is the question before `dfw setup --binary`, which downloads the dfw program. In Claude Code both cover the Bash tool and the PowerShell tool (on by default on Windows), with `dfw.cmd` and the `& "...\dfw.cmd"` form. These forms run without a question and are recorded `cli`: a program name that holds a variable (`"$HOME/.local/bin/dfw"`), `eval`, `source`, a command piped into a shell, a second level of `sh -c`, an alias, a script, interpreter code, a substitution in the head of a `for` or in `[[ ]]`, any other program that starts dfw (`npx dfw`, `xargs`, `find -exec`), Copilot's PowerShell tool on Windows, and a tool the hook does not run for (a shell of another MCP server, Claude Code's Monitor tool before v2.1.314). `dfw config set`, `dfw comments resolve` and `dismiss`, and `dfw penpot import` are not asked about yet.
+
+The download runs without a question in the same forms. Whoever starts it, it takes the program only from the project's own GitHub releases and checks it against the checksums there.
 
 ## dfw's own folder
 
