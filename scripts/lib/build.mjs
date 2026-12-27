@@ -20,6 +20,17 @@ export function writeJson(f, data) {
 }
 /** The repository named in the source files of the launchers; the build puts the manifest's in its place. */
 const SOURCE_REPO = 'tantm97/ai-frontend-design-workflow';
+/**
+ * install.sh with the text of core/bin/fetch.sh between its two marks: it is fetched alone (curl | sh)
+ * and cannot read a second file, and the launcher's "dfw setup --binary" makes the same checks.
+ */
+export function installerText(root = REPO_ROOT) {
+  const text = fs.readFileSync(path.join(root, 'install.sh'), 'utf8');
+  const fetch = fs.readFileSync(path.join(root, 'core', 'bin', 'fetch.sh'), 'utf8');
+  const marks = /^(# >>> core\/bin\/fetch\.sh .*\n)[\s\S]*?^(# <<< core\/bin\/fetch\.sh)$/m;
+  if (!marks.test(text)) throw new Error('install.sh: the marks around the text of core/bin/fetch.sh are missing');
+  return text.replace(marks, (_, open, close) => `${open}${fetch}${close}`);
+}
 /** `owner/repo` of the releases: `repository` of core/manifest.json. */
 export function releaseRepo(root = REPO_ROOT) {
   const { repository } = readJson(path.join(root, 'core', 'manifest.json'));

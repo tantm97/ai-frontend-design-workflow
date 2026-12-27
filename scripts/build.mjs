@@ -2,7 +2,8 @@
 // Build vendored plugins from the lock (the lock is the INPUT; builds are reproducible).
 //   node scripts/build.mjs            the release version (from native/Cargo.toml, lib/version.mjs), the
 //                                     Studio's injected bundles (build-overlay.mjs), then every
-//                                     plugin + marketplace.json + notices
+//                                     plugin + marketplace.json + notices, and the part of
+//                                     install.sh that comes from core/bin/fetch.sh
 //   node scripts/build.mjs --only id  rebuild one plugin
 //   node scripts/build.mjs --check    rebuild into a temp dir and fail if committed plugins, the
 //                                     committed bundles, THIRD_PARTY_NOTICES.md or a version differ
@@ -10,11 +11,13 @@ import fs from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
-import { buildAll, REPO_ROOT, NOTICES, loadLock, loadRegistry, listFiles, noticesText, strayPlugins } from './lib/build.mjs';
+import { buildAll, REPO_ROOT, NOTICES, loadLock, loadRegistry, installerText, listFiles, noticesText, strayPlugins } from './lib/build.mjs';
 import { syncVersions, versionMismatch } from './lib/version.mjs';
 
 const args = process.argv.slice(2);
 const only = args.includes('--only') ? args[args.indexOf('--only') + 1].split(',') : undefined;
+
+const INSTALLER = path.join(REPO_ROOT, 'install.sh');
 
 /** core/studio/overlay.js and live.js from their modules (the binary embeds them, so first). */
 function overlay(check) {
@@ -60,6 +63,8 @@ try {
     if (!only) {
       const versions = versionMismatch(REPO_ROOT);
       if (versions) diffs.push(versions);
+      if (fs.readFileSync(INSTALLER, 'utf8') !== installerText())
+        diffs.push('install.sh: its part from core/bin/fetch.sh differs (npm run build)');
       const notices = path.join(REPO_ROOT, NOTICES);
       const committed = fs.existsSync(notices) ? fs.readFileSync(notices, 'utf8') : null;
       if (committed !== noticesText(loadRegistry(), loadLock()))
@@ -71,6 +76,7 @@ try {
     }
     console.log(`Build check: committed plugins and ${NOTICES} match a clean build from the lock.`);
   } else {
+    if (!only) fs.writeFileSync(INSTALLER, installerText());
     const res = buildAll({ only });
     if (!only) console.log('assembled dfw (core + adapters/claude-code + adapters/copilot)');
     for (const r of res) console.log(`built ${r.id} @ ${r.sha.slice(0, 7)} (${r.overlay.length} overlay op(s))`);
