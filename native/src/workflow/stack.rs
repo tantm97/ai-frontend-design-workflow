@@ -455,34 +455,30 @@ mod tests {
     /// widgets, so it has no guide.
     #[test]
     fn a_pubspec_is_flutter_only_with_the_flutter_sdk() {
-        const FLUTTER_GUIDE: Option<&str> = Some("stacks/flutter.md");
-        for (text, name, page) in [
+        const FLUTTER: (&str, Option<&str>) = ("Flutter", Some("stacks/flutter.md"));
+        const DART: (&str, Option<&str>) = ("Dart", None);
+        for (text, (name, page)) in [
             (
                 "name: a\ndependencies:\n  flutter:\n    sdk: flutter\n",
-                "Flutter",
-                FLUTTER_GUIDE,
+                FLUTTER,
             ),
             (
                 "dependencies:\r\n  flutter:\r\n    sdk:   \"flutter\" # the SDK\r\n",
-                "Flutter",
-                FLUTTER_GUIDE,
+                FLUTTER,
             ),
             (
                 "dependencies: { flutter: { sdk: flutter } }\n",
-                "Flutter",
-                FLUTTER_GUIDE,
+                FLUTTER,
             ),
             (
                 "name: server\nenvironment:\n  sdk: ^3.13.0\ndependencies:\n  shelf: ^1.4.0\n",
-                "Dart",
-                None,
+                DART,
             ),
             (
                 "name: server\n# flutter: { sdk: flutter }\ndependencies:\n  x: { sdk: flutter_x }\n",
-                "Dart",
-                None,
+                DART,
             ),
-            ("", "Dart", None),
+            ("", DART),
         ] {
             let root = test_dir("stack-pubspec");
             fs::write(root.join(PUBSPEC), text).unwrap();
