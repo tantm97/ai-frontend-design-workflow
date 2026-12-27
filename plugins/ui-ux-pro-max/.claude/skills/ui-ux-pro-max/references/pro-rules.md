@@ -61,7 +61,9 @@ These are frequently overlooked issues that make UI look unprofessional.
 
 ---
 
-## Pre-Delivery Checklist (canonical — the only one)
+## Pre-Delivery Checklist
+
+> **Under dfw-marketplace:** this list is input to dfw's review, not a gate of its own (dfw policy R7).
 
 Before delivering app UI code, verify every item below. Start with the process steps, then the per-area checkboxes.
 
@@ -115,3 +117,4 @@ Before delivering app UI code, verify every item below. Start with the process s
 - [ ] Authentication allows password managers and paste, with a non-cognitive alternative
 - [ ] Auto-rotating content has pause/stop controls and stops on focus or reduced motion
 - [ ] Failed forms retain inline field errors; multi-error forms also focus a linked error summary after submit
+<!-- dfw-marketplace: this file differs from upstream; see MODIFICATIONS.md at the plugin root. -->

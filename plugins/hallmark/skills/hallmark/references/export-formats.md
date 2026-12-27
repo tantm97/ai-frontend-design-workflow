@@ -1,6 +1,6 @@
 # Export formats
 
-Loaded when a `design.md` exists and its `## Exports` need refreshing, or when the user asks for the tokens in another format. `tokens.css` is the source of truth, written by `theme.mjs scaffold`; every other format is a translation of it, written only when asked for.
+Loaded when the user asks for the tokens in another format; under dfw-marketplace the `## Exports` of a root `design.md` are not refreshed (dfw policy R2). `tokens.css` is the source of truth, written by `theme.mjs scaffold`; every other format is a translation of it, written only when asked for.
 
 ## The token set
 
@@ -78,3 +78,4 @@ shadcn keeps full colour values in its own variables and maps them in `@theme in
 ```
 
 shadcn's `accent` is a hover surface and its `muted` a quiet background, so its `@theme inline` block defines `--color-accent` and `--color-muted` with meanings that collide with Hallmark's. In a shadcn project, keep Hallmark's two tokens out of `@theme` and let the page CSS reach them through `var()`, or rename them there (`--color-signal`, `--color-ink-3`) and say so in the handoff.
+<!-- dfw-marketplace: this file differs from upstream; see MODIFICATIONS.md at the plugin root. -->

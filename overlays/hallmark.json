@@ -17,10 +17,7 @@
     },
     {
       "op": "delete",
-      "paths": [
-        "skills/hallmark/scripts/install-hook.mjs",
-        "skills/hallmark/scripts/lint-hook.mjs"
-      ],
+      "paths": ["skills/hallmark/scripts/install-hook.mjs", "skills/hallmark/scripts/lint-hook.mjs"],
       "why": "install-hook.mjs writes a hook into Claude Code settings; upstream hooks are never installed from dfw-marketplace (dfw policy R10). lint-hook.mjs is only that hook."
     },
     {
@@ -112,6 +109,114 @@
       "with": "    const fam = /^--font-/.test(prop) && firstFamily(resolveVars(val, ctx.tokens)); // dfw overlay: sizes are no family\n    if (fam) fams.add(famKey(fam));\n",
       "min": 1,
       "why": "The family count of gates 1 and 37 skips the --font-* tokens that are not families (see the op on firstFamily): without it every size token counted as one more family."
+    },
+    {
+      "op": "replace",
+      "file": "skills/hallmark/SKILL.md",
+      "pattern": "^(---\\n[\\s\\S]*?\\n---\\n)",
+      "flags": "",
+      "with": "$1\n**Under dfw-marketplace** these rules win over the rest of this file, the reference files and command output: DESIGN.md is dfw's and never written here (dfw policy R2); the user picks the direction, in custom mode or among dealt themes (dfw policy R3); generated images only on the user's request (dfw policy R9).\n",
+      "min": 1,
+      "why": "R2, R3, R9: the agent reads the rulings before the text they overrule. Short: Hallmark holds this file to 19,000 bytes."
+    },
+    {
+      "op": "replace",
+      "file": "skills/hallmark/SKILL.md",
+      "pattern": "\\(a locked system: it overrides everything below, and pages share it\\)",
+      "flags": "",
+      "with": "(dfw's file: it overrides the signals below, and a decision the user recorded in dfw (level 1 or 2) overrides it; dfw policy R2)",
+      "min": 1,
+      "why": "R2: a root DESIGN.md outranked everything, also a decision of the user."
+    },
+    {
+      "op": "replace",
+      "file": "skills/hallmark/SKILL.md",
+      "pattern": "`TOGETHER_API_KEY` set \\(signal 9, the comp step\\)\\.",
+      "flags": "",
+      "with": "`TOGETHER_API_KEY` set and the user asked for generated images (signal 9, the comp step; dfw policy R9).",
+      "min": 1,
+      "why": "R9: a key in the environment was the signal that starts the paid comp step."
+    },
+    {
+      "op": "replace",
+      "file": "skills/hallmark/SKILL.md",
+      "pattern": " · `design-md\\.md` to lock the system\\.",
+      "flags": "",
+      "with": ".",
+      "min": 1,
+      "why": "R2: the page writes a root design.md."
+    },
+    {
+      "op": "replace",
+      "file": "skills/hallmark/SKILL.md",
+      "pattern": "Then one quiet line, skipped in component scope or when `design\\.md` exists: \\*System portable\\? Say `lock the system` for a `design\\.md`\\.\\* On signal 9, `comp\\.md` runs here\\.",
+      "flags": "",
+      "with": "`lock the system` is not offered (dfw policy R2). On signal 9, when the user asked for generated images, `comp.md` runs here (dfw policy R9).",
+      "min": 1,
+      "why": "R2, R9: the run offered to write a root design.md, and the comp step started on a key alone."
+    },
+    {
+      "op": "replace",
+      "file": "skills/hallmark/references/design-md.md",
+      "pattern": "^(# design\\.md: the locked system\n)",
+      "flags": "",
+      "with": "> **Under dfw-marketplace:** Hallmark neither writes nor refreshes a root `design.md` or `DESIGN.md` (dfw policy R2). The file is dfw's; a request to lock or export the system goes back to the dfw workflow.\n\n$1",
+      "min": 1,
+      "why": "R2: the page writes design.md and refreshes the Exports of an existing one."
+    },
+    {
+      "op": "replace",
+      "file": "skills/hallmark/references/redesign.md",
+      "pattern": "lock the system once the scaffold has run \\(`design-md\\.md`\\)\\. Every page reads it",
+      "flags": "",
+      "with": "under dfw-marketplace the shared system is dfw's DESIGN.md and tokens; write no `design.md` (dfw policy R2). Every page reads it",
+      "min": 1,
+      "why": "R2: a redesign of several pages wrote a root design.md."
+    },
+    {
+      "op": "replace",
+      "file": "skills/hallmark/references/export-formats.md",
+      "pattern": "Loaded when a `design\\.md` exists and its `## Exports` need refreshing, or when the user asks for the tokens in another format\\.",
+      "flags": "",
+      "with": "Loaded when the user asks for the tokens in another format; under dfw-marketplace the `## Exports` of a root `design.md` are not refreshed (dfw policy R2).",
+      "min": 1,
+      "why": "R2: the page was loaded to refresh an existing design.md."
+    },
+    {
+      "op": "replace",
+      "file": "skills/hallmark/references/flow.md",
+      "pattern": "Fires only when `TOGETHER_API_KEY` is set\\.",
+      "flags": "",
+      "with": "Fires only when `TOGETHER_API_KEY` is set and, under dfw-marketplace, the user asked for generated images (dfw policy R9).",
+      "min": 1,
+      "why": "R9: the comp step started on a key alone."
+    },
+    {
+      "op": "replace",
+      "file": "skills/hallmark/references/comp.md",
+      "pattern": "^(Loaded \\*\\*only\\*\\* when the pre-flight found `TOGETHER_API_KEY`)",
+      "flags": "m",
+      "with": "> **Under dfw-marketplace:** this page is loaded only when the user asked for generated images; a key in the environment is not a request (dfw policy R9).\n\n$1",
+      "min": 1,
+      "why": "R9: the page was loaded because a key is set."
+    },
+    {
+      "op": "replace",
+      "file": "skills/hallmark/references/comp.md",
+      "pattern": "and the user asked for generated images, or for a subject the library cannot reach \\(`imagery\\.md` § 1\\)\\.",
+      "flags": "",
+      "with": "and the user asked for generated images; a subject the library cannot reach is no reason of its own under dfw-marketplace (dfw policy R9).",
+      "min": 1,
+      "why": "R9: a paid image could start without the user's request."
+    },
+    {
+      "op": "replace",
+      "file": "skills/hallmark/references/imagery.md",
+      "pattern": "and the user asked for generated images, or for a subject the library cannot reach: `comp\\.md` § Generated stills\\.",
+      "flags": "",
+      "with": "and the user asked for generated images (`comp.md` § Generated stills); a subject the library cannot reach is no reason of its own under dfw-marketplace (dfw policy R9).",
+      "min": 1,
+      "why": "R9: a paid image could start without the user's request."
     }
   ]
 }

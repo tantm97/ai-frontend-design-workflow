@@ -22,6 +22,56 @@
       "op": "replace",
       "file": ".claude/skills/ui-ux-pro-max/SKILL.md",
       "why": "macOS and many Linux systems ship python3 without a `python` alias."
+    },
+    {
+      "op": "replace",
+      "file": ".claude/skills/ui-ux-pro-max/SKILL.md",
+      "why": "R1, R2, R7: the agent reads the rulings before the text they overrule."
+    },
+    {
+      "op": "replace",
+      "file": ".claude/skills/ui-ux-pro-max/SKILL.md",
+      "why": "R2: the step writes design-system/<slug>/MASTER.md, a second source of truth."
+    },
+    {
+      "op": "replace",
+      "file": ".claude/skills/ui-ux-pro-max/SKILL.md",
+      "why": "R1: the stack was detected from package.json and other project files."
+    },
+    {
+      "op": "replace",
+      "file": ".claude/skills/ui-ux-pro-max/SKILL.md",
+      "why": "R1: any known stack was passed, also in a design phase."
+    },
+    {
+      "op": "replace",
+      "file": ".claude/skills/ui-ux-pro-max/SKILL.md",
+      "why": "R1: the search went on to the detected stack."
+    },
+    {
+      "op": "replace",
+      "file": ".claude/skills/ui-ux-pro-max/SKILL.md",
+      "why": "R1: the step used the detected stack."
+    },
+    {
+      "op": "replace",
+      "file": ".claude/skills/ui-ux-pro-max/SKILL.md",
+      "why": "R1: the example took its stack from package.json."
+    },
+    {
+      "op": "replace",
+      "file": ".claude/skills/ui-ux-pro-max/SKILL.md",
+      "why": "R1: the tip passed the detected stack."
+    },
+    {
+      "op": "replace",
+      "file": ".claude/skills/ui-ux-pro-max/SKILL.md",
+      "why": "R7: the checklist was a finish gate beside dfw's."
+    },
+    {
+      "op": "replace",
+      "file": ".claude/skills/ui-ux-pro-max/references/pro-rules.md",
+      "why": "R7: the page called its checklist the only one."
     }
   ],
   "mode": "plugin"

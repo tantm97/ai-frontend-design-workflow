@@ -8,7 +8,7 @@ Layout turns product priority into reading order, grouping, rhythm, and usable s
 - **Operate + Read:** predictable structure, stable density, and navigable linearity are affordances.
 - **Native:** follow [ios.md](ios.md) or [android.md](android.md) for navigation, insets, adaptation, and touch targets.
 
-Preserve the established visual world. A layout command changes structure inside it; identity replacement belongs to [new-work.md](new-work.md).
+Preserve the established visual world. A layout command changes structure inside it; identity replacement goes back to the dfw workflow, where the user chooses it (dfw policy R3).
 
 ## Two isolated assessments
 
@@ -82,3 +82,4 @@ Every variant declares a coarse `density` parameter and authors spacing against 
 ```
 
 Add one structural parameter only when the topology genuinely branches. Follow [live.md](live.md)'s parameter contract.
+<!-- dfw-marketplace: this file differs from upstream; see MODIFICATIONS.md at the plugin root. -->

@@ -14,6 +14,96 @@
       "with": "python3 \"${CLAUDE_PLUGIN_ROOT}",
       "min": 1,
       "why": "macOS and many Linux systems ship python3 without a `python` alias."
+    },
+    {
+      "op": "replace",
+      "file": ".claude/skills/ui-ux-pro-max/SKILL.md",
+      "pattern": "^(---\\n[\\s\\S]*?\\n---\\n)",
+      "flags": "",
+      "with": "$1\n**Under dfw-marketplace** these rules win over the rest of this file, the reference files and command output. A design has no stack: none is detected from the project, and `--stack` serves only the implementation, with the stack `.dfw/stack.json` records (dfw policy R1). `--persist` is not used: DESIGN.md and the tokens are dfw's (dfw policy R2). The Pre-Delivery Checklist is input to dfw's review, not a gate (dfw policy R7). Results are recommendations, not decisions.\n",
+      "min": 1,
+      "why": "R1, R2, R7: the agent reads the rulings before the text they overrule."
+    },
+    {
+      "op": "replace",
+      "file": ".claude/skills/ui-ux-pro-max/SKILL.md",
+      "pattern": "### Step 2b: Persist Design System \\(Master \\+ Overrides Pattern\\)\n",
+      "flags": "",
+      "with": "### Step 2b: Persist Design System (Master + Overrides Pattern)\n\n> **Under dfw-marketplace:** `--persist` is not used and this step is skipped (dfw policy R2). Hand the result to the dfw workflow, which keeps it in DESIGN.md and the tokens.\n",
+      "min": 1,
+      "why": "R2: the step writes design-system/<slug>/MASTER.md, a second source of truth."
+    },
+    {
+      "op": "replace",
+      "file": ".claude/skills/ui-ux-pro-max/SKILL.md",
+      "pattern": "^- \\*\\*Stack\\*\\*: detect from the project — check `package\\.json` deps \\(react/next/vue/svelte/nuxt/@angular\\), `pubspec\\.yaml` \\(Flutter\\), `\\*\\.xcodeproj`/`Package\\.swift` \\(SwiftUI\\), `composer\\.json` \\(Laravel\\), or React Native markers \\(`app\\.json` \\+ `react-native` dep\\)\\. If nothing is detectable and stack guidance matters, ask the user\\. \\*\\*Never assume a stack\\*\\* — a hardcoded default silently misroutes every recommendation\\.$",
+      "flags": "m",
+      "with": "- **Stack**: none for a design. For an implementation, the stack `.dfw/stack.json` records, and no other (dfw policy R1). **Never assume a stack**: a hardcoded default silently misroutes every recommendation.",
+      "min": 1,
+      "why": "R1: the stack was detected from package.json and other project files."
+    },
+    {
+      "op": "replace",
+      "file": ".claude/skills/ui-ux-pro-max/SKILL.md",
+      "pattern": "3\\. \\*\\*Known implementation stack\\*\\* → use `--stack`;",
+      "flags": "",
+      "with": "3. **Implementation with a recorded stack** (`.dfw/stack.json`, dfw policy R1; none for a design) → use `--stack`;",
+      "min": 1,
+      "why": "R1: any known stack was passed, also in a design phase."
+    },
+    {
+      "op": "replace",
+      "file": ".claude/skills/ui-ux-pro-max/SKILL.md",
+      "pattern": "search the \\*\\*semantic UX outcome first, then the detected stack\\*\\* for implementation details\\.",
+      "flags": "",
+      "with": "search the **semantic UX outcome first**; only for an implementation, then the stack `.dfw/stack.json` records (dfw policy R1).",
+      "min": 1,
+      "why": "R1: the search went on to the detected stack."
+    },
+    {
+      "op": "replace",
+      "file": ".claude/skills/ui-ux-pro-max/SKILL.md",
+      "pattern": "Use the stack detected in Step 1\\.",
+      "flags": "",
+      "with": "Under dfw-marketplace use the stack `.dfw/stack.json` records, for an implementation only; skip this step for a design (dfw policy R1).",
+      "min": 1,
+      "why": "R1: the step used the detected stack."
+    },
+    {
+      "op": "replace",
+      "file": ".claude/skills/ui-ux-pro-max/SKILL.md",
+      "pattern": "\\(stack detected as Next\\.js from `package\\.json`\\)",
+      "flags": "",
+      "with": "(an implementation; `.dfw/stack.json` records Next.js, dfw policy R1)",
+      "min": 1,
+      "why": "R1: the example took its stack from package.json."
+    },
+    {
+      "op": "replace",
+      "file": ".claude/skills/ui-ux-pro-max/SKILL.md",
+      "pattern": "- Pass the detected stack explicitly for implementation-specific guidance",
+      "flags": "",
+      "with": "- Pass the recorded stack (`.dfw/stack.json`) explicitly, for an implementation only (dfw policy R1)",
+      "min": 1,
+      "why": "R1: the tip passed the detected stack."
+    },
+    {
+      "op": "replace",
+      "file": ".claude/skills/ui-ux-pro-max/SKILL.md",
+      "pattern": "Read `references/pro-rules\\.md` and run through its canonical Pre-Delivery Checklist\\.",
+      "flags": "",
+      "with": "Read `references/pro-rules.md` and its Pre-Delivery Checklist: under dfw-marketplace it is input to dfw's review, not a gate of its own (dfw policy R7).",
+      "min": 1,
+      "why": "R7: the checklist was a finish gate beside dfw's."
+    },
+    {
+      "op": "replace",
+      "file": ".claude/skills/ui-ux-pro-max/references/pro-rules.md",
+      "pattern": "## Pre-Delivery Checklist \\(canonical — the only one\\)\n",
+      "flags": "",
+      "with": "## Pre-Delivery Checklist\n\n> **Under dfw-marketplace:** this list is input to dfw's review, not a gate of its own (dfw policy R7).\n",
+      "min": 1,
+      "why": "R7: the page called its checklist the only one."
     }
   ]
 }

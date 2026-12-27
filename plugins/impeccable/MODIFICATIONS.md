@@ -10,3 +10,34 @@ This plugin is a copy of https://github.com/pbakaus/impeccable at commit `c4cd19
 - `skills/impeccable/reference/doctor.md`: text replaced. `doctor --fix` can rewrite hook entries in host settings without asking; dfw forbids enabling or repairing Impeccable hooks.
 - `skills/impeccable/scripts/impeccable`: text replaced. Applies the approved privacy defaults to every invocation, including ones the model runs from the skill text.
 - `skills/impeccable/scripts/impeccable.cmd`: text replaced. Windows twin of the sh launcher defaults; after setlocal so they reach the engine process without leaking into the caller shell.
+- `skills/impeccable/SKILL.md`: text replaced. R2, R3, R9: the agent reads the rulings before the text they overrule.
+- `skills/impeccable/SKILL.md`: text replaced. R2: the hint offered three commands that write PRODUCT.md, DESIGN.md or the design system.
+- `skills/impeccable/SKILL.md`: text replaced. R2: the command table offered the three commands that write PRODUCT.md, DESIGN.md and the design system.
+- `skills/impeccable/SKILL.md`: text replaced. R3: the row offered an alias for the new-work flow.
+- `skills/impeccable/SKILL.md`: text replaced. R3: Setup step 2 loaded new-work, which deals catalog directions.
+- `skills/impeccable/SKILL.md`: text replaced. R2, R3: a redesign was sent to new-work and replaced DESIGN.md.
+- `skills/impeccable/SKILL.md`: text replaced. R3: the Modes section pointed at new-work for new surfaces.
+- `skills/impeccable/SKILL.md`: text replaced. R2, R3: a request without PRODUCT.md went through init, then new-work, and init was offered afterward.
+- `skills/impeccable/SKILL.md`: text replaced. R2, R3: teach ran init, craft ran new-work, and shape entered new-work for the visual direction.
+- `skills/impeccable/SKILL.md`: text replaced. R2: the line described init as a normal step. Its second half, the native reference, is kept without init.
+- `skills/impeccable/reference/shape.md`: text replaced. R3: shape followed new-work through the world workshop and the concept choice.
+- `skills/impeccable/reference/init.md`: text replaced. R2: the page writes PRODUCT.md.
+- `skills/impeccable/reference/document.md`: text replaced. R2: the page writes DESIGN.md.
+- `skills/impeccable/reference/extract.md`: text replaced. R2: the page writes tokens and components into the design system.
+- `skills/impeccable/reference/craft.md`: text replaced. R2, R3: the page created PRODUCT.md through init and followed new-work.
+- `skills/impeccable/reference/new-work.md`: text replaced. R3: the page deals catalog directions and writes DESIGN.md.
+- `skills/impeccable/reference/visualize.md`: text replaced. R9: comps are paid images; the page was a step of new-work.
+- `skills/impeccable/reference/visualize.md`: text replaced. R3, R9: the page was entered from new-work whenever images could be made.
+- `skills/impeccable/reference/visualize.md`: text replaced. R3: the page may run on request, and its last step led into new-work.
+- `skills/impeccable/reference/degraded/documenter.md`: text replaced. R2: the role writes DESIGN.md from the build.
+- `skills/impeccable/reference/critique.md`: text replaced. R2: the two lists of commands to recommend held `document`, which writes DESIGN.md.
+- `skills/impeccable/reference/audit.md`: text replaced. R2: the two lists of commands to recommend held `document`, which writes DESIGN.md.
+- `skills/impeccable/reference/audit.native.md`: text replaced. R2: the two lists of commands to recommend held `document`, which writes DESIGN.md.
+- `skills/impeccable/reference/routing.md`: text replaced. R2: the menu led with init.
+- `skills/impeccable/reference/routing.md`: text replaced. R2: a missing DESIGN.md was answered with `document`.
+- `skills/impeccable/reference/typeset.md`: text replaced. R2, R3: a new identity went to new-work and into DESIGN.md.
+- `skills/impeccable/reference/colorize.md`: text replaced. R3: a new identity went to new-work.
+- `skills/impeccable/reference/layout.md`: text replaced. R3: identity replacement was given to new-work.
+- `skills/impeccable/reference/region-map.md`: text replaced. R3: a build from a comp continued in new-work.
+- `skills/impeccable/reference/generate.md`: text replaced. R2: the page offered init after the session.
+- `skills/impeccable/reference/doctor.md`: text replaced. R2: the page gave the two documents to the commands dfw does not run.

@@ -1,7 +1,7 @@
 {
   "name": "ui-ux-pro-max",
   "version": "0.0.0-6ae86f6",
-  "description": "UI UX Pro Max core skill: searchable local database of styles, palettes, font pairings, UX guidelines and charts (Python 3). Invoked by dfw as data, not as a decision maker.",
+  "description": "UI UX Pro Max core skill: searchable local database of styles, palettes, font pairings, UX guidelines and charts (Python 3). Adapted for use with dfw, which reads it as data: it detects no stack and writes no design system. For standalone use, take the upstream project.",
   "author": {
     "name": "Next Level Builder"
   },

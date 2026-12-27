@@ -49,6 +49,161 @@
       "op": "replace",
       "file": "skills/impeccable/scripts/impeccable.cmd",
       "why": "Windows twin of the sh launcher defaults; after setlocal so they reach the engine process without leaking into the caller shell."
+    },
+    {
+      "op": "replace",
+      "file": "skills/impeccable/SKILL.md",
+      "why": "R2, R3, R9: the agent reads the rulings before the text they overrule."
+    },
+    {
+      "op": "replace",
+      "file": "skills/impeccable/SKILL.md",
+      "why": "R2: the hint offered three commands that write PRODUCT.md, DESIGN.md or the design system."
+    },
+    {
+      "op": "replace",
+      "file": "skills/impeccable/SKILL.md",
+      "why": "R2: the command table offered the three commands that write PRODUCT.md, DESIGN.md and the design system."
+    },
+    {
+      "op": "replace",
+      "file": "skills/impeccable/SKILL.md",
+      "why": "R3: the row offered an alias for the new-work flow."
+    },
+    {
+      "op": "replace",
+      "file": "skills/impeccable/SKILL.md",
+      "why": "R3: Setup step 2 loaded new-work, which deals catalog directions."
+    },
+    {
+      "op": "replace",
+      "file": "skills/impeccable/SKILL.md",
+      "why": "R2, R3: a redesign was sent to new-work and replaced DESIGN.md."
+    },
+    {
+      "op": "replace",
+      "file": "skills/impeccable/SKILL.md",
+      "why": "R3: the Modes section pointed at new-work for new surfaces."
+    },
+    {
+      "op": "replace",
+      "file": "skills/impeccable/SKILL.md",
+      "why": "R2, R3: a request without PRODUCT.md went through init, then new-work, and init was offered afterward."
+    },
+    {
+      "op": "replace",
+      "file": "skills/impeccable/SKILL.md",
+      "why": "R2, R3: teach ran init, craft ran new-work, and shape entered new-work for the visual direction."
+    },
+    {
+      "op": "replace",
+      "file": "skills/impeccable/SKILL.md",
+      "why": "R2: the line described init as a normal step. Its second half, the native reference, is kept without init."
+    },
+    {
+      "op": "replace",
+      "file": "skills/impeccable/reference/shape.md",
+      "why": "R3: shape followed new-work through the world workshop and the concept choice."
+    },
+    {
+      "op": "replace",
+      "file": "skills/impeccable/reference/init.md",
+      "why": "R2: the page writes PRODUCT.md."
+    },
+    {
+      "op": "replace",
+      "file": "skills/impeccable/reference/document.md",
+      "why": "R2: the page writes DESIGN.md."
+    },
+    {
+      "op": "replace",
+      "file": "skills/impeccable/reference/extract.md",
+      "why": "R2: the page writes tokens and components into the design system."
+    },
+    {
+      "op": "replace",
+      "file": "skills/impeccable/reference/craft.md",
+      "why": "R2, R3: the page created PRODUCT.md through init and followed new-work."
+    },
+    {
+      "op": "replace",
+      "file": "skills/impeccable/reference/new-work.md",
+      "why": "R3: the page deals catalog directions and writes DESIGN.md."
+    },
+    {
+      "op": "replace",
+      "file": "skills/impeccable/reference/visualize.md",
+      "why": "R9: comps are paid images; the page was a step of new-work."
+    },
+    {
+      "op": "replace",
+      "file": "skills/impeccable/reference/visualize.md",
+      "why": "R3, R9: the page was entered from new-work whenever images could be made."
+    },
+    {
+      "op": "replace",
+      "file": "skills/impeccable/reference/visualize.md",
+      "why": "R3: the page may run on request, and its last step led into new-work."
+    },
+    {
+      "op": "replace",
+      "file": "skills/impeccable/reference/degraded/documenter.md",
+      "why": "R2: the role writes DESIGN.md from the build."
+    },
+    {
+      "op": "replace",
+      "file": "skills/impeccable/reference/critique.md",
+      "why": "R2: the two lists of commands to recommend held `document`, which writes DESIGN.md."
+    },
+    {
+      "op": "replace",
+      "file": "skills/impeccable/reference/audit.md",
+      "why": "R2: the two lists of commands to recommend held `document`, which writes DESIGN.md."
+    },
+    {
+      "op": "replace",
+      "file": "skills/impeccable/reference/audit.native.md",
+      "why": "R2: the two lists of commands to recommend held `document`, which writes DESIGN.md."
+    },
+    {
+      "op": "replace",
+      "file": "skills/impeccable/reference/routing.md",
+      "why": "R2: the menu led with init."
+    },
+    {
+      "op": "replace",
+      "file": "skills/impeccable/reference/routing.md",
+      "why": "R2: a missing DESIGN.md was answered with `document`."
+    },
+    {
+      "op": "replace",
+      "file": "skills/impeccable/reference/typeset.md",
+      "why": "R2, R3: a new identity went to new-work and into DESIGN.md."
+    },
+    {
+      "op": "replace",
+      "file": "skills/impeccable/reference/colorize.md",
+      "why": "R3: a new identity went to new-work."
+    },
+    {
+      "op": "replace",
+      "file": "skills/impeccable/reference/layout.md",
+      "why": "R3: identity replacement was given to new-work."
+    },
+    {
+      "op": "replace",
+      "file": "skills/impeccable/reference/region-map.md",
+      "why": "R3: a build from a comp continued in new-work."
+    },
+    {
+      "op": "replace",
+      "file": "skills/impeccable/reference/generate.md",
+      "why": "R2: the page offered init after the session."
+    },
+    {
+      "op": "replace",
+      "file": "skills/impeccable/reference/doctor.md",
+      "why": "R2: the page gave the two documents to the commands dfw does not run."
     }
   ],
   "mode": "plugin"

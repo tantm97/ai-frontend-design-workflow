@@ -1,3 +1,5 @@
+> **Under dfw-marketplace:** Hallmark neither writes nor refreshes a root `design.md` or `DESIGN.md` (dfw policy R2). The file is dfw's; a request to lock or export the system goes back to the dfw workflow.
+
 # design.md: the locked system
 
 Loaded when the user asks to lock the current build's system into a portable file, or when a redesign reaches more than one page (`redesign.md`), after the scaffold has run: the file is written from `tokens.css`, never from the theme file. A single build never writes `design.md` on its own; `tokens.css` already makes every build portable, and the Picks block offers the lock in one line.
@@ -51,3 +53,4 @@ The spacing scale, the type scale, the easings and the durations are the scaffol
 ## After the file exists
 
 The pre-flight finds it on every later run (SKILL.md Step 0). From then on every pick defers to it, the variety rule inverts (pages share the system rather than differ), and a page that genuinely needs something else amends `design.md` with a `## Variants` section instead of overriding it locally.
+<!-- dfw-marketplace: this file differs from upstream; see MODIFICATIONS.md at the plugin root. -->

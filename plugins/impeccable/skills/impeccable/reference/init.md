@@ -1,3 +1,5 @@
+> **Under dfw-marketplace:** `init` is not run (dfw policy R2). PRODUCT.md comes from the dfw workflow; read this page only as a description of what a good one holds.
+
 # Init flow
 
 `init` captures durable product truth in PRODUCT.md. It does not invent a visual world and does not write DESIGN.md; [new-work.md](new-work.md) creates or expands one, and [document.md](document.md) records an incumbent one. Existing runnable web projects may also receive `.impeccable/live/config.json`.
@@ -131,3 +133,4 @@ Recommend the next action from the actual project state:
 - Web project ready for visual iteration: `/impeccable live` when configured.
 
 If init was invoked by another request, resume without rerunning `impeccable context`; the native reference above is the one thing that run could not have given you, and new-work owns later visual decisions.
+<!-- dfw-marketplace: this file differs from upstream; see MODIFICATIONS.md at the plugin root. -->

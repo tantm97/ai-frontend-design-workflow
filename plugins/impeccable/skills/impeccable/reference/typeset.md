@@ -8,7 +8,7 @@ Typography carries information, hierarchy, and voice. Improve it inside the esta
 - **Operate + Read:** stability, scanability, and measure come first. A single well-tuned family and fixed role scale are often right.
 - **Native:** follow [ios.md](ios.md) or [android.md](android.md), including platform scaling and accessibility behavior.
 
-If typography replacement would create a new identity, route through [new-work.md](new-work.md) and update DESIGN.md. Otherwise preserve confirmed families and improve their use.
+If typography replacement would create a new identity, it goes back to the dfw workflow, where the user chooses it; DESIGN.md is not updated from here (dfw policy R2, dfw policy R3). Otherwise preserve confirmed families and improve their use.
 
 ## Two isolated assessments
 
@@ -88,3 +88,4 @@ Every variant declares a coarse `scale` parameter and authors its type ramp agai
 ```
 
 Add at most one pairing or weight parameter when it represents a real system choice. Follow [live.md](live.md)'s parameter contract.
+<!-- dfw-marketplace: this file differs from upstream; see MODIFICATIONS.md at the plugin root. -->

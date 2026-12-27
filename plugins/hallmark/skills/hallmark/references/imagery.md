@@ -76,7 +76,7 @@ A working control (a calculator on the user's prices, a booking form) is a fine 
 
 ## 6. Generated stills
 
-Only when `TOGETHER_API_KEY` is set and the user asked for generated images, or for a subject the library cannot reach: `comp.md` § Generated stills. Never auto-fire it.
+Only when `TOGETHER_API_KEY` is set and the user asked for generated images (`comp.md` § Generated stills); a subject the library cannot reach is no reason of its own under dfw-marketplace (dfw policy R9). Never auto-fire it.
 
 ## 7. Never
 

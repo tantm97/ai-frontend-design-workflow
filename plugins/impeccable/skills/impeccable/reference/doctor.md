@@ -8,7 +8,7 @@ Three kinds of drift travel under "out of date". Keep them apart:
 
 - **Tool version.** The installed skill is older than the published one. `impeccable context` reports that at boot as `UPDATE_AVAILABLE` and `npx impeccable update` fixes it, or the harness's plugin manager for a plugin install. Not this command's job.
 - **Schema drift.** An artifact was written by an older Impeccable: fields nothing reads, fields now expected, files in retired locations. Mechanical, and this command repairs most of it.
-- **Truth drift.** The code moved on and the document no longer describes it. No file comparison settles this. `document` owns DESIGN.md, `init` owns PRODUCT.md, and this command's job is to hand them a specific gap rather than a vague suspicion.
+- **Truth drift.** The code moved on and the document no longer describes it. No file comparison settles this. Under dfw-marketplace both documents change in the dfw workflow only, never through `document` or `init` (dfw policy R2), and this command's job is to name a specific gap rather than a vague suspicion.
 
 ## Step 1: Run the pass
 

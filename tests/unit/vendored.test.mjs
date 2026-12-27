@@ -1043,38 +1043,6 @@ test('texts: Impeccable ships no agents and the motion plugin exactly three skil
   );
 });
 
-test('texts: every pending baseline entry names a ruling in its why; the init, document, extract and craft rows and the two routing lines of Impeccable’s SKILL.md are pending', () => {
-  const entries = readBaseline().hits;
-  const pending = entries.filter((e) => e.pending !== undefined);
-  assert.ok(pending.length > 0);
-  for (const e of pending) {
-    assert.match(e.why, /\bR(1|2|3|9)\b/, `${e.rule} ${e.file}: a pending entry says which ruling its line contradicts`);
-    assert.match(e.why, /^Contradicts /, `${e.rule} ${e.file}`);
-  }
-  // A line that contradicts a ruling is never recorded as harmless.
-  for (const e of entries.filter((x) => x.pending === undefined)) assert.doesNotMatch(e.why, /^Contradicts /, `${e.rule} ${e.file}`);
-  const inSkill = (start) =>
-    entries.find(
-      (e) =>
-        e.plugin === 'impeccable' &&
-        e.file === 'skills/impeccable/SKILL.md' &&
-        e.rule === 'offers-owned-command' &&
-        e.text.startsWith(start),
-    );
-  for (const start of [
-    '| `init` |',
-    '| `document` |',
-    '| `extract [target]` |',
-    '| `craft [feature]` |',
-    '- **Otherwise:**',
-    '- `teach` aliases `init`',
-  ]) {
-    const e = inSkill(start);
-    assert.ok(e, `an entry for the line that starts ${start}`);
-    assert.equal(e.pending, 'vendored-rulings-in-overlays', start);
-  }
-});
-
 test('texts: the maintenance guide and the steward name skills.mjs baseline; the steward says what it may write, returns a baseline entry to the main assistant instead of writing its reason, records no gate and does not talk to the user; the guide’s drop commands do not name registry or overlays as a whole', () => {
   const guide = read(path.join(REPO, 'core/workflow/references/skills-maintenance.md'));
   const steward = read(path.join(REPO, 'core/workflow/agents/skill-steward.md'));
