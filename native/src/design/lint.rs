@@ -1,13 +1,11 @@
-//! Ports `core/lib/lint.mjs`: dfw's own design-workspace lint: manifest integrity, stable
-//! element ids, token usage and a few accessibility basics. Fast and dependency-free so it can
-//! run inside the PostToolUse hook.
+//! dfw's own design-workspace lint: manifest integrity, stable element ids, token usage and a few
+//! accessibility basics. Fast and dependency-free so it can run inside the PostToolUse hook.
 //!
-//! The Node module is a list of regular expressions over the raw text, and a finding of the
-//! native lint must be the finding Node reports for the same bytes, hostile input included (a
-//! tag inside a comment is still reported). So the rules keep their expressions (`jsre`
-//! translates them to the `regex` crate) instead of moving to the tokenizer. `design::html` is
-//! used where it reads the same thing: line numbers, and the extent of an instance whose master
-//! accepts raw elements (`findElement`). What a screen composes comes from `design::compose`.
+//! Most rules are regular expressions over the raw text, in JavaScript's syntax (`jsre` translates
+//! them to the `regex` crate). They are kept as written, because the same bytes must give the
+//! findings they always gave, hostile input included (a tag inside a comment is still reported).
+//! `design::html` is used where it reads the same thing: line numbers, and the extent of an
+//! instance whose master accepts raw elements. What a screen composes comes from `design::compose`.
 //!
 //! Split by job: `jsre` (JavaScript regular expressions), `slop` (generic-AI tells and CSS
 //! guideline rules), `tokens` (the token tree), `manifest` (design.json), this file (HTML,
@@ -96,7 +94,7 @@ pub(crate) mod state {
 /// Reports a finding: level, rule, byte offset in the linted text (`None` is line 1), message.
 type Add<'a> = dyn FnMut(&'static str, &'static str, Option<usize>, String) + 'a;
 
-/// A finding of dfw's own lint, with the keys in the order the Node code wrote them.
+/// A finding of dfw's own lint, with the keys in a fixed order.
 pub fn finding(level: &str, rule: &str, file: &str, line: usize, message: String) -> Value {
     json!({ (finding::LEVEL): level, (finding::RULE): rule, (finding::FILE): file, (finding::LINE): line, (finding::MESSAGE): message, (finding::SOURCE): "dfw" })
 }
@@ -175,9 +173,9 @@ js_re!(TRANSITION_ALL, r"transition\s*:\s*all\b");
 /// The content of one `<style>` element.
 struct StyleBlock<'a> {
     css: &'a str,
-    /// Where the Node code takes `css` to start: the first place its text occurs in the whole
-    /// element (`sm.index + sm[0].indexOf(sm[1])`), which for an empty or repeated text is not
-    /// always after the opening tag. Only line numbers depend on it.
+    /// Where `css` is taken to start: the first place its text occurs in the whole element, which
+    /// for an empty or repeated text is not always after the opening tag. Only line numbers depend
+    /// on it.
     offset: usize,
 }
 
@@ -204,7 +202,7 @@ fn hardcoded_colors<'a>(block: &StyleBlock<'a>) -> Vec<(usize, &'a str)> {
         .collect()
 }
 
-/// `lintHtml(rel, text)`: lint one HTML screen file.
+/// Lint one HTML screen file.
 pub fn lint_html(places: &Places, rel: &str, text: &str) -> Vec<Value> {
     let mut out = Vec::new();
     let mut add =
@@ -349,10 +347,10 @@ fn no_components(places: &Places) -> String {
     )
 }
 
-/// `lintScreen(root, rel, text, lib)`: screen-only rules: compose issues, visual styling
-/// outside the design system, raw elements that have a component, state coverage.
-// Over 120 lines, one function as in lint.mjs: the rules run in the order their findings are
-// printed and share the composed result.
+/// Screen-only rules: compose issues, visual styling outside the design system, raw elements that
+/// have a component, state coverage.
+// Over 120 lines, one function: the rules run in the order their findings are printed and share the
+// composed result.
 pub fn lint_screen(
     root: &Project,
     rel: &str,
@@ -536,9 +534,9 @@ pub fn designed_states(
     Ok(out)
 }
 
-/// `stateCoverage(root, rel, text)`: warn when a screen with a table/list or a form declares no
-/// loading/empty/error states (design.json states), and when a declared state is not designed
-/// (its frame would be the default screen again).
+/// Warn when a screen with a table/list or a form declares no loading/empty/error states
+/// (design.json states), and when a declared state is not designed (its frame would be the default
+/// screen again).
 pub fn state_coverage(root: &Project, rel: &str, text: &str) -> Result<Vec<Value>, DfwError> {
     // A design.json that is not JSON is reported by lint_manifest (manifest-json).
     let Ok(manifest) = read_json(&project_paths(root).manifest, Some(Value::Null)) else {
@@ -598,7 +596,7 @@ pub fn state_coverage(root: &Project, rel: &str, text: &str) -> Result<Vec<Value
     Ok(out)
 }
 
-/// `lintComponentFile(rel, text)`: lint a component master file.
+/// Lint a component master file.
 pub fn lint_component_file(places: &Places, rel: &str, text: &str) -> Vec<Value> {
     let mut out = Vec::new();
     let mut add =
@@ -698,7 +696,7 @@ pub fn lint_component_file(places: &Places, rel: &str, text: &str) -> Vec<Value>
     out
 }
 
-/// `lintCss(rel, text)`: lint a CSS file that is not the generated tokens file.
+/// Lint a CSS file that is not the generated tokens file.
 pub fn lint_css(rel: &str, text: &str) -> Vec<Value> {
     let mut out = Vec::new();
     if TOKENS_CSS_FILE.is_match(rel) {
@@ -781,8 +779,7 @@ fn lint_targets(root: &Project, files: Option<&[String]>) -> Result<Vec<String>,
     Ok(targets)
 }
 
-/// `lintDesign(root, files)`: lint the whole design workspace, or only the given files
-/// (absolute or project-relative).
+/// Lint the whole design workspace, or only the given files (absolute or project-relative).
 pub fn lint_design(root: &Project, files: Option<&[String]>) -> Result<Vec<Value>, DfwError> {
     let p = project_paths(root);
     let mut out = Vec::new();

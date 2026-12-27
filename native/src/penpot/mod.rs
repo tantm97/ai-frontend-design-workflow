@@ -40,7 +40,7 @@ pub(crate) mod wire {
     pub(crate) const TITLE: &str = "title";
     /// The rendered tree of a render job.
     pub(crate) const SNAPSHOT: &str = "snapshot";
-    /// A canvas page of `studioPages` that holds no screens: the Design System page, the flow.
+    /// A canvas page of the Studio that holds no screens: the Design System page, the flow.
     pub(crate) const SYSTEM: &str = "system";
     pub(crate) const FLOW: &str = "flow";
 
@@ -207,7 +207,7 @@ pub(crate) mod wire {
         pub(crate) const STYLE: &str = "style";
     }
 
-    /// The sides of `sideBorders` and of a spacing change.
+    /// The sides of a layer's borders and of a spacing change.
     pub(crate) mod side {
         pub(crate) const TOP: &str = "top";
         pub(crate) const RIGHT: &str = "right";

@@ -1,5 +1,4 @@
-//! tests/unit/penpot-tokens.test.mjs, and the token cases of penpot-hardening.test.mjs.
-//! The CLI case is in native/tests/penpot.rs (it needs the binary).
+//! Tokens to Penpot and back. The command line is in native/tests/penpot.rs (it needs the binary).
 
 use super::*;
 use crate::core::fixture::rel;
@@ -663,7 +662,7 @@ fn exact_round_trip_for_every_starter_preset() {
     assert!(seen >= 3);
 }
 
-/* ------------------------------------------------------------ untrusted input (penpot-hardening.test.mjs) */
+/* ------------------------------------------------------------ untrusted input */
 
 /// penpot tokens: "__proto__" in a token or set name never reaches Object.prototype
 #[test]
@@ -785,7 +784,7 @@ fn a_description_edited_in_penpot_keeps_the_exact_dfw_value() {
     );
 }
 
-/// Values the Node code read with JavaScript's rules.
+/// Odd values are read with JavaScript's rules.
 #[test]
 fn javascript_value_rules() {
     assert_eq!(js::slice16("héllo wörld", 1, 4), "éll");
@@ -816,8 +815,8 @@ fn javascript_value_rules() {
     assert_eq!(names.join(" "), "_x 10 9 a_b a-b ab aB Ab alpha Beta Zeta");
 }
 
-/// Node bugs kept: a group or a new theme named like a function every JavaScript object
-/// inherits (`toString`, `valueOf`, ...).
+/// Kept from 0.5.x: a group or a new theme named like a function every JavaScript object inherits
+/// (`toString`, `valueOf`, ...).
 #[test]
 fn names_javascript_objects_inherit() {
     let entry = |name: &str| NestEntry {

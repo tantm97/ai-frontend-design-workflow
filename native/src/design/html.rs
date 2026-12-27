@@ -1,29 +1,27 @@
-//! The HTML tokenizer (new; no Node file, design decision 2): tags, attributes, comments and raw text with
-//! byte offsets. Replaces the regular expressions of `compose.mjs`, `lint.mjs` and `edit.mjs`.
+//! The HTML tokenizer: tags, attributes, comments and raw text with byte offsets, for composing,
+//! linting and editing design files.
 //!
 //! Nothing here builds HTML: every token and helper returns byte ranges of the source, and a
 //! caller changes a file by splicing those ranges, so untouched bytes stay as written.
 //!
-//! The grammar is the one the Node regular expressions accepted, so well-formed files give the
-//! same result as before:
+//! The grammar:
 //! - a tag is `<name` or `</name` and runs to the first `>` outside quotes; a quote that never
 //!   closes means it is not a tag (the `<` is text);
 //! - a name is `[A-Za-z][A-Za-z0-9_-]*` and does not end in `-`;
-//! - an attribute is the `ATTR_RE` of compose.mjs: a name, then optionally `=` and a double
-//!   quoted, single quoted or bare value;
+//! - an attribute is a name, then optionally `=` and a double quoted, single quoted or bare value;
 //! - a comment is `<!--` to the next `-->`; without one the `<!--` is text;
 //! - `<!doctype ...>` and `<?xml ...?>` are text.
 //!
-//! What the regular expressions could not do: the content of `<script>` and `<style>` is one raw
-//! text token (to the next `</script` or `</style`, as a browser reads it), and a tag is only
-//! found where a tag can start (never inside a comment, a quoted attribute or raw text).
+//! The content of `<script>` and `<style>` is one raw text token (to the next `</script` or
+//! `</style`, as a browser reads it), and a tag is only found where a tag can start (never inside a
+//! comment, a quoted attribute or raw text).
 
 // Over 800 lines with its tests: the tokenizer and the helpers built on it are one unit that
 // lint, edit and the Studio import as one module.
 use crate::core::js;
 use std::ops::Range;
 
-/// Elements that never have content or a closing tag (`VOID` in compose.mjs).
+/// Elements that never have content or a closing tag.
 pub const VOID: [&str; 13] = [
     "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track",
     "wbr",
@@ -62,7 +60,7 @@ pub struct Tag {
     pub name: Range<usize>,
     /// Attributes in source order (empty for a closing tag).
     pub attrs: Vec<Attr>,
-    /// The tag ends in `/>` (`/` then optional white space, as compose.mjs reads it).
+    /// The tag ends in `/>` (`/` then optional white space).
     pub self_closing: bool,
 }
 
@@ -102,7 +100,7 @@ pub fn attr_value(src: &str, attr: &Attr) -> String {
         .unwrap_or_default()
 }
 
-/// `decode` of compose.mjs: the six entities an attribute value may carry, in one pass.
+/// Decode the six entities an attribute value may carry, in one pass.
 pub fn decode_entities(s: &str) -> String {
     const ENTITIES: [(&str, char); 6] = [
         ("&quot;", '"'),
@@ -321,8 +319,7 @@ pub fn open_tag_at(src: &str, at: usize) -> Option<Tag> {
     }
 }
 
-/// The attributes written in `src[range]` (the part of a tag after its name), as `ATTR_RE` of
-/// compose.mjs reads them.
+/// The attributes written in `src[range]` (the part of a tag after its name).
 pub fn parse_attrs(src: &str, range: Range<usize>) -> Vec<Attr> {
     let name_stop = |c: char| js::is_space(c) || matches!(c, '"' | '\'' | '<' | '>' | '/' | '=');
     let bare_stop = |c: char| js::is_space(c) || matches!(c, '"' | '\'' | '=' | '<' | '>' | '`');
@@ -389,9 +386,8 @@ pub struct Element {
     pub unclosed: bool,
 }
 
-/// `findElement` of compose.mjs: the element whose opening tag starts at byte `start`.
-/// Elements of the same name nest; tags inside comments, quoted attributes and raw text do not
-/// count.
+/// The element whose opening tag starts at byte `start`. Elements of the same name nest; tags
+/// inside comments, quoted attributes and raw text do not count.
 pub fn element_at(src: &str, start: usize) -> Option<Element> {
     element_within(src, start, src.len())
 }
@@ -561,7 +557,7 @@ pub fn escape_attr(value: &str) -> String {
         .replace('<', "&lt;")
 }
 
-/// `setAttr` of edit.mjs as a splice: set (`Some`) or remove (`None`) one attribute of `tag`.
+/// The splice that changes one attribute: set (`Some`) or remove (`None`) one attribute of `tag`.
 /// The name matches ignoring ASCII case; a set writes ` name="value"` over the old attribute or
 /// before the closing `>` (or `/>`). `None` when there is nothing to remove.
 pub fn set_attr(src: &str, tag: &Tag, name: &str, value: Option<&str>) -> Option<Splice> {
@@ -595,7 +591,7 @@ pub fn set_attr(src: &str, tag: &Tag, name: &str, value: Option<&str>) -> Option
     })
 }
 
-/// 1-based line of byte `index` (`lineOf` of compose.mjs).
+/// 1-based line of byte `index`.
 pub fn line_of(src: &str, index: usize) -> usize {
     src.as_bytes()[..index.min(src.len())]
         .iter()

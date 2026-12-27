@@ -1,5 +1,5 @@
-//! dfw value -> Penpot string: one dfw token in its Penpot form (`tokenToPenpot`), the
-//! Penpot set tree (`nest`) and the whole token file (`dfwToPenpot`).
+//! dfw value -> Penpot string: one dfw token in its Penpot form, the Penpot set tree and the whole
+//! token file.
 
 use super::*;
 use crate::core::paths::{in_design, Places};
@@ -16,7 +16,7 @@ pub(super) fn hex2(x: f64) -> String {
     }
 }
 
-/// `parseInt(text, 16)`: the leading hexadecimal digits, `NaN` without any.
+/// JavaScript's `parseInt(text, 16)`: the leading hexadecimal digits, `NaN` without any.
 pub(super) fn parse_int16(text: &str) -> f64 {
     let t = js::trim(text);
     let (sign, t) = match t.strip_prefix('-') {
@@ -89,7 +89,7 @@ fn color_out(v: Option<&Value>, note: Note) -> Result<Value, String> {
     Ok(Value::String(rgb_text(&rgb, opaque, alpha)))
 }
 
-/// The last two branches of `colorOut`: another colour space goes through its `hex`.
+/// Another colour space goes through its `hex`.
 fn hex_fallback(v: &Value, hex: Option<&Value>, opaque: bool, note: Note) -> Result<Value, String> {
     let space = js::to_string(v.get(key::COLOR_SPACE));
     let Some(hex) = hex else {
@@ -204,8 +204,8 @@ const TYPO_OUT: [(&str, &str); 7] = [
 const TEXT_CASES: [&str; 4] = ["none", "uppercase", "lowercase", "capitalize"];
 const TEXT_DECORATIONS: [&str; 3] = ["underline", "strike-through", "line-through"];
 
-/// `penpotDimensionType`: the Penpot type for a dfw dimension token, from its name (dfw has one
-/// `dimension` type, Penpot several).
+/// The Penpot type for a dfw dimension token, from its name (dfw has one `dimension` type, Penpot
+/// several).
 pub fn penpot_dimension_type(name: &str, value: &Value) -> &'static str {
     let n = name.to_lowercase();
     let px = match value {
@@ -276,7 +276,7 @@ impl Converted {
         }
     }
 
-    /// The token as the object the Node code returned.
+    /// The token as JSON.
     #[cfg(test)]
     pub fn to_json(&self) -> Value {
         match self {
@@ -313,7 +313,7 @@ fn families_out(value: &Value) -> String {
     }
 }
 
-/// `tokenToPenpot`: one dfw token in its Penpot form. `note` collects lossy conversions.
+/// One dfw token in its Penpot form. `note` collects lossy conversions.
 pub fn token_to_penpot(name: &str, token: &Token, note: Note) -> Converted {
     to_penpot(name, token, note).unwrap_or_else(Converted::Unsupported)
 }
@@ -446,8 +446,8 @@ pub fn nest(entries: &[NestEntry]) -> Value {
         let Some((leaf, groups)) = parts.split_last() else {
             continue;
         };
-        // Node bug kept: `node[name]` of a new group with an inherited name found the built-in
-        // function, and the token went onto it instead of into the set.
+        // A token under a new group with an inherited name does not reach the set (kept from 0.5.x,
+        // see `INHERITED`).
         let mut probe = Some(&root);
         let lost = groups.iter().any(|part| {
             let here = probe.and_then(Value::as_object);
@@ -486,7 +486,7 @@ pub fn nest(entries: &[NestEntry]) -> Value {
     js::key_order(root)
 }
 
-/// What an export left out or changed (`report` of `dfwToPenpot`).
+/// What an export left out or changed.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ExportReport {
     pub exported: usize,
@@ -499,7 +499,7 @@ pub struct ExportReport {
 }
 
 impl ExportReport {
-    /// The report as the object the Node code printed.
+    /// The report as the object that `--json` prints.
     pub fn to_json(&self) -> Value {
         json!({
             (key::report::EXPORTED): self.exported,
@@ -511,7 +511,7 @@ impl ExportReport {
     }
 }
 
-/// `dfwToPenpot`: dfw tokens (base tree and themes by name) as a Penpot token file.
+/// dfw tokens (base tree and themes by name) as a Penpot token file.
 pub fn dfw_to_penpot(
     places: &Places,
     base: Option<&Value>,

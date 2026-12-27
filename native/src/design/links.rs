@@ -3,9 +3,9 @@
 //! unknown-target findings (`design::lint::flow`).
 //!
 //! Links are read from the page as the Studio shows it: every `<dfw-use>` is composed first, so a
-//! `data-dfw-goto` written on an instance (copied to its root) and every link inside a master or
-//! a slot count. The rules are the ones Present mode and the Interact tool follow on a click
-//! (`core/studio/overlay/events.js` `prototypeClick`):
+//! `data-dfw-goto` written on an instance (copied to its root) and every link inside a master or a
+//! slot count. The rules are the ones Present mode and the Interact tool follow on a click
+//! (`prototypeClick` in `core/studio/overlay/events.js`):
 //! - an element with `data-dfw-goto="screen[/variant]"` goes to that screen; an empty value goes
 //!   nowhere (and its `href` is not followed);
 //! - otherwise an `<a href>` to another design file goes to the screen with that file.

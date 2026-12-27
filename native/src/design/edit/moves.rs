@@ -1,6 +1,5 @@
-//! Moving the source of an element: `lineSpan`, `moveSource` and `moveInside` of `edit.mjs`.
-//! The result is the original text with one range cut and put back elsewhere; every other byte
-//! is copied as it is.
+//! Moving the source of an element, before or after another one or inside it. The result is the
+//! original text with one range cut and put back elsewhere; every other byte is copied as it is.
 
 use super::locate::Located;
 use crate::core::error::DfwError;
@@ -97,8 +96,8 @@ fn cut_and_insert(
     Ok(out)
 }
 
-/// `moveSource`: the text with element `el` moved before or after element `target`, keeping
-/// indentation. `before` is the position; anything else is after.
+/// The text with element `el` moved before or after element `target`, keeping indentation. `before`
+/// is the position; anything else is after.
 pub fn move_source(
     text: &str,
     el: &Located,
@@ -134,8 +133,8 @@ pub fn move_source(
     cut_and_insert(text, (el.start, el.end), at, block, 0)
 }
 
-/// `moveInside`: the text with element `el` moved to the end of container `target` (a drop
-/// into an empty flex or grid container).
+/// The text with element `el` moved to the end of container `target` (a drop into an empty flex or
+/// grid container).
 pub fn move_inside(text: &str, el: &Located, target: &Located) -> Result<String, DfwError> {
     if target.start >= el.start && target.end <= el.end {
         return Err(DfwError::new("An element cannot be moved into itself."));

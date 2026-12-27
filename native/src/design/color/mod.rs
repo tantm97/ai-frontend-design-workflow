@@ -1,8 +1,9 @@
-//! Ports `core/lib/color.mjs`: OKLCH ramps, contrast, palette building and the type scale.
+//! OKLCH ramps, contrast, palette building and the type scale.
 //!
 //! Results that reach a user are hex colours, steps and numbers printed with `toFixed`, so the
-//! arithmetic follows the Node code operation by operation (`x ** 3` is `powf(3.0)`, not
-//! `x * x * x`; `Math.hypot` is V8's scaled sum) to round the same way.
+//! arithmetic is fixed operation by operation (`x ** 3` is `powf(3.0)`, not `x * x * x`;
+//! `Math.hypot` is V8's scaled sum): the same seeds give the colours that 0.5.x wrote into
+//! projects.
 //!
 //! One file per job: conversions and ramps here, the palette (`palette`), the colour audit
 //! (`audit`) and the type scale (`type_scale`) next to it.
@@ -56,7 +57,7 @@ fn parse_int_hex(text: &str) -> f64 {
     sign * digits.iter().fold(0.0, |n, d| n * 16.0 + f64::from(*d))
 }
 
-/// `hexToRgb`: `#rrggbb` (or the `#rgb` shorthand) as three channels from 0 to 1.
+/// `#rrggbb` (or the `#rgb` shorthand) as three channels from 0 to 1.
 pub fn hex_to_rgb(hex: &str) -> [f64; 3] {
     let mut h: Vec<char> = hex.replacen('#', "", 1).chars().collect();
     if h.len() < 6 {
@@ -68,7 +69,7 @@ pub fn hex_to_rgb(hex: &str) -> [f64; 3] {
     })
 }
 
-/// `rgbToHex`: channels are clamped to 0..1.
+/// Channels are clamped to 0..1.
 pub fn rgb_to_hex(rgb: [f64; 3]) -> String {
     let mut out = String::from("#");
     for v in rgb {
@@ -146,7 +147,7 @@ pub fn visually_same(a: Oklch, b: Oklch) -> bool {
     hypot3([a.l - b.l, a.c - b.c, dh]) < 0.005
 }
 
-/// `hexToOklch`.
+/// A hex colour in OKLCH.
 pub fn hex_to_oklch(hex: &str) -> Oklch {
     let [r, g, b] = hex_to_rgb(hex).map(to_lin);
     let l = (0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b).cbrt();
@@ -175,7 +176,7 @@ fn oklch_to_linear(Oklch { l, c, h }: Oklch) -> [f64; 3] {
     ]
 }
 
-/// `oklchToHex`: reduces chroma until the colour fits sRGB (keeps lightness and hue).
+/// Reduces chroma until the colour fits sRGB (keeps lightness and hue).
 pub fn oklch_to_hex(color: Oklch) -> String {
     let Oklch { l, c, h } = color;
     let in_gamut = |cc: f64| {
@@ -210,7 +211,7 @@ pub fn contrast(a: &str, b: &str) -> f64 {
     (js::max(x, y) + 0.05) / (js::min(x, y) + 0.05)
 }
 
-/// `hueDistance`: degrees between two hues, 0..180.
+/// Degrees between two hues, 0..180.
 pub fn hue_distance(a: f64, b: f64) -> f64 {
     let d = (a - b).abs() % 360.0;
     js::min(d, 360.0 - d)
@@ -276,7 +277,7 @@ pub fn ramp(hue: f64, chroma: f64, hue_shift: f64) -> Ramp {
     }))
 }
 
-/// `neutralRamp`: a neutral ramp tinted toward a hue.
+/// A neutral ramp tinted toward a hue.
 pub fn neutral_ramp(hue: f64, tint: f64) -> Ramp {
     let mut i = 0usize;
     Ramp([(); 11].map(|()| {
@@ -290,7 +291,7 @@ pub fn neutral_ramp(hue: f64, tint: f64) -> Ramp {
     }))
 }
 
-/// `HARMONY`: degrees from the brand hue to the signature hue.
+/// Degrees from the brand hue to the signature hue.
 pub fn harmony(name: &str) -> Option<f64> {
     Some(match name {
         "analogous" => 30.0,
@@ -310,8 +311,7 @@ const STATUS_HUE: [(&str, f64, f64); 4] = [
     ("err", 27.0, 0.2),
 ];
 
-/// `stepFor`: the first step of a ramp (from the light or the dark end) that reaches `min`
-/// contrast on `bg`.
+/// The first step of a ramp (from the light or the dark end) that reaches `min` contrast on `bg`.
 pub fn step_for(ramp: &Ramp, bg: &str, min: f64, from_light: bool) -> f64 {
     let hit = |i: &usize| contrast(&ramp.0[*i], bg) >= min;
     let found = if from_light {

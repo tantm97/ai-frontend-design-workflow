@@ -1,4 +1,4 @@
-//! Ports `core/lib/penpot-tokens.mjs`: token export to and import from the Penpot token format.
+//! Token export to and import from the Penpot token format.
 //!
 //! Penpot's token file (single-file form, as written by "Export" in the Tokens panel) is a
 //! Tokens Studio-style multi-set document: one key per set, `$themes` and `$metadata`. Values are
@@ -145,7 +145,7 @@ pub(crate) mod key {
     }
 }
 
-/// The colour spaces a DTCG colour object names (`colorSpace`).
+/// The colour spaces a DTCG colour object names.
 pub(crate) mod color_space {
     pub(crate) const SRGB: &str = "srgb";
     pub(crate) const OKLCH: &str = "oklch";
@@ -187,8 +187,9 @@ pub(super) use crate::core::util::RESERVED_KEYS as RESERVED;
 /// The best known of the [`INHERITED`] names.
 pub(super) const TO_STRING: &str = "toString";
 
-/// The functions every JavaScript object inherits. The Node code read groups and themes with
-/// `object[name]`, so one of these names found the built-in function where nothing was stored.
+/// The functions every JavaScript object inherits. dfw 0.5.x read groups and themes by name on such
+/// objects, so one of these names never was an empty place; the same names still give the same
+/// result.
 const INHERITED: [&str; 11] = [
     "constructor",
     TO_STRING,
@@ -284,7 +285,7 @@ fn is_alias(value: Option<&Value>) -> bool {
         .is_some_and(|s| ALIAS.is_match(s))
 }
 
-/// `round(n)` of the Node file: four decimals.
+/// Rounded to four decimals.
 fn round4(n: f64) -> f64 {
     js::round(n * 10000.0) / 10000.0
 }
@@ -367,7 +368,7 @@ impl Flat {
     }
 }
 
-/// `flattenTokens`: a DTCG tree as name, type, value and description, in document order.
+/// A DTCG tree as name, type, value and description, in document order.
 pub fn flatten_tokens(tree: &Value) -> Flat {
     fn walk(node: &Value, trail: &mut Vec<String>, ty: Option<&Value>, out: &mut Flat) {
         let Value::Object(map) = node else {

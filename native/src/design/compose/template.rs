@@ -59,8 +59,8 @@ fn replace_placeholders(text: &str, mut read: impl FnMut(&mut Cursor) -> Option<
     out
 }
 
-/// `<dfw-slot>`, `<dfw-slot name="x">` or either self-closed, exactly as the Node pattern
-/// accepted it: the slot name and whether the tag closes itself.
+/// `<dfw-slot>`, `<dfw-slot name="x">` or either self-closed, and nothing else: the slot name and
+/// whether the tag closes itself.
 fn slot_shape(tag: &str) -> Option<(Option<&str>, bool)> {
     let mut rest = tag.strip_prefix("<dfw-slot")?;
     let mut name = None;
@@ -155,8 +155,8 @@ fn condition_holds(cond: &str, props: &Attrs) -> bool {
 
 pub(super) fn fill_template(def: &ComponentDef, props: &Attrs, slots: &Attrs) -> String {
     let mut out = def.template.clone();
-    // Conditionals first (on the raw template, before substitution). The Node loop gave up
-    // after 200 rounds.
+    // Conditionals first (on the raw template, before substitution). At most 200 rounds, so a
+    // template cannot loop for ever.
     for _ in 0..200 {
         let found = Tokenizer::new(&out).find_map(|token| match token {
             Token::Open(tag) => {
@@ -174,8 +174,8 @@ pub(super) fn fill_template(def: &ComponentDef, props: &Attrs, slots: &Attrs) ->
         };
         let cond = crate::design::html::attr_value(&out, &attr);
         let cut = if condition_holds(&cond, props) {
-            // Keep the element, drop the attribute and the white space before it. A bare value
-            // runs to the next white space, as the Node pattern removed it (`=mode==x`).
+            // Keep the element, drop the attribute and the white space before it. A bare value runs
+            // to the next white space (`=mode==x`).
             let lead = out[tag.name.end..attr.span.start].trim_end_matches(js::is_space);
             let mut end = attr.span.end;
             if attr.quote == crate::design::html::Quote::Bare {
@@ -235,7 +235,7 @@ pub(super) fn annotate_root(
     let Some(Token::Open(tag)) = Tokenizer::at(html, start).next() else {
         return html.to_string();
     };
-    // The Node pattern kept a `/` right before `>` out of the attributes.
+    // A `/` right before `>` closes the tag and is no part of the attributes.
     let gt = tag.range.end - 1;
     let slash = if html[..gt].ends_with('/') { "/" } else { "" };
     let mut attrs = attrs_of(html, &parse_attrs(html, tag.name.end..gt - slash.len()));

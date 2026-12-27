@@ -1,5 +1,4 @@
-//! The system page cases of `tests/unit/system.test.mjs`, `studio-presence.test.mjs` and
-//! `audit-fixes.test.mjs`; each test's doc comment is the title of the JS test it ports.
+//! The Design System page; a doc comment says what each test holds.
 
 use crate::core::fixture::rel;
 use crate::core::fixture::LOGO_MASTER;
@@ -26,7 +25,7 @@ fn write(root: &Path, rel: &str, text: &str) {
     fs::write(file, text).unwrap();
 }
 
-/// `project()` of system.test.mjs.
+/// A project with an empty manifest and no tokens yet.
 fn project() -> crate::core::test_dir::TestDir {
     let root = test_dir("system-page");
     write(&root, rel::STATE, "{}");
@@ -209,7 +208,7 @@ fn components_in_rows() {
 }
 
 /// 5: 3-digit hex tokens are audited and do not crash the Design System page
-// The audit counts of the JS test belong to design::dsaudit; the page assertion is here.
+// The audit's counts are tested in design::dsaudit; the page is here.
 #[test]
 fn short_hex_tokens() {
     /// The test folder of both projects, and the page's path to `design/`.
@@ -237,7 +236,7 @@ fn short_hex_tokens() {
 }
 
 /// kit: every reference master composes its examples without issues and lints clean
-// The page part of the JS test: the page of a project with every kit master composes clean.
+// The page of a project with every kit master composes clean.
 #[test]
 fn kit_page_composes() {
     let root = project();
@@ -251,7 +250,7 @@ fn kit_page_composes() {
 }
 
 /// style guides: library, search, apply as aliased tokens with usage rules, latin fonts, motifs, options
-// The page part of the JS test: concept, role table, ramps and spec tables of a style guide.
+// On the page: concept, role table, ramps and spec tables of a style guide.
 #[test]
 fn style_guide_page() {
     let root = project();
@@ -274,7 +273,6 @@ fn style_guide_page() {
 }
 
 /// compose: {{base}} in masters, examples and instance props resolves to the page path to design/
-// The page part of the JS test.
 #[test]
 fn base_in_examples() {
     let root = project();

@@ -1,5 +1,5 @@
-//! Ports `core/lib/edit.mjs`: direct edits from the Studio, written back to the design SOURCE
-//! files, and the undo journal in `.dfw/edits`.
+//! Direct edits from the Studio, written back to the design SOURCE files, and the undo journal in
+//! `.dfw/edits`.
 //!
 //! Small, surgical changes only: element text, attributes of a component instance (variant,
 //! size, declared props), spacing through space tokens, moving an element next to a sibling or
@@ -165,7 +165,7 @@ pub const LAYOUT_PROPS: [&str; 3] = [
 /// `MAX_JOURNAL`: undo depth; each record holds two full copies of the file.
 pub const MAX_JOURNAL: usize = 200;
 
-/// `lineAt`: 1-based line of byte `i`.
+/// 1-based line of byte `i`.
 fn line_at(text: &str, i: usize) -> usize {
     text.as_bytes()[..i].iter().filter(|b| **b == b'\n').count() + 1
 }
@@ -179,9 +179,9 @@ pub struct DesignFile {
     pub rel: String,
 }
 
-/// `resolveDesignFile`: a design file named relative to `design/` or to the project root,
-/// with the edit boundary enforced on real paths: inside `design/`, not inside
-/// `design/approved/`, an existing `.html` file.
+/// A design file named relative to `design/` or to the project root, with the edit boundary
+/// enforced on real paths: inside `design/`, not inside `design/approved/`, an existing `.html`
+/// file.
 pub fn resolve_design_file(root: &Project, file: Option<&Value>) -> Result<DesignFile, DfwError> {
     let file = match file {
         Some(Value::String(file)) if !file.is_empty() => file,
@@ -250,9 +250,9 @@ pub fn resolve_design_file(root: &Project, file: Option<&Value>) -> Result<Desig
     Ok(DesignFile { abs, rel: real })
 }
 
-/// `assertEditable`: Studio edits follow the write gate: refused once the design is approved
-/// and locked (G2), or in review-only mode. `file`, relative to the project, may be in the part of
-/// a locked design that is open.
+/// Studio edits follow the write gate: refused once the design is approved and locked (G2), or in
+/// review-only mode. `file`, relative to the project, may be in the part of a locked design that is
+/// open.
 fn assert_editable(root: &Project, file: Option<&str>) -> Result<(), DfwError> {
     let state = read_json(&dfw_paths(root).state, Some(Value::Null))?;
     if !js::truthy(Some(&state)) || state.get(field::ACTIVE) == Some(&Value::Bool(false)) {
@@ -541,7 +541,7 @@ fn edits_dir(root: &Path) -> PathBuf {
     dfw_paths(root).edits
 }
 
-/// The journal records, oldest first (`readdirSync(...).filter(.json).sort()`).
+/// The journal records, oldest first (the `.json` files, sorted by name).
 fn journal(root: &Path) -> Result<Vec<String>, DfwError> {
     let mut files: Vec<String> = dir_names(&edits_dir(root))?
         .into_iter()
@@ -614,8 +614,8 @@ impl EditResult {
     }
 }
 
-/// `applyEdit`: apply one edit op `{file, op, id, value, prop, ref, position, maxWidth}` to
-/// its design file and journal it for undo.
+/// Apply one edit op `{file, op, id, value, prop, ref, position, maxWidth}` to its design file and
+/// journal it for undo.
 pub fn apply_edit(root: &Project, op: &Value) -> Result<EditResult, DfwError> {
     let _held = edit_lock(root)?;
     assert_editable(root, None)?;
@@ -690,7 +690,7 @@ impl UndoResult {
     }
 }
 
-/// `undoEdit`: undo the most recent edit; refused when the file changed since.
+/// Undo the most recent edit; refused when the file changed since.
 pub fn undo_edit(root: &Project) -> Result<UndoResult, DfwError> {
     let _held = edit_lock(root)?;
     assert_editable(root, None)?;

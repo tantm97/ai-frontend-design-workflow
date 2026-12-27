@@ -1,4 +1,4 @@
-//! `lintManifest` of lint.mjs: design/design.json.
+//! The rules for design/design.json.
 
 use std::path::{Path, PathBuf};
 
@@ -49,8 +49,7 @@ fn id(v: &Value) -> String {
     js::to_string(v.get(key::ID))
 }
 
-/// `lintManifest(root)`: design/design.json. A value of the wrong type ends the lint with an
-/// error that names the field.
+/// design/design.json. A value of the wrong type ends the lint with an error that names the field.
 pub fn lint_manifest(root: &Project) -> Result<Vec<Value>, DfwError> {
     let p = project_paths(root);
     let mut out = Found {

@@ -1,6 +1,6 @@
-//! Ports `core/lib/system-page.mjs`: the generated "Design System" page: foundations (from the
-//! DTCG tokens) and every component master with its variants and examples. The page still
-//! contains `<dfw-use>`/`<dfw-icon>`; callers compose it like any other design file.
+//! The generated "Design System" page: foundations (from the DTCG tokens) and every component
+//! master with its variants and examples. The page still contains `<dfw-use>`/`<dfw-icon>`; callers
+//! compose it like any other design file.
 //!
 //! Split by job: `foundations` (tokens as palette, roles, type, spacing, shape), `concept` (the
 //! style guide and DESIGN.md), `components` (one section per master), `tokens` (lookups),
@@ -29,11 +29,11 @@ use crate::core::paths::{doc, file, in_design, project_paths, Places, Project};
 use crate::design::dsaudit::audit_design_system;
 use crate::design::style::key as style_key;
 
-/// The page's own styles (the literal of system-page.mjs, kept as a file).
+/// The page's own styles.
 const CSS: &str = include_str!("../system_page.css");
 
-/// `renderSystemPage`: the Design System page of a project. `design_base` is the URL prefix
-/// under which `design/` is served (`../` from `design/system/`).
+/// The Design System page of a project. `design_base` is the URL prefix under which `design/` is
+/// served (`../` from `design/system/`).
 pub fn render_system_page(root: &Project, design_base: &str) -> Result<String, DfwError> {
     let p = project_paths(root);
     let manifest = js::read_json(&p.manifest, Some(json!({})))?;

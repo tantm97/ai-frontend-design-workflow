@@ -1,5 +1,5 @@
-//! Expanding a page (`composeHtml`): `<dfw-use>` instances (nested, with a depth limit),
-//! `<dfw-icon>`, `<dfw-head>`, and the instances and issues found on the way.
+//! Expanding a page: `<dfw-use>` instances (nested, with a depth limit), `<dfw-icon>`,
+//! `<dfw-head>`, and the instances and issues found on the way.
 
 use super::*;
 use crate::core::level::{finding, Level as FindingLevel};
@@ -100,9 +100,8 @@ fn set_extra(extra: &mut Vec<(String, Option<String>)>, key: &str, value: Option
     }
 }
 
-/// `expandHead`: replace `<dfw-head></dfw-head>` by `design/system/head.html` and the links to
-/// tokens.css, base.css (if present) and components.css. `design_base` is the path from the
-/// page to `design/`.
+/// Replace `<dfw-head></dfw-head>` by `design/system/head.html` and the links to tokens.css,
+/// base.css (if present) and components.css. `design_base` is the path from the page to `design/`.
 pub fn expand_head(root: &Project, html: &str, design_base: &str) -> Result<String, DfwError> {
     let head = Tokenizer::new(html).find_map(|token| match token {
         Token::Open(tag) if tag.name(html) == "dfw-head" => Some(tag),
@@ -146,8 +145,8 @@ pub fn expand_head(root: &Project, html: &str, design_base: &str) -> Result<Stri
     ))
 }
 
-/// `designBaseFor`: relative path from a design file (relative to the project root) to
-/// `design/`, with a trailing slash.
+/// Relative path from a design file (relative to the project root) to `design/`, with a trailing
+/// slash.
 pub fn design_base_for(places: &Places, rel: &str) -> String {
     let posix = to_posix(rel);
     let inside = places.below(&posix).unwrap_or(&posix);
@@ -188,7 +187,7 @@ pub struct Composed {
 }
 
 impl Composed {
-    /// `{ html, instances, issues }` as the Node function returned it.
+    /// `{ html, instances, issues }`.
     pub fn to_json(&self) -> Value {
         let instances: Vec<Value> = self
             .instances
@@ -229,8 +228,7 @@ pub struct ComposeOptions<'a> {
     pub prop_values: bool,
 }
 
-/// `composeHtml`: expand `<dfw-use>`, `<dfw-icon>` (and `<dfw-head>` with a design base) in an
-/// HTML text.
+/// Expand `<dfw-use>`, `<dfw-icon>` (and `<dfw-head>` with a design base) in an HTML text.
 pub fn compose_html(
     root: &Project,
     html: &str,
@@ -475,8 +473,8 @@ fn compose_level(root: &Project, html: &str, ctx: Ctx, depth: usize) -> Result<L
     while let Some(token) = tokens.next() {
         let tag = match token {
             Token::Open(tag) => tag,
-            // A <dfw-use or <dfw-icon whose tag cannot be read (a quote that never closes): the
-            // Node code stopped there and left the rest as written.
+            // A <dfw-use or <dfw-icon whose tag cannot be read (a quote that never closes):
+            // expanding stops there and the rest stays as written.
             Token::Text(r)
                 if starts_tag(&html[r.clone()], "<dfw-use")
                     || starts_tag(&html[r.clone()], "<dfw-icon") =>

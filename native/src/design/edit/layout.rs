@@ -1,5 +1,5 @@
-//! The dfw-owned `<style data-dfw-layout>` block of a screen: `parseLayoutCss`, `renderLayout`
-//! and `setLayoutRule` of `edit.mjs`.
+//! The dfw-owned `<style data-dfw-layout>` block of a screen: read it, write it, and set one rule
+//! of it.
 
 use super::moves::{line_start, own_lines, starts_line};
 use super::style::parse_style;
@@ -56,8 +56,8 @@ fn set(decls: &mut Decls, prop: &str, value: &str) {
     }
 }
 
-/// `parseLayoutCss`: the rules of a layout block. Anything that is not a
-/// `[data-dfw-id='...'] { ... }` rule, alone or inside `@media (max-width: Npx)`, is refused.
+/// The rules of a layout block. Anything that is not a `[data-dfw-id='...'] { ... }` rule, alone or
+/// inside `@media (max-width: Npx)`, is refused.
 pub fn parse_layout_css(css: &str) -> Result<LayoutModel, DfwError> {
     // Single quotes are what dfw writes: tools that look for data-dfw-id="<id>" must find the
     // element, not this rule. The `:not(#dfw)` suffix is optional so older blocks still parse.
@@ -108,8 +108,8 @@ pub fn parse_layout_css(css: &str) -> Result<LayoutModel, DfwError> {
     Ok(model)
 }
 
-/// `renderLayout`: the block as dfw writes it, indented by `ind`: base rules first, then the
-/// media blocks widest first so narrower ones win.
+/// The block as dfw writes it, indented by `ind`: base rules first, then the media blocks widest
+/// first so narrower ones win.
 pub fn render_layout(model: &LayoutModel, ind: &str) -> String {
     let pad = format!("{ind}  ");
     let rule = |p: &str, id: &str, decls: &Decls| {
@@ -178,10 +178,9 @@ fn layout_blocks(text: &str) -> Vec<Block> {
     blocks
 }
 
-/// `setLayoutRule`: set (`css_value` is `Some`) or remove one layout declaration of element
-/// `id`; `prop` `None` removes the element's whole rule. The block is created before `</head>`
-/// and removed when it is empty. `max_width` above 0 scopes the rule to
-/// `@media (max-width: <max_width>px)`.
+/// Set (`css_value` is `Some`) or remove one layout declaration of element `id`; `prop` `None`
+/// removes the element's whole rule. The block is created before `</head>` and removed when it is
+/// empty. `max_width` above 0 scopes the rule to `@media (max-width: <max_width>px)`.
 pub fn set_layout_rule(
     text: &str,
     id: &str,

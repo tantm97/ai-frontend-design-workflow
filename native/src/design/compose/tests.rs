@@ -1,4 +1,4 @@
-//! The cases of tests/unit/compose.test.mjs (through `compose_html` and the build outputs).
+//! The composition, tested through `compose_html` and the build outputs.
 
 use super::*;
 use crate::core::fixture::rel;
@@ -174,8 +174,7 @@ fn prop_values_reach_the_instance_root_only_when_asked() {
     assert!(!compose(&root, page).html.contains(PROPS_ATTR));
 }
 
-/// 1: an unclosed <dfw-use> is reported and does not swallow the page; comments are not
-/// expanded (tests/unit/audit-fixes.test.mjs; the lintScreen assertion belongs to design/lint)
+/// 1: an unclosed <dfw-use> is reported and does not swallow the page; comments are not expanded
 #[test]
 fn unclosed_instance_is_reported_and_comments_are_not_expanded() {
     let root = project(&[(
@@ -221,8 +220,7 @@ fn single_quoted_condition_and_leading_comment() {
     );
 }
 
-/// slot content: slot children render inside the master-built container (the composeHtml
-/// assertion of tests/unit/edit.test.mjs)
+/// slot content: slot children render inside the master-built container: the composed page
 #[test]
 fn slot_children_render_inside_the_master_container() {
     let root = project(&[(&rel::component(APP_SHELL_MASTER), "<dfw-component name=\"app-shell\">\n<template>\n<div class=\"shell\"><nav data-dfw-id=\"shell.nav\">Nav</nav><main class=\"shell-main\" data-dfw-id=\"shell.main\"><dfw-slot name=\"main\"></dfw-slot></main></div>\n</template>\n</dfw-component>")]);

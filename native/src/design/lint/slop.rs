@@ -1,5 +1,4 @@
-//! Generic-AI tells ("slop") and the interface-guideline rules checkable in CSS: `slopHtml`,
-//! `slopCss` and `guidelineCss` of lint.mjs.
+//! Generic-AI tells ("slop") and the interface-guideline rules checkable in CSS.
 
 use super::{rule, style_blocks, Add};
 use crate::core::js;

@@ -1,4 +1,4 @@
-//! Ports `core/lib/icons.mjs`: icon search and copying into `design/system/icons/`.
+//! Icon search and copying into `design/system/icons/`.
 //!
 //! The library is Lucide (ISC), vendored at a pinned tag in `assets/icons/lucide.json`. Projects
 //! copy only the icons they use, so designs stay self-contained.
@@ -22,14 +22,14 @@ pub mod key {
     pub const SVG_ROOT: &str = "svgRoot";
 }
 
-/// `iconBundle`: the parsed icon library `{ svgRoot, icons: { name: [paths, ...tags] } }`.
+/// The parsed icon library `{ svgRoot, icons: { name: [paths, ...tags] } }`.
 pub fn icon_bundle() -> Result<Value, DfwError> {
     assets::json(Folder::Assets, "icons/lucide.json")?.ok_or_else(|| {
         DfwError::new("Icon library missing (assets/icons/lucide.json). Reinstall dfw.")
     })
 }
 
-/// `iconSvg`: the SVG file text of one icon, or `None` when the library has no such icon.
+/// The SVG file text of one icon, or `None` when the library has no such icon.
 pub fn icon_svg(bundle: &Value, name: &str) -> Option<String> {
     let entry = bundle.get(key::ICONS)?.as_object()?.get(name)?;
     Some(format!(
@@ -59,7 +59,7 @@ pub fn slice_end(len: usize, n: f64) -> usize {
     }
 }
 
-/// `searchIcons`: icons ranked by name and tag match, at most `limit`.
+/// Icons ranked by name and tag match, at most `limit`.
 pub fn search_icons(bundle: &Value, query: &str, limit: f64) -> Vec<IconHit> {
     let words = js::words(&query.to_lowercase());
     let joined = words.join("-");
@@ -111,7 +111,7 @@ pub struct AddedIcons {
     pub suggestions: Vec<(String, Vec<String>)>,
 }
 
-/// `addIcons`: copy icons from the library into `design/system/icons/`.
+/// Copy icons from the library into `design/system/icons/`.
 pub fn add_icons(root: &Project, names: &[String]) -> Result<AddedIcons, DfwError> {
     refuse_locked_design(root)?;
     let dir = project_paths(root).icons;
@@ -181,7 +181,7 @@ mod tests {
         );
     }
 
-    /// j: names that are prototype keys are not ids (tests/unit/node-stable.test.mjs; icons)
+    /// J: names that are prototype keys are not ids
     #[test]
     fn prototype_names_are_not_icons() {
         let root = test_dir("icons-proto");
