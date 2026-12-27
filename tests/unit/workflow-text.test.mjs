@@ -391,4 +391,8 @@ test('texts: the Flutter guide has each part a web design needs a translation fo
   // The library is the project's choice: the guide names both imports of Material and adds no package by itself.
   assert.match(page, /package:material_ui\/material_ui\.dart/);
   assert.match(page, /package:flutter\/material\.dart/);
+  // Since when: the reader's SDK decides which of them works.
+  assert.match(page, /deprecated (there )?since Flutter 3\.50/);
+  assert.match(page, /need Flutter 3\.47/);
+  assert.match(page, /`MediaQuery\.reduceMotionOf` \(iOS; Flutter 3\.50/);
 });

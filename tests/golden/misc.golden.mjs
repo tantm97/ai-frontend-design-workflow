@@ -139,9 +139,10 @@ describe('stack', { skip: skipReason() }, () => {
     assert.match(merged.stdout, /^Replaced a \.dfw\/stack\.json that could not be read/m);
   });
 
-  test('Flutter: the name detection gives and the name a user types both lead to its guide', () => {
-    const { framework } = JSON.parse(detect((root) => write(root, 'pubspec.yaml', '')).stdout);
-    for (const name of [framework.name, 'Flutter']) {
+  test('Flutter: the name detection gives and the one it gave before both lead to its guide', () => {
+    const { framework } = JSON.parse(detect((root) => write(root, 'pubspec.yaml', 'dependencies:\n  flutter:\n    sdk: flutter\n')).stdout);
+    assert.equal(framework.name, 'Flutter');
+    for (const name of [framework.name, 'Flutter/Dart']) {
       const r = same(['stack', 'set', name]);
       assert.match(r.stdout, /^Guide the handoff names: stacks\/flutter\.md in the dfw skill\.$/m, name);
     }

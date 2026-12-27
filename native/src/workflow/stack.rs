@@ -217,6 +217,8 @@ use crate::core::paths::file::PACKAGE_JSON;
 /// The config of shadcn/ui.
 const SHADCN_CONFIG: &str = "components.json";
 const YARN_LOCK: &str = "yarn.lock";
+/// The manifest of a Dart package: a Flutter app, or a program without widgets.
+const PUBSPEC: &str = "pubspec.yaml";
 const DJANGO_MARKER: &str = "manage.py";
 const PYPROJECT: &str = "pyproject.toml";
 const CARGO_TOML: &str = "Cargo.toml";
@@ -238,11 +240,27 @@ const OTHER: [(&str, &str, &str); 7] = [
     ),
     ("Gemfile", "ruby", "Ruby (check for Rails)"),
     ("go.mod", "go", "Go"),
-    ("pubspec.yaml", "dart", "Flutter/Dart"),
+    (PUBSPEC, "dart", "Dart"),
     (DJANGO_MARKER, "python", "Django"),
     (PYPROJECT, "python", "Python"),
     (CARGO_TOML, "rust", "Rust"),
 ];
+
+/// Whether a pubspec takes a package from the Flutter SDK (`sdk: flutter`), as every Flutter project
+/// does (docs.flutter.dev, "Flutter pubspec options"). Quotes, spaces and comments do not count.
+fn is_flutter(pubspec: &str) -> bool {
+    const FROM_THE_SDK: &str = "sdk:flutter";
+    pubspec.lines().any(|line| {
+        let code = line.split('#').next().unwrap_or_default();
+        let bare: String = code
+            .chars()
+            .filter(|c| !c.is_whitespace() && !matches!(c, '"' | '\''))
+            .collect();
+        bare.match_indices(FROM_THE_SDK).any(|(at, found)| {
+            !bare[at + found.len()..].starts_with(|c: char| c.is_alphanumeric() || c == '_')
+        })
+    })
+}
 
 /// Every listed package the project depends on, as `{ name, package, version }`.
 fn found(deps: &Map<String, Value>, table: &[(&str, &str)]) -> Vec<Value> {
@@ -305,7 +323,10 @@ pub fn detect_stack(root: &Path) -> Result<Value, DfwError> {
             evidence.push(file.into());
             if kind == "unknown" {
                 kind = other_kind;
-                framework = json!({ (field::NAME): name });
+                // One that cannot be read says nothing about Flutter.
+                let flutter = file == PUBSPEC
+                    && fs::read_to_string(root.join(file)).is_ok_and(|text| is_flutter(&text));
+                framework = json!({ (field::NAME): if flutter { "Flutter" } else { name } });
             }
         }
     }
@@ -426,12 +447,50 @@ mod tests {
         files.sort_unstable();
         assert_eq!(named, files);
 
-        let root = test_dir("stack-flutter");
-        fs::write(root.join("pubspec.yaml"), "").unwrap();
-        let detected = detect_stack(&root).unwrap();
-        let name = framework_name(&detected).unwrap();
-        assert_eq!(guide(name), Some("stacks/flutter.md"), "{name}");
-        assert_eq!(guide("Dart"), None, "a server in Dart has no widgets");
+        // The name 0.11 and earlier recorded.
+        assert_eq!(guide("Flutter/Dart"), Some("stacks/flutter.md"));
+    }
+
+    /// A pubspec is Flutter's when it takes a package from the Flutter SDK; a server in Dart has no
+    /// widgets, so it has no guide.
+    #[test]
+    fn a_pubspec_is_flutter_only_with_the_flutter_sdk() {
+        const FLUTTER_GUIDE: Option<&str> = Some("stacks/flutter.md");
+        for (text, name, page) in [
+            (
+                "name: a\ndependencies:\n  flutter:\n    sdk: flutter\n",
+                "Flutter",
+                FLUTTER_GUIDE,
+            ),
+            (
+                "dependencies:\r\n  flutter:\r\n    sdk:   \"flutter\" # the SDK\r\n",
+                "Flutter",
+                FLUTTER_GUIDE,
+            ),
+            (
+                "dependencies: { flutter: { sdk: flutter } }\n",
+                "Flutter",
+                FLUTTER_GUIDE,
+            ),
+            (
+                "name: server\nenvironment:\n  sdk: ^3.13.0\ndependencies:\n  shelf: ^1.4.0\n",
+                "Dart",
+                None,
+            ),
+            (
+                "name: server\n# flutter: { sdk: flutter }\ndependencies:\n  x: { sdk: flutter_x }\n",
+                "Dart",
+                None,
+            ),
+            ("", "Dart", None),
+        ] {
+            let root = test_dir("stack-pubspec");
+            fs::write(root.join(PUBSPEC), text).unwrap();
+            let detected = detect_stack(&root).unwrap();
+            assert_eq!(framework_name(&detected), Some(name), "{text}");
+            assert_eq!(detected[KIND], "dart");
+            assert_eq!(guide(name), page, "{text}");
+        }
     }
 
     #[test]

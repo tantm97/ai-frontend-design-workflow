@@ -21,7 +21,7 @@
     },
     {
       "code": 0,
-      "stdout": "{\n  \"detectedAt\": \"<time>\",\n  \"kind\": \"dart\",\n  \"framework\": {\n    \"name\": \"Flutter/Dart\"\n  },\n  \"styling\": [],\n  \"uiLibraries\": [],\n  \"language\": null,\n  \"packageManager\": null,\n  \"evidence\": [\n    \"pubspec.yaml\"\n  ],\n  \"isNewProject\": false\n}\n",
+      "stdout": "{\n  \"detectedAt\": \"<time>\",\n  \"kind\": \"dart\",\n  \"framework\": {\n    \"name\": \"Dart\"\n  },\n  \"styling\": [],\n  \"uiLibraries\": [],\n  \"language\": null,\n  \"packageManager\": null,\n  \"evidence\": [\n    \"pubspec.yaml\"\n  ],\n  \"isNewProject\": false\n}\n",
       "stderr": "",
       "files": {}
     },
