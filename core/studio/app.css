@@ -99,6 +99,8 @@
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 html, body { height: 100%; }
+/* A sideways swipe over a pane, a dialog or the presenter must not go back in the browser's history. */
+html { overscroll-behavior: none; }
 body { margin: 0; background: var(--canvas); color: var(--ink); font: var(--ui-text-sm)/1.45 var(--font); overflow: hidden; -webkit-font-smoothing: antialiased; }
 button, select, textarea, input { font: inherit; color: inherit; }
 button { cursor: pointer; }
@@ -237,6 +239,8 @@ svg.flow text { fill: var(--accent); font: 600 22px var(--font); text-anchor: mi
 body[data-mode="hand"] .viewport, body.space .viewport { cursor: grab; }
 body.panning .viewport { cursor: grabbing; }
 body[data-mode="hand"] .world iframe, body.space .world iframe, body.panning .world iframe { pointer-events: none; }
+/* A frame whose overlay does not run yet would swallow the wheel (and a whole swipe that starts on it): the canvas takes it. */
+.world iframe.waking { pointer-events: none; }
 .world { position: absolute; left: 0; top: 0; transform-origin: 0 0; --iz: 1; }
 .page-canvas[hidden] { display: none; }
 /* While the camera moves the world is one layer the compositor moves; --iz (one screen pixel in

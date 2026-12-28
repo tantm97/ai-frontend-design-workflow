@@ -374,6 +374,7 @@ export function loadFrame(/** @type {any} */ f) {
   const iframe = document.createElement('iframe');
   iframe.name = f.key;
   iframe.title = f.title;
+  iframe.className = 'waking'; // until its overlay answers (events.js onReady)
   iframe.dataset.src = f.src;
   iframe.src = f.src;
   f.iframe = iframe;

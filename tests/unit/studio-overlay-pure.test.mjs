@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { specificity, knownProp } from '../../core/studio/overlay/verify.js';
 import { LAYOUT_PROP } from '../../core/studio/shared/enums.js';
-import { nearest } from '../../core/studio/overlay/layout.js';
+import { gripStart, nearest } from '../../core/studio/overlay/layout.js';
 import { match, semanticFirst } from '../../core/studio/overlay/tokens.js';
 import { isTypingTarget } from '../../core/studio/overlay/fields.js';
 import { parseHTML } from 'linkedom';
@@ -23,6 +23,14 @@ test('studio-overlay-pure: nearest picks the closest snap, the first of equals',
   assert.equal(nearest(list, 26), list[2]);
   assert.equal(nearest(list, 15), list[0], 'a tie keeps the first');
   assert.equal(nearest(list, 1000), list[2]);
+});
+
+test('studio-overlay-pure: a resize grip straddles the edge, takes a quarter of a small element, stays in the frame', () => {
+  assert.equal(gripStart(500, 200, 12, 1440), 494, 'half inside, half outside');
+  assert.equal(gripStart(500, 8, 12, 1440), 498, 'small: a quarter of it');
+  assert.equal(gripStart(1440, 1440, 12, 1440), 1428, "on the frame's edge: all of it inside");
+  assert.equal(gripStart(1440, 8, 12, 1440), 1436, 'there too a small element keeps a free half');
+  assert.equal(gripStart(2000, 200, 12, 1440), 1994, 'an edge outside the frame stays where it is');
 });
 
 test('studio-overlay-pure: semantic token names come first, then shorter ones', () => {

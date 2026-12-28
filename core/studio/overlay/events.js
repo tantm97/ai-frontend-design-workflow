@@ -18,6 +18,17 @@ const inEdit = (/** @type {EventTarget} */ t) => st.editing && st.editing.el.con
 const exact = (/** @type {MouseEvent} */ e) => e.metaKey || e.ctrlKey || e.altKey;
 const hoverPayload = (/** @type {HTMLElement} */ t) => ({ rect: rectOf(t), label: labelOf(t), comp: !!t.dataset.dfwComponent });
 
+/**
+ * The element an event means. The resize edges (layout.js) take drags only: a click, a double click
+ * or a hover on one goes to what lies under it, so a neighbour next to the selection stays reachable.
+ * @param {MouseEvent} e
+ * @returns {any}
+ */
+const targetOf = (e) => {
+  const t = /** @type {HTMLElement} */ (e.target);
+  return t.dataset?.dfwEdge ? document.elementsFromPoint(e.clientX, e.clientY).find((n) => !isUi(n)) || t : t;
+};
+
 let raf = 0;
 function onMouseMove(/** @type {MouseEvent} */ e) {
   st.pointer = { x: e.clientX, y: e.clientY, exact: exact(e) };
@@ -27,7 +38,7 @@ function onMouseMove(/** @type {MouseEvent} */ e) {
     return st.resize ? moveResize(e) : moveDrag(e);
   }
   if (!interactive() || st.editing) return;
-  const t = pick(e.target, exact(e));
+  const t = pick(targetOf(e), exact(e));
   if (t === st.hoverEl) return;
   st.hoverEl = t;
   cancelAnimationFrame(raf);
@@ -69,10 +80,11 @@ function onMouseDown(/** @type {MouseEvent} */ e) {
   }
   post(MSG.FOCUS);
   if (e.button !== 0 || st.mode !== MODE.SELECT) return;
-  if (t.dataset && t.dataset.dfwHandle && canLayout(st.selected)) {
+  const axis = t.dataset && (t.dataset.dfwHandle || t.dataset.dfwEdge);
+  if (axis && canLayout(st.selected)) {
     e.preventDefault();
     e.stopPropagation();
-    return startResize(t.dataset.dfwHandle, e);
+    return startResize(axis, e);
   }
   if (st.selected && st.selected.contains(t) && canMove(st.selected) && !exact(e)) armDrag(e);
 }
@@ -94,11 +106,12 @@ function onClick(/** @type {MouseEvent} */ e) {
     e.stopPropagation();
     return;
   }
-  if (inEdit(e.target) || isUi(e.target)) return;
+  const at = targetOf(e);
+  if (inEdit(at) || isUi(at)) return;
   if (!interactive()) return prototypeClick(e);
   e.preventDefault();
   e.stopPropagation();
-  const t = pick(e.target, exact(e));
+  const t = pick(at, exact(e));
   if (!st.layerEls.length) buildLayers();
   select(t);
 }
@@ -107,7 +120,7 @@ function onDblClick(/** @type {MouseEvent} */ e) {
   if (st.mode !== MODE.SELECT || inEdit(e.target)) return;
   e.preventDefault();
   e.stopPropagation();
-  const t = /** @type {HTMLElement} */ (e.target);
+  const t = /** @type {HTMLElement} */ (targetOf(e));
   if (t.dataset && t.dataset.dfwHandle && canLayout(st.selected))
     return resetLayout(st.selected, snapOptions(st.selected, t.dataset.dfwHandle).prop);
   if (t.nodeType === 1 && !t.children.length && norm(t.textContent)) {

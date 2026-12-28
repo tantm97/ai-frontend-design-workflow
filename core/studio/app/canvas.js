@@ -3,7 +3,7 @@
 // frame (real-size iframes). Wheel, pinch, middle-drag and the hand tool move the camera.
 import { L, fitRect, nextZoom, pointerShift, wheelCamera, zoomAtPoint } from './geometry.js';
 import { $, S, frameByKey, post, viewport, world, ui } from './state.js';
-import { clearSelection, markSection, noteCameraMove, pageBounds, scheduleLoads } from './frames.js';
+import { clearSelection, liveFrames, markSection, noteCameraMove, pageBounds, scheduleLoads } from './frames.js';
 import { updateHud } from './hud.js';
 import { MODE } from '#studio/shared/enums.js';
 import { MSG } from '#studio/shared/protocol.js';
@@ -58,13 +58,17 @@ function hoverUnderPointer(a, b) {
 }
 
 let styledZ = 0;
-/** Title sizes, ring width and shadow for zoom z (this restyles every frame: only when z changed). */
+/**
+ * Title sizes, ring width, shadow and the frames' resize handles for zoom z (this restyles every
+ * frame: only when z changed). Frames of kept, hidden pages are told too: they may show again at z.
+ */
 function zoomStyles(/** @type {number} */ z) {
   if (z === styledZ) return;
   styledZ = z;
   world.style.setProperty('--iz', String(1 / z));
   world.classList.toggle('tiny', z < TINY_Z);
   world.classList.toggle('far', z < SHADOW_MIN_Z);
+  for (const f of liveFrames()) if (f.loaded) post(f, { type: MSG.ZOOM, z });
 }
 
 /** The camera stopped: style for the final zoom and let the browser paint the world sharp again. */

@@ -15,6 +15,7 @@ import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { setTimeout as delay } from 'node:timers/promises';
 import { STEPS as STEP_ZOOMS } from '../../core/studio/app/geometry.js';
+import { dragBench, runDragSteps } from './studio-drag.mjs';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const DFW = process.env.DFW_BIN
@@ -992,6 +993,9 @@ try {
   assert.doesNotMatch(fs.readFileSync(boardFile, 'utf8'), /data-dfw-layout/, 'inspector "Reset size to auto" removed the rule');
   const lint = JSON.parse(spawnSync(DFW, ['lint', 'design/screens/board/a.html', '--json'], { cwd: tmp, env, encoding: 'utf8' }).stdout);
   assert.equal(lint.tally.error, 0, `lint clean after layout edits: ${JSON.stringify(lint.results).slice(0, 400)}`);
+
+  // Drags by an edge and sideways swipes, at several zooms (studio-drag.mjs).
+  await runDragSteps(await dragBench(page, tmp));
 
   // The link the agent gives (`dfw studio start` prints it) opens the Design System page, not the
   // page the Studio would open by itself; an unknown page id is ignored.
