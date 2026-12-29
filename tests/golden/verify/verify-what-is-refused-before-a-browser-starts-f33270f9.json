@@ -4,31 +4,31 @@
     {
       "code": 1,
       "stdout": "",
-      "stderr": "Usage: dfw verify --screens <id>[,<id>...]|--app <name> --url <address the app starts at> [--route <path>] [--json]\nIt compares screens of the running app with the approved design. \"dfw verify-snapshot\" checks the files of an approved version, \"dfw phase verify\" moves to the phase.\n",
+      "stderr": "Usage: dfw verify --screens <id>[,<id>...]|--app <name> --url <address the app starts at> [--route <path>] [--session <file>] [--steps <file>] [--json]\nIt compares screens of the running app with the approved design. \"dfw verify-snapshot\" checks the files of an approved version, \"dfw phase verify\" moves to the phase.\n",
       "files": {}
     },
     {
       "code": 1,
       "stdout": "",
-      "stderr": "Usage: dfw verify --screens <id>[,<id>...]|--app <name> --url <address the app starts at> [--route <path>] [--json]\nIt compares screens of the running app with the approved design. \"dfw verify-snapshot\" checks the files of an approved version, \"dfw phase verify\" moves to the phase.\n",
+      "stderr": "Usage: dfw verify --screens <id>[,<id>...]|--app <name> --url <address the app starts at> [--route <path>] [--session <file>] [--steps <file>] [--json]\nIt compares screens of the running app with the approved design. \"dfw verify-snapshot\" checks the files of an approved version, \"dfw phase verify\" moves to the phase.\n",
       "files": {}
     },
     {
       "code": 1,
       "stdout": "",
-      "stderr": "Usage: dfw verify --screens <id>[,<id>...]|--app <name> --url <address the app starts at> [--route <path>] [--json]\nIt compares screens of the running app with the approved design. \"dfw verify-snapshot\" checks the files of an approved version, \"dfw phase verify\" moves to the phase.\n",
+      "stderr": "Usage: dfw verify --screens <id>[,<id>...]|--app <name> --url <address the app starts at> [--route <path>] [--session <file>] [--steps <file>] [--json]\nIt compares screens of the running app with the approved design. \"dfw verify-snapshot\" checks the files of an approved version, \"dfw phase verify\" moves to the phase.\n",
       "files": {}
     },
     {
       "code": 1,
       "stdout": "",
-      "stderr": "Unexpected word \"v1\" for \"dfw verify\".\n  dfw verify --screens <id>[,...]|--app <name> --url <address> [--route <path>] [--json]\n                                                Compare screens of the running app with the approved design at every breakpoint (Studio running): share that differs, three\n                                                images each, kept in design/tracking.json. Marks nothing: look, then dfw screen mark. --route: the page of one screen\n                                                --app: every screen of that app; one whose route names no single page is reported, not compared\n                                                exit 2: a page was not seen (another address, 404, one plain colour), or was still loading after 10 s: nothing is kept for that screen. It\n                                                waits until the page is quiet; one that only goes on changing is kept, with a note\n\nRun \"dfw help\" for every command.\n",
+      "stderr": "Unexpected word \"v1\" for \"dfw verify\".\n  dfw verify --screens <id>[,...]|--app <name> --url <address> [--route <path>] [--session <file>]\n             [--steps <file>] [--json]\n                                                Compare screens of the running app with the approved design at every breakpoint (Studio running): share that differs, three\n                                                images each, kept in design/tracking.json. Marks nothing: look, then dfw screen mark. --route: the page of one screen\n                                                --app: every screen of that app; one whose route names no single page is reported, not compared\n                                                exit 2: a page was not seen (another address, 404, one plain colour), or was still loading after 10 s: nothing is kept for that screen. It\n                                                waits until the page is quiet; one that only goes on changing is kept, with a note\n                                                --session: a saved sign-in (Playwright's storageState: cookies and local storage) for pages behind one; keep it out of git\n                                                --steps: how the app gets into the other states of a screen, which are then compared too (schemas/verify-steps.schema.json)\n                                                LITTLE TEXT: the app shows much less of the drawing's text; a warning, no failure\n\nRun \"dfw help\" for every command.\n",
       "files": {}
     },
     {
       "code": 1,
       "stdout": "",
-      "stderr": "Unknown option --bp for \"dfw verify\".\n  dfw verify --screens <id>[,...]|--app <name> --url <address> [--route <path>] [--json]\n                                                Compare screens of the running app with the approved design at every breakpoint (Studio running): share that differs, three\n                                                images each, kept in design/tracking.json. Marks nothing: look, then dfw screen mark. --route: the page of one screen\n                                                --app: every screen of that app; one whose route names no single page is reported, not compared\n                                                exit 2: a page was not seen (another address, 404, one plain colour), or was still loading after 10 s: nothing is kept for that screen. It\n                                                waits until the page is quiet; one that only goes on changing is kept, with a note\n\nRun \"dfw help\" for every command.\n",
+      "stderr": "Unknown option --bp for \"dfw verify\".\n  dfw verify --screens <id>[,...]|--app <name> --url <address> [--route <path>] [--session <file>]\n             [--steps <file>] [--json]\n                                                Compare screens of the running app with the approved design at every breakpoint (Studio running): share that differs, three\n                                                images each, kept in design/tracking.json. Marks nothing: look, then dfw screen mark. --route: the page of one screen\n                                                --app: every screen of that app; one whose route names no single page is reported, not compared\n                                                exit 2: a page was not seen (another address, 404, one plain colour), or was still loading after 10 s: nothing is kept for that screen. It\n                                                waits until the page is quiet; one that only goes on changing is kept, with a note\n                                                --session: a saved sign-in (Playwright's storageState: cookies and local storage) for pages behind one; keep it out of git\n                                                --steps: how the app gets into the other states of a screen, which are then compared too (schemas/verify-steps.schema.json)\n                                                LITTLE TEXT: the app shows much less of the drawing's text; a warning, no failure\n\nRun \"dfw help\" for every command.\n",
       "files": {}
     },
     {
@@ -113,6 +113,42 @@
       "code": 1,
       "stdout": "",
       "stderr": "--url must be the address the app starts at, like http://localhost:3000: it has no query and no fragment (give them with --route).\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "The session file <root>/given.json is no JSON (line 1). Save one from a browser that is signed in, for example with: npx playwright open --save-storage=<file> <address of the app>\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "The session file <root>/given.json is not of the form {\"cookies\": [...], \"origins\": [{\"origin\", \"localStorage\"}]}. Save one from a browser that is signed in, for example with: npx playwright open --save-storage=<file> <address of the app>\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "The session file <root>/given.json has no cookie and no local storage. Save one from a browser that is signed in, for example with: npx playwright open --save-storage=<file> <address of the app>\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "The file of --steps, <root>/given.json: items.empty has the key \"step\"; it can have route, answers, steps\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "The file of --steps has the screen \"gone\", which design/design.json does not have.\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "The file of --steps has the state \"gone\" of the screen \"items\", which design/design.json does not have. Its states: none.\n",
       "files": {}
     },
     {

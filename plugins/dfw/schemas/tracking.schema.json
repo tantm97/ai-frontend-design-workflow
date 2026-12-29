@@ -50,6 +50,11 @@
                 "minimum": 0,
                 "maximum": 1,
                 "description": "The largest share of pixels that differed over the breakpoints"
+              },
+              "states": {
+                "type": "object",
+                "description": "The states that were compared too (dfw verify --steps), each with its largest share; only when there were any",
+                "additionalProperties": { "type": "number", "minimum": 0, "maximum": 1 }
               }
             }
           }

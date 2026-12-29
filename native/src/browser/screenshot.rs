@@ -11,6 +11,7 @@ use serde_json::{json, Value};
 use super::cdp::{lock, ShotOptions};
 use super::launch::{fonts_ready, open_renderer_with, LaunchOptions, Renderer};
 use super::settle::{Busy, Traffic};
+use super::visit::{self, Answering, Visit};
 use crate::core::error::DfwError;
 
 /// Pages rendered at the same time unless the caller says otherwise.
@@ -39,6 +40,10 @@ pub struct Job {
     /// How long to wait at most until the page is quiet (`browser::settle`): an app goes on
     /// loading after its load event. `None` for a page dfw draws, which is complete then.
     pub settles: Option<Duration>,
+    /// What the page is opened with, and the steps in it.
+    pub visit: Visit,
+    /// Also read the text the page shows ([`ShotResult::texts`]).
+    pub reads: bool,
 }
 
 /// The outcome of one job (`{ out, ok, error }`).
@@ -50,6 +55,16 @@ pub struct ShotResult {
     /// What the page was still doing when the wait ended (`Job::settles`): it may show an
     /// unfinished page.
     pub busy: Option<Busy>,
+    /// The pieces of text the page shows, in their order (`Job::reads`). Of an app it can be
+    /// somebody's data: compare it, and never print or store it.
+    pub texts: Option<Vec<String>>,
+}
+
+/// What [`shoot`] saw besides the picture.
+#[derive(Default)]
+struct Seen {
+    busy: Option<Busy>,
+    texts: Option<Vec<String>>,
 }
 
 /// Results in the order of the jobs. A job that fails is reported in its result; only a browser
@@ -74,15 +89,16 @@ pub fn screenshot_with(
                 let Some(job) = jobs.get(i) else {
                     break;
                 };
-                let (busy, error) = match shoot(&renderer, job) {
-                    Ok(busy) => (busy, None),
-                    Err(e) => (None, Some(e.message().to_string())),
+                let (seen, error) = match shoot(&renderer, job) {
+                    Ok(seen) => (seen, None),
+                    Err(e) => (Seen::default(), Some(e.message().to_string())),
                 };
                 lock(&results)[i] = Some(ShotResult {
                     out: job.out.clone(),
                     ok: error.is_none(),
                     error,
-                    busy,
+                    busy: seen.busy,
+                    texts: seen.texts,
                 });
             });
         }
@@ -101,23 +117,54 @@ pub fn screenshot_with(
                 ok: false,
                 error: Some("screenshot worker stopped".to_string()),
                 busy: None,
+                texts: None,
             })
         })
         .collect())
 }
 
-/// Take the picture; what the page was still doing then, if anything.
-fn shoot(renderer: &Renderer, job: &Job) -> Result<Option<Busy>, DfwError> {
-    let page = renderer.page(job.width, job.height, job.scale)?;
+/// Take the picture.
+fn shoot(renderer: &Renderer, job: &Job) -> Result<Seen, DfwError> {
+    let Visit {
+        session,
+        answers,
+        steps,
+    } = &job.visit;
+    let page = if job.visit.is_apart() {
+        renderer.page_apart(job.width, job.height, job.scale)?
+    } else {
+        renderer.page(job.width, job.height, job.scale)?
+    };
     let shot = (|| {
+        if let Some(session) = session {
+            visit::sign_in(&page, session)?;
+        }
         // "load" + fonts, not "network idle": the studio keeps a live-reload connection open.
         let traffic = job
             .settles
-            .map(|limit| Traffic::of(&page).map(|t| (t, limit)));
-        let traffic = traffic.transpose()?;
+            .map(|limit| Traffic::of(&page, answers).map(|t| (t, limit)));
+        let mut traffic = traffic.transpose()?;
+        let answering = (!answers.is_empty()).then(|| Answering::of(&page, answers));
+        let answering = answering.transpose()?;
         page.goto(&job.url, 30_000)?;
         // The page of an app is not there yet: its route and its data come after "load".
-        let busy = traffic.and_then(|(mut traffic, limit)| traffic.settle(&page, limit));
+        let mut settle = || {
+            let (traffic, limit) = traffic.as_mut()?;
+            traffic.settle(&page, *limit)
+        };
+        let mut busy = settle();
+        let stayed = || stayed(&page.evaluate(WHERE, Some(&json!(job.url)))?);
+        if !steps.is_empty() {
+            // A step may lead on to another page of the app, so where it is counts before them.
+            if job.stays {
+                stayed()?;
+            }
+            for (i, step) in steps.iter().enumerate() {
+                visit::take(&page, i + 1, step)?;
+                busy = settle();
+            }
+            page.evaluate(TO_THE_TOP, None)?;
+        }
         fonts_ready(&page, 3000)?;
         page.wait_for_timeout(60);
         page.screenshot(&ShotOptions {
@@ -127,14 +174,43 @@ fn shoot(renderer: &Renderer, job: &Job) -> Result<Option<Busy>, DfwError> {
             selector: job.selector.as_deref(),
         })?;
         // After the shot: a page can lead on by a script.
-        if job.stays {
-            stayed(&page.evaluate(WHERE, Some(&json!(job.url)))?)?;
+        if job.stays && steps.is_empty() {
+            stayed()?;
         }
-        Ok(busy)
+        if let Some(answering) = answering {
+            answering.check()?;
+        }
+        // Only a hint is made of it, so a page that cannot be read is no failure.
+        let texts = job.reads.then(|| page.evaluate(TEXTS, None).ok()).flatten();
+        let texts = texts.and_then(|texts| serde_json::from_value(texts).ok());
+        Ok(Seen { busy, texts })
     })();
     page.close();
     shot
 }
+
+/// A step brings its element into view; a design is drawn from its top.
+const TO_THE_TOP: &str = "() => scrollTo({ top: 0, left: 0, behavior: 'instant' })";
+
+/// The text nodes a page shows, those of open shadow roots too.
+const TEXTS: &str = r"() => {
+  const out = [];
+  const read = (node) => {
+    for (const child of node.childNodes) {
+      if (child.nodeType === Node.TEXT_NODE) {
+        const text = child.data.normalize('NFC').replace(/\s+/g, ' ').trim();
+        const box = child.parentElement;
+        if (text && !(box && getComputedStyle(box).visibility === 'hidden')) out.push(text);
+      } else if (child.nodeType === Node.ELEMENT_NODE && !/^(script|style|noscript|template)$/i.test(child.tagName)) {
+        if (getComputedStyle(child).display === 'none') continue;
+        if (child.shadowRoot) read(child.shadowRoot);
+        read(child);
+      }
+    }
+  };
+  if (document.body) read(document.body);
+  return out;
+}";
 
 /// Where the page `asked` ended: its status, and `origin`, `path` and `hash`, each with the one
 /// asked for. The browser reads both addresses, so another spelling of one path is no other path.
@@ -151,6 +227,9 @@ const WHERE: &str = r#"(asked) => {
   };
 }"#;
 
+/// How the reason starts when a page ended at another address.
+pub const ENDED_AT: &str = "ended at ";
+
 /// Whether the page is the one that was asked for, by what [`WHERE`] says.
 fn stayed(found: &Value) -> Result<(), DfwError> {
     let pair = |key: &str| {
@@ -160,13 +239,13 @@ fn stayed(found: &Value) -> Result<(), DfwError> {
     let (origin, want_origin) = pair("origin");
     let ((path, want_path), (hash, want_hash)) = (pair("path"), pair("hash"));
     if origin != want_origin {
-        return Err(DfwError::new(format!("ended at {origin}{path}{hash}")));
+        return Err(DfwError::new(format!("{ENDED_AT}{origin}{path}{hash}")));
     }
     // An app that starts at `/` may add `#/` by itself.
     let same_path = path.trim_end_matches('/') == want_path.trim_end_matches('/');
     let bare = |hash: &str| hash.trim_end_matches(['/', '!', '#']).to_string();
     if !same_path || bare(hash) != bare(want_hash) {
-        return Err(DfwError::new(format!("ended at {path}{hash}")));
+        return Err(DfwError::new(format!("{ENDED_AT}{path}{hash}")));
     }
     match found["status"].as_u64().unwrap_or(0) {
         0 => Err(DfwError::new(
@@ -234,6 +313,8 @@ mod tests {
             inside: None,
             stays: false,
             settles: None,
+            visit: Visit::default(),
+            reads: false,
         }
     }
 

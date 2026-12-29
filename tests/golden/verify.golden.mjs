@@ -74,6 +74,25 @@ describe('verify', { skip: skipReason() }, () => {
       assert.doesNotMatch(r.native.stderr + r.native.stdout, /secret/);
       assert.ok(!(FILE in r.native.files), args.join(' '));
     }
+    // The files of --session and --steps: what they hold is never repeated.
+    const given = (text) => (root) => fs.writeFileSync(path.join(root, 'given.json'), text);
+    const steps = (screens) => JSON.stringify({ schema: 1, screens });
+    for (const [flag, text, message] of [
+      ['--session', 'secret', /The session file .*given\.json is no JSON \(line 1\)/],
+      ['--session', '{"cookies":[{"value":"secret"}]}', /is not of the form/],
+      ['--session', '{"cookies":[],"origins":[]}', /has no cookie and no local storage/],
+      ['--steps', steps({ items: { empty: { step: [] } } }), /items\.empty has the key "step"/],
+      ['--steps', steps({ gone: {} }), /the screen "gone"/],
+      ['--steps', steps({ items: { gone: { route: '/x' } } }), /the state "gone"/],
+    ]) {
+      const r = run([...verify('items', APP), flag, 'given.json'], { state, setup: approved(route('/items'), studio, given(text)) });
+      assertSame(r, { stderr: true });
+      assert.equal(r.native.code, 1, `${text}: ${r.native.stdout}`);
+      assert.match(r.native.stderr, message);
+      assert.doesNotMatch(r.native.stderr + r.native.stdout, /secret/);
+      assert.ok(!(FILE in r.native.files));
+    }
+
     const none = run(verify('items', APP), { setup: studio });
     assertSame(none, { stderr: true });
     assert.match(none.native.stderr, /No design is approved yet/);
@@ -239,6 +258,152 @@ describe('verify', { skip: skipReason() }, () => {
         assert.doesNotMatch(r.stdout + r.stderr, /secret/);
         assert.ok(!(FILE in r.files), page);
       }
+    } finally {
+      for (const child of children) child.kill();
+    }
+  });
+
+  // Not recorded, as above. The app is behind a sign-in and has a list, a dialog and a field.
+  unrecorded('a real browser: a session, the states of a screen, a page without its content', { skip: CHROME }, () => {
+    const server = `
+      const http = require('node:http'), fs = require('node:fs'), path = require('node:path');
+      const [root, port] = process.argv.slice(1);
+      const design = path.join(root, 'design/screens/items/a.html');
+      const page = (state) => '<!doctype html><title>Items</title><body style="margin:0;font:16px sans-serif"><h1>Items on hold</h1><main>' + state + '</main>';
+      const rows = '<p>Blue vase, reserved by Ann Lee</p><p>Tea bowl, reserved by Tom Hill</p><button id="cancel">Cancel</button>';
+      const states = {
+        default: rows, empty: '<p>Nobody has reserved anything yet</p>', error: '<p role="alert">The list did not load</p>',
+        loading: '<p>One moment</p>', cancel: rows + '<p role="dialog">Cancel for which reason? <b>Broken</b></p>',
+      };
+      // What the browser runs: signed in by a cookie (the server looks) and a token (the page looks).
+      const app = () => {
+        const main = document.querySelector('main');
+        if (localStorage.getItem('token') !== 'secret') return void (main.textContent = 'no token');
+        const states = JSON.parse(document.querySelector('#states').textContent);
+        const draw = (name) => (main.innerHTML = states[name]);
+        draw('loading');
+        const load = (left) => fetch('/api/items').then((r) => (r.ok ? r.json() : Promise.reject()))
+          .then((items) => draw(items.length ? 'default' : 'empty'))
+          .catch(() => (left ? setTimeout(load, 900, left - 1) : draw('error')))
+          .then(() => {
+            const cancel = document.querySelector('#cancel');
+            if (cancel) cancel.onclick = () => {
+              main.insertAdjacentHTML('beforeend', '<form><input id="why"><button>Next</button></form>');
+              document.querySelector('form').onsubmit = (event) => {
+                event.preventDefault();
+                const why = document.querySelector('#why').value;
+                draw('cancel');
+                document.querySelector('b').textContent = why;
+              };
+            };
+          });
+        load(2);
+      };
+      http.createServer((req, res) => {
+        const url = new URL(req.url, 'http://x');
+        const send = (code, body, head = {}) => (res.writeHead(code, { 'content-type': 'text/html', ...head }), res.end(body));
+        if (url.pathname.startsWith('/design/')) {
+          if (/sid/.test(req.headers.cookie || '')) return send(500, 'the Studio got the session');
+          return send(200, page(states[url.searchParams.get('state') || 'default']));
+        }
+        if (url.pathname === '/bare') return send(200, page(''));
+        if (!/sid=secret/.test(req.headers.cookie || '')) return url.pathname === '/login' ? send(200, 'sign in') : send(302, '', { location: '/login' });
+        if (url.pathname === '/api/items') return send(200, '[1]', { 'content-type': 'application/json' });
+        send(200, page('') + '<script type="application/json" id="states">' + JSON.stringify(states) + '</script><script>(' + app + ')()</script>');
+      }).listen(0, '127.0.0.1', function () { fs.writeFileSync(port, String(this.address().port)); });`;
+    /** @type {import('node:child_process').ChildProcess[]} */
+    const children = [];
+    const serve = (root) => {
+      const port = path.join(root, '..', 'port');
+      const child = spawn(process.execPath, ['-e', server, root, port], { stdio: 'ignore' });
+      children.push(child);
+      const until = Date.now() + 10_000;
+      while (!fs.existsSync(port) || !fs.readFileSync(port, 'utf8')) {
+        assert.ok(Date.now() < until, 'the server did not start');
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+      }
+      const app = `http://127.0.0.1:${fs.readFileSync(port, 'utf8')}`;
+      studio(root, child.pid, `${app}/`);
+      const session = {
+        cookies: [
+          { name: 'sid', value: 'secret', domain: '127.0.0.1', path: '/', expires: -1, httpOnly: true, secure: false, sameSite: 'Lax' },
+        ],
+        origins: [{ origin: app, localStorage: [{ name: 'token', value: 'secret' }] }],
+      };
+      fs.writeFileSync(path.join(root, 'session.json'), JSON.stringify(session));
+      const list = { url: '/api/items' };
+      const screens = {
+        items: {
+          empty: { answers: [{ ...list, json: [] }] },
+          loading: { answers: [{ ...list, never: true }] },
+          error: { answers: [{ ...list, status: 500 }], steps: [{ wait: '[role=alert]' }] },
+          cancel: {
+            steps: [
+              { click: 'button', text: 'Cancel' },
+              { fill: '#why', with: 'Broken' },
+              { click: 'form button' },
+              { wait: '[role=dialog]' },
+            ],
+          },
+        },
+      };
+      const steps = { schema: 1, screens };
+      const schema = JSON.parse(fs.readFileSync(path.join(REPO, 'core/schemas/verify-steps.schema.json'), 'utf8'));
+      assert.deepEqual(schemaProblems(schema, steps), []);
+      fs.writeFileSync(path.join(root, 'steps.json'), JSON.stringify(steps));
+      const never = { answers: [{ url: '/api/other', json: [] }] };
+      const lost = { steps: [{ click: '#gone' }] };
+      fs.writeFileSync(path.join(root, 'lost.json'), JSON.stringify({ schema: 1, screens: { items: { empty: never, cancel: lost } } }));
+      return app;
+    };
+    const states = manifest((doc) => (doc.screens[0].states = ['empty', 'loading', 'error', 'cancel']));
+    const compare = (page, ...rest) => {
+      const args = ['verify', '--screens', 'items', '--url', '@app', '--route', page, ...rest];
+      const setup = approved(states, (root) => (args[4] = serve(root)));
+      return runWith(nativeBinary(), [], args, { state, setup });
+    };
+    const signedIn = ['--session', 'session.json'];
+    /** Nothing dfw wrote or said holds the session; its file is the test's own. */
+    const assertSilent = (r) => {
+      const written = Object.entries(r.files).filter(([name]) => name !== 'session.json');
+      assert.doesNotMatch(JSON.stringify(written) + r.stdout + r.stderr, /secret/);
+    };
+    try {
+      // The frame of the page without its list: a few percent, and no match.
+      const bare = compare('/bare');
+      assert.equal(bare.code, 0, bare.stdout + bare.stderr);
+      const share = JSON.parse(bare.files[FILE]).screens.items.check.differs;
+      assert.ok(share > 0 && share < 0.05, `a small share: ${share}`);
+      assert.match(bare.stdout, /LITTLE TEXT: the app shows \d+% of the drawing's words.*"Blue vase, reserved by Ann Lee"/);
+
+      const out = compare('/items');
+      assert.equal(out.code, 2);
+      assert.match(out.stdout, /ended at \/login/);
+
+      const all = compare('/items', ...signedIn, '--steps', 'steps.json', '--json');
+      assert.equal(all.code, 0, all.stdout + all.stderr);
+      const [screen] = JSON.parse(all.stdout).screens;
+      const shares = [screen, ...screen.comparedStates].map((one) => [one.state, one.differs]);
+      assert.deepEqual(shares, [
+        [undefined, 0],
+        ['empty', 0],
+        ['loading', 0],
+        ['error', 0],
+        ['cancel', 0],
+      ]);
+      assert.deepEqual(screen.notCompared.states, []);
+      assert.doesNotMatch(all.stdout, /lacksText|stillBusy/);
+      const { check } = JSON.parse(all.files[FILE]).screens.items;
+      assert.deepEqual(check.states, { empty: 0, loading: 0, error: 0, cancel: 0 });
+      assertSilent(all);
+
+      // What nothing asked for, and a step without its element: the state was not reached.
+      const lost = compare('/items', ...signedIn, '--steps', 'lost.json');
+      assert.equal(lost.code, 2, lost.stdout + lost.stderr);
+      assert.match(lost.stdout, /items, state empty: NOT COMPARED at .*never asked for \/api\/other/);
+      assert.match(lost.stdout, /items, state cancel: NOT COMPARED at .*step 1 \(click "#gone"\): no such element is to be seen/);
+      assert.match(lost.stdout, /not compared: states loading, error/);
+      assert.ok(JSON.parse(lost.files[FILE]).screens.items.check, 'the default state is kept');
     } finally {
       for (const child of children) child.kill();
     }

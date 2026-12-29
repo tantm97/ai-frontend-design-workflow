@@ -22,7 +22,8 @@ use crate::core::util::{out, sha256, to_json_pretty, Args};
 use crate::design::layout_cache::{changed_screens, record_checked};
 use crate::design::tokens::relative_path as relative;
 use crate::tools::tracking::field as tracking_key;
-use crate::tools::verify::{verify_screens, Compared, Request};
+use crate::tools::verify::words::Lack;
+use crate::tools::verify::{script, session, verify_screens, Compared, Request, Shot};
 
 /// The keys of what `dfw layout --json` prints, besides the check result's.
 mod layout_key {
@@ -222,10 +223,12 @@ fn diff(ctx: &Ctx) -> Result<i32, DfwError> {
     Ok(0)
 }
 
-const VERIFY_USAGE: &str = "Usage: dfw verify --screens <id>[,<id>...]|--app <name> --url <address the app starts at> [--route <path>] [--json]\nIt compares screens of the running app with the approved design. \"dfw verify-snapshot\" checks the files of an approved version, \"dfw phase verify\" moves to the phase.";
+const VERIFY_USAGE: &str = "Usage: dfw verify --screens <id>[,<id>...]|--app <name> --url <address the app starts at> [--route <path>] [--session <file>] [--steps <file>] [--json]\nIt compares screens of the running app with the approved design. \"dfw verify-snapshot\" checks the files of an approved version, \"dfw phase verify\" moves to the phase.";
 
 /// The flags of `dfw verify`, for the strict check of the command line.
-pub const FLAGS_OF_VERIFY: [&str; 6] = ["screens", "app", "url", "route", "json", "root"];
+pub const FLAGS_OF_VERIFY: [&str; 8] = [
+    "screens", "app", "url", "route", "session", "steps", "json", "root",
+];
 
 /// `dfw verify`: screens of the app against the approved design (`tools::verify`).
 fn verify(ctx: &Ctx) -> Result<i32, DfwError> {
@@ -245,7 +248,15 @@ fn verify(ctx: &Ctx) -> Result<i32, DfwError> {
     if screens.is_empty() {
         return Err(DfwError::new(VERIFY_USAGE));
     }
+    let script = flag(a, "steps").map(|file| script::read(&resolve(file)));
+    let session = flag(a, "session").map(|file| session::read(&root, &resolve(file)));
+    let (session, warning) = session.transpose()?.unzip();
+    if let Some(warning) = warning.flatten() {
+        eprintln!("{warning}");
+    }
     let request = Request {
+        session,
+        script: script.transpose()?.unwrap_or_default(),
         screens,
         whole_app,
         url,
@@ -258,8 +269,7 @@ fn verify(ctx: &Ctx) -> Result<i32, DfwError> {
     } else {
         out(&verify_report(&root.places, &all).join("\n"));
     }
-    let kept = |screen: &Compared| screen.outcome.is_ok() && screen.not_recorded().is_none();
-    Ok(if all.iter().all(kept) {
+    Ok(if all.iter().all(Compared::is_kept) {
         exit::OK
     } else {
         exit::PROBLEMS
@@ -269,6 +279,14 @@ fn verify(ctx: &Ctx) -> Result<i32, DfwError> {
 /// The lines of `dfw verify`.
 fn verify_report(places: &Places, all: &[Compared]) -> Vec<String> {
     let mut lines = Vec::new();
+    let not_recorded = |why: Option<String>| {
+        why.map(|why| {
+            format!(
+                "  NOT RECORDED in {}: {why}. Find out what does not answer, or look at the images and mark the screen.",
+                places.design(in_design::TRACKING)
+            )
+        })
+    };
     for screen in all {
         let id = &screen.id;
         let Some(page) = &screen.page else {
@@ -276,50 +294,97 @@ fn verify_report(places: &Places, all: &[Compared]) -> Vec<String> {
             lines.push(format!("{id}: NOT COMPARED: {why}"));
             continue;
         };
-        let shots = match &screen.outcome {
-            Ok(shots) => shots,
-            Err(why) => {
-                lines.push(format!("{id}: NOT COMPARED at {page}: {why}"));
-                continue;
-            }
-        };
-        lines.push(format!("{id}: design {} and {page}", screen.version));
-        for shot in shots {
-            let size = shot.size_changed.as_ref();
-            let size = size.map_or(String::new(), |size| format!(" ({size})"));
-            lines.push(format!(
-                "  {}: {} different{size}",
-                shot.breakpoint,
-                percent(shot.differs)
-            ));
-            if let Some(busy) = &shot.busy {
-                lines.push(format!(
-                    "    NOT SETTLED: the app was {busy}, so the image may show an unfinished page and the share says little"
-                ));
-            }
-            for file in [&shot.design, &shot.app, &shot.diff] {
-                lines.push(format!("    {file}"));
+        match &screen.outcome {
+            Err(why) => lines.push(format!("{id}: NOT COMPARED at {page}: {why}")),
+            Ok(shots) => {
+                lines.push(format!("{id}: design {} and {page}", screen.version));
+                lines.extend(shots_report(shots));
+                lines.extend(not_recorded(screen.not_recorded()));
             }
         }
-        if let Some(why) = screen.not_recorded() {
-            lines.push(format!(
-                "  NOT RECORDED in {}: {why}. Find out what does not answer, or look at the images and mark the screen.",
-                places.design(in_design::TRACKING)
-            ));
+        for one in &screen.in_states {
+            let (state, page) = (&one.state, &one.page);
+            match &one.outcome {
+                Err(why) => lines.push(format!(
+                    "{id}, state {state}: NOT COMPARED at {page}: {why}"
+                )),
+                Ok(shots) => {
+                    lines.push(format!(
+                        "{id}, state {state}: design {} and {page}",
+                        screen.version
+                    ));
+                    lines.extend(shots_report(shots));
+                    lines.extend(not_recorded(screen.state_not_recorded(one)));
+                }
+            }
         }
+        // Of a screen that was not compared at all everything is missing, which its line says.
+        let any = screen.outcome.is_ok() || !screen.in_states.is_empty();
         let rest: Vec<String> = [("states", &screen.states), ("themes", &screen.themes)]
             .iter()
-            .filter(|(_, names)| !names.is_empty())
+            .filter(|(_, names)| any && !names.is_empty())
             .map(|(what, names)| format!("{what} {}", names.join(", ")))
             .collect();
         if !rest.is_empty() {
             lines.push(format!("  not compared: {}", rest.join("; ")));
         }
     }
-    if all.iter().any(|screen| screen.outcome.is_ok()) {
+    let compared = |screen: &Compared| {
+        screen.outcome.is_ok() || screen.in_states.iter().any(|one| one.outcome.is_ok())
+    };
+    if all.iter().any(compared) {
         lines.push("Nothing is marked. Look at the images: real data always differs, and a page that was still loading may hardly differ. Then: dfw screen mark <id> --status verified".into());
     }
     lines
+}
+
+/// The lines of the shots of one page.
+fn shots_report(shots: &[Shot]) -> Vec<String> {
+    let mut lines = Vec::new();
+    for shot in shots {
+        let size = shot.size_changed.as_ref();
+        let size = size.map_or(String::new(), |size| format!(" ({size})"));
+        lines.push(format!(
+            "  {}: {} different{size}",
+            shot.breakpoint,
+            percent(shot.differs)
+        ));
+        if let Some(busy) = &shot.busy {
+            lines.push(format!(
+                "    NOT SETTLED: the app was {busy}, so the image may show an unfinished page and the share says little"
+            ));
+        }
+        if let Some(lack) = &shot.lack {
+            lines.push(format!("    {}", lack_report(lack)));
+        }
+        for file in [&shot.design, &shot.app, &shot.diff] {
+            lines.push(format!("    {file}"));
+        }
+    }
+    lines
+}
+
+/// The warning for a page that lacks much of the drawing's text.
+fn lack_report(lack: &Lack) -> String {
+    let what = if lack.empty {
+        "the app shows no text that dfw can read".to_string()
+    } else {
+        format!(
+            "the app shows {:.0}% of the drawing's words, or much less text",
+            lack.words * 100.0
+        )
+    };
+    let missing: Vec<String> = lack
+        .missing
+        .iter()
+        .map(|text| format!("{text:?}"))
+        .collect();
+    let missing = if missing.is_empty() {
+        String::new()
+    } else {
+        format!(" (missing, among others: {})", missing.join(", "))
+    };
+    format!("LITTLE TEXT: {what}{missing}. A small share is no match then: the page may be empty, or have other data")
 }
 
 /// `__debug png-info <file>`: size and a hash of the decoded pixels of a PNG, so the golden

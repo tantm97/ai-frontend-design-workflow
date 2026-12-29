@@ -91,7 +91,7 @@ The lock catches mistakes; it does not stop a determined agent: [what gets past 
 | Compare the running app with the design | `dfw studio start`, then `dfw verify --screens breads --url http://localhost:3000` |
 | Let the design follow a small fix that was made in the app | `dfw reopen --screens breads --catch-up --reason "<why>"` |
 
-`dfw verify` gives a number and three images for each breakpoint, and marks nothing: look at the images. It does not sign in, and it names the states and themes it did not compare. [How a comparison works](guide/design.md#reasons-and-checks), [how versions work](guide/versions.md#approved-versions-and-git).
+`dfw verify` gives a number and three images for each breakpoint, and marks nothing: look at the images. For a page behind a sign-in give it a saved session (`--session <file>`, kept out of git); `--steps <file>` says how the app gets into the other states of a screen, so that they are compared too. It names what it did not compare, and warns when the app shows little of the drawing's text. [How a comparison works](guide/design.md#reasons-and-checks), [how versions work](guide/versions.md#approved-versions-and-git).
 
 ## What the locks protect, and what they do not
 
@@ -130,7 +130,7 @@ Useful commands (`dfw help` for all, with every flag; `-h`, `--help` or `dfw hel
 |---|---|
 | Workflow | `dfw init [--mode <m>] [--canvas studio\|penpot] [--from <file>]`, `dfw status [--screens\|--app <name>]`, `dfw mode <m> --reason`, `dfw phase`, `dfw approve <gate> --note`, `dfw reopen [--screens <ids>] [--shared] [--catch-up] --reason`, `dfw decide`, `dfw decisions`, `dfw pause`, `dfw resume`, `dfw version` |
 | Design system | `dfw style match\|list\|show\|apply`, `dfw system init\|inventory\|ref\|options\|choose\|audit\|list`, `dfw palette build`, `dfw type scale`, `dfw icons search\|add`, `dfw fonts check`, `dfw build`, `dfw tokens build\|extract` |
-| Screens | `dfw blueprint`, `dfw screen add <id> --page <p> [--after <s>]`, `dfw screen link <id> --ticket <t>`, `dfw screen mark <id> --status <s>`, `dfw layout check`, `dfw lint`, `dfw check`, `dfw shoot --page <id> --states`, `dfw verify --screens <id>\|--app <name> --url <address>`, `dfw diff`, `dfw verify-snapshot`, `dfw handoff [--screens <ids>\|--app <name>]` |
+| Screens | `dfw blueprint`, `dfw screen add <id> --page <p> [--after <s>]`, `dfw screen link <id> --ticket <t>`, `dfw screen mark <id> --status <s>`, `dfw layout check`, `dfw lint`, `dfw check`, `dfw shoot --page <id> --states`, `dfw verify --screens <id>\|--app <name> --url <address> [--session <file>] [--steps <file>]`, `dfw diff`, `dfw verify-snapshot`, `dfw handoff [--screens <ids>\|--app <name>]` |
 | Review | `dfw studio start\|stop\|status`, `dfw comments list\|wait\|ack\|fixed\|reply`, `dfw review start --url <u>`, `dfw inspector setup` |
 | Stack and setup | `dfw stack detect\|set`, `dfw lang`, `dfw config get\|set`, `dfw doctor`, `dfw setup --browser\|--a11y\|--binary`, `dfw telemetry`, `dfw mcp` |
 | Install and other tools | `dfw install`, `dfw uninstall` ([options](guide/install.md#options-of-dfw-install)), `dfw migrate` (a project of 0.6), `dfw penpot export\|plugin\|import`; `dfw hook <name>` is for the plugin, not for you |

@@ -464,6 +464,12 @@ impl Git {
         Ok(set.map(|a| a[0].clone()).collect())
     }
 
+    /// Whether the index has `file`, a path from the project.
+    pub fn tracks(&self, file: &str) -> Result<bool, GitError> {
+        let only = format!(":(literal){file}");
+        Ok(!self.answer(&["ls-files", "-z", "--", &only])?.is_empty())
+    }
+
     /// Those of `files` a rule of git ignores. A tracked file is not ignored, and a file need not
     /// exist.
     pub fn ignored(&self, files: &[&str]) -> Result<Vec<String>, GitError> {
@@ -909,7 +915,7 @@ pub mod tests {
     }
 
     /// `git <args>` in `dir`, for what a test's user did.
-    fn user(dir: &Path, args: &[&str]) {
+    pub fn user(dir: &Path, args: &[&str]) {
         let git = Git {
             exe: find_executable(PROGRAM).unwrap(),
             root: dir.to_path_buf(),

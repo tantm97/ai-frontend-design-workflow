@@ -48,6 +48,8 @@ pub mod field {
     pub const CHECK: &str = "check";
     /// The largest share of pixels that differed over the breakpoints, 0 to 1.
     pub const DIFFERS: &str = "differs";
+    /// The states compared beside the default one, each with its share; only when there were any.
+    pub const STATES: &str = "states";
     /// Printed only: the screen, and whether its design has changed since the mark.
     pub const ID: &str = "id";
     pub const STALE: &str = "stale";
@@ -113,6 +115,8 @@ pub struct Checked {
     /// The path of the page, without host, query and fragment.
     pub route: String,
     pub differs: f64,
+    /// The states that were compared too, each with its share.
+    pub states: Vec<(String, f64)>,
 }
 
 /// The last comparison of a screen as the commands print it. It is no mark: nobody has to have
@@ -123,6 +127,7 @@ pub struct Check {
     pub at: String,
     pub route: String,
     pub differs: f64,
+    pub states: Vec<(String, f64)>,
     /// The design of the screen is another one than when it was compared.
     pub stale: bool,
 }
@@ -161,14 +166,28 @@ impl Row {
             (field::STALE): self.stale,
             (field::ROUTE): self.route,
             (field::LINKS): links,
-            (field::CHECK): self.check.as_ref().map(|check| json!({
-                (field::VERSION): check.version,
-                (field::AT): check.at,
-                (field::ROUTE): check.route,
-                (field::DIFFERS): check.differs,
-                (field::STALE): check.stale,
-            })),
+            (field::CHECK): self.check.as_ref().map(|check| {
+                let mut one = json!({
+                    (field::VERSION): check.version,
+                    (field::AT): check.at,
+                    (field::ROUTE): check.route,
+                    (field::DIFFERS): check.differs,
+                    (field::STALE): check.stale,
+                });
+                add_states(&mut one, &check.states);
+                one
+            }),
         })
+    }
+}
+
+/// The states of a comparison, when it has any.
+fn add_states(check: &mut Value, states: &[(String, f64)]) {
+    if !states.is_empty() {
+        let states = states
+            .iter()
+            .map(|(name, share)| (name.clone(), json!(share)));
+        check[field::STATES] = Value::Object(states.collect());
     }
 }
 
@@ -266,13 +285,14 @@ pub fn record_check(root: &Project, id: &str, checked: &Checked) -> Result<bool,
         return Err(no_key(&root.places, id));
     }
     if now.is_ok_and(|now| now.get(id) == Some(&checked.stamp)) {
-        let check = json!({
+        let mut check = json!({
             (field::VERSION): checked.stamp.version,
             (field::AT): now_iso(),
             (field::DESIGN_HASH): checked.stamp.design_hash,
             (field::ROUTE): checked.route,
             (field::DIFFERS): checked.differs,
         });
+        add_states(&mut check, &checked.states);
         // What `read` refuses is never written: the file would be of no use from then on.
         checked_shape(&root.places, &check, field::CHECK).map_err(|_| {
             DfwError::new("the comparison holds a text that cannot be kept (a control or an invisible character)")
@@ -603,6 +623,13 @@ fn row(
             .get(field::DIFFERS)
             .and_then(Value::as_f64)
             .unwrap_or_default(),
+        states: block
+            .get(field::STATES)
+            .and_then(Value::as_object)
+            .into_iter()
+            .flatten()
+            .filter_map(|(name, share)| Some((name.clone(), share.as_f64()?)))
+            .collect(),
         stale: check_stale,
     });
     let links = entry.and_then(|entry| entry.get(field::LINKS));
@@ -771,10 +798,19 @@ fn checked_shape(places: &Places, check: &Value, at: &str) -> Result<(), DfwErro
             return Err(must_be(places, &format!("{at}.{key}"), "a text"));
         }
     }
-    let share = check.get(field::DIFFERS).and_then(Value::as_f64);
-    if !share.is_some_and(|share| (0.0..=1.0).contains(&share)) {
+    let is_share = |share: Option<&Value>| {
+        let share = share.and_then(Value::as_f64);
+        share.is_some_and(|share| (0.0..=1.0).contains(&share))
+    };
+    if !is_share(check.get(field::DIFFERS)) {
         let at = format!("{at}.{}", field::DIFFERS);
         return Err(must_be(places, &at, "a number from 0 to 1"));
+    }
+    for (name, share) in object(places, check, at, field::STATES)? {
+        if !plain(name) || !is_share(Some(share)) {
+            let at = format!("{at}.{}.{name}", field::STATES);
+            return Err(must_be(places, &at, "a number from 0 to 1"));
+        }
     }
     Ok(())
 }

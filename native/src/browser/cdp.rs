@@ -39,15 +39,19 @@ pub const COMMAND_TIMEOUT_MS: u64 = 120_000;
 pub mod method {
     pub const BROWSER_CLOSE: &str = "Browser.close";
     pub const EMULATION_SET_DEVICE_METRICS_OVERRIDE: &str = "Emulation.setDeviceMetricsOverride";
+    pub const FETCH_CONTINUE_REQUEST: &str = "Fetch.continueRequest";
     pub const FETCH_ENABLE: &str = "Fetch.enable";
     pub const FETCH_FAIL_REQUEST: &str = "Fetch.failRequest";
     pub const FETCH_FULFILL_REQUEST: &str = "Fetch.fulfillRequest";
     pub const FETCH_REQUEST_PAUSED: &str = "Fetch.requestPaused";
+    pub const INPUT_DISPATCH_MOUSE_EVENT: &str = "Input.dispatchMouseEvent";
     pub const NETWORK_ENABLE: &str = "Network.enable";
     pub const NETWORK_LOADING_FAILED: &str = "Network.loadingFailed";
     pub const NETWORK_LOADING_FINISHED: &str = "Network.loadingFinished";
     pub const NETWORK_REQUEST_WILL_BE_SENT: &str = "Network.requestWillBeSent";
     pub const NETWORK_RESPONSE_RECEIVED: &str = "Network.responseReceived";
+    pub const NETWORK_SET_COOKIES: &str = "Network.setCookies";
+    pub const PAGE_ADD_SCRIPT: &str = "Page.addScriptToEvaluateOnNewDocument";
     pub const PAGE_CAPTURE_SCREENSHOT: &str = "Page.captureScreenshot";
     pub const PAGE_ENABLE: &str = "Page.enable";
     pub const PAGE_FRAME_DETACHED: &str = "Page.frameDetached";
@@ -64,11 +68,6 @@ pub mod method {
 
 /// The field of a protocol message that names its method or event.
 pub const METHOD: &str = "method";
-/// The parameters of `Fetch.fulfillRequest` dfw reads back in tests and sets on every answer.
-mod fulfill {
-    pub const RESPONSE_CODE: &str = "responseCode";
-    pub const BODY: &str = "body";
-}
 /// The keys of the protocol messages, commands and replies dfw sends and reads, as the DevTools
 /// protocol names them.
 pub mod key {
@@ -143,6 +142,28 @@ pub mod key {
     /// The headers of a fulfilled request: `[{ name, value }]`.
     pub const RESPONSE_HEADERS: &str = "responseHeaders";
     pub const NAME: &str = "name";
+    /// `Fetch.fulfillRequest`: the status and the content, in base64.
+    pub const RESPONSE_CODE: &str = "responseCode";
+    pub const BODY: &str = "body";
+    /// The method of the paused request.
+    pub const METHOD: &str = super::METHOD;
+
+    /* ----------------------------------------------------------------------- a visit */
+
+    /// `Network.setCookies`: `{ cookies: [{ name, value, domain, ... }] }`.
+    pub const COOKIES: &str = "cookies";
+    /// The script of `Page.addScriptToEvaluateOnNewDocument`, and what it is given: the local
+    /// storage by origin.
+    pub const SOURCE: &str = "source";
+    pub const ORIGIN: &str = "origin";
+    pub const ITEMS: &str = "items";
+    /// The step `visit::take` hands to the page: `{ css, text, click, with }`.
+    pub const CSS: &str = "css";
+    pub const CLICK: &str = "click";
+    pub const WITH: &str = "with";
+    /// `Input.dispatchMouseEvent`: `{ type, x, y, button, clickCount }`.
+    pub const BUTTON: &str = "button";
+    pub const CLICK_COUNT: &str = "clickCount";
 
     /* ----------------------------------------------------------------------- network */
 
@@ -563,6 +584,12 @@ const FONT_PATTERNS: [&str; 2] = [
     "https://fonts.gstatic.com/*",
 ];
 
+/// Whether a request for `url` is answered from the font cache.
+pub(super) fn serves_font(url: &str) -> bool {
+    let starts = |pattern: &&str| url.starts_with(pattern.trim_end_matches('*'));
+    FONT_PATTERNS.iter().any(starts)
+}
+
 /// Where downloaded web fonts are kept between runs.
 fn font_cache_dir() -> PathBuf {
     global_dir().join("cache").join("fonts")
@@ -600,13 +627,13 @@ fn cached_or_fetched(
             method::FETCH_FULFILL_REQUEST,
             json!({
                 (key::REQUEST_ID): request_id,
-                (fulfill::RESPONSE_CODE): 200,
+                (key::RESPONSE_CODE): 200,
                 (key::RESPONSE_HEADERS): [
                     { (key::NAME): CONTENT_TYPE, (key::VALUE): content_type },
                     { (key::NAME): "Access-Control-Allow-Origin", (key::VALUE): "*" },
                     { (key::NAME): "Cache-Control", (key::VALUE): "public, max-age=31536000" },
                 ],
-                (fulfill::BODY): base64_encode(buf),
+                (key::BODY): base64_encode(buf),
             }),
             Some(session),
         )
@@ -659,6 +686,7 @@ fn serve_fonts(
     conn: &Arc<Connection>,
     session: &str,
     cache: Option<PathBuf>,
+    all_paused: Arc<AtomicBool>,
 ) -> Result<u64, DfwError> {
     let events = conn.subscribe(session);
     let id = events.id();
@@ -669,6 +697,12 @@ fn serve_fonts(
         .spawn(move || {
             while let Some((method, params)) = events.next() {
                 if method != method::FETCH_REQUEST_PAUSED {
+                    continue;
+                }
+                let asked = params.get(key::REQUEST).and_then(|r| r.get(key::URL));
+                let font = serves_font(asked.and_then(Value::as_str).unwrap_or_default());
+                // `browser::visit` answers the others.
+                if all_paused.load(Ordering::SeqCst) && !font {
                     continue;
                 }
                 let (conn, session) = (Arc::clone(&conn), session.clone());
@@ -713,6 +747,8 @@ pub struct Page {
     width: u32,
     height: u32,
     font_listener: Option<u64>,
+    /// Every request is paused, not only those for fonts ([`Page::pause_all`]).
+    all_paused: Arc<AtomicBool>,
 }
 
 impl Page {
@@ -724,6 +760,39 @@ impl Page {
     /// Deliver the events of this page to `tx` until the guard is dropped.
     pub fn listen(&self, tx: Sender<Incoming>) -> ListenerGuard {
         self.conn.listen(&self.session_id, tx)
+    }
+
+    /// Pause every request of the page, for a listener that answers all but those for fonts
+    /// ([`serves_font`]).
+    pub fn pause_all(&self) -> Result<(), DfwError> {
+        self.all_paused.store(true, Ordering::SeqCst);
+        // In the place of the patterns for the fonts.
+        let all = json!({ (key::PATTERNS): [{ (key::URL_PATTERN): "*" }] });
+        self.send(method::FETCH_ENABLE, all).map(|_| ())
+    }
+
+    /// This page's session for another thread.
+    pub fn wire(&self) -> Wire {
+        Wire {
+            conn: Arc::clone(&self.conn),
+            session_id: self.session_id.clone(),
+        }
+    }
+
+    /// Click at a place of the viewport, as a mouse does, and take the mouse away again: a page is
+    /// drawn without one.
+    pub fn click(&self, x: f64, y: f64) -> Result<(), DfwError> {
+        let mouse = |what: &str, x: f64, y: f64, button: &str| {
+            let count = u8::from(button != "none");
+            self.send(
+                method::INPUT_DISPATCH_MOUSE_EVENT,
+                json!({ (key::TYPE): what, (key::X): x, (key::Y): y, (key::BUTTON): button, (key::CLICK_COUNT): count }),
+            )
+        };
+        mouse("mouseMoved", x, y, "none")?;
+        mouse("mousePressed", x, y, "left")?;
+        mouse("mouseReleased", x, y, "left")?;
+        mouse("mouseMoved", -1.0, -1.0, "none").map(|_| ())
     }
 
     /// Resize the page.
@@ -893,6 +962,18 @@ impl Page {
     }
 }
 
+/// The session of a page, on a thread of its own.
+pub struct Wire {
+    conn: Arc<Connection>,
+    session_id: String,
+}
+
+impl Wire {
+    pub fn send(&self, method: &str, params: Value) -> Result<Value, DfwError> {
+        self.conn.send(method, params, Some(&self.session_id))
+    }
+}
+
 impl Drop for Page {
     fn drop(&mut self) {
         // Ends the font thread of a page that was never closed.
@@ -969,10 +1050,16 @@ impl Context {
             width: 1280,
             height: 800,
             font_listener: None,
+            all_paused: Arc::default(),
         };
         if self.opts.cache_fonts {
             let cache = self.opts.font_cache_dir.clone();
-            page.font_listener = Some(serve_fonts(&self.conn, &page.session_id, cache)?);
+            page.font_listener = Some(serve_fonts(
+                &self.conn,
+                &page.session_id,
+                cache,
+                Arc::clone(&page.all_paused),
+            )?);
             page.send(
                 method::FETCH_ENABLE,
                 json!({ (key::PATTERNS): FONT_PATTERNS.map(|p| json!({ (key::URL_PATTERN): p })) }),
@@ -1108,8 +1195,8 @@ mod tests {
         let first = next();
         assert_eq!(first[METHOD], method::FETCH_FULFILL_REQUEST);
         assert_eq!(first["requestId"], json!(format!("r-{font}")));
-        assert_eq!(first[fulfill::RESPONSE_CODE], 200);
-        assert_eq!(first[fulfill::BODY], json!(base64_encode(FONT)));
+        assert_eq!(first[key::RESPONSE_CODE], 200);
+        assert_eq!(first[key::BODY], json!(base64_encode(FONT)));
         assert_eq!(
             first["responseHeaders"],
             json!([
@@ -1138,13 +1225,13 @@ mod tests {
         // Second request for the same URL: from disk, the server is not asked again.
         let second = next();
         assert_eq!(
-            (&second[METHOD], &second[fulfill::BODY]),
-            (&json!(method::FETCH_FULFILL_REQUEST), &first[fulfill::BODY])
+            (&second[METHOD], &second[key::BODY]),
+            (&json!(method::FETCH_FULFILL_REQUEST), &first[key::BODY])
         );
         // A 404 is passed on (with code 200) but never cached.
         let third = next();
         assert_eq!(
-            (&third[fulfill::RESPONSE_CODE], &third[fulfill::BODY]),
+            (&third[key::RESPONSE_CODE], &third[key::BODY]),
             (&json!(200), &json!(base64_encode(NO_FONT)))
         );
         assert_eq!(seen_rx.recv().unwrap().0, "/missing.woff2");

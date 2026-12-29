@@ -734,6 +734,17 @@ impl Renderer {
         Ok(page)
     }
 
+    /// [`Renderer::page`] with cookies and a storage of its own, which no other page sees.
+    pub fn page_apart(&self, width: u32, height: u32, scale: f64) -> Result<Page, DfwError> {
+        let ctx = self.browser.new_context(ContextOptions {
+            device_scale_factor: scale,
+            ..ContextOptions::default()
+        })?;
+        let mut page = ctx.new_page()?;
+        page.set_viewport_size(width, height)?;
+        Ok(page)
+    }
+
     /// `r.close()`: close the browser.
     pub fn close(&self) {
         self.browser.close();

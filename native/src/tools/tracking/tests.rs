@@ -491,6 +491,7 @@ fn compare(root: &Project, id: &str, differs: f64) -> bool {
         stamp,
         route,
         differs,
+        states: Vec::new(),
     };
     record_check(root, id, &checked).unwrap()
 }
@@ -542,6 +543,7 @@ fn a_comparison_with_a_design_that_changed_meanwhile_is_not_kept() {
         stamp: stamps[CART].clone(),
         route: "/".into(),
         differs: 0.0,
+        states: Vec::new(),
     };
     let odd = Checked {
         route: "/\u{202e}".into(),

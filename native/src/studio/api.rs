@@ -512,6 +512,8 @@ pub fn shoot_frames(root: &Path, port: u16, body: &Value) -> Result<Value, DfwEr
                 inside: Some(root.to_path_buf()),
                 stays: false,
                 settles: None,
+                visit: Default::default(),
+                reads: false,
             }
         })
         .collect();

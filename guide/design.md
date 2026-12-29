@@ -28,7 +28,26 @@ dfw asks your communication language once per session (artifacts stay in English
   - a rendered layout check (overlaps, parts sticking out of their component, clipped text, voids), including 320px with text at 125%;
   - axe-core for rendered accessibility;
   - Impeccable and Hallmark sloplint, each finding at the screen, stylesheet or master line it comes from, once;
-  - `dfw verify --screens checkout --url http://localhost:3000` compares single screens of the running app with the approved design at every breakpoint: how much differs, and three images each. It keeps the last comparison in `design/tracking.json` (never the host or the query) and marks nothing; somebody looks at the images first. It waits until the page is quiet, 10 seconds at most; when a request is still open then, it keeps nothing for that screen and ends with exit code 2. It does not sign in, and it names the states and themes it did not compare.
+  - `dfw verify --screens checkout --url http://localhost:3000` compares single screens of the running app with the approved design at every breakpoint: how much differs, and three images each. It keeps the last comparison in `design/tracking.json` (never the host or the query) and marks nothing; somebody looks at the images first. It waits until the page is quiet, 10 seconds at most; when a request is still open then, it keeps nothing for that screen and ends with exit code 2. It names the states and themes it did not compare.
+    - **A page behind a sign-in:** `--session <file>` takes a saved session in the form of Playwright's `storageState` (cookies and local storage), for example from `npx playwright open --save-storage=../session.json http://localhost:3000`. Whoever has that file is signed in: keep it outside `design/` and `.dfw/` (dfw refuses it there) and out of git (dfw warns when git tracks it). dfw gives it to its own browser and to the app only, and never prints or stores what is in it. The pictures in `.dfw/shots/` show what that account sees; git ignores them.
+    - **The other states:** `--steps <file>` says for a screen and a state how the app gets there, and each is compared with the drawing of that state. The images are named `<breakpoint>__<state>-app.png`, and the shares are kept beside the one of the default state. A state that was not reached (an answer nobody asked for, a step without its element) is reported and ends with exit code 2.
+
+      ```json
+      {
+        "schema": 1,
+        "screens": {
+          "orders": {
+            "empty": { "answers": [{ "url": "/api/orders", "json": [] }] },
+            "loading": { "answers": [{ "url": "/api/orders", "never": true }] },
+            "error": { "answers": [{ "url": "/api/orders", "status": 500 }], "steps": [{ "wait": "[role=alert]" }] },
+            "cancel": { "route": "/orders/42", "steps": [{ "click": "button", "text": "Cancel" }] }
+          }
+        }
+      }
+      ```
+
+      `answers` stand in the place of the server's for the paths they name (`*` for any text, `"method"` for one method only, `"fails": true` as without a network); everything else reaches the server, so a step that saves something saves it, once for each breakpoint and at the same time: answer that request too. `steps` are `click`, `fill` (with `"with": "<text>"`) and `wait`, each with a CSS selector and, when needed, the `text` of the element. An app that asks again after an error needs a `wait` for its message. All keys: `core/schemas/verify-steps.schema.json`.
+    - **`LITTLE TEXT`** is a warning, not a failure: the page shows much less text than the drawing, or other text. A page with its frame and without its list differs by one or two percent only, so a small share is no match then. Other sample data, another language, or an app that draws on a canvas give the warning too.
   - `dfw diff` for a pixel diff of any two images or folders (pixelmatch: % changed plus a diff image).
 
   A check that could not run is reported as NOT VERIFIED, never as passing. `npm run bench` measures the checks on seeded defects.
