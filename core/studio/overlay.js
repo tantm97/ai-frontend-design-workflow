@@ -180,6 +180,8 @@
       /** @type {import('../shared/enums.js').Mode} */
       MODE.SELECT
     ),
+    /** The canvas zoom this frame is drawn at (the Studio sends it): 1 / zoom is one screen pixel here. */
+    zoom: 1,
     /** @type {HTMLElement | null} */
     hoverEl: null,
     /** @type {{ x: number, y: number, exact: boolean } | null} the last pointer point in this frame (null: outside) */
@@ -204,9 +206,9 @@
     layoutCfg: { enabled: false, scope: "" },
     /** @type {any} drag to reorder in progress: { el, x, y, active, drop, prevOpacity, prevPointer } */
     drag: null,
-    /** @type {any} resize in progress: { el, axis, rect, x, y, moved, pick, prop, list, prev } */
+    /** @type {any} resize in progress: { el, axis, rect, x, y, grab, moved, pick, prop, list, prev } */
     resize: null,
-    /** The click that ends a drag must not re-select (reset on the next mousedown). */
+    /** The click that ends a drag or a resize must not re-select (reset on the next mousedown). */
     suppressClick: false,
     /** @type {{ key: string, n: number, list: { name: string, var: string, px: number }[] } | null} */
     lengthCache: null
@@ -412,6 +414,8 @@
     LAYER_HOVER: "dfw:layer-hover",
     /** to frame: the camera moved under a still pointer; hover again at the last pointer point p * k + (dx, dy) `{ k, dx, dy }`. */
     HOVER_SHIFT: "dfw:hover-shift",
+    /** to frame: the canvas zoom changed `{ z }`; handles and drag distances keep their size on the screen. */
+    ZOOM: "dfw:zoom",
     /** to frame: select the layer at index `{ i }`. */
     LAYER_SELECT: "dfw:layer-select",
     /** to frame: select an element `{ dfwId, selector }`. */
@@ -716,7 +720,26 @@
   var canLayout = (el) => st.layoutCfg.enabled && st.mode === MODE.SELECT && !st.editing && el && el.isConnected && !!el.dataset.dfwId && el !== document.body;
   var canMove = (el) => canLayout(el) && isFlow(el.parentElement);
   var PERCENTS = [25, 33.333, 50, 66.667, 75, 100];
-  var HANDLE = "width:10px;height:10px;background:#fff;border:2px solid #0d99ff;border-radius:2px;pointer-events:auto;";
+  var HANDLE = "background:#fff;border:0 solid #0d99ff;pointer-events:auto;";
+  var HANDLE_PX = 10;
+  var EDGE_PX = 12;
+  var RESIZE_START_PX = 3;
+  var MOVE_START_PX = 5;
+  var REPLACED = /^(img|svg|video|canvas|iframe|object|embed)$/i;
+  var screenDist = (e, from) => Math.hypot(e.clientX - from.x, e.clientY - from.y) * st.zoom;
+  function gripStart(edge, length, size, limit) {
+    const start = edge - Math.min(size / 2, length / 4);
+    if (edge > limit + 1) return start;
+    return Math.max(Math.min(start, limit - size), edge - length / 2);
+  }
+  function canResize(el, axis) {
+    const cs = getComputedStyle(el);
+    if (cs.display === "inline" && !REPLACED.test(el.tagName)) return false;
+    const p = el.parentElement;
+    if (axis !== "x" || !isFlow(p) || /^(absolute|fixed)$/.test(cs.position)) return true;
+    if (isGrid(p)) return snapOptions(el, axis).list.length > 1;
+    return !getComputedStyle(p).flexDirection.startsWith("row") || cs.flexBasis === "auto";
+  }
   var parts = null;
   function ui2() {
     if (parts) return parts;
@@ -730,6 +753,10 @@
       root.append(d);
       return d;
     };
+    const eX = mk("pointer-events:auto;cursor:ew-resize;");
+    const eY = mk("pointer-events:auto;cursor:ns-resize;");
+    eX.dataset.dfwEdge = "x";
+    eY.dataset.dfwEdge = "y";
     const hX = mk(`${HANDLE}cursor:ew-resize;`);
     const hY = mk(`${HANDLE}cursor:ns-resize;`);
     hX.dataset.dfwHandle = "x";
@@ -739,31 +766,40 @@
     const line = mk("background:#0d99ff;border-radius:2px;");
     const zone = mk("border:2px dashed #0d99ff;background:rgba(13,153,255,.12);border-radius:4px;");
     const badge = mk(
-      "padding:2px 6px;border-radius:4px;background:#0d99ff;color:#fff;font:600 11px/16px system-ui,sans-serif;white-space:nowrap;"
+      "transform-origin:0 0;padding:2px 6px;border-radius:4px;background:#0d99ff;color:#fff;font:600 11px/16px system-ui,sans-serif;white-space:nowrap;"
     );
-    parts = { ui: root, hX, hY, line, zone, badge };
+    parts = { ui: root, hX, hY, eX, eY, line, zone, badge };
     return parts;
   }
   var mountUi = () => !ui2().ui.isConnected && (document.body || document.documentElement).append(ui2().ui);
+  var setBox = (el, [left, top, width, height]) => Object.assign(el.style, { left: `${left}px`, top: `${top}px`, width: `${width}px`, height: `${height}px` });
   function placeHandles() {
-    const { hX, hY } = ui2();
+    const { hX, hY, eX, eY } = ui2();
     const show = !st.drag?.active && !st.resize?.moved && st.selected && canLayout(st.selected) && st.selected.getClientRects().length;
-    hX.style.display = hY.style.display = show ? "block" : "none";
-    if (!show) return;
+    const showX = show && canResize(st.selected, "x");
+    const showY = show && canResize(st.selected, "y");
+    hX.style.display = eX.style.display = showX ? "block" : "none";
+    hY.style.display = eY.style.display = showY ? "block" : "none";
+    if (!showX && !showY) return;
     mountUi();
     const r = st.selected.getBoundingClientRect();
-    hX.style.left = `${r.right - 5}px`;
-    hX.style.top = `${r.top + r.height / 2 - 5}px`;
-    hY.style.left = `${r.left + r.width / 2 - 5}px`;
-    hY.style.top = `${r.bottom - 5}px`;
+    const h = HANDLE_PX / st.zoom;
+    const band = EDGE_PX / st.zoom;
+    for (const el of [hX, hY]) el.style.borderWidth = el.style.borderRadius = `${2 / st.zoom}px`;
+    setBox(hX, [gripStart(r.right, r.width, h, innerWidth), r.top + r.height / 2 - h / 2, h, h]);
+    setBox(hY, [r.left + r.width / 2 - h / 2, gripStart(r.bottom, r.height, h, innerHeight), h, h]);
+    setBox(eX, [gripStart(r.right, r.width, band, innerWidth), r.top, band, r.height]);
+    setBox(eY, [r.left, gripStart(r.bottom, r.height, band, innerHeight), r.width, band]);
   }
   function showBadge(text, x, y) {
     const { badge } = ui2();
     mountUi();
     badge.textContent = text;
     badge.style.display = "block";
-    badge.style.left = `${Math.min(x + 12, innerWidth - badge.offsetWidth - 4)}px`;
-    badge.style.top = `${Math.max(4, y - 28)}px`;
+    const k = 1 / st.zoom;
+    badge.style.transform = `scale(${k})`;
+    badge.style.left = `${Math.min(x + 12 * k, innerWidth - (badge.offsetWidth + 4) * k)}px`;
+    badge.style.top = `${Math.max(4 * k, y - 28 * k)}px`;
   }
   var hideFeedback = () => {
     const { line, zone, badge } = ui2();
@@ -829,12 +865,15 @@
     const el = st.selected;
     const opts = snapOptions(el, axis);
     if (!opts.list.length) return post(MSG.TOAST, { message: TEXT.noSizeTokens });
+    const rect = el.getBoundingClientRect();
     st.resize = {
       el,
       axis,
-      rect: el.getBoundingClientRect(),
+      rect,
       x: e.clientX,
       y: e.clientY,
+      // The press is a little beside the edge: the size follows the edge, not the pointer.
+      grab: axis === "x" ? e.clientX - rect.right : e.clientY - rect.bottom,
       moved: false,
       ...opts,
       pick: null,
@@ -844,12 +883,12 @@
   }
   function moveResize(e) {
     const r = st.resize;
-    if (!r.moved && Math.hypot(e.clientX - r.x, e.clientY - r.y) < 3) return;
+    if (!r.moved && screenDist(e, r) < RESIZE_START_PX) return;
     if (!r.moved) {
       r.moved = true;
       placeHandles();
     }
-    const px = r.axis === "x" ? e.clientX - r.rect.left : e.clientY - r.rect.top;
+    const px = (r.axis === "x" ? e.clientX - r.rect.left : e.clientY - r.rect.top) - r.grab;
     const o = nearest(r.list, px);
     if (o !== r.pick) {
       r.pick = o;
@@ -862,6 +901,7 @@
     const r = st.resize;
     st.resize = null;
     hideFeedback();
+    if (r.moved) st.suppressClick = true;
     if (commit && r.moved && r.pick)
       post(MSG.LAYOUT_OP, { op: EDIT_OP.LAYOUT, id: r.el.dataset.dfwId, prop: r.prop, value: r.pick.value, label: r.pick.label });
     else r.el.style[styleProp[r.prop]] = r.prev;
@@ -912,7 +952,7 @@
     const drag = st.drag;
     const { line, zone } = ui2();
     if (!drag.active) {
-      if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 5) return;
+      if (screenDist(e, drag) < MOVE_START_PX) return;
       drag.active = true;
       drag.prevOpacity = drag.el.style.opacity;
       drag.prevPointer = drag.el.style.pointerEvents;
@@ -928,13 +968,15 @@
       return showBadge("Drop next to a sibling in a flex or grid container, or into an empty one", e.clientX, e.clientY);
     }
     const { r } = t;
+    const k = 1 / st.zoom;
     if (t.position === DROP.INSIDE) {
       line.style.display = "none";
       Object.assign(zone.style, {
         left: `${r.left}px`,
         top: `${r.top}px`,
         width: `${r.width}px`,
-        height: `${Math.max(r.height, 8)}px`,
+        height: `${Math.max(r.height, 8 * k)}px`,
+        borderWidth: `${2 * k}px`,
         display: "block"
       });
       return showBadge(`Into ${t.ref.dataset.dfwId}`, e.clientX, e.clientY);
@@ -943,7 +985,7 @@
     const edge = t.position === DROP.BEFORE ? t.vertical ? r.left : r.top : t.vertical ? r.right : r.bottom;
     Object.assign(
       line.style,
-      t.vertical ? { left: `${edge - 2}px`, top: `${r.top}px`, width: "3px", height: `${r.height}px` } : { left: `${r.left}px`, top: `${edge - 2}px`, width: `${r.width}px`, height: "3px" }
+      t.vertical ? { left: `${edge - 2 * k}px`, top: `${r.top}px`, width: `${3 * k}px`, height: `${r.height}px` } : { left: `${r.left}px`, top: `${edge - 2 * k}px`, width: `${r.width}px`, height: `${3 * k}px` }
     );
     line.style.display = "block";
     showBadge(`${t.position === DROP.BEFORE ? "Before" : "After"} ${t.ref.dataset.dfwId}`, e.clientX, e.clientY);
@@ -1084,6 +1126,13 @@
   );
   var exact = (e) => e.metaKey || e.ctrlKey || e.altKey;
   var hoverPayload = (t) => ({ rect: rectOf(t), label: labelOf(t), comp: !!t.dataset.dfwComponent });
+  var targetOf = (e) => {
+    const t = (
+      /** @type {HTMLElement} */
+      e.target
+    );
+    return t.dataset?.dfwEdge ? document.elementsFromPoint(e.clientX, e.clientY).find((n) => !isUi(n)) || t : t;
+  };
   var raf = 0;
   function onMouseMove(e) {
     st.pointer = { x: e.clientX, y: e.clientY, exact: exact(e) };
@@ -1093,7 +1142,7 @@
       return st.resize ? moveResize(e) : moveDrag(e);
     }
     if (!interactive() || st.editing) return;
-    const t = pick(e.target, exact(e));
+    const t = pick(targetOf(e), exact(e));
     if (t === st.hoverEl) return;
     st.hoverEl = t;
     cancelAnimationFrame(raf);
@@ -1131,10 +1180,11 @@
     }
     post(MSG.FOCUS);
     if (e.button !== 0 || st.mode !== MODE.SELECT) return;
-    if (t.dataset && t.dataset.dfwHandle && canLayout(st.selected)) {
+    const axis = t.dataset && (t.dataset.dfwHandle || t.dataset.dfwEdge);
+    if (axis && canLayout(st.selected)) {
       e.preventDefault();
       e.stopPropagation();
-      return startResize(t.dataset.dfwHandle, e);
+      return startResize(axis, e);
     }
     if (st.selected && st.selected.contains(t) && canMove(st.selected) && !exact(e)) armDrag(e);
   }
@@ -1154,11 +1204,12 @@
       e.stopPropagation();
       return;
     }
-    if (inEdit(e.target) || isUi(e.target)) return;
+    const at = targetOf(e);
+    if (inEdit(at) || isUi(at)) return;
     if (!interactive()) return prototypeClick(e);
     e.preventDefault();
     e.stopPropagation();
-    const t = pick(e.target, exact(e));
+    const t = pick(at, exact(e));
     if (!st.layerEls.length) buildLayers();
     select(t);
   }
@@ -1168,7 +1219,7 @@
     e.stopPropagation();
     const t = (
       /** @type {HTMLElement} */
-      e.target
+      targetOf(e)
     );
     if (t.dataset && t.dataset.dfwHandle && canLayout(st.selected))
       return resetLayout(st.selected, snapOptions(st.selected, t.dataset.dfwHandle).prop);
@@ -1544,6 +1595,10 @@
         post(MSG.HOVER, { rect: null });
       }
       document.documentElement.style.cursor = st.mode === MODE.COMMENT ? "crosshair" : "";
+      placeHandles();
+    },
+    [MSG.ZOOM]: (d) => {
+      st.zoom = d.z > 0 ? d.z : 1;
       placeHandles();
     },
     [MSG.LAYOUT]: (d) => {

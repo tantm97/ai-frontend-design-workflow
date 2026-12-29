@@ -33,9 +33,11 @@ function onReady(/** @type {any} */ f) {
   clearTimeout(f.softTimer);
   patchDone(f);
   f.loaded = true;
+  f.iframe.classList.remove('waking');
   f.sizeCount = 0;
   f.lastStep = 0;
   f.sizeStop = false;
+  post(f, { type: MSG.ZOOM, z: S.cam.z });
   post(f, { type: MSG.MODE, mode: S.mode });
   post(f, { type: MSG.TOKENS, vars: S.tokens });
   post(f, { type: MSG.PINS, pins: pinsFor(f) });

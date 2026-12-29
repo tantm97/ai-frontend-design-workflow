@@ -295,6 +295,8 @@
     LAYER_HOVER: "dfw:layer-hover",
     /** to frame: the camera moved under a still pointer; hover again at the last pointer point p * k + (dx, dy) `{ k, dx, dy }`. */
     HOVER_SHIFT: "dfw:hover-shift",
+    /** to frame: the canvas zoom changed `{ z }`; handles and drag distances keep their size on the screen. */
+    ZOOM: "dfw:zoom",
     /** to frame: select the layer at index `{ i }`. */
     LAYER_SELECT: "dfw:layer-select",
     /** to frame: select an element `{ dfwId, selector }`. */

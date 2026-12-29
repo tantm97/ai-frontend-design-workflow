@@ -9,6 +9,8 @@ import { MODE } from '#studio/shared/enums.js';
 export const st = {
   /** Studio tool: 'select', 'hand', 'comment', 'interact' or 'present'. */
   mode: /** @type {import('../shared/enums.js').Mode} */ (MODE.SELECT),
+  /** The canvas zoom this frame is drawn at (the Studio sends it): 1 / zoom is one screen pixel here. */
+  zoom: 1,
   /** @type {HTMLElement | null} */
   hoverEl: null,
   /** @type {{ x: number, y: number, exact: boolean } | null} the last pointer point in this frame (null: outside) */
@@ -33,9 +35,9 @@ export const st = {
   layoutCfg: { enabled: false, scope: '' },
   /** @type {any} drag to reorder in progress: { el, x, y, active, drop, prevOpacity, prevPointer } */
   drag: null,
-  /** @type {any} resize in progress: { el, axis, rect, x, y, moved, pick, prop, list, prev } */
+  /** @type {any} resize in progress: { el, axis, rect, x, y, grab, moved, pick, prop, list, prev } */
   resize: null,
-  /** The click that ends a drag must not re-select (reset on the next mousedown). */
+  /** The click that ends a drag or a resize must not re-select (reset on the next mousedown). */
   suppressClick: false,
   /** @type {{ key: string, n: number, list: { name: string, var: string, px: number }[] } | null} */
   lengthCache: null,

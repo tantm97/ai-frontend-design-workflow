@@ -23,9 +23,51 @@ export const canLayout = (/** @type {HTMLElement | null} */ el) =>
   st.layoutCfg.enabled && st.mode === MODE.SELECT && !st.editing && el && el.isConnected && !!el.dataset.dfwId && el !== document.body;
 export const canMove = (/** @type {HTMLElement | null} */ el) => canLayout(el) && isFlow(el.parentElement);
 const PERCENTS = [25, 33.333, 50, 66.667, 75, 100];
-const HANDLE = 'width:10px;height:10px;background:#fff;border:2px solid #0d99ff;border-radius:2px;pointer-events:auto;';
+const HANDLE = 'background:#fff;border:0 solid #0d99ff;pointer-events:auto;';
+/**
+ * Sizes on the screen, whatever the canvas zoom: a frame is drawn scaled, so 10px in it is 2px on
+ * the screen at zoom 0.2. placeHandles and the drags convert with st.zoom.
+ */
+const HANDLE_PX = 10;
+/** The band along the right and bottom edges that takes a resize drag (half inside, half outside). */
+const EDGE_PX = 12;
+/** A press becomes a resize or a move once the pointer went this far. */
+const RESIZE_START_PX = 3;
+const MOVE_START_PX = 5;
+/** Replaced elements take a width although they are inline. */
+const REPLACED = /^(img|svg|video|canvas|iframe|object|embed)$/i;
 
-/** @type {{ ui: HTMLElement, hX: HTMLElement, hY: HTMLElement, line: HTMLElement, zone: HTMLElement, badge: HTMLElement } | null} */
+/** The distance on the screen between a pointer event and the start of its drag. */
+const screenDist = (/** @type {MouseEvent} */ e, /** @type {{ x: number, y: number }} */ from) =>
+  Math.hypot(e.clientX - from.x, e.clientY - from.y) * st.zoom;
+
+/**
+ * Where a grip `size` thick starts so that it straddles an edge. It covers at most a quarter of the
+ * element (a small one can still be clicked and dragged), and at an edge on the frame's own edge
+ * it moves inside, up to half of the element: nothing outside the frame can be pressed.
+ * @param {number} edge the element's right or bottom
+ * @param {number} length its width or height
+ * @param {number} size
+ * @param {number} limit the frame's width or height
+ */
+export function gripStart(edge, length, size, limit) {
+  const start = edge - Math.min(size / 2, length / 4);
+  if (edge > limit + 1) return start;
+  return Math.max(Math.min(start, limit - size), edge - length / 2);
+}
+
+/** Would a resize along this axis change the element? No handle is offered where it cannot. */
+export function canResize(/** @type {HTMLElement} */ el, /** @type {string} */ axis) {
+  const cs = getComputedStyle(el);
+  if (cs.display === 'inline' && !REPLACED.test(el.tagName)) return false; // text: no width, no min-height
+  const p = el.parentElement;
+  if (axis !== 'x' || !isFlow(p) || /^(absolute|fixed)$/.test(cs.position)) return true;
+  if (isGrid(p)) return snapOptions(el, axis).list.length > 1; // one column: one span
+  // In a row, a flex-basis (flex: 1 sets one) takes the place of the width.
+  return !getComputedStyle(p).flexDirection.startsWith('row') || cs.flexBasis === 'auto';
+}
+
+/** @type {{ ui: HTMLElement, hX: HTMLElement, hY: HTMLElement, eX: HTMLElement, eY: HTMLElement, line: HTMLElement, zone: HTMLElement, badge: HTMLElement } | null} */
 let parts = null;
 /** The overlay's own layer (handles, drop line, drop zone, badge), made on first use. */
 function ui() {
@@ -40,6 +82,11 @@ function ui() {
     root.append(d);
     return d;
   };
+  // The edges first: the handles lie over them.
+  const eX = mk('pointer-events:auto;cursor:ew-resize;');
+  const eY = mk('pointer-events:auto;cursor:ns-resize;');
+  eX.dataset.dfwEdge = 'x';
+  eY.dataset.dfwEdge = 'y';
   const hX = mk(`${HANDLE}cursor:ew-resize;`);
   const hY = mk(`${HANDLE}cursor:ns-resize;`);
   hX.dataset.dfwHandle = 'x';
@@ -49,25 +96,34 @@ function ui() {
   const line = mk('background:#0d99ff;border-radius:2px;');
   const zone = mk('border:2px dashed #0d99ff;background:rgba(13,153,255,.12);border-radius:4px;'); // drop-into-container highlight
   const badge = mk(
-    'padding:2px 6px;border-radius:4px;background:#0d99ff;color:#fff;font:600 11px/16px system-ui,sans-serif;white-space:nowrap;',
+    'transform-origin:0 0;padding:2px 6px;border-radius:4px;background:#0d99ff;color:#fff;font:600 11px/16px system-ui,sans-serif;white-space:nowrap;',
   );
-  parts = { ui: root, hX, hY, line, zone, badge };
+  parts = { ui: root, hX, hY, eX, eY, line, zone, badge };
   return parts;
 }
 const mountUi = () => !ui().ui.isConnected && (document.body || document.documentElement).append(ui().ui);
 
-/** Show the resize handles on the selected element when it can be resized. */
+const setBox = (/** @type {HTMLElement} */ el, /** @type {number[]} */ [left, top, width, height]) =>
+  Object.assign(el.style, { left: `${left}px`, top: `${top}px`, width: `${width}px`, height: `${height}px` });
+
+/** Show the resize handles and edges on the selected element, on each axis it can be resized along. */
 export function placeHandles() {
-  const { hX, hY } = ui();
+  const { hX, hY, eX, eY } = ui();
   const show = !st.drag?.active && !st.resize?.moved && st.selected && canLayout(st.selected) && st.selected.getClientRects().length;
-  hX.style.display = hY.style.display = show ? 'block' : 'none';
-  if (!show) return;
+  const showX = show && canResize(st.selected, 'x');
+  const showY = show && canResize(st.selected, 'y');
+  hX.style.display = eX.style.display = showX ? 'block' : 'none';
+  hY.style.display = eY.style.display = showY ? 'block' : 'none';
+  if (!showX && !showY) return;
   mountUi();
   const r = st.selected.getBoundingClientRect();
-  hX.style.left = `${r.right - 5}px`;
-  hX.style.top = `${r.top + r.height / 2 - 5}px`;
-  hY.style.left = `${r.left + r.width / 2 - 5}px`;
-  hY.style.top = `${r.bottom - 5}px`;
+  const h = HANDLE_PX / st.zoom;
+  const band = EDGE_PX / st.zoom;
+  for (const el of [hX, hY]) el.style.borderWidth = el.style.borderRadius = `${2 / st.zoom}px`;
+  setBox(hX, [gripStart(r.right, r.width, h, innerWidth), r.top + r.height / 2 - h / 2, h, h]);
+  setBox(hY, [r.left + r.width / 2 - h / 2, gripStart(r.bottom, r.height, h, innerHeight), h, h]);
+  setBox(eX, [gripStart(r.right, r.width, band, innerWidth), r.top, band, r.height]);
+  setBox(eY, [r.left, gripStart(r.bottom, r.height, band, innerHeight), r.width, band]);
 }
 
 function showBadge(/** @type {string} */ text, /** @type {number} */ x, /** @type {number} */ y) {
@@ -75,8 +131,10 @@ function showBadge(/** @type {string} */ text, /** @type {number} */ x, /** @typ
   mountUi();
   badge.textContent = text;
   badge.style.display = 'block';
-  badge.style.left = `${Math.min(x + 12, innerWidth - badge.offsetWidth - 4)}px`;
-  badge.style.top = `${Math.max(4, y - 28)}px`;
+  const k = 1 / st.zoom; // the same size on the screen at every zoom
+  badge.style.transform = `scale(${k})`;
+  badge.style.left = `${Math.min(x + 12 * k, innerWidth - (badge.offsetWidth + 4) * k)}px`;
+  badge.style.top = `${Math.max(4 * k, y - 28 * k)}px`;
 }
 const hideFeedback = () => {
   const { line, zone, badge } = ui();
@@ -168,17 +226,20 @@ export const nearest = (list, px) => list.reduce((best, o) => (Math.abs(o.px - p
 /** CSS property -> style property. */
 export const styleProp = { [LAYOUT_PROP.GRID_COLUMN]: 'gridColumn', [LAYOUT_PROP.WIDTH]: 'width', [LAYOUT_PROP.MIN_HEIGHT]: 'minHeight' };
 
-/** Mousedown on a handle: start a resize along its axis. */
+/** Mousedown on a handle or an edge: start a resize along its axis. */
 export function startResize(/** @type {string} */ axis, /** @type {MouseEvent} */ e) {
   const el = st.selected;
   const opts = snapOptions(el, axis);
   if (!opts.list.length) return post(MSG.TOAST, { message: TEXT.noSizeTokens });
+  const rect = el.getBoundingClientRect();
   st.resize = {
     el,
     axis,
-    rect: el.getBoundingClientRect(),
+    rect,
     x: e.clientX,
     y: e.clientY,
+    // The press is a little beside the edge: the size follows the edge, not the pointer.
+    grab: axis === 'x' ? e.clientX - rect.right : e.clientY - rect.bottom,
     moved: false,
     ...opts,
     pick: null,
@@ -190,12 +251,12 @@ export function startResize(/** @type {string} */ axis, /** @type {MouseEvent} *
 export function moveResize(/** @type {MouseEvent} */ e) {
   const r = st.resize;
   // A click (or the double-click that resets) on a handle is not a resize.
-  if (!r.moved && Math.hypot(e.clientX - r.x, e.clientY - r.y) < 3) return;
+  if (!r.moved && screenDist(e, r) < RESIZE_START_PX) return;
   if (!r.moved) {
     r.moved = true;
     placeHandles();
   }
-  const px = r.axis === 'x' ? e.clientX - r.rect.left : e.clientY - r.rect.top;
+  const px = (r.axis === 'x' ? e.clientX - r.rect.left : e.clientY - r.rect.top) - r.grab;
   /** @type {Snap} */
   const o = nearest(r.list, px);
   if (o !== r.pick) {
@@ -210,6 +271,8 @@ export function endResize(/** @type {boolean} */ commit) {
   const r = st.resize;
   st.resize = null;
   hideFeedback();
+  // Released beside the handle, the click goes to a common ancestor: it must not drop the selection.
+  if (r.moved) st.suppressClick = true;
   if (commit && r.moved && r.pick)
     post(MSG.LAYOUT_OP, { op: EDIT_OP.LAYOUT, id: r.el.dataset.dfwId, prop: r.prop, value: r.pick.value, label: r.pick.label });
   else r.el.style[styleProp[r.prop]] = r.prev;
@@ -262,7 +325,7 @@ function dropAt(x, y) {
   return { ref: k, position: before ? DROP.BEFORE : DROP.AFTER, vertical: horizontal, r };
 }
 
-/** Mousedown on the selected element: a drag starts once the pointer moved 5px. */
+/** Mousedown on the selected element: a drag starts once the pointer moved MOVE_START_PX. */
 export function armDrag(/** @type {MouseEvent} */ e) {
   st.drag = { el: st.selected, x: e.clientX, y: e.clientY, active: false };
 }
@@ -271,7 +334,7 @@ export function moveDrag(/** @type {MouseEvent} */ e) {
   const drag = st.drag;
   const { line, zone } = ui();
   if (!drag.active) {
-    if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 5) return;
+    if (screenDist(e, drag) < MOVE_START_PX) return;
     drag.active = true;
     drag.prevOpacity = drag.el.style.opacity;
     drag.prevPointer = drag.el.style.pointerEvents;
@@ -287,13 +350,15 @@ export function moveDrag(/** @type {MouseEvent} */ e) {
     return showBadge('Drop next to a sibling in a flex or grid container, or into an empty one', e.clientX, e.clientY);
   }
   const { r } = t;
+  const k = 1 / st.zoom; // the marks keep their size on the screen
   if (t.position === DROP.INSIDE) {
     line.style.display = 'none';
     Object.assign(zone.style, {
       left: `${r.left}px`,
       top: `${r.top}px`,
       width: `${r.width}px`,
-      height: `${Math.max(r.height, 8)}px`,
+      height: `${Math.max(r.height, 8 * k)}px`,
+      borderWidth: `${2 * k}px`,
       display: 'block',
     });
     return showBadge(`Into ${t.ref.dataset.dfwId}`, e.clientX, e.clientY);
@@ -303,8 +368,8 @@ export function moveDrag(/** @type {MouseEvent} */ e) {
   Object.assign(
     line.style,
     t.vertical
-      ? { left: `${edge - 2}px`, top: `${r.top}px`, width: '3px', height: `${r.height}px` }
-      : { left: `${r.left}px`, top: `${edge - 2}px`, width: `${r.width}px`, height: '3px' },
+      ? { left: `${edge - 2 * k}px`, top: `${r.top}px`, width: `${3 * k}px`, height: `${r.height}px` }
+      : { left: `${r.left}px`, top: `${edge - 2 * k}px`, width: `${r.width}px`, height: `${3 * k}px` },
   );
   line.style.display = 'block';
   showBadge(`${t.position === DROP.BEFORE ? 'Before' : 'After'} ${t.ref.dataset.dfwId}`, e.clientX, e.clientY);

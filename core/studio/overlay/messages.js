@@ -44,6 +44,10 @@ const ON = {
     document.documentElement.style.cursor = st.mode === MODE.COMMENT ? 'crosshair' : '';
     placeHandles();
   },
+  [MSG.ZOOM]: (d) => {
+    st.zoom = d.z > 0 ? d.z : 1;
+    placeHandles();
+  },
   [MSG.LAYOUT]: (d) => {
     st.layoutCfg = { enabled: !!d.enabled, scope: d.scope || '' };
     placeHandles();
