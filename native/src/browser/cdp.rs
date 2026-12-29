@@ -742,6 +742,9 @@ const SELECTOR_BOX: &str = "(sel) => {
         return { x: b.left + scrollX, y: b.top + scrollY, width: b.width, height: b.height };
       }";
 
+/// How long a page may take to handle an event of the mouse before the next one is sent.
+const MOUSE_TAKEN: Duration = Duration::from_secs(1);
+
 /// One tab (`class Page`).
 pub struct Page {
     conn: Arc<Connection>,
@@ -785,18 +788,33 @@ impl Page {
 
     /// Click at a place of the viewport, as a mouse does, and take the mouse away again: a page is
     /// drawn without one.
+    ///
+    /// The browser answers once the page has taken the event. When the click leads to another page
+    /// that answer comes seconds later, or never: it is not waited for beyond [`MOUSE_TAKEN`].
     pub fn click(&self, x: f64, y: f64) -> Result<(), DfwError> {
         let mouse = |what: &str, x: f64, y: f64, button: &str| {
             let count = u8::from(button != "none");
-            self.send(
+            let (tx, rx) = mpsc::channel();
+            let id = self.conn.post(
                 method::INPUT_DISPATCH_MOUSE_EVENT,
                 json!({ (key::TYPE): what, (key::X): x, (key::Y): y, (key::BUTTON): button, (key::CLICK_COUNT): count }),
-            )
+                Some(&self.session_id),
+                tx,
+            )?;
+            match rx.recv_timeout(MOUSE_TAKEN) {
+                Ok(Incoming::Reply { result, .. }) => {
+                    result.map(|_| ()).map_err(DfwError::internal)
+                }
+                _ => {
+                    self.conn.forget(id);
+                    Ok(())
+                }
+            }
         };
         mouse("mouseMoved", x, y, "none")?;
         mouse("mousePressed", x, y, "left")?;
         mouse("mouseReleased", x, y, "left")?;
-        mouse("mouseMoved", -1.0, -1.0, "none").map(|_| ())
+        mouse("mouseMoved", -1.0, -1.0, "none")
     }
 
     /// Resize the page.

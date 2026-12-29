@@ -517,7 +517,8 @@ describe('verify', { skip: skipReason() }, () => {
     try {
       const started = Date.now();
       const all = compare('--json');
-      assert.ok(Date.now() - started < 100_000, 'a dialog held a step up until its command timed out');
+      const took = Date.now() - started;
+      assert.ok(took < 100_000, `a dialog or a page that went away held a step up: ${took} ms\n${all.stdout}`);
       assert.equal(all.code, 2, all.stdout + all.stderr);
       const [screen] = JSON.parse(all.stdout).screens;
       assert.equal(screen.differs, 0, 'the default state has a way of its own');
