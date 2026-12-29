@@ -299,6 +299,16 @@ describe('verify', { skip: skipReason() }, () => {
           });
         load(2);
       };
+      // Takes its token out, renews another and loads again: both must stay as it left them.
+      const renews = () => {
+        const [token, renewed] = ['token', 'refresh'].map((name) => localStorage.getItem(name));
+        const as = (...values) => JSON.stringify([token, renewed]) === JSON.stringify(values);
+        if (as('secret', 'secret')) {
+          localStorage.removeItem('token');
+          localStorage.setItem('refresh', 'renewed');
+          location.reload();
+        } else document.querySelector('main').innerHTML = as(null, 'renewed') ? rows : 'filled again';
+      };
       http.createServer((req, res) => {
         const url = new URL(req.url, 'http://x');
         const send = (code, body, head = {}) => (res.writeHead(code, { 'content-type': 'text/html', ...head }), res.end(body));
@@ -309,6 +319,7 @@ describe('verify', { skip: skipReason() }, () => {
         if (url.pathname === '/bare') return send(200, page(''));
         if (!/sid=secret/.test(req.headers.cookie || '')) return url.pathname === '/login' ? send(200, 'sign in') : send(302, '', { location: '/login' });
         if (url.pathname === '/api/items') return send(200, '[1]', { 'content-type': 'application/json' });
+        if (url.pathname === '/renews') return send(200, page('') + '<script>const rows = ' + JSON.stringify(rows) + ';(' + renews + ')()</script>');
         send(200, page('') + '<script type="application/json" id="states">' + JSON.stringify(states) + '</script><script>(' + app + ')()</script>');
       }).listen(0, '127.0.0.1', function () { fs.writeFileSync(port, String(this.address().port)); });`;
     /** @type {import('node:child_process').ChildProcess[]} */
@@ -328,7 +339,7 @@ describe('verify', { skip: skipReason() }, () => {
         cookies: [
           { name: 'sid', value: 'secret', domain: '127.0.0.1', path: '/', expires: -1, httpOnly: true, secure: false, sameSite: 'Lax' },
         ],
-        origins: [{ origin: app, localStorage: [{ name: 'token', value: 'secret' }] }],
+        origins: [{ origin: app, localStorage: ['token', 'refresh'].map((name) => ({ name, value: 'secret' })) }],
       };
       fs.writeFileSync(path.join(root, 'session.json'), JSON.stringify(session));
       const list = { url: '/api/items' };
@@ -395,7 +406,19 @@ describe('verify', { skip: skipReason() }, () => {
       assert.doesNotMatch(all.stdout, /lacksText|stillBusy/);
       const { check } = JSON.parse(all.files[FILE]).screens.items;
       assert.deepEqual(check.states, { empty: 0, loading: 0, error: 0, cancel: 0 });
+      // A wait at the end says that the state was drawn; the two others only that it was asked for.
+      const waits = screen.comparedStates.map((one) => [one.state, 'noWait' in one]);
+      assert.deepEqual(waits, [
+        ['empty', true],
+        ['loading', true],
+        ['error', false],
+        ['cancel', false],
+      ]);
       assertSilent(all);
+
+      const renewed = compare('/renews', ...signedIn, '--json');
+      assert.equal(JSON.parse(renewed.stdout).screens[0].differs, 0, 'the storage was filled again');
+      assertSilent(renewed);
 
       // What nothing asked for, and a step without its element: the state was not reached.
       const lost = compare('/items', ...signedIn, '--steps', 'lost.json');
@@ -403,7 +426,125 @@ describe('verify', { skip: skipReason() }, () => {
       assert.match(lost.stdout, /items, state empty: NOT COMPARED at .*never asked for \/api\/other/);
       assert.match(lost.stdout, /items, state cancel: NOT COMPARED at .*step 1 \(click "#gone"\): no such element is to be seen/);
       assert.match(lost.stdout, /not compared: states loading, error/);
+      assert.doesNotMatch(lost.stdout, /What the app showed/, 'a page of somebody who is signed in');
       assert.ok(JSON.parse(lost.files[FILE]).screens.items.check, 'the default state is kept');
+    } finally {
+      for (const child of children) child.kill();
+    }
+  });
+
+  // Not recorded, as above. What a run must not take for the state that was asked for.
+  unrecorded('a real browser: where a click leads, dialogs, a list that is read again', { skip: CHROME }, () => {
+    const server = `
+      const http = require('node:http'), fs = require('node:fs'), path = require('node:path');
+      const [root, port] = process.argv.slice(1);
+      const rows = (names) => names.map((name) => '<p>' + name + '</p>').join('');
+      const buttons = ['login', 'out', 'gone', 'ask', 'leave', 'remove'].map((id) => '<button id="' + id + '">' + id + '</button>').join(' ') + ' <a id="tab" target="_blank" href="/login">tab</a>';
+      const page = (list) => '<!doctype html><title>Items</title><body style="margin:0;font:16px sans-serif"><h1>Items on hold</h1><main>' + list + '</main>' + buttons;
+      const app = () => {
+        const on = (id, act) => (document.querySelector('#' + id).onclick = act);
+        const load = () => fetch('/api/items').then((r) => r.json()).then((names) => {
+          document.querySelector('main').innerHTML = names.map((name) => '<p>' + name + '</p>').join('');
+          document.body.className = 'rows-' + names.length;
+        });
+        on('login', () => (location.href = '/login'));
+        on('out', () => (location.href = 'http://localhost:' + location.port + '/login'));
+        on('gone', () => (location.href = '/gone'));
+        on('ask', () => confirm('Remove the row of Ann Lee?') && load());
+        on('leave', () => { addEventListener('beforeunload', (event) => event.preventDefault()); location.href = '/left'; });
+        on('remove', () => fetch('/api/items/1', { method: 'DELETE' }).then(load));
+        load();
+      };
+      const wanders = () => setTimeout(() => {
+        document.querySelector('main').innerHTML = '<p id="soon">Soon</p>';
+        setTimeout(() => location.replace('/login'), 400);
+      }, 1000);
+      http.createServer((req, res) => {
+        const url = new URL(req.url, 'http://x');
+        const send = (code, body, type = 'text/html') => (res.writeHead(code, { 'content-type': type }), res.end(body));
+        if (url.pathname.startsWith('/design/')) return send(200, page(rows(/removed|page/.test(url.searchParams.get('state')) ? ['Tea bowl'] : ['Blue vase', 'Tea bowl'])));
+        if (url.pathname === '/api/items') return send(200, '["Blue vase","Tea bowl"]', 'application/json');
+        if (url.pathname === '/items') return send(200, page('') + '<script>(' + app + ')()</script>');
+        if (url.pathname === '/wanders') return send(200, page('') + '<script>(' + wanders + ')()</script>');
+        if (url.pathname === '/login' || url.pathname === '/left') return send(200, 'another page');
+        send(404, 'nothing here');
+      }).listen(0, function () { fs.writeFileSync(port, String(this.address().port)); });`;
+    const click = (id) => ({ steps: [{ click: `#${id}` }] });
+    const list = (json, rest = {}) => ({ url: '/api/items', json, ...rest });
+    const items = {
+      default: { answers: [list(['Blue vase', 'Tea bowl'])], steps: [{ wait: '.rows-2' }] },
+      login: click('login'),
+      out: click('out'),
+      gone: click('gone'),
+      ask: click('ask'),
+      leave: click('leave'),
+      tab: click('tab'),
+      wanders: { route: '/wanders', steps: [{ wait: '#soon' }] },
+      removed: {
+        answers: [
+          list(['Blue vase', 'Tea bowl'], { times: 1 }),
+          { url: '/api/items/1', method: 'DELETE', status: 204 },
+          list(['Tea bowl']),
+        ],
+        steps: [{ click: '#remove' }, { wait: '.rows-1' }],
+      },
+      // It fits the address of the page too, which is never answered.
+      page: { answers: [{ url: '*', json: ['Tea bowl'] }], steps: [{ wait: '.rows-1' }] },
+    };
+    /** @type {import('node:child_process').ChildProcess[]} */
+    const children = [];
+    const serve = (root) => {
+      const port = path.join(root, '..', 'port');
+      const child = spawn(process.execPath, ['-e', server, root, port], { stdio: 'ignore' });
+      children.push(child);
+      const until = Date.now() + 10_000;
+      while (!fs.existsSync(port) || !fs.readFileSync(port, 'utf8')) {
+        assert.ok(Date.now() < until, 'the server did not start');
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+      }
+      const app = `http://127.0.0.1:${fs.readFileSync(port, 'utf8')}`;
+      studio(root, child.pid, `${app}/`);
+      fs.writeFileSync(path.join(root, 'steps.json'), JSON.stringify({ schema: 1, screens: { items } }));
+      return app;
+    };
+    const names = Object.keys(items).filter((name) => name !== 'default');
+    const states = manifest((doc) => (doc.screens[0].states = names));
+    const compare = (...rest) => {
+      const args = ['verify', '--screens', 'items', '--url', '@app', '--route', '/items', '--steps', 'steps.json', ...rest];
+      const setup = approved(states, (root) => (args[4] = serve(root)));
+      return runWith(nativeBinary(), [], args, { state, setup });
+    };
+    try {
+      const started = Date.now();
+      const all = compare('--json');
+      assert.ok(Date.now() - started < 100_000, 'a dialog held a step up until its command timed out');
+      assert.equal(all.code, 2, all.stdout + all.stderr);
+      const [screen] = JSON.parse(all.stdout).screens;
+      assert.equal(screen.differs, 0, 'the default state has a way of its own');
+      const of = Object.fromEntries(screen.comparedStates.map((one) => [one.state, one]));
+      for (const [name, why] of [
+        ['out', /ended at http:\/\/localhost:\d+\/login/],
+        ['gone', /answered 404/],
+        ['ask', /step 1 \(click "#ask"\): the app opened a dialog of the browser \(confirm\)/],
+        ['wanders', /ended at \/login/],
+      ]) {
+        assert.match(String(of[name].error), why, name);
+        assert.deepEqual(of[name].breakpoints, [], name);
+      }
+      assert.doesNotMatch(all.stdout, /Ann Lee/, 'the words of a dialog are data of the app');
+      const [shown] = of.ask.error.match(/\.dfw\/shots\/verify\/items\/\S+__ask-app\.png/);
+      assert.ok(shown in all.files, shown);
+      const led = (name) => of[name].breakpoints.map((shot) => shot.ledTo);
+      assert.deepEqual([...new Set(led('login'))], ['/login']);
+      assert.deepEqual([...new Set(led('leave'))], ['/left']);
+      assert.ok(of.tab.breakpoints.length > 0 && of.tab.breakpoints.every((shot) => shot.otherWindow && !shot.ledTo));
+      assert.equal(of.removed.differs, 0, 'the list that is read again has the row no more');
+      assert.equal(of.page.differs, 0, 'the page itself was answered');
+
+      const told = compare();
+      assert.match(told.stdout, /ENDED AT \/login: a click led to another page/);
+      assert.match(told.stdout, /OTHER WINDOW/);
+      assert.match(told.stdout, /NO WAIT/);
     } finally {
       for (const child of children) child.kill();
     }

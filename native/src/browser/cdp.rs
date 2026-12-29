@@ -51,14 +51,16 @@ pub mod method {
     pub const NETWORK_REQUEST_WILL_BE_SENT: &str = "Network.requestWillBeSent";
     pub const NETWORK_RESPONSE_RECEIVED: &str = "Network.responseReceived";
     pub const NETWORK_SET_COOKIES: &str = "Network.setCookies";
-    pub const PAGE_ADD_SCRIPT: &str = "Page.addScriptToEvaluateOnNewDocument";
     pub const PAGE_CAPTURE_SCREENSHOT: &str = "Page.captureScreenshot";
     pub const PAGE_ENABLE: &str = "Page.enable";
     pub const PAGE_FRAME_DETACHED: &str = "Page.frameDetached";
     pub const PAGE_FRAME_NAVIGATED: &str = "Page.frameNavigated";
     pub const PAGE_GET_LAYOUT_METRICS: &str = "Page.getLayoutMetrics";
+    pub const PAGE_HANDLE_DIALOG: &str = "Page.handleJavaScriptDialog";
+    pub const PAGE_DIALOG_OPENING: &str = "Page.javascriptDialogOpening";
     pub const PAGE_LOAD_EVENT_FIRED: &str = "Page.loadEventFired";
     pub const PAGE_NAVIGATE: &str = "Page.navigate";
+    pub const PAGE_WINDOW_OPEN: &str = "Page.windowOpen";
     pub const RUNTIME_EVALUATE: &str = "Runtime.evaluate";
     pub const TARGET_ATTACH_TO_TARGET: &str = "Target.attachToTarget";
     pub const TARGET_CLOSE_TARGET: &str = "Target.closeTarget";
@@ -152,11 +154,13 @@ pub mod key {
 
     /// `Network.setCookies`: `{ cookies: [{ name, value, domain, ... }] }`.
     pub const COOKIES: &str = "cookies";
-    /// The script of `Page.addScriptToEvaluateOnNewDocument`, and what it is given: the local
-    /// storage by origin.
-    pub const SOURCE: &str = "source";
-    pub const ORIGIN: &str = "origin";
-    pub const ITEMS: &str = "items";
+    /// `Page.handleJavaScriptDialog`: `{ accept }`.
+    pub const ACCEPT: &str = "accept";
+    /// What a paused request is for (`Document`, `Fetch`, ...), and its id in the network events.
+    pub const RESOURCE_TYPE: &str = "resourceType";
+    pub const NETWORK_ID: &str = "networkId";
+    /// The host a cookie is for.
+    pub const DOMAIN: &str = "domain";
     /// The step `visit::take` hands to the page: `{ css, text, click, with }`.
     pub const CSS: &str = "css";
     pub const CLICK: &str = "click";

@@ -3,16 +3,16 @@
 //!
 //! No error repeats a value of the session, or the text a step types: both can be a secret.
 
+use std::collections::HashSet;
 use std::fmt;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc;
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::{mpsc, Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
-use super::cdp::{key, method, serves_font, Incoming, ListenerGuard, Page, Wire};
+use super::cdp::{key, lock, method, serves_font, Context, Incoming, ListenerGuard, Page, Wire};
 use crate::core::encoding::base64_encode;
 use crate::core::error::DfwError;
 
@@ -52,6 +52,35 @@ pub struct Storage {
     pub items: Vec<(String, String)>,
 }
 
+impl Session {
+    /// Whether anything in it is for the host of `url`: a cookie, or the storage of its origin.
+    pub fn is_for(&self, url: &str) -> bool {
+        let (origin, host) = origin_and_host(url);
+        let own = |cookie: &Value| {
+            let domain = cookie.get(key::DOMAIN).and_then(Value::as_str);
+            let domain = domain.unwrap_or_default().trim_start_matches('.');
+            let domain = domain.to_ascii_lowercase();
+            let below = host.strip_suffix(&domain);
+            !domain.is_empty() && below.is_some_and(|rest| rest.is_empty() || rest.ends_with('.'))
+        };
+        let stored = |one: &Storage| origin_and_host(&one.origin).0 == origin;
+        self.cookies.iter().any(own) || self.storage.iter().any(stored)
+    }
+}
+
+/// The origin of an address and its host without the port, in small letters.
+pub fn origin_and_host(url: &str) -> (String, String) {
+    let (scheme, rest) = url.split_once("://").unwrap_or(("", url));
+    let place = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    let place = place.to_ascii_lowercase();
+    // The port follows the last colon, which an address in brackets has inside too.
+    let host = match place.rsplit_once(':') {
+        Some((host, port)) if !port.ends_with(']') => host.to_string(),
+        _ => place.clone(),
+    };
+    (format!("{}://{place}", scheme.to_ascii_lowercase()), host)
+}
+
 /// The values never reach a message, not even one of a test.
 impl fmt::Debug for Session {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -59,7 +88,8 @@ impl fmt::Debug for Session {
     }
 }
 
-/// The answer to every request of a page that it fits; the first that fits is taken.
+/// The answer to the requests of a page that it fits; the first that fits and is not used up is
+/// taken. The page itself is never answered.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Answer {
     /// Any method when there is none.
@@ -68,6 +98,9 @@ pub struct Answer {
     /// there is a `?`.
     pub path: String,
     pub reply: Reply,
+    /// How many requests it answers; every one without it. The next that fits follows, and after
+    /// the last one the server.
+    pub times: Option<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -152,70 +185,129 @@ impl fmt::Display for Step {
 
 /* ---------------------------------------------------------------- session */
 
-/// Fills the storage of an origin once: what the app wrote there since then stays.
-const STORE: &str = "((all) => {
-  const own = all.find((one) => one.origin === location.origin);
-  if (!own) return;
-  try {
-    for (const [name, value] of own.items) if (localStorage.getItem(name) === null) localStorage.setItem(name, value);
-  } catch { /* a page without storage */ }
-})";
+/// What stands in the place of every page while the storage is filled.
+const EMPTY_PAGE: &str = "<!doctype html><title></title>";
+const STORE: &str =
+    "(items) => { for (const [name, value] of items) localStorage.setItem(name, value); }";
 
-/// Give the page the session, before it is opened.
-pub fn sign_in(page: &Page, session: &Session) -> Result<(), DfwError> {
-    if !session.cookies.is_empty() {
-        // The browser's own words could hold the cookie.
-        page.send(
-            method::NETWORK_SET_COOKIES,
-            json!({ (key::COOKIES): session.cookies }),
-        )
-        .map_err(|_| DfwError::new("the browser refuses a cookie of the session file"))?;
+/// Give the pages of `context` the session. The storage is filled once, in a page of its own that no
+/// server sees: what the app removes or renews later stays as the app left it.
+pub fn sign_in(context: &Context, session: &Session) -> Result<(), DfwError> {
+    let page = context.new_page()?;
+    let done = set_cookies(&page, &session.cookies).and_then(|()| store(&page, &session.storage));
+    page.close();
+    done
+}
+
+/// No message has the browser's own words: they could hold the cookie.
+fn set_cookies(page: &Page, cookies: &[Value]) -> Result<(), DfwError> {
+    let set = |cookies: &[Value]| {
+        let all = json!({ (key::COOKIES): cookies });
+        page.send(method::NETWORK_SET_COOKIES, all)
+    };
+    if cookies.is_empty() || set(cookies).is_ok() {
+        return Ok(());
     }
-    if !session.storage.is_empty() {
-        let all: Vec<Value> = session
-            .storage
-            .iter()
-            .map(|one| json!({ (key::ORIGIN): one.origin, (key::ITEMS): one.items }))
-            .collect();
-        let source = format!("{STORE}({});", Value::Array(all));
-        page.send(method::PAGE_ADD_SCRIPT, json!({ (key::SOURCE): source }))
-            .map_err(|_| {
-                DfwError::new("the browser refuses the local storage of the session file")
-            })?;
+    // One of them spoils all: which?
+    let bad = cookies
+        .iter()
+        .position(|one| set(std::slice::from_ref(one)).is_err());
+    bad.map_or(Ok(()), |at| {
+        Err(DfwError::new(format!(
+            "the browser refuses cookies[{at}] of the session file"
+        )))
+    })
+}
+
+fn store(page: &Page, storage: &[Storage]) -> Result<(), DfwError> {
+    if storage.iter().all(|one| one.items.is_empty()) {
+        return Ok(());
+    }
+    let _empty = on_paused(page, |wire, params| {
+        let id = params.get(key::REQUEST_ID).cloned().unwrap_or(Value::Null);
+        let html = [("Content-Type", "text/html")];
+        let _ = wire.send(
+            method::FETCH_FULFILL_REQUEST,
+            content(&id, 200, &html, EMPTY_PAGE),
+        );
+    })?;
+    for (at, one) in storage.iter().enumerate() {
+        if one.items.is_empty() {
+            continue;
+        }
+        let filled = page
+            .goto(
+                &format!("{}/", one.origin.trim_end_matches('/')),
+                EMPTY_PAGE_LOADS_MS,
+            )
+            .and_then(|()| page.evaluate(STORE, Some(&json!(one.items))));
+        filled.map_err(|_| {
+            DfwError::new(format!(
+                "the browser refuses origins[{at}] of the session file"
+            ))
+        })?;
     }
     Ok(())
 }
 
+const EMPTY_PAGE_LOADS_MS: u64 = 10_000;
+
 /* ---------------------------------------------------------------- answers */
+
+/// Pause every request of the page and hand it to `take`, one after the other, until the guard is
+/// dropped. Before the page is opened.
+fn on_paused(
+    page: &Page,
+    mut take: impl FnMut(&Wire, &Value) + Send + 'static,
+) -> Result<ListenerGuard, DfwError> {
+    let listener = on_events(page, "dfw-cdp-answers", move |wire, event, params| {
+        if event == method::FETCH_REQUEST_PAUSED {
+            take(wire, params);
+        }
+    })?;
+    page.pause_all()?;
+    Ok(listener)
+}
+
+/// Hand the events of the page to `take` on a thread of its own until the guard is dropped.
+fn on_events(
+    page: &Page,
+    name: &str,
+    mut take: impl FnMut(&Wire, &str, &Value) + Send + 'static,
+) -> Result<ListenerGuard, DfwError> {
+    let (tx, events) = mpsc::channel();
+    let listener = page.listen(tx);
+    let wire = page.wire();
+    thread::Builder::new().name(name.into()).spawn(move || {
+        for event in events {
+            if let Incoming::Event { method, params } = event {
+                take(&wire, &method, &params);
+            }
+        }
+    })?;
+    Ok(listener)
+}
+
+/// The requests that are kept open on purpose, by the id the network events give them: nothing
+/// waits for these.
+pub type Held = Arc<Mutex<HashSet<String>>>;
 
 /// Answers the requests of a page until it is dropped.
 pub struct Answering {
     _listener: ListenerGuard,
-    used: Arc<Vec<AtomicBool>>,
+    used: Arc<Vec<AtomicU32>>,
     answers: Vec<Answer>,
 }
 
 impl Answering {
     /// Before the page is opened.
-    pub fn of(page: &Page, answers: &[Answer]) -> Result<Answering, DfwError> {
-        let (tx, events) = mpsc::channel();
-        let listener = page.listen(tx);
-        let used: Vec<AtomicBool> = answers.iter().map(|_| AtomicBool::new(false)).collect();
+    pub fn of(page: &Page, answers: &[Answer], held: &Held) -> Result<Answering, DfwError> {
+        let used: Vec<AtomicU32> = answers.iter().map(|_| AtomicU32::new(0)).collect();
         let used = Arc::new(used);
-        let wire = page.wire();
-        let (own, seen) = (answers.to_vec(), Arc::clone(&used));
-        thread::Builder::new()
-            .name("dfw-cdp-answers".into())
-            .spawn(move || {
-                for event in events {
-                    if let Incoming::Event { method, params } = event {
-                        if method == method::FETCH_REQUEST_PAUSED {
-                            answer(&wire, &own, &seen, &params);
-                        }
-                    }
-                }
-            })?;
-        page.pause_all()?;
+        let (own, seen, held) = (answers.to_vec(), Arc::clone(&used), Arc::clone(held));
+        let listener = on_paused(page, move |wire, params| {
+            answer(wire, &own, &seen, &held, params);
+        })?;
         Ok(Answering {
             _listener: listener,
             used,
@@ -227,7 +319,7 @@ impl Answering {
     pub fn check(&self) -> Result<(), DfwError> {
         let left = self.answers.iter().zip(self.used.iter());
         let left: Vec<String> = left
-            .filter(|(_, used)| !used.load(Ordering::SeqCst))
+            .filter(|(_, used)| used.load(Ordering::SeqCst) == 0)
             .map(|(answer, _)| answer.shown())
             .collect();
         if left.is_empty() {
@@ -240,13 +332,36 @@ impl Answering {
     }
 }
 
+/// The parameters of `Fetch.fulfillRequest`.
+fn content(id: &Value, status: u16, headers: &[(&str, &str)], body: &str) -> Value {
+    let headers = headers.iter();
+    let headers = headers.map(|(name, value)| json!({ (key::NAME): name, (key::VALUE): value }));
+    json!({
+        (key::REQUEST_ID): id,
+        (key::RESPONSE_CODE): status,
+        (key::RESPONSE_HEADERS): headers.collect::<Vec<_>>(),
+        (key::BODY): base64_encode(body.as_bytes()),
+    })
+}
+
 /// A request a page of another origin asks permission with, before the one it is about.
 const PREFLIGHT: &str = "OPTIONS";
 const ASKED_METHOD: &str = "Access-Control-Request-Method";
 const ASKED_HEADERS: &str = "Access-Control-Request-Headers";
+/// The type of a request for a page or the page of a frame.
+const DOCUMENT: &str = "Document";
+
+/// Which answer a request gets: the first that fits and is not used up.
+fn next(answers: &[Answer], used: &[AtomicU32], method: &str, url: &str) -> Option<usize> {
+    let mut all = answers.iter().zip(used);
+    all.position(|(answer, used)| {
+        let left = |times: u32| used.load(Ordering::SeqCst) < times;
+        answer.times.is_none_or(left) && answer.fits(method, url)
+    })
+}
 
 /// Answer one paused request, or let it go on to the server.
-fn answer(wire: &Wire, answers: &[Answer], used: &[AtomicBool], params: &Value) {
+fn answer(wire: &Wire, answers: &[Answer], used: &[AtomicU32], held: &Held, params: &Value) {
     let request = params.get(key::REQUEST).unwrap_or(&Value::Null);
     let text = |name: &str| request.get(name).and_then(Value::as_str);
     let url = text(key::URL).unwrap_or_default();
@@ -261,7 +376,6 @@ fn answer(wire: &Wire, answers: &[Answer], used: &[AtomicBool], params: &Value) 
     };
     let own_method = text(key::METHOD).unwrap_or_default();
     let asked = header(ASKED_METHOD).filter(|_| own_method == PREFLIGHT);
-    let fits = |answer: &Answer| answer.fits(asked.unwrap_or(own_method), url);
     let id = params.get(key::REQUEST_ID).cloned().unwrap_or(Value::Null);
     let origin = header("Origin").unwrap_or("*");
     let fulfill = |status: u16, body: &str| {
@@ -278,28 +392,28 @@ fn answer(wire: &Wire, answers: &[Answer], used: &[AtomicBool], params: &Value) 
                 header(ASKED_HEADERS).unwrap_or("*"),
             ));
         }
-        let all: Vec<Value> = all
-            .iter()
-            .map(|(name, value)| json!({ (key::NAME): name, (key::VALUE): value }))
-            .collect();
-        let answer = json!({
-            (key::REQUEST_ID): id,
-            (key::RESPONSE_CODE): status,
-            (key::RESPONSE_HEADERS): all,
-            (key::BODY): base64_encode(body.as_bytes()),
-        });
-        (method::FETCH_FULFILL_REQUEST, answer)
+        (
+            method::FETCH_FULFILL_REQUEST,
+            content(&id, status, &all, body),
+        )
     };
-    let (command, params) = match answers.iter().position(fits) {
+    let is_page = params.get(key::RESOURCE_TYPE).and_then(Value::as_str) == Some(DOCUMENT);
+    let found = next(answers, used, asked.unwrap_or(own_method), url).filter(|_| !is_page);
+    let (command, params) = match found {
         None => (
             method::FETCH_CONTINUE_REQUEST,
             json!({ (key::REQUEST_ID): id }),
         ),
         Some(_) if asked.is_some() => fulfill(204, ""),
         Some(at) => {
-            used[at].store(true, Ordering::SeqCst);
+            used[at].fetch_add(1, Ordering::SeqCst);
             match &answers[at].reply {
-                Reply::Never => return,
+                Reply::Never => {
+                    if let Some(id) = params.get(key::NETWORK_ID).and_then(Value::as_str) {
+                        lock(held).insert(id.to_string());
+                    }
+                    return;
+                }
                 Reply::Fails => (
                     method::FETCH_FAIL_REQUEST,
                     json!({ (key::REQUEST_ID): id, (key::ERROR_REASON): "InternetDisconnected" }),
@@ -310,6 +424,65 @@ fn answer(wire: &Wire, answers: &[Answer], used: &[AtomicBool], params: &Value) 
     };
     // A page that has gone on has no such request any more.
     let _ = wire.send(command, params);
+}
+
+/* ---------------------------------------------------------------- dialogs and windows */
+
+/// The dialog that asks whether to leave a page.
+const LEAVE: &str = "beforeunload";
+
+/// Watches for what stops a page or leads out of it, until it is dropped: a dialog of the browser,
+/// behind which the page answers nothing more, and another window.
+pub struct Watch {
+    _listener: ListenerGuard,
+    dialog: Arc<Mutex<Option<String>>>,
+    window: Arc<AtomicBool>,
+}
+
+impl Watch {
+    /// Before the page is opened.
+    pub fn of(page: &Page) -> Result<Watch, DfwError> {
+        let dialog = Arc::new(Mutex::new(None));
+        let window = Arc::new(AtomicBool::new(false));
+        let (own_dialog, own_window) = (Arc::clone(&dialog), Arc::clone(&window));
+        let listener = on_events(page, "dfw-cdp-dialogs", move |wire, event, params| {
+            if event == method::PAGE_WINDOW_OPEN {
+                own_window.store(true, Ordering::SeqCst);
+            }
+            if event != method::PAGE_DIALOG_OPENING {
+                return;
+            }
+            let kind = params.get(key::TYPE).and_then(Value::as_str);
+            let kind = kind.unwrap_or_default();
+            if kind != LEAVE {
+                // Before it is closed: the step goes on from then.
+                lock(&own_dialog).get_or_insert_with(|| kind.to_string());
+            }
+            let close = json!({ (key::ACCEPT): kind == LEAVE });
+            let _ = wire.send(method::PAGE_HANDLE_DIALOG, close);
+        })?;
+        Ok(Watch {
+            _listener: listener,
+            dialog,
+            window,
+        })
+    }
+
+    /// An error once the app has opened a dialog: it is in no picture, and what the app does after
+    /// "Cancel" is not what was asked for.
+    pub fn check(&self) -> Result<(), DfwError> {
+        match lock(&self.dialog).as_ref() {
+            Some(kind) => Err(DfwError::new(format!(
+                "the app opened a dialog of the browser ({kind}), which no picture shows; dfw dismissed it"
+            ))),
+            None => Ok(()),
+        }
+    }
+
+    /// Whether the page opened another window or tab.
+    pub fn saw_window(&self) -> bool {
+        self.window.load(Ordering::SeqCst)
+    }
 }
 
 /* ---------------------------------------------------------------- steps */
@@ -351,8 +524,8 @@ const FIND: &str = "({ css, text, click, with: typed }) => {
   return { x, y };
 }";
 
-/// Do one step, the `number`th.
-pub fn take(page: &Page, number: usize, step: &Step) -> Result<(), DfwError> {
+/// Do one step; `watch` ends it at once when the app opens a dialog.
+pub fn take(page: &Page, step: &Step, watch: &Watch) -> Result<(), DfwError> {
     let (target, typed) = match step {
         Step::Fill { target, with } => (target, Some(with)),
         Step::Click(target) | Step::Wait(target) => (target, None),
@@ -368,6 +541,7 @@ pub fn take(page: &Page, number: usize, step: &Step) -> Result<(), DfwError> {
     let place = loop {
         // A page that leads on while it is asked answers with an error.
         let found = page.evaluate(FIND, Some(&asked)).ok();
+        watch.check()?;
         let why = match found.as_ref().map(|found| found.get(found::WHY)) {
             Some(None) => break found.unwrap_or_default(),
             Some(Some(why)) => why.as_str().unwrap_or_default().to_string(),
@@ -375,7 +549,7 @@ pub fn take(page: &Page, number: usize, step: &Step) -> Result<(), DfwError> {
         };
         if Instant::now() >= end {
             return Err(DfwError::new(format!(
-                "step {number} ({step}): {why}, after {} s",
+                "{why}, after {} s",
                 STEP_WAITS.as_secs()
             )));
         }
@@ -385,7 +559,8 @@ pub fn take(page: &Page, number: usize, step: &Step) -> Result<(), DfwError> {
         return Ok(());
     }
     let at = |name: &str| place.get(name).and_then(Value::as_f64).unwrap_or_default();
-    page.click(at(key::X), at(key::Y))
+    page.click(at(key::X), at(key::Y))?;
+    watch.check()
 }
 
 #[cfg(test)]
@@ -400,7 +575,54 @@ mod tests {
             method: method.map(str::to_string),
             path: path.into(),
             reply: Reply::Never,
+            times: None,
         }
+    }
+
+    /// A list that is read again after a change has another content then.
+    #[test]
+    fn an_answer_that_is_used_up_leaves_the_place_to_the_next() {
+        const LIST: &str = "/api/orders";
+        let some = |times| Answer {
+            times,
+            ..answer(None, LIST)
+        };
+        let answers = [some(Some(2)), answer(None, "/other"), some(Some(1))];
+        let used = [0, 0, 0].map(AtomicU32::new);
+        let ask = || {
+            let at = next(&answers, &used, GET, URL)?;
+            used[at].fetch_add(1, Ordering::SeqCst);
+            Some(at)
+        };
+        let taken: Vec<Option<usize>> = (0..4).map(|_| ask()).collect();
+        assert_eq!(taken, [Some(0), Some(0), Some(2), None]);
+    }
+
+    #[test]
+    fn a_session_is_for_the_hosts_of_its_cookies_and_origins() {
+        const STRANGER: &str = "other";
+        const BRACKETS: &str = "[::1]";
+        let session = |domain: &str, origin: &str| Session {
+            cookies: vec![json!({ (key::DOMAIN): domain })],
+            storage: vec![Storage {
+                origin: origin.into(),
+                items: Vec::new(),
+            }],
+        };
+        const OTHER: &str = "https://id.example";
+        for (domain, origin, is_for) in [
+            ("localhost", OTHER, true),
+            (STRANGER, "http://LOCALHOST:8080", true),
+            (STRANGER, "http://localhost:3000", false),
+            ("host", OTHER, false),
+            ("", OTHER, false),
+        ] {
+            let own = session(domain, origin);
+            assert_eq!(own.is_for(URL), is_for, "{domain} {origin}");
+        }
+        assert!(session(".shop.example", OTHER).is_for("https://www.shop.example/"));
+        assert_eq!(origin_and_host("http://[::1]:80/x").1, BRACKETS);
+        assert_eq!(origin_and_host("http://[::1]").1, BRACKETS);
     }
 
     #[test]

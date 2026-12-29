@@ -287,6 +287,9 @@ fn verify_report(places: &Places, all: &[Compared]) -> Vec<String> {
             )
         })
     };
+    let no_wait = |none: bool| {
+        none.then(|| "  NO WAIT: nothing says that the app had drawn this state; it may still show the one before. End its steps with a \"wait\" for something only this state shows".to_string())
+    };
     for screen in all {
         let id = &screen.id;
         let Some(page) = &screen.page else {
@@ -299,6 +302,7 @@ fn verify_report(places: &Places, all: &[Compared]) -> Vec<String> {
             Ok(shots) => {
                 lines.push(format!("{id}: design {} and {page}", screen.version));
                 lines.extend(shots_report(shots));
+                lines.extend(no_wait(screen.no_wait));
                 lines.extend(not_recorded(screen.not_recorded()));
             }
         }
@@ -314,6 +318,7 @@ fn verify_report(places: &Places, all: &[Compared]) -> Vec<String> {
                         screen.version
                     ));
                     lines.extend(shots_report(shots));
+                    lines.extend(no_wait(one.no_wait));
                     lines.extend(not_recorded(screen.state_not_recorded(one)));
                 }
             }
@@ -356,6 +361,14 @@ fn shots_report(shots: &[Shot]) -> Vec<String> {
         }
         if let Some(lack) = &shot.lack {
             lines.push(format!("    {}", lack_report(lack)));
+        }
+        if let Some(place) = &shot.led_to {
+            lines.push(format!(
+                "    ENDED AT {place}: a click led to another page; when that is a sign-in or an error page, the share is no match"
+            ));
+        }
+        if shot.other_window {
+            lines.push("    OTHER WINDOW: a click opened another window or tab; the image shows the page it was opened from".into());
         }
         for file in [&shot.design, &shot.app, &shot.diff] {
             lines.push(format!("    {file}"));

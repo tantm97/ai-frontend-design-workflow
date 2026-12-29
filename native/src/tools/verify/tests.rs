@@ -3,7 +3,7 @@ use std::cell::RefCell;
 use std::fs;
 
 use super::*;
-use crate::browser::visit::{Answer, Reply};
+use crate::browser::visit::{Answer, Reply, Target};
 use crate::core::fixture::{screen_page, variant_page, SCREEN};
 use crate::core::paths::dfw_paths;
 use crate::core::test_dir::TestDir;
@@ -83,19 +83,15 @@ fn picture(job: &Job, dark: u32) -> ShotResult {
     ShotResult {
         out: job.out.clone(),
         ok: true,
-        error: None,
-        busy: None,
-        texts: None,
+        ..ShotResult::default()
     }
 }
 
 fn failure(job: &Job, why: &str) -> ShotResult {
     ShotResult {
         out: job.out.clone(),
-        ok: false,
         error: Some(why.to_string()),
-        busy: None,
-        texts: None,
+        ..ShotResult::default()
     }
 }
 
@@ -567,6 +563,7 @@ fn way(state: &str, route: Option<&str>) -> Way {
             method: None,
             path: "/api/*".into(),
             reply: Reply::Fails,
+            times: None,
         }],
         steps: Vec::new(),
     }
@@ -687,6 +684,7 @@ fn ways_into_what_the_design_does_not_have_start_no_browser() {
 /// The session goes to the app alone: the Studio is another program on the same machine.
 #[test]
 fn only_the_app_gets_the_session() {
+    const ENDED: &str = "ended at /login";
     const SECRET: &str = "s3cret";
     let root = project("verify-session");
     let session = Session {
@@ -700,15 +698,105 @@ fn only_the_app_gets_the_session() {
     let all = run(&root, &request, |job| {
         assert_eq!(job.visit.session.is_some(), is_app(job), "{}", job.url);
         if is_app(job) {
-            failure(job, "ended at /login")
+            failure(job, ENDED)
         } else {
             draw(job)
         }
     })
     .unwrap();
     let why = all[0].outcome.as_ref().unwrap_err();
-    assert!(why.contains("save the session again"), "{why}");
+    assert!(
+        why.contains("nothing in the session file is for localhost"),
+        "{why}"
+    );
     assert!(!format!("{all:?}{request:?}").contains(SECRET));
+
+    let mut request = request;
+    let own = request.session.as_mut().unwrap();
+    own.cookies = vec![json!({ "domain": "localhost" })];
+    let all = run(&root, &request, |job| failure(job, ENDED)).unwrap();
+    let why = all[0].outcome.as_ref().unwrap_err();
+    assert!(why.contains("save the session again"), "{why}");
+}
+
+fn wait() -> Step {
+    Step::Wait(Target {
+        css: "h1".into(),
+        text: None,
+    })
+}
+
+/// `default` is the state a screen opens in: its own answers and steps, and the same drawing.
+#[test]
+fn the_default_state_can_have_a_way_too() {
+    const DEFAULT_PAGE: &str = "default";
+    let root = project("verify-default");
+    set_cart(&root, key::STATES, json!([EMPTY]));
+    let mut own = way(DEFAULT_PAGE, None);
+    own.steps = vec![wait()];
+    let request = with_ways(CART, vec![own.clone()]);
+    let all = run(&root, &request, |job| {
+        assert!(!job.url.contains("state="), "{}", job.url);
+        assert_eq!(job.visit.steps.len(), usize::from(is_app(job)));
+        draw(job)
+    })
+    .unwrap();
+    assert!(all[0].in_states.is_empty() && !all[0].no_wait);
+    assert_eq!(all[0].states, [EMPTY]);
+    assert!(recorded(&root).contains(CART));
+
+    own.route = Some(OTHER.into());
+    let elsewhere = project("verify-default-route");
+    let why = refused(&elsewhere, &with_ways(CART, vec![own]));
+    assert!(why.contains("--route"), "{why}");
+}
+
+/// A request that was made is not yet a state that was drawn.
+#[test]
+fn a_state_without_a_wait_at_its_end_is_told() {
+    let root = project("verify-no-wait");
+    set_cart(&root, key::STATES, json!([EMPTY, ERROR]));
+    let mut waits = way(ERROR, None);
+    waits.steps = vec![wait()];
+    let all = run(&root, &with_ways(CART, vec![way(EMPTY, None), waits]), draw).unwrap();
+    let told: Vec<bool> = all[0].in_states.iter().map(|state| state.no_wait).collect();
+    assert_eq!((told, all[0].no_wait), (vec![true, false], false));
+    let told = all[0].to_json();
+    assert_eq!(told[field::COMPARED_STATES][0][field::NO_WAIT], true);
+    assert!(all[0].is_kept(), "it fails nothing");
+}
+
+/// Beside a new comparison the images of a state from before would look like its.
+#[test]
+fn images_of_states_do_not_outlive_the_next_run() {
+    let root = project("verify-old-images");
+    set_cart(&root, key::STATES, json!([EMPTY]));
+    let all = run(&root, &with_ways(CART, vec![way(EMPTY, None)]), draw).unwrap();
+    let shots = all[0].in_states[0].outcome.as_ref().unwrap();
+    let of_state = root.join(&shots[0].app);
+    let other = root.join(image_of(CART, "my__notes.txt"));
+    write_atomic(&other, "mine").unwrap();
+    assert!(of_state.is_file());
+    run(&root, &ask(&[CART]), draw).unwrap();
+    assert!(!of_state.exists() && other.is_file());
+}
+
+/// The image of the page at the step that failed is named, when there is one.
+#[test]
+fn the_page_at_a_failed_step_is_named() {
+    let root = project("verify-pictured");
+    let all = run(&root, &ask(&[CART]), |job| {
+        let mut shot = draw(job);
+        if is_app(job) {
+            (shot.ok, shot.pictured) = (false, job.width == 4);
+            shot.error = Some("step 1".into());
+        }
+        shot
+    })
+    .unwrap();
+    let why = all[0].outcome.as_ref().unwrap_err();
+    let image = image_of(CART, "mobile-app.png");
+    assert!(why.ends_with(&format!("showed then: {image}")), "{why}");
 }
 
 /// A page with its frame and no content differs from a mostly white design by very little. It is

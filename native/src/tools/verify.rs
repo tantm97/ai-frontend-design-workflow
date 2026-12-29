@@ -18,7 +18,7 @@ use crate::browser::pixeldiff::{decode_rgba, diff_images, Pair, THRESHOLD};
 use crate::browser::screenshot::{Job, ShotResult, ENDED_AT};
 use crate::browser::settle::Busy;
 use crate::browser::shoot::{query, shoot_breakpoints};
-use crate::browser::visit::{Session, Visit};
+use crate::browser::visit::{origin_and_host, Session, Step, Visit};
 use crate::core::config::Breakpoint;
 use crate::core::error::DfwError;
 use crate::core::js;
@@ -62,6 +62,11 @@ mod field {
     /// The states `--steps` says how to get into; only when there are any.
     pub const COMPARED_STATES: &str = "comparedStates";
     pub const STATE: &str = "state";
+    /// Of a way into a state whose steps do not end with a `wait`.
+    pub const NO_WAIT: &str = "noWait";
+    /// Of a breakpoint: where the steps led, and that they opened another window.
+    pub const LED_TO: &str = "ledTo";
+    pub const OTHER_WINDOW: &str = "otherWindow";
 }
 
 /// Takes the screenshots, one result per job and in their order.
@@ -98,6 +103,10 @@ pub struct Shot {
     /// The page shows much less text than the drawing, or other text: the share is then no sign of
     /// a match.
     pub lack: Option<Lack>,
+    /// Another page of the app than the one asked for, to which a click led.
+    pub led_to: Option<String>,
+    /// A click opened another window or tab, which the image does not show.
+    pub other_window: bool,
     /// The images, from the project's folder.
     pub design: String,
     pub app: String,
@@ -116,6 +125,8 @@ pub struct Compared {
     pub route: Option<String>,
     /// The shots, or why this screen was not compared; nothing is recorded then.
     pub outcome: Result<Vec<Shot>, String>,
+    /// As [`InState::no_wait`], when `--steps` has a way into the default state.
+    pub no_wait: bool,
     /// The states the app was brought into (`--steps`), in the order of the design.
     pub in_states: Vec<InState>,
     /// What the screen has besides that and was not compared.
@@ -131,6 +142,9 @@ pub struct InState {
     pub route: String,
     /// As [`Compared::outcome`].
     pub outcome: Result<Vec<Shot>, String>,
+    /// Nothing says that the app had drawn the state when it was shot: its steps do not end with a
+    /// `wait`.
+    pub no_wait: bool,
 }
 
 /// Why the comparison of the default state is not kept, for the other states: they are kept with it.
@@ -169,6 +183,9 @@ impl Compared {
         if let Some(why) = self.not_recorded() {
             screen[field::NOT_RECORDED] = json!(why);
         }
+        if self.no_wait {
+            screen[field::NO_WAIT] = json!(true);
+        }
         if !self.in_states.is_empty() {
             let states = self.in_states.iter().map(|state| {
                 let mut one = json!({
@@ -180,6 +197,9 @@ impl Compared {
                 });
                 if let Some(why) = self.state_not_recorded(state) {
                     one[field::NOT_RECORDED] = json!(why);
+                }
+                if state.no_wait {
+                    one[field::NO_WAIT] = json!(true);
                 }
                 one
             });
@@ -214,6 +234,12 @@ fn shots_json(outcome: &Result<Vec<Shot>, String>) -> Vec<Value> {
                     (field::WORDS): lack.words,
                     (field::MISSING): lack.missing,
                 });
+            }
+            if let Some(place) = &shot.led_to {
+                one[field::LED_TO] = json!(place);
+            }
+            if shot.other_window {
+                one[field::OTHER_WINDOW] = json!(true);
             }
             one
         })
@@ -267,6 +293,15 @@ struct View {
     visit: Visit,
 }
 
+impl View {
+    /// There is a way into it that does not end with a `wait`.
+    fn no_wait(&self) -> bool {
+        let Visit { answers, steps, .. } = &self.visit;
+        let is_led = self.state.is_some() || !answers.is_empty() || !steps.is_empty();
+        is_led && !matches!(steps.last(), Some(Step::Wait(_)))
+    }
+}
+
 /// Compare the screens of `request` with the approved design and record each comparison. An error
 /// means that nothing ran; a screen that could not be compared says so in its result.
 pub fn verify_screens(
@@ -313,6 +348,9 @@ pub fn verify_screens(
     for (plan, view) in paged() {
         forget_images(root, plan, view, &breakpoints);
     }
+    for plan in plans.iter().filter(|plan| plan.views.is_ok()) {
+        forget_states(root, plan);
+    }
     let results = if jobs.is_empty() {
         Vec::new()
     } else {
@@ -326,6 +364,7 @@ pub fn verify_screens(
             page: None,
             route: None,
             outcome: Ok(Vec::new()),
+            no_wait: false,
             in_states: Vec::new(),
             states: plan.states.clone(),
             themes: plan.themes.clone(),
@@ -345,12 +384,14 @@ pub fn verify_screens(
                     one.page = Some(view.page.shown.clone());
                     one.route = Some(view.page.route.clone());
                     one.outcome = outcome;
+                    one.no_wait = view.no_wait();
                 }
                 Some(state) => one.in_states.push(InState {
                     state: state.clone(),
                     page: view.page.shown.clone(),
                     route: view.page.route.clone(),
                     outcome,
+                    no_wait: view.no_wait(),
                 }),
             }
         }
@@ -447,6 +488,9 @@ fn plans(root: &Project, request: &Request) -> Result<Vec<Plan>, DfwError> {
     Ok(plans)
 }
 
+/// The name `--steps` has for the state a screen opens in.
+const DEFAULT: &str = "default";
+
 /// The views of the screen `id`: its default state at `page`, and those `ways` lead to.
 fn views(
     root: &Project,
@@ -458,7 +502,16 @@ fn views(
     ways: &[Way],
 ) -> Result<Vec<View>, DfwError> {
     let manifest = || root.design(in_design::MANIFEST);
-    if let Some(way) = ways.iter().find(|way| !states.contains(&way.state)) {
+    // A design can have a state of that name; it is then one like the others.
+    let is_default = |way: &&Way| way.state == DEFAULT && !states.contains(&way.state);
+    let unknown = |way: &&Way| !states.contains(&way.state) && !is_default(way);
+    let default = ways.iter().find(is_default);
+    if default.is_some_and(|way| way.route.is_some()) {
+        return Err(DfwError::new(format!(
+            "The file of --steps gives a route for the default state of the screen \"{id}\". Its page is the route of the screen; give another one with --route <path>."
+        )));
+    }
+    if let Some(way) = ways.iter().find(unknown) {
         return Err(DfwError::new(format!(
             "The file of --steps has the state {:?} of the screen \"{id}\", which {} does not have. Its states: {}.",
             way.state,
@@ -466,10 +519,15 @@ fn views(
             if states.is_empty() { "none".into() } else { states.join(", ") }
         )));
     }
+    let led = |way: &Way| Visit {
+        answers: way.answers.clone(),
+        steps: way.steps.clone(),
+        ..visit.clone()
+    };
     let mut views = vec![View {
         state: None,
         page: page.clone(),
-        visit: visit.clone(),
+        visit: default.map_or_else(|| visit.clone(), led),
     }];
     let mut names = HashSet::new();
     for state in states {
@@ -491,11 +549,7 @@ fn views(
         views.push(View {
             state: Some(state.clone()),
             page,
-            visit: Visit {
-                answers: way.answers.clone(),
-                steps: way.steps.clone(),
-                ..visit.clone()
-            },
+            visit: led(way),
         });
     }
     Ok(views)
@@ -547,16 +601,18 @@ fn breakpoints(root: &Project) -> Result<Vec<Breakpoint>, DfwError> {
     Ok(all)
 }
 
+/// Between the breakpoint and the state in the name of an image.
+const OF_STATE: &str = "__";
+
 fn image(plan: &Plan, view: &View, at: &Breakpoint, what: &str) -> PathBuf {
     let state = view.state.as_ref();
-    let state = state.map_or(String::new(), |state| format!("__{state}"));
+    let state = state.map_or(String::new(), |state| format!("{OF_STATE}{state}"));
     plan.folder.join(format!("{}{state}-{what}.png", at.id))
 }
 
 /// How long a page of the app may go on loading before it is shot all the same: a dev server
 /// builds a page when it is asked for the first time.
 const APP_SETTLES: Duration = Duration::from_secs(10);
-const SESSION_ENDED: &str = " (when that is its sign-in, save the session again)";
 /// How a reason names the page of the app.
 const APP_PAGE: &str = "the app";
 
@@ -570,6 +626,29 @@ fn forget_images(root: &Path, plan: &Plan, view: &View, breakpoints: &[Breakpoin
             }
         }
     }
+}
+
+/// Remove the images of all states of the screen, also of those that are not compared now.
+fn forget_states(root: &Path, plan: &Plan) {
+    let ends = [field::DESIGN, field::APP, field::DIFF].map(|what| format!("-{what}.png"));
+    let files = fs::read_dir(&plan.folder).into_iter().flatten().flatten();
+    for file in files.map(|entry| entry.path()) {
+        let name = file.file_name().unwrap_or_default().to_string_lossy();
+        let is_state = name.contains(OF_STATE) && ends.iter().any(|end| name.ends_with(end));
+        if is_state && ensure_inside(root, &file).is_ok() {
+            let _ = fs::remove_file(&file);
+        }
+    }
+}
+
+/// What to do when the page ended elsewhere although there is a session: it has ended, or was never
+/// for this app.
+fn session_hint(session: &Session, url: &str) -> String {
+    if session.is_for(url) {
+        return " (when that is its sign-in, save the session again)".into();
+    }
+    let host = origin_and_host(url).1;
+    format!(" (nothing in the session file is for {host}, the host of --url: save the session at that address)")
 }
 
 /// Whether an image shows nothing: every pixel has the colour of the first.
@@ -607,6 +686,7 @@ fn compare(
 ) -> Result<Vec<Shot>, String> {
     let pairs = breakpoints.iter().zip(results.chunks(2));
     let mut failed: Vec<(String, Vec<&str>)> = Vec::new();
+    let mut pictured = Vec::new();
     for (at, pair) in pairs {
         for (what, result) in ["the design", APP_PAGE].iter().zip(pair) {
             // An empty page hardly differs from a mostly white design.
@@ -619,9 +699,13 @@ fn compare(
                 };
                 // The browser names the address it could not open, with its query.
                 let why = why.replace(&view.page.url, &view.page.shown);
-                // A session that has ended leads to the sign-in page.
-                let ended = view.visit.session.is_some() && why.starts_with(ENDED_AT);
-                let hint = if ended { SESSION_ENDED } else { "" };
+                let session = view.visit.session.as_ref();
+                let session = session.filter(|_| why.starts_with(ENDED_AT));
+                let hint = session.map(|session| session_hint(session, &view.page.url));
+                let hint = hint.unwrap_or_default();
+                if result.pictured {
+                    pictured.push(relative_path(root, &result.out));
+                }
                 let why = format!("{what}: {why}{hint}");
                 match failed.iter_mut().find(|(known, _)| *known == why) {
                     Some((_, at_all)) => at_all.push(&at.id),
@@ -634,7 +718,14 @@ fn compare(
         let lines = failed
             .iter()
             .map(|(why, at)| format!("{why} ({})", at.join(", ")));
-        return Err(lines.collect::<Vec<_>>().join("; "));
+        let mut why = lines.collect::<Vec<_>>().join("; ");
+        if !pictured.is_empty() {
+            why.push_str(&format!(
+                ". What the app showed then: {}",
+                pictured.join(", ")
+            ));
+        }
+        return Err(why);
     }
     let pairs: Vec<Pair> = breakpoints
         .iter()
@@ -664,6 +755,8 @@ fn compare(
                     _ => None,
                 }
                 .and_then(|(design, app)| words::lack(design, app)),
+                led_to: pair.last().and_then(|app| app.led_to.clone()),
+                other_window: pair.last().is_some_and(|app| app.other_window),
                 design: shown(at, field::DESIGN),
                 app: shown(at, field::APP),
                 diff: shown(at, field::DIFF),

@@ -29,7 +29,7 @@ dfw asks your communication language once per session (artifacts stay in English
   - axe-core for rendered accessibility;
   - Impeccable and Hallmark sloplint, each finding at the screen, stylesheet or master line it comes from, once;
   - `dfw verify --screens checkout --url http://localhost:3000` compares single screens of the running app with the approved design at every breakpoint: how much differs, and three images each. It keeps the last comparison in `design/tracking.json` (never the host or the query) and marks nothing; somebody looks at the images first. It waits until the page is quiet, 10 seconds at most; when a request is still open then, it keeps nothing for that screen and ends with exit code 2. It names the states and themes it did not compare.
-    - **A page behind a sign-in:** `--session <file>` takes a saved session in the form of Playwright's `storageState` (cookies and local storage), for example from `npx playwright open --save-storage=../session.json http://localhost:3000`. Whoever has that file is signed in: keep it outside `design/` and `.dfw/` (dfw refuses it there) and out of git (dfw warns when git tracks it). dfw gives it to its own browser and to the app only, and never prints or stores what is in it. The pictures in `.dfw/shots/` show what that account sees; git ignores them.
+    - **A page behind a sign-in:** `--session <file>` takes a saved session in the form of Playwright's `storageState` (cookies and local storage), for example from `npx playwright open --save-storage=../session.json http://localhost:3000`. Whoever has that file is signed in: keep it outside `design/` and `.dfw/` (dfw refuses it there) and out of git (dfw warns when git tracks it). dfw gives it to the pages of the app in its own browser, never to the Studio, and never prints or stores what is in it; as in any browser, a cookie goes to every host it was set for. The session must be fresh: each page starts from the file, and nothing that the app renews is handed on, so a refresh token that works once signs in one page only (use an account or a setting of the test server without such tokens). The file has no `sessionStorage`: sign in with the app's "remember me". The pictures in `.dfw/shots/` show what that account sees; git ignores them.
     - **The other states:** `--steps <file>` says for a screen and a state how the app gets there, and each is compared with the drawing of that state. The images are named `<breakpoint>__<state>-app.png`, and the shares are kept beside the one of the default state. A state that was not reached (an answer nobody asked for, a step without its element) is reported and ends with exit code 2.
 
       ```json
@@ -37,16 +37,29 @@ dfw asks your communication language once per session (artifacts stay in English
         "schema": 1,
         "screens": {
           "orders": {
-            "empty": { "answers": [{ "url": "/api/orders", "json": [] }] },
-            "loading": { "answers": [{ "url": "/api/orders", "never": true }] },
+            "empty": { "answers": [{ "url": "/api/orders", "json": [] }], "steps": [{ "wait": ".no-orders" }] },
+            "loading": { "answers": [{ "url": "/api/orders", "never": true }], "steps": [{ "wait": "[aria-busy=true]" }] },
             "error": { "answers": [{ "url": "/api/orders", "status": 500 }], "steps": [{ "wait": "[role=alert]" }] },
-            "cancel": { "route": "/orders/42", "steps": [{ "click": "button", "text": "Cancel" }] }
+            "cancel": { "route": "/orders/42", "steps": [{ "click": "button", "text": "Cancel" }, { "wait": "dialog" }] },
+            "removed": {
+              "answers": [
+                { "url": "/api/orders", "json": [{ "id": 1 }, { "id": 2 }], "times": 1 },
+                { "url": "/api/orders/1", "method": "DELETE", "status": 204 },
+                { "url": "/api/orders", "json": [{ "id": 2 }] }
+              ],
+              "steps": [{ "click": "#order-1 .remove" }, { "wait": "[role=status]", "text": "Removed" }]
+            }
           }
         }
       }
       ```
 
-      `answers` stand in the place of the server's for the paths they name (`*` for any text, `"method"` for one method only, `"fails": true` as without a network); everything else reaches the server, so a step that saves something saves it, once for each breakpoint and at the same time: answer that request too. `steps` are `click`, `fill` (with `"with": "<text>"`) and `wait`, each with a CSS selector and, when needed, the `text` of the element. An app that asks again after an error needs a `wait` for its message. All keys: `core/schemas/verify-steps.schema.json`.
+      `answers` stand in the place of the server's for the paths they name (`*` for any text, `"method"` for one method only, `"fails": true` as without a network); everything else reaches the server, so a step that saves something saves it, once for each breakpoint and at the same time: answer that request too. `steps` are `click`, `fill` (with `"with": "<text>"`) and `wait`, each with a CSS selector and, when needed, the `text` of the element. The state `default` is the one the screen opens in; it takes `answers` and `steps`, and no `route`. All keys: `core/schemas/verify-steps.schema.json`.
+      - **End the steps with a `wait`** for something that only this state shows. Without one dfw knows that the request was made, not that the app has drawn the answer: an app that asks again after an error still shows its loading rows. Such a state is compared and gets the note `NO WAIT`.
+      - **A list that is read again after a change** needs an answer for each time, as in `removed`: `"times": 1` is used up by the first request, and the next answer that fits follows. With one fixed answer the old list comes back, and a wrong drawing can match it. A development build that reads twice needs `"times": 2`. The other way is a real test server with example data and no `answers`.
+      - **Where a click leads.** A page of another origin or an answer of 400 and above is not compared. Another path of the app is compared and named (`ENDED AT /login`), because dfw cannot know whether it is meant: a sign-in or an error page there is no match. Steps without a `click` must stay on the page. A link that opens another window or tab leaves the picture at the first page, and `OTHER WINDOW` says so.
+      - **Dialogs of the browser** (`alert`, `confirm`, `prompt`) are in no picture: dfw dismisses them, and the state is not compared. The question whether to leave a page is answered with yes.
+      - The page itself is never replaced by an answer, also when its address fits. When a step fails, the image of the app at that moment is kept and named, except with `--session`.
     - **`LITTLE TEXT`** is a warning, not a failure: the page shows much less text than the drawing, or other text. A page with its frame and without its list differs by one or two percent only, so a small share is no match then. Other sample data, another language, or an app that draws on a canvas give the warning too.
   - `dfw diff` for a pixel diff of any two images or folders (pixelmatch: % changed plus a diff image).
 

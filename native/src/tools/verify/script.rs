@@ -34,6 +34,7 @@ mod field {
     pub const JSON: &str = "json";
     pub const NEVER: &str = "never";
     pub const FAILS: &str = "fails";
+    pub const TIMES: &str = "times";
     /* A step: one of the first three. */
     pub const CLICK: &str = "click";
     pub const FILL: &str = "fill";
@@ -123,6 +124,7 @@ fn answer(own: &Value, at: &str) -> Result<Answer, String> {
             field::JSON,
             field::NEVER,
             field::FAILS,
+            field::TIMES,
         ],
     )?;
     let path = text(own, field::URL, at)?.unwrap_or_default();
@@ -164,10 +166,16 @@ fn answer(own: &Value, at: &str) -> Result<Answer, String> {
             ))
         }
     };
+    let times = own.get(field::TIMES).map(|times| {
+        let times = times.as_u64().filter(|times| *times > 0);
+        let times = times.and_then(|times| u32::try_from(times).ok());
+        times.ok_or(format!("{at}.times must be a number from 1"))
+    });
     Ok(Answer {
         method: text(own, field::METHOD, at)?,
         path,
         reply,
+        times: times.transpose()?,
     })
 }
 
@@ -235,7 +243,7 @@ mod tests {
         let way = one(json!({
             "route": PAGE,
             "answers": [
-                { "url": LIST, "json": [] },
+                { "url": LIST, "json": [], "times": 2 },
                 { "url": LIST, "method": "POST", "status": 500 },
                 { "url": "*", "never": true },
                 { "url": "/a", "fails": true },
@@ -244,6 +252,8 @@ mod tests {
         }))
         .unwrap();
         assert_eq!(way.route.as_deref(), Some(PAGE));
+        let times: Vec<_> = way.answers.iter().map(|answer| answer.times).collect();
+        assert_eq!(times, [Some(2), None, None, None]);
         let replies: Vec<Reply> = way.answers.into_iter().map(|answer| answer.reply).collect();
         let json = |status, body: &str| Reply::Json {
             status,
@@ -286,6 +296,10 @@ mod tests {
                 "only be true",
             ),
             (answers(json!({ "url": "/x", "status": 99 })), "status"),
+            (
+                answers(json!({ "url": "/x", "json": 1, "times": 0 })),
+                "times must",
+            ),
             (steps(json!({ "text": "Pay" })), ONE_STEP),
             (steps(json!({ "click": "a", "wait": "b" })), ONE_STEP),
             (steps(json!({ "click": " " })), "CSS selector"),

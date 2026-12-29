@@ -6,17 +6,20 @@
 use std::collections::HashMap;
 use std::fmt;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
-use super::cdp::{key, method, Incoming, ListenerGuard, Page};
-use super::visit::{Answer, Reply};
+use super::cdp::{key, lock, method, Incoming, ListenerGuard, Page};
+use super::visit::Held;
 use crate::core::error::DfwError;
 
 /// How long nothing may happen. It bridges a short timer in the app, and is what the wait costs a
 /// page that is complete with its load event.
 const QUIET: Duration = Duration::from_millis(600);
+/// How soon a request that is held after it was told is seen to be one.
+const LOOKS_AGAIN: Duration = Duration::from_millis(100);
 /// The pause before a page that has just changed is watched again.
 const PAUSE: Duration = Duration::from_millis(20);
 /// Requests that stay open or that no picture waits for, by the type the browser gives them. A
@@ -120,8 +123,6 @@ fn text(value: Option<&Value>) -> &str {
 #[derive(Debug, Default)]
 struct Requests {
     open: HashMap<String, Request>,
-    /// The answers of the page: a request that is kept open on purpose is not waited for.
-    answers: Vec<Answer>,
 }
 
 impl Requests {
@@ -159,11 +160,7 @@ impl Requests {
         let started = text(params.get(key::INITIATOR).and_then(|i| i.get(key::TYPE)));
         // The script of a worker belongs to no document, and its end is told to the worker alone.
         let counts = !LASTING.contains(&kind) && (kind, started) != OTHER && !loader.is_empty();
-        let request = |name: &str| text(params.get(key::REQUEST).and_then(|r| r.get(name)));
-        let url = request(key::URL);
-        let first = |answer: &&Answer| answer.fits(request(key::METHOD), url);
-        let answer = self.answers.iter().find(first);
-        let counts = counts && !answer.is_some_and(|answer| answer.reply == Reply::Never);
+        let url = text(params.get(key::REQUEST).and_then(|r| r.get(key::URL)));
         if counts {
             let request = Request {
                 address: plain_address(url),
@@ -188,21 +185,20 @@ pub struct Traffic {
     events: Receiver<Incoming>,
     _listener: ListenerGuard,
     requests: Requests,
+    held: Held,
 }
 
 impl Traffic {
-    /// `answers`: what the page is answered with in the place of the server.
-    pub fn of(page: &Page, answers: &[Answer]) -> Result<Traffic, DfwError> {
+    /// `held`: the requests nobody will answer, which are not waited for.
+    pub fn of(page: &Page, held: &Held) -> Result<Traffic, DfwError> {
         let (tx, events) = mpsc::channel();
         let listener = page.listen(tx);
         page.send(method::NETWORK_ENABLE, json!({}))?;
         Ok(Traffic {
             events,
             _listener: listener,
-            requests: Requests {
-                answers: answers.to_vec(),
-                ..Requests::default()
-            },
+            requests: Requests::default(),
+            held: Arc::clone(held),
         })
     }
 
@@ -229,6 +225,8 @@ impl Traffic {
         loop {
             // Without a browser the next command says so.
             self.arrived()?;
+            let held = lock(&self.held).clone();
+            self.requests.open.retain(|id, _| !held.contains(id));
             if !self.requests.open.is_empty() {
                 // A short request of a page that polls can be open at the limit by chance.
                 let left = left_until(end + QUIET);
@@ -238,7 +236,9 @@ impl Traffic {
                     open.sort();
                     return Some(Busy::Loading { open, after: limit });
                 }
-                if let Ok(Incoming::Event { method, params }) = self.events.recv_timeout(left) {
+                if let Ok(Incoming::Event { method, params }) =
+                    self.events.recv_timeout(left.min(LOOKS_AGAIN))
+                {
                     self.requests.take(&method, &params);
                 }
                 continue;

@@ -51,11 +51,11 @@ pub fn read(root: &Project, file: &Path) -> Result<(Session, Option<String>), Df
     // The words of the parser can repeat a value.
     let all: Value = serde_json::from_str(&text)
         .map_err(|err| refuse(&format!("is no JSON (line {})", err.line())))?;
-    let session = parse(&all).ok_or_else(|| {
-        refuse("is not of the form {\"cookies\": [...], \"origins\": [{\"origin\", \"localStorage\"}]}")
+    let session = parse(&all).map_err(|at| {
+        refuse(&format!("is not of the form {{\"cookies\": [...], \"origins\": [{{\"origin\", \"localStorage\"}}]}}: look at {at}"))
     })?;
     if session.cookies.is_empty() && session.storage.iter().all(|one| one.items.is_empty()) {
-        return Err(refuse("has no cookie and no local storage"));
+        return Err(refuse("has no cookie and no local storage. An app that keeps its sign-in in sessionStorage leaves nothing in such a file: sign in with its \"remember me\", when it has one"));
     }
     let warning = is_tracked(root, &real).then(|| {
         format!(
@@ -76,18 +76,27 @@ fn is_tracked(root: &Project, file: &Path) -> bool {
     tracked.unwrap_or(false)
 }
 
-fn parse(all: &Value) -> Option<Session> {
-    let all = all.as_object()?;
-    let list = |name: &str| match all.get(name) {
-        None => Some(&[][..]),
-        Some(list) => Some(list.as_array()?.as_slice()),
-    };
-    let cookies = list(field::COOKIES)?.iter().map(cookie);
-    let storage = list(field::ORIGINS)?.iter().map(storage);
-    Some(Session {
-        cookies: cookies.collect::<Option<_>>()?,
-        storage: storage.collect::<Option<_>>()?,
+/// The session, or the place in the file that is not as it should be.
+fn parse(all: &Value) -> Result<Session, String> {
+    let all = all.as_object().ok_or("the whole file")?;
+    Ok(Session {
+        cookies: each(all, field::COOKIES, cookie)?,
+        storage: each(all, field::ORIGINS, storage)?,
     })
+}
+
+/// Every entry of the list `name`, which may be missing.
+fn each<T>(
+    all: &Map<String, Value>,
+    name: &str,
+    read: impl Fn(&Value) -> Option<T>,
+) -> Result<Vec<T>, String> {
+    let list = match all.get(name) {
+        None => &[][..],
+        Some(list) => list.as_array().ok_or(name)?.as_slice(),
+    };
+    let one = |(at, own)| read(own).ok_or_else(|| format!("{name}[{at}]"));
+    list.iter().enumerate().map(one).collect()
 }
 
 /// A cookie as the browser takes it: only the keys both know.
@@ -170,17 +179,27 @@ mod tests {
     #[test]
     fn a_file_that_is_no_session_is_refused_without_its_content() {
         let root = test_dir("session-wrong");
-        for text in [
-            "s3cret",
-            r#"{"cookies": "s3cret"}"#,
-            r#"{"cookies": [{"name": "sid", "value": "s3cret"}]}"#,
-            r#"{"origins": [{"origin": "x", "localStorage": [{"name": "s3cret"}]}]}"#,
-            r#"["s3cret"]"#,
-            r#"{"cookies": [], "origins": [], "x": "s3cret"}"#,
+        for (text, place) in [
+            ("s3cret", "line 1"),
+            (r#"{"cookies": "s3cret"}"#, "look at cookies"),
+            (
+                r#"{"cookies": [{"name": "sid", "value": "s3cret"}]}"#,
+                "look at cookies[0]",
+            ),
+            (
+                r#"{"origins": [{"origin": "x"}, {"origin": "x", "localStorage": [{"name": "s3cret"}]}]}"#,
+                "look at origins[1]",
+            ),
+            (r#"["s3cret"]"#, "the whole file"),
+            (
+                r#"{"cookies": [], "origins": [], "x": "s3cret"}"#,
+                "sessionStorage",
+            ),
         ] {
             let why = read(&root, &write(&root, FILE, text)).unwrap_err();
             let why = why.message();
             assert!(why.contains(FILE) && !why.contains(SECRET), "{why}");
+            assert!(why.contains(place), "{place}: {why}");
         }
         assert!(read(&root, &root.join("gone.json")).is_err());
     }
