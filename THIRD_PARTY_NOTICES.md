@@ -107,7 +107,7 @@ Every crate of `native/Cargo.lock` (108), with the licence its own manifest decl
 | syn | 3.0.10 | MIT OR Apache-2.0 |  | all release targets |
 | thiserror | 2.0.21 | MIT OR Apache-2.0 |  | all release targets |
 | thiserror-impl | 2.0.21 | MIT OR Apache-2.0 |  | all release targets |
-| tiny_http | 0.12.0 | MIT OR Apache-2.0 |  | no release target (a test-only, build-time or other-platform crate) |
+| tiny_http | 0.12.2 | MIT OR Apache-2.0 |  | no release target (a test-only, build-time or other-platform crate) |
 | tungstenite | 0.30.0 | MIT OR Apache-2.0 | yes | all release targets |
 | typed-path | 0.13.0 | MIT OR Apache-2.0 |  | all release targets |
 | typenum | 1.20.1 | MIT OR Apache-2.0 |  | all release targets |
