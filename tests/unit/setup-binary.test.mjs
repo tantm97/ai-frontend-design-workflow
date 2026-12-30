@@ -5,7 +5,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { createServer as createHttp } from 'node:http';
 import { createServer as createHttps } from 'node:https';
@@ -13,6 +12,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { installerText } from '../../scripts/lib/build.mjs';
 import { assetName, writeFakeCurl, writeRelease } from '../support/fake-release.mjs';
+import { tmpDir } from '../support/tmp.mjs';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const posix = { skip: process.platform === 'win32' ? 'covered by the smoke test on Windows' : false };
@@ -27,7 +27,7 @@ const asset = (/** @type {string} */ version) =>
 
 /** An installed plugin of VERSION without a binary, its release, and a home of its own. */
 function fixture() {
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dfw-setup-')));
+  const root = tmpDir('dfw-setup-');
   const [plugin, release, fakebin, home, project] = ['my plugin', 'release', 'fakebin', 'home', 'project'].map((p) => path.join(root, p));
   for (const d of [path.join(plugin, 'bin'), home, path.join(project, 'src')]) fs.mkdirSync(d, { recursive: true });
   for (const f of ['dfw', 'fetch.sh']) fs.copyFileSync(path.join(REPO, 'core', 'bin', f), path.join(plugin, 'bin', f));
@@ -127,7 +127,7 @@ test(
   'the download: curl takes https only, also after a redirect',
   { skip: posix.skip || (!openssl && 'needs openssl and curl') },
   async () => {
-    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'dfw-https-'));
+    const home = tmpDir('dfw-https-');
     const [key, cert] = ['key.pem', 'cert.pem'].map((n) => path.join(home, n));
     const make = ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '2', '-subj', '/CN=localhost', '-keyout', key, '-out', cert];
     assert.equal(spawnSync('openssl', make).status, 0);

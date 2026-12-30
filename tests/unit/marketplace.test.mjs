@@ -1,11 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { setKey, dropKeys, getKey } from '../../scripts/lib/frontmatter.mjs';
 import { applyOverlay, OverlayError } from '../../scripts/lib/overlay.mjs';
+import { tmpDir } from '../support/tmp.mjs';
 
 const SKILL = `---
 name: demo
@@ -34,7 +34,7 @@ test('frontmatter: set folded description, drop keys, keep nested', () => {
 });
 
 test('overlay ops apply and fail loudly', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dfw-ov-'));
+  const dir = tmpDir('dfw-ov-');
   fs.mkdirSync(path.join(dir, 'skills/demo'), { recursive: true });
   fs.writeFileSync(path.join(dir, 'skills/demo/SKILL.md'), SKILL);
   const log = applyOverlay(
@@ -74,7 +74,7 @@ test('every overlay op in the repo documents why', () => {
 test("sloplint (with dfw's overlay) counts font families, not dfw's size, weight and case tokens", () => {
   const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../..');
   const sloplint = path.join(root, 'plugins/hallmark/skills/hallmark/scripts/sloplint.mjs');
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dfw-sloplint-'));
+  const dir = tmpDir('dfw-sloplint-');
   const tokens = (names) =>
     names.map((n, i) => `  --font-family-f${i}: "${n}", serif;\n`).join('') +
     '  --font-size-xs: 12px;\n  --font-size-md: 16px;\n  --font-weight-bold: 700;\n  --font-tracking-wide: 0.02em;\n  --font-eyebrow-case: uppercase;\n';
