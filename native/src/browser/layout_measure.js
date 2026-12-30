@@ -172,7 +172,8 @@ function measure(opts) {
         const areas = over.map((b) => Math.max(0, Math.min(r.right, b.right) - Math.max(r.left, b.left)) * Math.max(0, Math.min(r.bottom, b.bottom) - Math.max(r.top, b.top)));
         const area = Math.max(0, ...areas);
         const pair = { a: label(el), b: label(bar), area: Math.round(area) };
-        if (area > 0.15 * r.width * r.height && out.overlaps.length < 20) out.overlaps.push(pair);
+        const hides = area > 0.15 * r.width * r.height && isAbove({ el: bar }, el, r, bar.getBoundingClientRect());
+        if (hides && out.overlaps.length < 20) out.overlaps.push(pair);
       }
     }
     for (const [el, top] of moved) scroll(el, top);
