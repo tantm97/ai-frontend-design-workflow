@@ -979,7 +979,8 @@ fn record(root: &Project, plan: &Plan, one: &mut Compared) {
     }
     let default = one.outcome.as_ref().ok().zip(one.route.as_ref());
     let Some((shots, route)) = default.filter(|(shots, _)| unfinished(shots).is_none()) else {
-        if let Err(err) = tracking::lose_states(root, &plan.id, &plan.stamp, &lost) {
+        let route = one.route.as_deref().unwrap_or_default();
+        if let Err(err) = tracking::lose_states(root, &plan.id, &plan.stamp, route, &lost) {
             one.outcome = Err(err.message().to_string());
         }
         return;

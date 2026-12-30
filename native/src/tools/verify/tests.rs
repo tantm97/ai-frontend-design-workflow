@@ -959,8 +959,15 @@ fn shares_of_an_older_design_count_as_not_compared() {
     run(&root, &with_ways(CART, ways), draw).unwrap();
     let row = || tracking::overview(&root).unwrap().rows.remove(1);
     assert!(row().not_compared.is_empty());
+    run(&root, &ask(&[CART]), draw).unwrap();
+    let earlier = || row().to_json()[tracking::field::CHECK][tracking::field::STATES_AT].clone();
+    assert!(earlier().is_object());
     set_cart(&root, key::TITLE, "Another");
     assert_eq!(row().not_compared, [EMPTY, ERROR]);
+    assert!(
+        earlier().is_null(),
+        "not both of an earlier run and not compared"
+    );
     let built = tracking::Edit::Mark {
         progress: Some(tracking::Progress::Implemented),
         route: None,
@@ -1078,4 +1085,20 @@ fn a_state_the_design_has_is_not_told_as_undrawn() {
     let ways = json!({ (OFFLINE): { "route": OTHER } });
     let why = refused(&root, &with_file(&root, ways));
     assert!(why.contains("\"drawn\": false"), "{why}");
+}
+
+/// A state that fails on one page says nothing of its share on another.
+#[test]
+fn a_state_lost_on_another_route_keeps_its_share() {
+    let root = project("verify-lost-elsewhere");
+    set_cart(&root, key::STATES, json!([ERROR]));
+    let request = with_ways(CART, vec![way(ERROR, None)]);
+    run(&root, &request, draw).unwrap();
+    let before = recorded(&root);
+    let elsewhere = Request {
+        route: Some(OTHER.into()),
+        ..request
+    };
+    run(&root, &elsewhere, |job| failure(job, "HTTP 500")).unwrap();
+    assert_eq!(recorded(&root), before);
 }

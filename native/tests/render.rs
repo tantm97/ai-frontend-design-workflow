@@ -352,6 +352,8 @@ fn layout_check_tells_the_layers_by_what_they_are() {
         ("good-wrapped", list(&format!("<div style=\"position:absolute;top:280px;left:20px;width:320px;background:#fff\"><section role=\"dialog\">{ASKS}</section></div>"))),
         ("good-asks", list(&format!("{BAR}<section role=\"dialog\" style=\"position:fixed;bottom:0;left:20px;width:320px;background:#fff\">{ASKS}</section>"))),
         ("good-tabs", list("<nav style=\"position:fixed;bottom:0;left:0;right:0;height:64px;background:#fff\"><p style=\"margin:0\">Home</p></nav>")),
+        ("good-logout", format!("<main style=\"padding-left:240px\"><p style=\"margin:0;height:880px\">Orders</p></main><aside style=\"position:fixed;z-index:20;top:0;left:0;bottom:0;width:240px;background:#eee\"><button data-dfw-id=\"logout\" style=\"position:absolute;bottom:0;left:0;height:48px;width:200px\">Log out</button></aside><div style=\"position:fixed;z-index:10;left:0;right:0;bottom:0;height:64px;padding-left:240px;background:#fff\"><p style=\"margin:0\">Two orders chosen</p></div>")),
+        ("good-strip", format!("<main style=\"position:relative;z-index:1\">{ROWS}{PAY}</main><div style=\"position:fixed;z-index:0;left:0;right:0;bottom:0;height:64px;background:#dde\"><p style=\"margin:0\">Since 1998</p></div>")),
         ("good-pay", format!("<main style=\"padding-bottom:80px\">{ROWS}{PAY}</main>{BAR}")),
     ];
     let sb = sandbox("layer-kinds");

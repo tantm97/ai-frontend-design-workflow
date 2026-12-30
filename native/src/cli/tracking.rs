@@ -164,8 +164,9 @@ fn comparison(check: &Check) -> String {
     };
     let share = percent(check.differs);
     let older = with_days(&check.states_at);
-    let older = if older.is_empty() {
-        older
+    // Of another design they are told as not compared.
+    let older = if older.is_empty() || check.stale {
+        String::new()
     } else {
         format!("; states from an earlier run: {older}")
     };
@@ -268,6 +269,11 @@ mod tests {
             told.ends_with("; states from an earlier run: error (2026-01-07)"),
             "{told}"
         );
+        // With another design by now the state is one nobody compared, and is told as such.
+        check.stale = true;
+        let told = comparison(&check);
+        assert!(told.ends_with("before its design changed"), "{told}");
+        check.stale = false;
         check.states_at.clear();
         assert_eq!(comparison(&check), "compared at v1: 50.00% different");
     }
