@@ -89,7 +89,7 @@
         "statesNotCompared": {
           "type": "array",
           "items": { "type": "string" },
-          "description": "The states of the design that dfw verify has no share of; only when there are any, of a screen that was compared or is verified"
+          "description": "The states that have no share of the design as it is; only when there are any, of a screen that was compared or is verified"
         },
         "route": { "type": ["string", "null"] },
         "links": {
@@ -117,7 +117,7 @@
             },
             "statesAt": {
               "type": "object",
-              "description": "The states that were compared in an earlier run than at, each with its time; only when there are any",
+              "description": "The states that were compared in an earlier run than at, each with its time; only when there are any, and not when stale",
               "additionalProperties": { "type": "string" }
             },
             "stale": { "type": "boolean", "description": "The design of the screen has changed since it was compared" }

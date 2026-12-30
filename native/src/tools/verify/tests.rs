@@ -958,8 +958,15 @@ fn shares_of_an_older_design_count_as_not_compared() {
     run(&root, &with_ways(CART, ways), draw).unwrap();
     let row = || tracking::overview(&root).unwrap().rows.remove(1);
     assert!(row().not_compared.is_empty());
+    run(&root, &ask(&[CART]), draw).unwrap();
+    let earlier = || row().to_json()[tracking::field::CHECK][tracking::field::STATES_AT].clone();
+    assert!(earlier().is_object());
     set_cart(&root, key::TITLE, "Another");
     assert_eq!(row().not_compared, [EMPTY, ERROR]);
+    assert!(
+        earlier().is_null(),
+        "not both of an earlier run and not compared"
+    );
     let built = tracking::Edit::Mark {
         progress: Some(tracking::Progress::Implemented),
         route: None,

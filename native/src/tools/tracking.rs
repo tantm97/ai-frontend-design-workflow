@@ -192,7 +192,9 @@ impl Row {
                     (field::DIFFERS): check.differs,
                     (field::STALE): check.stale,
                 });
-                add_states(&mut one, &check.states, &check.states_at);
+                // Those of another design are in `statesNotCompared`.
+                let at = if check.stale { &[] } else { &check.states_at[..] };
+                add_states(&mut one, &check.states, at);
                 one
             }),
         });
