@@ -1,0 +1,11 @@
+{
+  "test": "verify > several screens: one without a page of its own does not stop the others",
+  "results": [
+    {
+      "code": 2,
+      "stdout": "items: NOT COMPARED: The route \"/items/:id\" of the screen \"items\" has a placeholder. Give the page to compare with --route <path>, one screen at a time.\nother: NOT COMPARED: The screen \"other\" has no route. Give the page to compare with --route <path>, one screen at a time.\n",
+      "stderr": "",
+      "files": {}
+    }
+  ]
+}

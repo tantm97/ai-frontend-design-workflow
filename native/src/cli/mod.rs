@@ -26,7 +26,7 @@ use std::path::{Path, PathBuf};
 use crate::core::error::DfwError;
 use crate::core::link::{self, Nearest};
 use crate::core::paths::{find_project_root, rel, search_start, Project};
-use crate::core::platform::PROGRAM_VERSION;
+use crate::core::platform::{unreleased, PROGRAM_VERSION};
 use crate::core::project;
 use crate::core::util::{out, Args};
 use word::{command, sub};
@@ -157,9 +157,13 @@ pub fn commands() -> Vec<(&'static str, Handler)> {
     all
 }
 
-/// `dfw version`: `dfw <version> (native)`.
+/// `dfw version`: `dfw <version> (native)`. That a build is no release goes to stderr: programs read
+/// the one line of stdout.
 fn version(_ctx: &Ctx) -> Result<i32, DfwError> {
     out(&format!("dfw {PROGRAM_VERSION} (native)"));
+    if let Some(note) = unreleased() {
+        eprintln!("{note}");
+    }
     Ok(0)
 }
 

@@ -1,0 +1,26 @@
+{
+  "test": "verify > what a verified screen does not say by itself: states nobody compared, and what has changed",
+  "results": [
+    {
+      "code": 0,
+      "stdout": "  items  verified at v1  states not compared: empty, error\n",
+      "stderr": "",
+      "files": {
+        ".dfw/cache/.gitignore": "*\n",
+        "design/tracking.json": "{\n  \"schema\": 1,\n  \"screens\": {\n    \"items\": {\n      \"implementation\": {\n        \"status\": \"verified\",\n        \"at\": \"2026-01-02T03:04:05.678Z\",\n        \"version\": \"v1\",\n        \"designHash\": \"f54a34cedbbf4f6e7b4fb0205e00ea0171e782e68420e0b5a40552bf7c8792f0\",\n        \"ownHash\": \"5f73cce3ee12b4eb905ab05fed96f1ebde82c33c0e410f7ad9427eacba7e92fc\"\n      }\n    }\n  }\n}\n"
+      }
+    },
+    {
+      "code": 0,
+      "stdout": "dfw: product=\"Fixture\" mode=design phase=verify\ndesign: v2 approved (locked), approved v2\ngates: G1=open DS=open G2=approved G4=open\ncomments: 0 active, 0 awaiting user verification, 0 resolved\nstudio: not running\ncanvas: studio\nstack: not set\nnext: compare the app with the approved design and mark each screen that matches (\"dfw screen mark <id> --status verified\"; \"dfw status --screens\" lists them); when accepted: \"dfw approve G4 --note ...\", then \"dfw phase done\"\nscreens: 1 (0 in-progress, 0 implemented, 1 verified; 1 with a changed design)\n  items  verified at v1, and a part it shares with other screens (a component, a token, a style) has changed since  compared at v1: 0.00% different, before its design changed; states not compared: error\nA small share is no proof that a screen looks right: look at the images (dfw verify).\n",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\n  \"schema\": 1,\n  \"phase\": \"verify\",\n  \"mode\": \"design\",\n  \"active\": true,\n  \"gates\": {\n    \"G1\": \"open\",\n    \"DS\": \"open\",\n    \"G2\": \"approved\",\n    \"G4\": \"open\"\n  },\n  \"design\": {\n    \"version\": 2,\n    \"status\": \"approved\",\n    \"locked\": true,\n    \"approved\": \"v2\",\n    \"open\": []\n  },\n  \"next\": \"compare the app with the approved design and mark each screen that matches (\\\"dfw screen mark <id> --status verified\\\"; \\\"dfw status --screens\\\" lists them); when accepted: \\\"dfw approve G4 --note ...\\\", then \\\"dfw phase done\\\"\",\n  \"root\": \"<root>\",\n  \"state\": {\n    \"schema\": 2,\n    \"product\": \"Fixture\",\n    \"mode\": \"design\",\n    \"phase\": \"verify\",\n    \"active\": true,\n    \"createdAt\": \"2026-01-02T03:04:05.678Z\",\n    \"updatedAt\": \"2026-01-02T03:04:05.678Z\",\n    \"design\": {\n      \"version\": 2,\n      \"status\": \"approved\",\n      \"locked\": true,\n      \"approved\": [\n        {\n          \"version\": \"v1\",\n          \"hash\": \"dc4e4a5194094680b5dc53f2bc8b04ca1d7acb77f7ced6571b92597caef242be\",\n          \"at\": \"2026-01-02T03:04:05.678Z\"\n        },\n        {\n          \"version\": \"v2\",\n          \"hash\": \"f19b8162eb10cb0091f5ccc9b6493ec6cd6fb5e55f8fc2f9ef6b0941e25819b0\",\n          \"at\": \"2026-01-02T03:04:05.678Z\"\n        }\n      ]\n    },\n    \"gates\": {\n      \"G1\": null,\n      \"DS\": null,\n      \"G2\": {\n        \"approvedAt\": \"2026-01-02T03:04:05.678Z\",\n        \"note\": \"ok\",\n        \"version\": \"v2\",\n        \"hash\": \"f19b8162eb10cb0091f5ccc9b6493ec6cd6fb5e55f8fc2f9ef6b0941e25819b0\"\n      },\n      \"G4\": null\n    },\n    \"waived\": {},\n    \"history\": [\n      {\n        \"at\": \"2026-01-02T03:04:05.678Z\",\n        \"event\": \"init\",\n        \"mode\": \"design\"\n      }\n    ]\n  },\n  \"approved\": {\n    \"version\": \"v2\",\n    \"hash\": \"f19b8162eb10cb0091f5ccc9b6493ec6cd6fb5e55f8fc2f9ef6b0941e25819b0\",\n    \"at\": \"2026-01-02T03:04:05.678Z\"\n  },\n  \"comments\": {\n    \"active\": 0,\n    \"fixed\": 0,\n    \"resolved\": 0\n  },\n  \"studio\": null,\n  \"stack\": null,\n  \"canvas\": \"studio\",\n  \"screens\": [\n    {\n      \"id\": \"items\",\n      \"status\": \"verified\",\n      \"version\": \"v1\",\n      \"at\": \"2026-01-02T03:04:05.678Z\",\n      \"stale\": true,\n      \"route\": null,\n      \"links\": {\n        \"requirements\": [],\n        \"tickets\": [],\n        \"changes\": []\n      },\n      \"check\": {\n        \"version\": \"v1\",\n        \"at\": \"2026-01-02T03:04:05.678Z\",\n        \"route\": \"/items\",\n        \"differs\": 0,\n        \"stale\": true,\n        \"states\": {\n          \"empty\": 0.01\n        }\n      },\n      \"staleShared\": true,\n      \"statesNotCompared\": [\n        \"error\"\n      ]\n    }\n  ],\n  \"screensNotInDesign\": []\n}\n",
+      "stderr": "",
+      "files": {}
+    }
+  ]
+}

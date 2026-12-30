@@ -176,6 +176,12 @@ fn table(rows: &[Row]) -> Vec<String> {
             }
         }
         rest.extend(row.check.as_ref().map(comparison));
+        if !row.not_compared.is_empty() {
+            rest.push(format!(
+                "states not compared: {}",
+                row.not_compared.join(", ")
+            ));
+        }
         let line = format!("  {id:ids$}  {state:states$}  {}", rest.join("; "));
         line.trim_end().to_string()
     };

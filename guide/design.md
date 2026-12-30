@@ -29,8 +29,23 @@ dfw asks your communication language once per session (artifacts stay in English
   - axe-core for rendered accessibility;
   - Impeccable and Hallmark sloplint, each finding at the screen, stylesheet or master line it comes from, once;
   - `dfw verify --screens checkout --url http://localhost:3000` compares single screens of the running app with the approved design at every breakpoint: how much differs, and three images each. It keeps the last comparison in `design/tracking.json` (never the host or the query) and marks nothing; somebody looks at the images first. It waits until the page is quiet, 10 seconds at most; when a request is still open then, it keeps nothing for that screen and ends with exit code 2. It names the states and themes it did not compare.
-    - **A page behind a sign-in:** `--session <file>` takes a saved session in the form of Playwright's `storageState` (cookies and local storage), for example from `npx playwright open --save-storage=../session.json http://localhost:3000`. Whoever has that file is signed in: keep it outside `design/` and `.dfw/` (dfw refuses it there) and out of git (dfw warns when git tracks it). dfw gives it to the pages of the app in its own browser, never to the Studio, and never prints or stores what is in it; as in any browser, a cookie goes to every host it was set for. The session must be fresh: each page starts from the file, and nothing that the app renews is handed on, so a refresh token that works once signs in one page only (use an account or a setting of the test server without such tokens). The file has no `sessionStorage`: sign in with the app's "remember me". The pictures in `.dfw/shots/` show what that account sees; git ignores them.
+    - **A page behind a sign-in:** `--session <file>` takes a saved session in the form of Playwright's `storageState` (cookies and local storage), for example from `npx playwright open --save-storage=../session.json http://localhost:3000`. Whoever has that file is signed in: keep it outside `design/` and `.dfw/` (dfw refuses it there) and out of git (dfw warns when git tracks it). dfw gives it to the pages of the app in its own browser, never to the Studio, and never prints or stores what is in it; as in any browser, a cookie goes to every host it was set for. The session must be fresh: each page starts from the file, and nothing that the app renews is handed on, so a refresh token that works once signs in one page only (use an account or a setting of the test server without such tokens). The file has no `sessionStorage`: sign in with the app's "remember me". The pictures in `.dfw/shots/` show what that account sees; git ignores them. The form of the file, when a script writes it instead (each list may be missing):
+
+      ```json
+      {
+        "cookies": [
+          { "name": "sid", "value": "<value>", "domain": "localhost", "path": "/", "expires": -1, "httpOnly": true, "secure": false, "sameSite": "Lax" }
+        ],
+        "origins": [
+          { "origin": "http://localhost:3000", "localStorage": [{ "name": "token", "value": "<value>" }] }
+        ]
+      }
+      ```
+
+      `domain` and `origin` are those of `--url`: `localhost` and `127.0.0.1` are two hosts.
     - **The other states:** `--steps <file>` says for a screen and a state how the app gets there, and each is compared with the drawing of that state. The images are named `<breakpoint>__<state>-app.png`, and the shares are kept beside the one of the default state. A state that was not reached (an answer nobody asked for, a step without its element) is reported and ends with exit code 2.
+
+      The shares of the states that are not in a run stay, with the time they were compared (`statesAt`), until the design of the screen changes. `dfw status --screens` names the states of a compared or `verified` screen that have no share.
 
       ```json
       {

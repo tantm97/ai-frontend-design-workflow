@@ -148,6 +148,54 @@ describe('verify', { skip: skipReason() }, () => {
     assert.deepEqual(JSON.parse(none.native.files[FILE]).screens, {});
   });
 
+  test('what a verified screen does not say by itself: states nobody compared, and what has changed', () => {
+    const states = manifest((doc) => (doc.screens[0].states = ['empty', 'error']));
+    const mark = ['screen', 'mark', 'items', '--status', 'verified'];
+    const marked = run(mark, { state, setup: approved(states) });
+    assertSame(marked, { stderr: true });
+    assert.equal(marked.native.code, 0, marked.native.stderr);
+    assert.match(marked.native.stdout, /states not compared: empty, error/);
+    // The shares of an earlier run: one state is left.
+    const older = (root) => {
+      const file = path.join(root, FILE);
+      const doc = JSON.parse(fs.readFileSync(file, 'utf8'));
+      const { version, at, designHash } = doc.screens.items.implementation;
+      doc.screens.items.check = { version, at, designHash, route: '/items', differs: 0, states: { empty: 0.01 } };
+      fs.writeFileSync(file, JSON.stringify(doc, null, 2));
+    };
+    const token = (root) => {
+      fs.appendFileSync(path.join(root, 'design/tokens/tokens.json'), ' \n\n');
+      lockDesign(root, 'v2');
+    };
+    const schema = JSON.parse(fs.readFileSync(path.join(REPO, 'core/schemas/status.schema.json'), 'utf8'));
+    for (const [args, message] of [
+      [
+        ['status', '--screens'],
+        /verified at v1, and a part it shares with other screens .* has changed since .*states not compared: error$/m,
+      ],
+      [['status', '--screens', '--json'], /"staleShared": true/],
+    ]) {
+      const r = run(args, { state, setup: approved(states, mark, older, token) });
+      assertSame(r, { stderr: true });
+      assert.equal(r.native.code, 0, r.native.stderr);
+      assert.match(r.native.stdout, message);
+      if (args.includes('--json')) assert.deepEqual(schemaProblems(schema, JSON.parse(r.native.stdout)), []);
+    }
+  });
+
+  test('several screens: one without a page of its own does not stop the others', () => {
+    // Both have none here, so neither a Studio nor a browser is needed.
+    const two = manifest((doc) => {
+      doc.screens[0].route = '/items/:id';
+      doc.screens.push({ ...doc.screens[0], id: 'other', route: undefined });
+      doc.pages[0].screens.push('other');
+    });
+    const r = run(verify('items,other', APP), { state, setup: approved(two) });
+    assertSame(r, { stderr: true });
+    assert.equal(r.native.code, 2, r.native.stderr);
+    assert.match(r.native.stdout, /items: NOT COMPARED: .*placeholder[\s\S]*other: NOT COMPARED: .*no route/);
+  });
+
   // Not recorded: the images depend on the fonts of the machine and the port is another one each time.
   unrecorded('a real browser: the same page, another one, 404, sign-in, a page that is not there', { skip: CHROME }, () => {
     // One server is the Studio (/design/...) and the app; it runs beside, because `run` waits for dfw.
@@ -585,7 +633,10 @@ describe('verify', { skip: skipReason() }, () => {
       assert.match(told.stdout, /ENDED AT \/login: a click led to another page/);
       assert.match(told.stdout, /OTHER WINDOW: the app opened/);
       assert.match(told.stdout, /NO WAIT/);
-      assert.match(told.stdout, /answers: 1\. \/api\/items: 1 before the steps \(of 1\); 2\. DELETE \/api\/items\/1: 1 in step 1; 3\. \/api\/items: 1 in step 1/);
+      assert.match(
+        told.stdout,
+        /answers: 1\. \/api\/items: 1 before the steps \(of 1\); 2\. DELETE \/api\/items\/1: 1 in step 1; 3\. \/api\/items: 1 in step 1/,
+      );
 
       // Without a description too, a dialog is named and holds nothing up.
       for (const route of ['/late', '/inline']) {

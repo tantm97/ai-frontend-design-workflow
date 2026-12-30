@@ -161,9 +161,13 @@ fn a_mark_is_stale_when_its_own_design_changed() {
     let before = fs::read_to_string(&master).unwrap();
     fs::write(&master, before.replace("<button>", "<button class=\"x\">")).unwrap();
     approve(&root, "v2");
-    let changed = "cart: verified at v1, and its design has changed since";
+    let changed = "cart: verified at v1, and a part it shares with other screens (a component, a token, a style) has changed since";
     assert_eq!(told(&root), ["home: verified at v1", changed]);
     assert_eq!(unchecked(&root), [CART]);
+    write_page(&root, CART, "<p>other</p>");
+    let own = "cart: verified at v1, and its design has changed since";
+    assert_eq!(told(&root)[1], own, "its own page too");
+    approve(&root, "v2");
     mark(&root, &[CART], Some(Progress::Implemented)).unwrap();
     assert_eq!(told(&root)[1], "cart: implemented at v2");
     assert_eq!(unchecked(&root), [CART], "built is not compared");
@@ -492,6 +496,7 @@ fn compare(root: &Project, id: &str, differs: f64) -> bool {
         route,
         differs,
         states: Vec::new(),
+        lost: Vec::new(),
     };
     record_check(root, id, &checked).unwrap()
 }
@@ -544,6 +549,7 @@ fn a_comparison_with_a_design_that_changed_meanwhile_is_not_kept() {
         route: "/".into(),
         differs: 0.0,
         states: Vec::new(),
+        lost: Vec::new(),
     };
     let odd = Checked {
         route: "/\u{202e}".into(),
@@ -613,4 +619,39 @@ fn an_app_has_its_own_overview() {
     assert_eq!((app.name.as_str(), app.without), (SHOP, ids(&[SCREEN])));
     let all = overview(&root).unwrap();
     assert!(all.rows.len() == 2 && all.app.is_none());
+}
+
+/// A mark of an older dfw does not hold which part was the screen's own: nothing is claimed then.
+#[test]
+fn a_mark_without_the_hash_of_its_own_part_is_stale_as_before() {
+    let root = project("track-old-mark");
+    approve(&root, FIRST);
+    mark(&root, &[SCREEN], Some(Progress::Verified)).unwrap();
+    let file = root.join(rel::TRACKING);
+    let mut doc = read_json(&file, None).unwrap();
+    let mark = &mut doc[field::SCREENS][SCREEN][field::IMPLEMENTATION];
+    mark.as_object_mut().unwrap().shift_remove(field::OWN_HASH);
+    write_json(&file, &doc).unwrap();
+    fs::write(root.join(rel::design(in_design::TOKENS_JSON)), "{ }").unwrap();
+    let row = row_of(&root, SCREEN);
+    assert!(row.stale && !row.stale_shared);
+    let told = standing(&row);
+    assert!(told.ends_with("and its design has changed since"), "{told}");
+}
+
+/// Without a comparison every state is one nobody compared.
+#[test]
+fn a_verified_screen_names_the_states_that_were_not_compared() {
+    const EMPTY: &str = "empty";
+    let root = project("track-states");
+    let file = root.join(rel::MANIFEST);
+    let mut manifest = read_json(&file, None).unwrap();
+    manifest["states"] = json!([EMPTY]);
+    write_json(&file, &manifest).unwrap();
+    approve(&root, FIRST);
+    assert!(row_of(&root, CART).not_compared.is_empty(), "not started");
+    mark(&root, &[CART], Some(Progress::Verified)).unwrap();
+    let row = row_of(&root, CART);
+    assert_eq!(row.not_compared, [EMPTY]);
+    assert_eq!(row.to_json()[field::NOT_COMPARED], json!([EMPTY]));
 }

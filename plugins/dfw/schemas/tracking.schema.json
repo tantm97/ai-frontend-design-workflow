@@ -33,6 +33,10 @@
               "designHash": {
                 "type": "string",
                 "description": "sha256 over the screen's files then, as the lock hashes them; not with in-progress"
+              },
+              "ownHash": {
+                "type": "string",
+                "description": "The same without the files other screens have too (tokens, styles, components): says whether a changed design is the screen's own page. Not in a mark of dfw 0.12 and before"
               }
             }
           },
@@ -55,6 +59,11 @@
                 "type": "object",
                 "description": "The states that were compared too (dfw verify --steps), each with its largest share; only when there were any",
                 "additionalProperties": { "type": "number", "minimum": 0, "maximum": 1 }
+              },
+              "statesAt": {
+                "type": "object",
+                "description": "The states that were compared in an earlier run than at, with the same design, each with its time; only when there are any",
+                "additionalProperties": { "type": "string" }
               }
             }
           }
