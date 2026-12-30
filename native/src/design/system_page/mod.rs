@@ -71,7 +71,17 @@ pub fn render_system_page(root: &Project, design_base: &str) -> Result<String, D
     };
     let audit = audit_design_system(root)?;
 
-    let mut out = page_head(&manifest, style, &head, design_base);
+    // The base styles of the project, as every screen has them; not every project has the file.
+    let base_css = p.design.join(file::STYLES).join(file::BASE_CSS);
+    let mut sheets = vec![in_design::TOKENS_CSS];
+    sheets.extend(base_css.exists().then_some(in_design::BASE_CSS));
+    sheets.push(in_design::COMPONENTS_CSS);
+    let sheets: Vec<String> = sheets
+        .into_iter()
+        .map(|sheet| format!("<link rel=\"stylesheet\" href=\"{design_base}{sheet}\">"))
+        .collect();
+
+    let mut out = page_head(&manifest, style, &head, &sheets.join("\n"));
     if let Some(style) = style {
         out.push_str(&concept::concept(style, &md, &inline)?);
     }
@@ -113,7 +123,7 @@ fn component_groups(lib: &Library) -> Vec<(&str, Vec<&ComponentDef>)> {
 }
 
 /// The document up to the page header, and the start of the body.
-fn page_head(manifest: &Value, style: Option<&Value>, head: &str, design_base: &str) -> String {
+fn page_head(manifest: &Value, style: Option<&Value>, head: &str, sheets: &str) -> String {
     format!(
         "<!doctype html>
 <html lang=\"{lang}\">
@@ -123,8 +133,7 @@ fn page_head(manifest: &Value, style: Option<&Value>, head: &str, design_base: &
 <title>Design System - {title}</title>
 <meta name=\"description\" content=\"Foundations and components of the {product} design system.\">
 {head}
-<link rel=\"stylesheet\" href=\"{design_base}{tokens_css}\">
-<link rel=\"stylesheet\" href=\"{design_base}{components_css}\">
+{sheets}
 <style>
 {CSS}</style>
 </head>
@@ -133,8 +142,6 @@ fn page_head(manifest: &Value, style: Option<&Value>, head: &str, design_base: &
 
   ",
         lang = esc(&manifest_text(manifest, "lang", "en")),
-        tokens_css = in_design::TOKENS_CSS,
-        components_css = in_design::COMPONENTS_CSS,
         title = esc(&manifest_text(manifest, "product", "Product")),
         product = esc(&manifest_text(manifest, "product", "")),
         style_name = style.map_or(String::new(), |s| format!(

@@ -372,3 +372,44 @@ fn page_styles_leave_the_components_alone() {
         assert!(page.contains(live), "{live}");
     }
 }
+
+/// The components stand on the project's base styles, as in every screen; the page's own rules come
+/// after them.
+#[test]
+fn the_base_styles_of_the_project_are_loaded_before_the_components() {
+    const BASE: &str = "../";
+    let root = project();
+    let link = |path: &str| format!("<link rel=\"stylesheet\" href=\"{BASE}{path}\">");
+    let page = || render_system_page(&root, BASE).unwrap();
+    assert!(!page().contains(in_design::BASE_CSS), "there is no file");
+    write(&root, rel::BASE_CSS, "body { margin: 0 }");
+    let head = [
+        in_design::TOKENS_CSS,
+        in_design::BASE_CSS,
+        in_design::COMPONENTS_CSS,
+    ];
+    let head = head.map(link).join("\n") + "\n<style>";
+    assert!(page().contains(&head));
+}
+
+/// A style written for one trade is chosen for another: its advice is told as the guide's.
+#[test]
+fn the_advice_of_a_style_guide_says_what_it_was_made_for() {
+    let root = project();
+    let options = InitOptions {
+        style: Some("clinical-calm".into()),
+        ..InitOptions::default()
+    };
+    system_init(&root, &options).unwrap();
+    let page = render_system_page(&root, "../").unwrap();
+    for part in [
+        "<h4>Do (style guide)</h4>",
+        "<h4>Don't (style guide)</h4>",
+        "made for healthcare and pharmacy, insurance, ",
+    ] {
+        assert!(page.contains(part), "{part}");
+    }
+    for word in ["patients.", "doctors."] {
+        assert!(!page.contains(word), "{word}");
+    }
+}
