@@ -179,12 +179,13 @@ mod tests {
     /// As with the reasons: what the project wrote stands in the place of the guide's.
     #[test]
     fn the_projects_own_dos_and_donts_replace_those_of_the_guide() {
+        const GUIDE: &str = "Guide";
         const OWN_NO: &str = "<h4>Don't (DESIGN.md)</h4><ul><li>Own no.</li></ul>";
         let both = cards("# T\n## Do\n- Own yes.\n\n## Don't\n- Own no.\n");
         for part in ["<h4>Do (DESIGN.md)</h4><ul><li>Own yes.</li></ul>", OWN_NO] {
             assert!(both.contains(part), "{part}: {both}");
         }
-        assert!(!both.contains("Guide") && !both.contains("made for"));
+        assert!(!both.contains(GUIDE) && !both.contains("made for"));
         // One of them: the other stays the guide's, and each says whose it is.
         let one = cards("# T\n## Don\u{2019}t\n- Own no.\n");
         for part in [
@@ -201,7 +202,7 @@ mod tests {
             ("do\u{2019}s", "don\u{2018}ts:"),
         ] {
             let own = cards(&format!("## {yes}\n- Own yes.\n## {no}\n- Own no.\n"));
-            assert!(!own.contains("Guide"), "{yes}, {no}: {own}");
+            assert!(!own.contains(GUIDE), "{yes}, {no}: {own}");
         }
         let other = cards("## Do not forget\n- Own yes.\n## Donations\n- Own no.\n");
         assert!(!other.contains("Own"), "{other}");
