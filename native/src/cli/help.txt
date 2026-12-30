@@ -68,12 +68,17 @@ Design workspace
         [--selector <css>] [--viewport]
                                                 Screenshots in one browser run (your Chrome/Edge, headless); --url <u> --out <file> for any URL; --selector: one element; --viewport: the visible part only, not the whole page
   dfw diff <a.png|dirA> <b.png|dirB> [--out] [--threshold 0.1] [--json]   Pixel diff (pixelmatch): % changed + a diff image (red = changed)
-  dfw verify --screens <id>[,...]|--app <name> --url <address> [--route <path>] [--json]
+  dfw verify --screens <id>[,...]|--app <name> --url <address> [--route <path>] [--session <file>]
+             [--steps <file>] [--json]
                                                 Compare screens of the running app with the approved design at every breakpoint (Studio running): share that differs, three
                                                 images each, kept in design/tracking.json. Marks nothing: look, then dfw screen mark. --route: the page of one screen
                                                 --app: every screen of that app; one whose route names no single page is reported, not compared
                                                 exit 2: a page was not seen (another address, 404, one plain colour), or was still loading after 10 s: nothing is kept for that screen. It
                                                 waits until the page is quiet; one that only goes on changing is kept, with a note
+                                                --session: a saved sign-in (Playwright's storageState: cookies and local storage) for pages behind one; keep it out of git
+                                                --steps: how the app gets into the other states of a screen, which are then compared too (schemas/verify-steps.schema.json)
+                                                NO WAIT: the steps of a state do not end with a wait, so it may not be drawn yet; ENDED AT: a click led to another page. Notes, no failures
+                                                LITTLE TEXT: the app shows much less of the drawing's text; a warning, no failure
   dfw verify-snapshot [<version>]               Check an approved design (the last one without a version) and print the folder with its files; exit 2: the
                                                 design was changed; exit 3: an earlier version that git cannot give back
   dfw migrate                                   For a project of dfw 0.6: print the git command that removes the old copies in design/approved/ (deletes nothing)

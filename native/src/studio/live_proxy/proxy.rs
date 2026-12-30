@@ -754,6 +754,8 @@ fn spawn_shots(root: PathBuf, origin: String) -> Option<Sender<Shot>> {
                 inside: Some(root.clone()),
                 stays: false,
                 settles: None,
+                visit: Default::default(),
+                reads: false,
             };
             match screenshot(&[job], 1) {
                 Ok(results) => match results.into_iter().next() {

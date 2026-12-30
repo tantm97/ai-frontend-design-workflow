@@ -100,7 +100,7 @@ fn word(c: char) -> bool {
 }
 
 /// `new URLSearchParams()` with `theme` and `state` set, as text.
-fn query(theme: Option<&str>, state: Option<&str>) -> String {
+pub fn query(theme: Option<&str>, state: Option<&str>) -> String {
     let encode = |v: &str| {
         let mut out = String::new();
         for b in v.bytes() {
@@ -194,6 +194,8 @@ pub fn url_jobs(
             inside: opts.out.is_none().then(|| root.to_path_buf()),
             stays: false,
             settles: None,
+            visit: Default::default(),
+            reads: false,
         });
     }
     Ok(jobs)
@@ -326,6 +328,8 @@ pub fn studio_jobs(
                 inside: Some(root.to_path_buf()),
                 stays: false,
                 settles: None,
+                visit: Default::default(),
+                reads: false,
             });
         }
     }
@@ -386,6 +390,8 @@ pub fn studio_jobs(
                             inside: Some(root.to_path_buf()),
                             stays: false,
                             settles: None,
+                            visit: Default::default(),
+                            reads: false,
                         });
                     }
                 }

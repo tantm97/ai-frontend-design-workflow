@@ -9,14 +9,16 @@
 use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::{json, Value};
 
 use crate::browser::pixeldiff::{decode_rgba, diff_images, Pair, THRESHOLD};
-use crate::browser::screenshot::{Job, ShotResult};
+use crate::browser::screenshot::{Job, ShotResult, ENDED_AT};
 use crate::browser::settle::Busy;
-use crate::browser::shoot::shoot_breakpoints;
+use crate::browser::shoot::{query, shoot_breakpoints};
+use crate::browser::visit::{origin_and_host, Session, Step, Visit};
 use crate::core::config::Breakpoint;
 use crate::core::error::DfwError;
 use crate::core::js;
@@ -29,8 +31,13 @@ use crate::tools::tracking::{self, approved_screens, record_check, Checked, Refu
 use crate::workflow::server::running_studio;
 
 pub mod address;
+pub mod script;
+pub mod session;
+pub mod words;
 
 use address::{Address, Base};
+use script::{Script, Way};
+use words::Lack;
 
 /// The keys of `dfw verify --json`, besides those of the tracking file.
 mod field {
@@ -47,6 +54,19 @@ mod field {
     pub const THEMES: &str = "themes";
     pub const NOT_COMPARED: &str = "notCompared";
     pub const ERROR: &str = "error";
+    /// Only when the page of the app lacks much of the drawing's text ([`super::words`]).
+    pub const LACKS_TEXT: &str = "lacksText";
+    pub const EMPTY: &str = "empty";
+    pub const WORDS: &str = "words";
+    pub const MISSING: &str = "missing";
+    /// The states `--steps` says how to get into; only when there are any.
+    pub const COMPARED_STATES: &str = "comparedStates";
+    pub const STATE: &str = "state";
+    /// Of a way into a state whose steps do not end with a `wait`.
+    pub const NO_WAIT: &str = "noWait";
+    /// Of a breakpoint: where the steps led, and that they opened another window.
+    pub const LED_TO: &str = "ledTo";
+    pub const OTHER_WINDOW: &str = "otherWindow";
 }
 
 /// Takes the screenshots, one result per job and in their order.
@@ -63,6 +83,10 @@ pub struct Request {
     pub url: String,
     /// The page of the only screen.
     pub route: Option<String>,
+    /// Who is signed in (`--session`).
+    pub session: Option<Session>,
+    /// How the app gets into the other states (`--steps`).
+    pub script: Script,
 }
 
 /// One screen at one breakpoint.
@@ -76,6 +100,13 @@ pub struct Shot {
     /// What the page of the app was still doing when it was shot; the share is then no settled
     /// fact.
     pub busy: Option<Busy>,
+    /// The page shows much less text than the drawing, or other text: the share is then no sign of
+    /// a match.
+    pub lack: Option<Lack>,
+    /// Another page of the app than the one asked for, to which a click led.
+    pub led_to: Option<String>,
+    /// The app opened another window or tab, which the image does not show.
+    pub other_window: bool,
     /// The images, from the project's folder.
     pub design: String,
     pub app: String,
@@ -94,10 +125,31 @@ pub struct Compared {
     pub route: Option<String>,
     /// The shots, or why this screen was not compared; nothing is recorded then.
     pub outcome: Result<Vec<Shot>, String>,
-    /// What the screen has besides its default state and theme. It was not shot.
+    /// As [`InState::no_wait`], when `--steps` has a way into the default state.
+    pub no_wait: bool,
+    /// The states the app was brought into (`--steps`), in the order of the design.
+    pub in_states: Vec<InState>,
+    /// What the screen has besides that and was not compared.
     pub states: Vec<String>,
     pub themes: Vec<String>,
 }
+
+/// A state of a screen after the run.
+#[derive(Debug, Clone, PartialEq)]
+pub struct InState {
+    pub state: String,
+    pub page: String,
+    pub route: String,
+    /// As [`Compared::outcome`].
+    pub outcome: Result<Vec<Shot>, String>,
+    /// Nothing says that the app had drawn the state when it was shot: its steps do not end with a
+    /// `wait`.
+    pub no_wait: bool,
+}
+
+/// Why the comparison of the default state is not kept, for the other states: they are kept with it.
+const WITHOUT_DEFAULT: &str =
+    "the default state of the screen was not kept, and the states are kept with it";
 
 impl Compared {
     /// Why this comparison is not in `design/tracking.json`, when it was made.
@@ -105,39 +157,93 @@ impl Compared {
         unfinished(self.outcome.as_deref().ok()?)
     }
 
+    /// The same for one of its states.
+    pub fn state_not_recorded(&self, state: &InState) -> Option<String> {
+        let shots = state.outcome.as_deref().ok()?;
+        let default_is_kept = self.outcome.is_ok() && self.not_recorded().is_none();
+        unfinished(shots).or_else(|| (!default_is_kept).then(|| WITHOUT_DEFAULT.into()))
+    }
+
+    /// Everything that was asked for was compared and kept.
+    pub fn is_kept(&self) -> bool {
+        let kept = |state: &InState| state.outcome.is_ok() && unfinished_of(state).is_none();
+        self.outcome.is_ok() && self.not_recorded().is_none() && self.in_states.iter().all(kept)
+    }
+
     pub fn to_json(&self) -> Value {
-        let shots = self.outcome.as_deref().unwrap_or_default();
-        let shots: Vec<Value> = shots
-            .iter()
-            .map(|shot| {
-                let mut one = json!({
-                    (tracking::field::ID): shot.breakpoint,
-                    (tracking::field::DIFFERS): shot.differs,
-                    (field::SIZE): shot.size_changed,
-                    (field::DESIGN): shot.design,
-                    (field::APP): shot.app,
-                    (field::DIFF): shot.diff,
-                });
-                if let Some(busy) = &shot.busy {
-                    one[field::STILL_BUSY] = json!(busy.to_string());
-                }
-                one
-            })
-            .collect();
         let mut screen = json!({
             (tracking::field::ID): self.id,
             (tracking::field::VERSION): self.version,
             (tracking::field::ROUTE): self.route,
             (tracking::field::DIFFERS): self.outcome.as_deref().ok().map(largest),
-            (field::BREAKPOINTS): shots,
+            (field::BREAKPOINTS): shots_json(&self.outcome),
             (field::NOT_COMPARED): { (field::STATES): self.states, (field::THEMES): self.themes },
             (field::ERROR): self.outcome.as_ref().err(),
         });
         if let Some(why) = self.not_recorded() {
             screen[field::NOT_RECORDED] = json!(why);
         }
+        if self.no_wait {
+            screen[field::NO_WAIT] = json!(true);
+        }
+        if !self.in_states.is_empty() {
+            let states = self.in_states.iter().map(|state| {
+                let mut one = json!({
+                    (field::STATE): state.state,
+                    (tracking::field::ROUTE): state.route,
+                    (tracking::field::DIFFERS): state.outcome.as_deref().ok().map(largest),
+                    (field::BREAKPOINTS): shots_json(&state.outcome),
+                    (field::ERROR): state.outcome.as_ref().err(),
+                });
+                if let Some(why) = self.state_not_recorded(state) {
+                    one[field::NOT_RECORDED] = json!(why);
+                }
+                if state.no_wait {
+                    one[field::NO_WAIT] = json!(true);
+                }
+                one
+            });
+            screen[field::COMPARED_STATES] = Value::Array(states.collect());
+        }
         screen
     }
+}
+
+fn unfinished_of(state: &InState) -> Option<String> {
+    unfinished(state.outcome.as_deref().ok()?)
+}
+
+fn shots_json(outcome: &Result<Vec<Shot>, String>) -> Vec<Value> {
+    let shots = outcome.as_deref().unwrap_or_default().iter();
+    shots
+        .map(|shot| {
+            let mut one = json!({
+                (tracking::field::ID): shot.breakpoint,
+                (tracking::field::DIFFERS): shot.differs,
+                (field::SIZE): shot.size_changed,
+                (field::DESIGN): shot.design,
+                (field::APP): shot.app,
+                (field::DIFF): shot.diff,
+            });
+            if let Some(busy) = &shot.busy {
+                one[field::STILL_BUSY] = json!(busy.to_string());
+            }
+            if let Some(lack) = &shot.lack {
+                one[field::LACKS_TEXT] = json!({
+                    (field::EMPTY): lack.empty,
+                    (field::WORDS): lack.words,
+                    (field::MISSING): lack.missing,
+                });
+            }
+            if let Some(place) = &shot.led_to {
+                one[field::LED_TO] = json!(place);
+            }
+            if shot.other_window {
+                one[field::OTHER_WINDOW] = json!(true);
+            }
+            one
+        })
+        .collect()
 }
 
 /// Where the page still loaded when it was shot, if anywhere: such a share is that of an unfinished
@@ -169,12 +275,31 @@ struct Plan {
     stamp: Stamp,
     /// The file of the approved variant, below `design/`.
     file: String,
-    /// The page, or why there is none to compare.
-    page: Result<Address, String>,
+    /// The page in the default state and then in each state of `--steps`, or why there is no page
+    /// to compare.
+    views: Result<Vec<View>, String>,
     /// Where its images go.
     folder: PathBuf,
+    /// The states nobody said how to get into.
     states: Vec<String>,
     themes: Vec<String>,
+}
+
+/// One page of the app beside the drawing of one state.
+struct View {
+    /// `None`: the default state.
+    state: Option<String>,
+    page: Address,
+    visit: Visit,
+}
+
+impl View {
+    /// There is a way into it that does not end with a `wait`.
+    fn no_wait(&self) -> bool {
+        let Visit { answers, steps, .. } = &self.visit;
+        let is_led = self.state.is_some() || !answers.is_empty() || !steps.is_empty();
+        is_led && !matches!(steps.last(), Some(Step::Wait(_)))
+    }
 }
 
 /// Compare the screens of `request` with the approved design and record each comparison. An error
@@ -187,9 +312,10 @@ pub fn verify_screens(
     let plans = plans(root, request)?;
     let breakpoints = breakpoints(root)?;
     let paged = || {
-        plans
+        let all = plans
             .iter()
-            .filter_map(|plan| Some((plan, plan.page.as_ref().ok()?)))
+            .filter_map(|plan| Some((plan, plan.views.as_ref().ok()?)));
+        all.flat_map(|(plan, views): (&Plan, &Vec<View>)| views.iter().map(move |v| (plan, v)))
     };
     let studio = running_studio(root)?;
     if studio.is_none() && paged().next().is_some() {
@@ -200,53 +326,79 @@ pub fn verify_screens(
     let studio = studio.unwrap_or_default();
     let jobs: Vec<Job> = paged()
         .flat_map(|paged| breakpoints.iter().map(move |at| (paged, at)))
-        .flat_map(|((plan, page), at)| {
+        .flat_map(|((plan, view), at)| {
+            let state = view.state.as_deref();
+            let state = state.map_or(String::new(), |state| {
+                format!("?{}", query(None, Some(state)))
+            });
             let design = format!(
-                "{}{}{}",
+                "{}{}{}{state}",
                 studio.trim_end_matches('/'),
                 route::DESIGN,
                 plan.file
             );
-            [
-                job(root, plan, at, field::DESIGN, design),
-                job(root, plan, at, field::APP, page.url.clone()),
-            ]
+            let app = Job {
+                visit: view.visit.clone(),
+                ..job(root, plan, view, at, field::APP, view.page.url.clone())
+            };
+            [job(root, plan, view, at, field::DESIGN, design), app]
         })
         .collect();
     // Those of a screen without a page are of a run with `--route`, and stay beside its comparison.
-    for (plan, _) in paged() {
-        forget_images(root, plan, &breakpoints);
+    for (plan, view) in paged() {
+        forget_images(root, plan, view, &breakpoints);
+    }
+    for plan in plans.iter().filter(|plan| plan.views.is_ok()) {
+        forget_states(root, plan);
     }
     let results = if jobs.is_empty() {
         Vec::new()
     } else {
         shoot(&jobs)?
     };
-    let mut per_screen = results.chunks(2 * breakpoints.len());
-    Ok(plans
-        .iter()
-        .map(|plan| {
-            let page = plan.page.as_ref();
-            let outcome = page.map_err(String::clone).and_then(|page| {
-                let results = per_screen.next().unwrap_or_default();
-                let shots = compare(root, plan, page, &breakpoints, results)?;
-                // The comparison of before, if there is one, stays.
-                if unfinished(&shots).is_none() {
-                    record(root, plan, page, &shots)?;
-                }
-                Ok(shots)
-            });
-            Compared {
-                id: plan.id.clone(),
-                version: plan.stamp.version.clone(),
-                page: page.ok().map(|page| page.shown.clone()),
-                route: page.ok().map(|page| page.route.clone()),
-                outcome,
-                states: plan.states.clone(),
-                themes: plan.themes.clone(),
+    let mut per_view = results.chunks(2 * breakpoints.len());
+    let compared = plans.iter().map(|plan| {
+        let mut one = Compared {
+            id: plan.id.clone(),
+            version: plan.stamp.version.clone(),
+            page: None,
+            route: None,
+            outcome: Ok(Vec::new()),
+            no_wait: false,
+            in_states: Vec::new(),
+            states: plan.states.clone(),
+            themes: plan.themes.clone(),
+        };
+        let views = match &plan.views {
+            Ok(views) => views,
+            Err(why) => {
+                one.outcome = Err(why.clone());
+                return one;
             }
-        })
-        .collect())
+        };
+        for view in views {
+            let results = per_view.next().unwrap_or_default();
+            let outcome = compare(root, plan, view, &breakpoints, results);
+            match &view.state {
+                None => {
+                    one.page = Some(view.page.shown.clone());
+                    one.route = Some(view.page.route.clone());
+                    one.outcome = outcome;
+                    one.no_wait = view.no_wait();
+                }
+                Some(state) => one.in_states.push(InState {
+                    state: state.clone(),
+                    page: view.page.shown.clone(),
+                    route: view.page.route.clone(),
+                    outcome,
+                    no_wait: view.no_wait(),
+                }),
+            }
+        }
+        record(root, plan, &mut one);
+        one
+    });
+    Ok(compared.collect())
 }
 
 /// Every screen of the request, or why one of them cannot be compared.
@@ -267,6 +419,21 @@ fn plans(root: &Project, request: &Request) -> Result<Vec<Plan>, DfwError> {
     let themes = texts(design.manifest().get(key::THEMES));
     let shared = texts(design.manifest().get(key::STATES));
     let mut files = HashSet::new();
+    if let Some(id) = request
+        .script
+        .0
+        .keys()
+        .find(|id| !screens.contains_key(id.as_str()))
+    {
+        return Err(DfwError::new(format!(
+            "The file of --steps has the screen {id:?}, which {} does not have.",
+            root.design(in_design::MANIFEST)
+        )));
+    }
+    let visit = Visit {
+        session: request.session.clone().map(Arc::new),
+        ..Visit::default()
+    };
     let mut plans = Vec::new();
     for id in ids {
         let (Some(screen), Some(stamp)) = (screens.get(id.as_str()), stamps.remove(&id)) else {
@@ -291,24 +458,101 @@ fn plans(root: &Project, request: &Request) -> Result<Vec<Plan>, DfwError> {
             page => page.map_err(|why| why.message().to_string()),
         };
         let states = texts(screen.value().get(key::STATES));
+        let mut states = if states.is_empty() {
+            shared.clone()
+        } else {
+            states
+        };
+        let ways = request.script.0.get(&id).map_or(&[][..], Vec::as_slice);
+        let views = match page {
+            Ok(page) => Ok(views(root, &base, &id, page, &visit, &states, ways)?),
+            // The states of a screen without a page are not compared either.
+            Err(why) => Err(why),
+        };
+        if views.is_ok() {
+            states.retain(|state| !ways.iter().any(|way| way.state == *state));
+        }
         plans.push(Plan {
-            page,
+            views,
             file: approved_file(&root.places, &id, *screen)?,
             folder: project_paths(root)
                 .shots
                 .join(file::SHOTS_VERIFY)
                 .join(name),
-            states: if states.is_empty() {
-                shared.clone()
-            } else {
-                states
-            },
+            states,
             themes: themes.clone(),
             stamp,
             id,
         });
     }
     Ok(plans)
+}
+
+/// The name `--steps` has for the state a screen opens in.
+const DEFAULT: &str = "default";
+
+/// The views of the screen `id`: its default state at `page`, and those `ways` lead to.
+fn views(
+    root: &Project,
+    base: &Base,
+    id: &str,
+    page: Address,
+    visit: &Visit,
+    states: &[String],
+    ways: &[Way],
+) -> Result<Vec<View>, DfwError> {
+    let manifest = || root.design(in_design::MANIFEST);
+    // A design can have a state of that name; it is then one like the others.
+    let is_default = |way: &&Way| way.state == DEFAULT && !states.contains(&way.state);
+    let unknown = |way: &&Way| !states.contains(&way.state) && !is_default(way);
+    let default = ways.iter().find(is_default);
+    if default.is_some_and(|way| way.route.is_some()) {
+        return Err(DfwError::new(format!(
+            "The file of --steps gives a route for the default state of the screen \"{id}\". Its page is the route of the screen; give another one with --route <path>."
+        )));
+    }
+    if let Some(way) = ways.iter().find(unknown) {
+        return Err(DfwError::new(format!(
+            "The file of --steps has the state {:?} of the screen \"{id}\", which {} does not have. Its states: {}.",
+            way.state,
+            manifest(),
+            if states.is_empty() { "none".into() } else { states.join(", ") }
+        )));
+    }
+    let led = |way: &Way| Visit {
+        answers: way.answers.clone(),
+        steps: way.steps.clone(),
+        ..visit.clone()
+    };
+    let mut views = vec![View {
+        state: None,
+        page: page.clone(),
+        visit: default.map_or_else(|| visit.clone(), led),
+    }];
+    let mut names = HashSet::new();
+    for state in states {
+        let Some(way) = ways.iter().find(|way| way.state == *state) else {
+            continue;
+        };
+        // It becomes a part of the names of the images.
+        let good = !state.contains('/') && file_name_of(&root.places, state).is_ok();
+        if !good || !names.insert(state.to_lowercase()) {
+            return Err(DfwError::new(format!(
+                "The state {state:?} of the screen \"{id}\" cannot be a part of the name of an image: it needs a plain name of its own in {} (letters, digits, \"-\", \"_\", \".\").",
+                manifest()
+            )));
+        }
+        let page = match &way.route {
+            Some(route) => base.page(id, route)?,
+            None => page.clone(),
+        };
+        views.push(View {
+            state: Some(state.clone()),
+            page,
+            visit: led(way),
+        });
+    }
+    Ok(views)
 }
 
 /// The file of the variant the app has to look like: the approved one, or the only one.
@@ -357,8 +601,13 @@ fn breakpoints(root: &Project) -> Result<Vec<Breakpoint>, DfwError> {
     Ok(all)
 }
 
-fn image(plan: &Plan, at: &Breakpoint, what: &str) -> PathBuf {
-    plan.folder.join(format!("{}-{what}.png", at.id))
+/// Between the breakpoint and the state in the name of an image.
+const OF_STATE: &str = "__";
+
+fn image(plan: &Plan, view: &View, at: &Breakpoint, what: &str) -> PathBuf {
+    let state = view.state.as_ref();
+    let state = state.map_or(String::new(), |state| format!("{OF_STATE}{state}"));
+    plan.folder.join(format!("{}{state}-{what}.png", at.id))
 }
 
 /// How long a page of the app may go on loading before it is shot all the same: a dev server
@@ -368,15 +617,38 @@ const APP_SETTLES: Duration = Duration::from_secs(10);
 const APP_PAGE: &str = "the app";
 
 /// Remove the images of the run before: beside a page that is not seen now they would look like its.
-fn forget_images(root: &Path, plan: &Plan, breakpoints: &[Breakpoint]) {
+fn forget_images(root: &Path, plan: &Plan, view: &View, breakpoints: &[Breakpoint]) {
     for at in breakpoints {
         for what in [field::DESIGN, field::APP, field::DIFF] {
-            let file = image(plan, at, what);
+            let file = image(plan, view, at, what);
             if ensure_inside(root, &file).is_ok() {
                 let _ = fs::remove_file(file);
             }
         }
     }
+}
+
+/// Remove the images of all states of the screen, also of those that are not compared now.
+fn forget_states(root: &Path, plan: &Plan) {
+    let ends = [field::DESIGN, field::APP, field::DIFF].map(|what| format!("-{what}.png"));
+    let files = fs::read_dir(&plan.folder).into_iter().flatten().flatten();
+    for file in files.map(|entry| entry.path()) {
+        let name = file.file_name().unwrap_or_default().to_string_lossy();
+        let is_state = name.contains(OF_STATE) && ends.iter().any(|end| name.ends_with(end));
+        if is_state && ensure_inside(root, &file).is_ok() {
+            let _ = fs::remove_file(&file);
+        }
+    }
+}
+
+/// What to do when the page ended elsewhere although there is a session: it has ended, or was never
+/// for this app.
+fn session_hint(session: &Session, url: &str) -> String {
+    if session.is_for(url) {
+        return " (when that is its sign-in, save the session again)".into();
+    }
+    let host = origin_and_host(url).1;
+    format!(" (nothing in the session file is for {host}, the host of --url: save the session at that address)")
 }
 
 /// Whether an image shows nothing: every pixel has the colour of the first.
@@ -387,18 +659,20 @@ fn is_blank(file: &Path) -> bool {
     })
 }
 
-fn job(root: &Path, plan: &Plan, at: &Breakpoint, what: &str, url: String) -> Job {
+fn job(root: &Path, plan: &Plan, view: &View, at: &Breakpoint, what: &str, url: String) -> Job {
     Job {
         url,
         width: at.width,
         height: at.height,
-        out: image(plan, at, what),
+        out: image(plan, view, at, what),
         full_page: true,
         selector: None,
         scale: 1.0,
         inside: Some(root.to_path_buf()),
         stays: true,
         settles: (what == field::APP).then_some(APP_SETTLES),
+        visit: Visit::default(),
+        reads: true,
     }
 }
 
@@ -406,12 +680,13 @@ fn job(root: &Path, plan: &Plan, at: &Breakpoint, what: &str, url: String) -> Jo
 fn compare(
     root: &Path,
     plan: &Plan,
-    page: &Address,
+    view: &View,
     breakpoints: &[Breakpoint],
     results: &[ShotResult],
 ) -> Result<Vec<Shot>, String> {
     let pairs = breakpoints.iter().zip(results.chunks(2));
     let mut failed: Vec<(String, Vec<&str>)> = Vec::new();
+    let mut pictured = Vec::new();
     for (at, pair) in pairs {
         for (what, result) in ["the design", APP_PAGE].iter().zip(pair) {
             // An empty page hardly differs from a mostly white design.
@@ -423,8 +698,15 @@ fn compare(
                     result.error.as_deref().unwrap_or("no screenshot")
                 };
                 // The browser names the address it could not open, with its query.
-                let why = why.replace(&page.url, &page.shown);
-                let why = format!("{what}: {why}");
+                let why = why.replace(&view.page.url, &view.page.shown);
+                let session = view.visit.session.as_ref();
+                let session = session.filter(|_| why.starts_with(ENDED_AT));
+                let hint = session.map(|session| session_hint(session, &view.page.url));
+                let hint = hint.unwrap_or_default();
+                if result.pictured {
+                    pictured.push(relative_path(root, &result.out));
+                }
+                let why = format!("{what}: {why}{hint}");
                 match failed.iter_mut().find(|(known, _)| *known == why) {
                     Some((_, at_all)) => at_all.push(&at.id),
                     None => failed.push((why, vec![&at.id])),
@@ -436,18 +718,25 @@ fn compare(
         let lines = failed
             .iter()
             .map(|(why, at)| format!("{why} ({})", at.join(", ")));
-        return Err(lines.collect::<Vec<_>>().join("; "));
+        let mut why = lines.collect::<Vec<_>>().join("; ");
+        if !pictured.is_empty() {
+            why.push_str(&format!(
+                ". What the app showed then: {}",
+                pictured.join(", ")
+            ));
+        }
+        return Err(why);
     }
     let pairs: Vec<Pair> = breakpoints
         .iter()
         .map(|at| Pair {
-            a: image(plan, at, field::DESIGN),
-            b: image(plan, at, field::APP),
-            out: Some(image(plan, at, field::DIFF)),
+            a: image(plan, view, at, field::DESIGN),
+            b: image(plan, view, at, field::APP),
+            out: Some(image(plan, view, at, field::DIFF)),
             inside: Some(root.to_path_buf()),
         })
         .collect();
-    let shown = |at: &Breakpoint, what: &str| relative_path(root, &image(plan, at, what));
+    let shown = |at: &Breakpoint, what: &str| relative_path(root, &image(plan, view, at, what));
     breakpoints
         .iter()
         .zip(diff_images(&pairs, THRESHOLD))
@@ -461,6 +750,13 @@ fn compare(
                 differs: diff.ratio,
                 size_changed: diff.size_changed,
                 busy: pair.last().and_then(|app| app.busy.clone()),
+                lack: match pair {
+                    [design, app] => design.texts.as_ref().zip(app.texts.as_ref()),
+                    _ => None,
+                }
+                .and_then(|(design, app)| words::lack(design, app)),
+                led_to: pair.last().and_then(|app| app.led_to.clone()),
+                other_window: pair.last().is_some_and(|app| app.other_window),
                 design: shown(at, field::DESIGN),
                 app: shown(at, field::APP),
                 diff: shown(at, field::DIFF),
@@ -469,18 +765,36 @@ fn compare(
         .collect()
 }
 
-/// Keep the comparison, unless the design of the screen is another one by now.
-fn record(root: &Project, plan: &Plan, page: &Address, shots: &[Shot]) -> Result<(), String> {
+/// Keep the comparison, unless the design of the screen is another one by now: nothing of the run
+/// counts then. The states are kept with the default one; without it the comparison of before, if
+/// there is one, stays.
+fn record(root: &Project, plan: &Plan, one: &mut Compared) {
+    let (Ok(shots), Some(route)) = (&one.outcome, &one.route) else {
+        return;
+    };
+    if unfinished(shots).is_some() {
+        return;
+    }
+    let states = one.in_states.iter().filter_map(|state| {
+        let shots = state.outcome.as_deref().ok()?;
+        let done = unfinished(shots).is_none();
+        done.then(|| (state.state.clone(), largest(shots)))
+    });
     let checked = Checked {
         stamp: plan.stamp.clone(),
-        route: page.route.clone(),
+        route: route.clone(),
         differs: largest(shots),
+        states: states.collect(),
     };
-    match record_check(root, &plan.id, &checked) {
-        Ok(true) => Ok(()),
-        Ok(false) => Err("the design changed while it was compared".into()),
-        Err(err) => Err(err.message().to_string()),
+    let why = match record_check(root, &plan.id, &checked) {
+        Ok(true) => return,
+        Ok(false) => "the design changed while it was compared".to_string(),
+        Err(err) => err.message().to_string(),
+    };
+    for state in &mut one.in_states {
+        state.outcome = Err(why.clone());
     }
+    one.outcome = Err(why);
 }
 
 fn texts(list: Option<&Value>) -> Vec<String> {

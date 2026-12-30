@@ -104,6 +104,11 @@
             "at": { "type": "string" },
             "route": { "type": "string", "description": "The path that was compared, without host, query and fragment" },
             "differs": { "type": "number", "minimum": 0, "maximum": 1, "description": "The largest share of pixels that differed over the breakpoints" },
+            "states": {
+              "type": "object",
+              "description": "The states that were compared too, each with its largest share; only when there were any",
+              "additionalProperties": { "type": "number", "minimum": 0, "maximum": 1 }
+            },
             "stale": { "type": "boolean", "description": "The design of the screen has changed since it was compared" }
           }
         }

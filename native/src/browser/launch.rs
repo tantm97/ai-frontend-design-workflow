@@ -734,6 +734,14 @@ impl Renderer {
         Ok(page)
     }
 
+    /// A context with cookies and a storage of its own, which no other page sees.
+    pub fn context_apart(&self, scale: f64) -> Result<Context, DfwError> {
+        self.browser.new_context(ContextOptions {
+            device_scale_factor: scale,
+            ..ContextOptions::default()
+        })
+    }
+
     /// `r.close()`: close the browser.
     pub fn close(&self) {
         self.browser.close();

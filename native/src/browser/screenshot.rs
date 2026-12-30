@@ -1,5 +1,6 @@
 //! A list of screenshots in one browser run, a few pages at a time.
 
+use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
@@ -8,10 +9,12 @@ use std::time::Duration;
 
 use serde_json::{json, Value};
 
-use super::cdp::{lock, ShotOptions};
+use super::cdp::{lock, Page, ShotOptions};
 use super::launch::{fonts_ready, open_renderer_with, LaunchOptions, Renderer};
 use super::settle::{Busy, Traffic};
+use super::visit::{self, Answering, Held, Step, Visit, Watch};
 use crate::core::error::DfwError;
+use crate::core::util::ensure_inside;
 
 /// Pages rendered at the same time unless the caller says otherwise.
 pub const CONCURRENCY: usize = 6;
@@ -39,10 +42,14 @@ pub struct Job {
     /// How long to wait at most until the page is quiet (`browser::settle`): an app goes on
     /// loading after its load event. `None` for a page dfw draws, which is complete then.
     pub settles: Option<Duration>,
+    /// What the page is opened with, and the steps in it.
+    pub visit: Visit,
+    /// Also read the text the page shows ([`ShotResult::texts`]).
+    pub reads: bool,
 }
 
 /// The outcome of one job (`{ out, ok, error }`).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ShotResult {
     pub out: PathBuf,
     pub ok: bool,
@@ -50,6 +57,15 @@ pub struct ShotResult {
     /// What the page was still doing when the wait ended (`Job::settles`): it may show an
     /// unfinished page.
     pub busy: Option<Busy>,
+    /// The pieces of text the page shows, in their order (`Job::reads`). Of an app it can be
+    /// somebody's data: compare it, and never print or store it.
+    pub texts: Option<Vec<String>>,
+    /// Where the steps led (`Visit::steps`), when that is another page than the one they began on.
+    pub led_to: Option<String>,
+    /// The page opened another window or tab, which is not in the picture.
+    pub other_window: bool,
+    /// The job failed at a step, and `out` shows the page as it was then.
+    pub pictured: bool,
 }
 
 /// Results in the order of the jobs. A job that fails is reported in its result; only a browser
@@ -74,16 +90,18 @@ pub fn screenshot_with(
                 let Some(job) = jobs.get(i) else {
                     break;
                 };
-                let (busy, error) = match shoot(&renderer, job) {
-                    Ok(busy) => (busy, None),
-                    Err(e) => (None, Some(e.message().to_string())),
-                };
-                lock(&results)[i] = Some(ShotResult {
+                let mut result = ShotResult {
                     out: job.out.clone(),
-                    ok: error.is_none(),
-                    error,
-                    busy,
-                });
+                    ..ShotResult::default()
+                };
+                match shoot(&renderer, job, &mut result) {
+                    Ok(()) => result.ok = true,
+                    Err(e) => {
+                        result.error = Some(e.message().to_string());
+                        forget(job);
+                    }
+                }
+                lock(&results)[i] = Some(result);
             });
         }
     });
@@ -98,43 +116,157 @@ pub fn screenshot_with(
         .map(|(result, job)| {
             result.unwrap_or_else(|| ShotResult {
                 out: job.out.clone(),
-                ok: false,
                 error: Some("screenshot worker stopped".to_string()),
-                busy: None,
+                ..ShotResult::default()
             })
         })
         .collect())
 }
 
-/// Take the picture; what the page was still doing then, if anything.
-fn shoot(renderer: &Renderer, job: &Job) -> Result<Option<Busy>, DfwError> {
-    let page = renderer.page(job.width, job.height, job.scale)?;
+/// Take the picture; `seen` gets what there is to say about it.
+fn shoot(renderer: &Renderer, job: &Job, seen: &mut ShotResult) -> Result<(), DfwError> {
+    let Visit {
+        session,
+        answers,
+        steps,
+    } = &job.visit;
+    let page = if job.visit.is_apart() {
+        let context = renderer.context_apart(job.scale)?;
+        if let Some(session) = session {
+            visit::sign_in(&context, session)?;
+        }
+        let mut page = context.new_page()?;
+        page.set_viewport_size(job.width, job.height)?;
+        page
+    } else {
+        renderer.page(job.width, job.height, job.scale)?
+    };
     let shot = (|| {
+        let watch = Watch::of(&page)?;
+        // A page that opened a dialog fails for that, whatever came of it.
+        let or_dialog = |why: DfwError| watch.check().err().unwrap_or(why);
         // "load" + fonts, not "network idle": the studio keeps a live-reload connection open.
+        let held = Held::default();
         let traffic = job
             .settles
-            .map(|limit| Traffic::of(&page).map(|t| (t, limit)));
-        let traffic = traffic.transpose()?;
-        page.goto(&job.url, 30_000)?;
+            .map(|limit| Traffic::of(&page, &held).map(|t| (t, limit)));
+        let mut traffic = traffic.transpose()?;
+        let answering = (!answers.is_empty()).then(|| Answering::of(&page, answers, &held));
+        let answering = answering.transpose()?;
+        page.goto(&job.url, 30_000).map_err(or_dialog)?;
         // The page of an app is not there yet: its route and its data come after "load".
-        let busy = traffic.and_then(|(mut traffic, limit)| traffic.settle(&page, limit));
+        let mut settle = || {
+            let (traffic, limit) = traffic.as_mut()?;
+            traffic.settle(&page, *limit)
+        };
+        seen.busy = settle();
+        let ended = || page.evaluate(WHERE, Some(&json!(job.url)));
+        watch.check()?;
+        // The steps begin on the page that was asked for.
+        if job.stays && !steps.is_empty() {
+            stayed(&ended()?)?;
+        }
+        // Another tab that was opened lies before the page.
+        let shows = || match watch.saw_window() {
+            true => page.to_front(),
+            false => Ok(()),
+        };
+        for (i, step) in steps.iter().enumerate() {
+            let done = shows().and_then(|()| visit::take(&page, step, &watch));
+            let done = done.and_then(|()| {
+                seen.busy = settle();
+                watch.check()
+            });
+            if let Err(why) = done {
+                let place = ended().ok().and_then(|found| elsewhere(&found));
+                // Of somebody who is signed in, nothing is kept that was not asked for.
+                seen.pictured =
+                    session.is_none() && shows().and_then(|()| capture(&page, job)).is_ok();
+                let mut why = format!("step {} ({step}): {}", i + 1, why.message());
+                if let Some(place) = place {
+                    why.push_str(&format!("; the page is at {place} now"));
+                }
+                if watch.saw_window() {
+                    why.push_str(
+                        "; another window or tab was opened, and the steps stay in the first",
+                    );
+                }
+                return Err(DfwError::new(why));
+            }
+        }
+        if !steps.is_empty() {
+            page.evaluate(TO_THE_TOP, None)?;
+        }
+        shows()?;
         fonts_ready(&page, 3000)?;
         page.wait_for_timeout(60);
-        page.screenshot(&ShotOptions {
-            path: Some(&job.out),
-            inside: job.inside.as_deref(),
-            full_page: job.full_page,
-            selector: job.selector.as_deref(),
-        })?;
+        capture(&page, job).map_err(or_dialog)?;
+        watch.check()?;
+        seen.other_window = watch.saw_window();
         // After the shot: a page can lead on by a script.
         if job.stays {
-            stayed(&page.evaluate(WHERE, Some(&json!(job.url)))?)?;
+            let ended = ended()?;
+            // A click may lead to another page of the app; nothing else does.
+            if steps.iter().any(|step| matches!(step, Step::Click(_))) {
+                seen.led_to = led_to(&ended)?;
+            } else {
+                stayed(&ended)?;
+            }
         }
-        Ok(busy)
+        if let Some(answering) = answering {
+            answering.check()?;
+        }
+        // Only a hint is made of it, so a page that cannot be read is no failure.
+        let texts = job.reads.then(|| page.evaluate(TEXTS, None).ok()).flatten();
+        seen.texts = texts.and_then(|texts| serde_json::from_value(texts).ok());
+        Ok(())
     })();
     page.close();
     shot
 }
+
+/// Of somebody who is signed in, no image of a page stays that was not the one asked for: whether it
+/// was is known after the shot.
+fn forget(job: &Job) {
+    let inside = job.inside.as_deref();
+    let is_ours = inside.is_none_or(|root| ensure_inside(root, &job.out).is_ok());
+    if job.visit.session.is_some() && is_ours {
+        let _ = fs::remove_file(&job.out);
+    }
+}
+
+fn capture(page: &Page, job: &Job) -> Result<(), DfwError> {
+    let options = ShotOptions {
+        path: Some(&job.out),
+        inside: job.inside.as_deref(),
+        full_page: job.full_page,
+        selector: job.selector.as_deref(),
+    };
+    page.screenshot(&options).map(|_| ())
+}
+
+/// A step brings its element into view; a design is drawn from its top.
+const TO_THE_TOP: &str = "() => scrollTo({ top: 0, left: 0, behavior: 'instant' })";
+
+/// The text nodes a page shows, those of open shadow roots too.
+const TEXTS: &str = r"() => {
+  const out = [];
+  const read = (node) => {
+    for (const child of node.childNodes) {
+      if (child.nodeType === Node.TEXT_NODE) {
+        const text = child.data.normalize('NFC').replace(/\s+/g, ' ').trim();
+        const box = child.parentElement;
+        if (text && !(box && getComputedStyle(box).visibility === 'hidden')) out.push(text);
+      } else if (child.nodeType === Node.ELEMENT_NODE && !/^(script|style|noscript|template)$/i.test(child.tagName)) {
+        if (getComputedStyle(child).display === 'none') continue;
+        if (child.shadowRoot) read(child.shadowRoot);
+        read(child);
+      }
+    }
+  };
+  if (document.body) read(document.body);
+  return out;
+}";
 
 /// Where the page `asked` ended: its status, and `origin`, `path` and `hash`, each with the one
 /// asked for. The browser reads both addresses, so another spelling of one path is no other path.
@@ -151,8 +283,34 @@ const WHERE: &str = r#"(asked) => {
   };
 }"#;
 
+/// How the reason starts when a page ended at another address.
+pub const ENDED_AT: &str = "ended at ";
+
 /// Whether the page is the one that was asked for, by what [`WHERE`] says.
 fn stayed(found: &Value) -> Result<(), DfwError> {
+    match other_page(found)? {
+        Some(place) => Err(DfwError::new(format!("{ENDED_AT}{place}"))),
+        None => answered(found),
+    }
+}
+
+/// The page of the app a click led to, when it is another one. A page of another origin and one the
+/// server refused are no page of the app.
+fn led_to(found: &Value) -> Result<Option<String>, DfwError> {
+    let place = other_page(found)?;
+    answered(found).map(|()| place)
+}
+
+/// Where the page is when that is not where it began, without the query.
+fn elsewhere(found: &Value) -> Option<String> {
+    other_page(found).unwrap_or_else(|out| {
+        let place = out.message().trim_start_matches(ENDED_AT);
+        Some(place.to_string())
+    })
+}
+
+/// The path of the page when it is not the one that was asked for; another origin is an error.
+fn other_page(found: &Value) -> Result<Option<String>, DfwError> {
     let pair = |key: &str| {
         let text = |i: usize| found[key][i].as_str().unwrap_or_default();
         (text(0), text(1))
@@ -160,14 +318,16 @@ fn stayed(found: &Value) -> Result<(), DfwError> {
     let (origin, want_origin) = pair("origin");
     let ((path, want_path), (hash, want_hash)) = (pair("path"), pair("hash"));
     if origin != want_origin {
-        return Err(DfwError::new(format!("ended at {origin}{path}{hash}")));
+        return Err(DfwError::new(format!("{ENDED_AT}{origin}{path}{hash}")));
     }
     // An app that starts at `/` may add `#/` by itself.
     let same_path = path.trim_end_matches('/') == want_path.trim_end_matches('/');
     let bare = |hash: &str| hash.trim_end_matches(['/', '!', '#']).to_string();
-    if !same_path || bare(hash) != bare(want_hash) {
-        return Err(DfwError::new(format!("ended at {path}{hash}")));
-    }
+    let same = same_path && bare(hash) == bare(want_hash);
+    Ok((!same).then(|| format!("{path}{hash}")))
+}
+
+fn answered(found: &Value) -> Result<(), DfwError> {
     match found["status"].as_u64().unwrap_or(0) {
         0 => Err(DfwError::new(
             "the browser does not say how the server answered; update Chrome",
@@ -222,6 +382,30 @@ mod tests {
         assert!(stayed(&Value::Null).is_err());
     }
 
+    /// A click may lead to another page of the app, but not out of it.
+    #[test]
+    fn where_a_click_led_is_told_or_refused() {
+        const LOGIN: &str = "/login";
+        const HOST: &str = "http://localhost:3000";
+        const PAGE: &str = "/cart";
+        let at = |status: u64, origin: &str, path: &str| {
+            let found = json!({ "status": status, "origin": [origin, HOST], "path": [path, PAGE], "hash": ["", ""] });
+            led_to(&found).map_err(|err| err.message().to_string())
+        };
+        assert_eq!(at(200, HOST, PAGE), Ok(None));
+        assert_eq!(at(200, HOST, LOGIN), Ok(Some(LOGIN.into())));
+        assert_eq!(at(404, HOST, "/gone").unwrap_err(), "answered 404");
+        let out = at(200, "http://id.example", PAGE).unwrap_err();
+        assert_eq!(out, "ended at http://id.example/cart");
+        let now = |origin: &str, path: &str| {
+            elsewhere(&json!({ "origin": [origin, HOST], "path": [path, PAGE], "hash": ["", ""] }))
+        };
+        assert_eq!(now(HOST, PAGE), None);
+        assert_eq!(now(HOST, LOGIN).as_deref(), Some(LOGIN));
+        let out = now("http://id.example:81", LOGIN);
+        assert_eq!(out.as_deref(), Some("http://id.example:81/login"));
+    }
+
     fn job(url: &str, out: PathBuf) -> Job {
         Job {
             url: url.to_string(),
@@ -234,6 +418,8 @@ mod tests {
             inside: None,
             stays: false,
             settles: None,
+            visit: Visit::default(),
+            reads: false,
         }
     }
 

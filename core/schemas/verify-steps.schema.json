@@ -1,0 +1,68 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://dfw.local/schemas/verify-steps.schema.json",
+  "title": "How the app gets into the states of its screens (dfw verify --steps <file>)",
+  "description": "Written by hand and committed beside the app's tests, not below design/. By screen id and state of design/design.json. It holds no password: a page behind a sign-in is opened with --session. A key that is not listed here is refused.",
+  "type": "object",
+  "required": ["schema", "screens"],
+  "additionalProperties": false,
+  "properties": {
+    "schema": { "const": 1 },
+    "screens": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "description": "By state, or default for the one the screen opens in (without a route); each needs at least one of the three keys",
+        "additionalProperties": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "route": { "type": "string", "description": "Another page than that of the screen" },
+            "answers": {
+              "type": "array",
+              "description": "Answers in the place of the server's; the first that fits and is not used up is taken. The rest of the requests reach the server, and so does the page itself",
+              "items": {
+                "type": "object",
+                "required": ["url"],
+                "additionalProperties": false,
+                "description": "The request, and one of: json and status, never, fails",
+                "properties": {
+                  "url": {
+                    "type": "string",
+                    "description": "The path on any host, * for any text; the query counts only when there is a ?"
+                  },
+                  "method": { "type": "string", "description": "Any method without it" },
+                  "status": { "type": "integer", "minimum": 200, "maximum": 599, "description": "200 without it" },
+                  "json": { "description": "What the server would send" },
+                  "times": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "How many requests it answers, after which the next that fits is taken: a list that is read again after a change. Every request without it"
+                  },
+                  "never": { "const": true, "description": "No answer comes: the page goes on loading" },
+                  "fails": { "const": true, "description": "As without a network" }
+                }
+              }
+            },
+            "steps": {
+              "type": "array",
+              "description": "Done one after the other in the page, once for each breakpoint; each waits up to 15 s for its element. End with a wait for something only this state shows",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "description": "One of click, fill and wait",
+                "properties": {
+                  "click": { "type": "string", "description": "CSS selector" },
+                  "fill": { "type": "string", "description": "CSS selector of a field" },
+                  "wait": { "type": "string", "description": "CSS selector of what has to be seen" },
+                  "text": { "type": "string", "description": "Only an element that has this text" },
+                  "with": { "type": "string", "description": "What fill types" }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -6,16 +6,20 @@
 use std::collections::HashMap;
 use std::fmt;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
-use super::cdp::{key, method, Incoming, ListenerGuard, Page};
+use super::cdp::{key, lock, method, Incoming, ListenerGuard, Page};
+use super::visit::Held;
 use crate::core::error::DfwError;
 
 /// How long nothing may happen. It bridges a short timer in the app, and is what the wait costs a
 /// page that is complete with its load event.
 const QUIET: Duration = Duration::from_millis(600);
+/// How soon a request that is held after it was told is seen to be one.
+const LOOKS_AGAIN: Duration = Duration::from_millis(100);
 /// The pause before a page that has just changed is watched again.
 const PAUSE: Duration = Duration::from_millis(20);
 /// Requests that stay open or that no picture waits for, by the type the browser gives them. A
@@ -117,7 +121,9 @@ fn text(value: Option<&Value>) -> &str {
 
 /// The requests of a page under way, by id.
 #[derive(Debug, Default)]
-struct Requests(HashMap<String, Request>);
+struct Requests {
+    open: HashMap<String, Request>,
+}
 
 impl Requests {
     /// Take in one event of the page; whether it is about a request a picture waits for.
@@ -129,10 +135,10 @@ impl Requests {
             method::NETWORK_RESPONSE_RECEIVED => {
                 let response = params.get(key::RESPONSE);
                 let kind = text(response.and_then(|r| r.get(key::MIME_TYPE)));
-                kind == EVENT_STREAM && self.0.remove(id).is_some()
+                kind == EVENT_STREAM && self.open.remove(id).is_some()
             }
             method::NETWORK_LOADING_FINISHED | method::NETWORK_LOADING_FAILED => {
-                self.0.remove(id).is_some()
+                self.open.remove(id).is_some()
             }
             // The end of a request is not told when its document is gone.
             method::PAGE_FRAME_NAVIGATED => {
@@ -154,23 +160,23 @@ impl Requests {
         let started = text(params.get(key::INITIATOR).and_then(|i| i.get(key::TYPE)));
         // The script of a worker belongs to no document, and its end is told to the worker alone.
         let counts = !LASTING.contains(&kind) && (kind, started) != OTHER && !loader.is_empty();
+        let url = text(params.get(key::REQUEST).and_then(|r| r.get(key::URL)));
         if counts {
-            let url = text(params.get(key::REQUEST).and_then(|r| r.get(key::URL)));
             let request = Request {
                 address: plain_address(url),
                 frame: of(key::FRAME_ID).to_string(),
                 loader: loader.to_string(),
             };
-            self.0.insert(of(key::REQUEST_ID).to_string(), request);
+            self.open.insert(of(key::REQUEST_ID).to_string(), request);
         }
         counts
     }
 
     /// Forget the requests `stays` refuses; whether there were any.
     fn keep(&mut self, stays: impl Fn(&Request) -> bool) -> bool {
-        let before = self.0.len();
-        self.0.retain(|_, request| stays(request));
-        self.0.len() != before
+        let before = self.open.len();
+        self.open.retain(|_, request| stays(request));
+        self.open.len() != before
     }
 }
 
@@ -179,10 +185,12 @@ pub struct Traffic {
     events: Receiver<Incoming>,
     _listener: ListenerGuard,
     requests: Requests,
+    held: Held,
 }
 
 impl Traffic {
-    pub fn of(page: &Page) -> Result<Traffic, DfwError> {
+    /// `held`: the requests nobody will answer, which are not waited for.
+    pub fn of(page: &Page, held: &Held) -> Result<Traffic, DfwError> {
         let (tx, events) = mpsc::channel();
         let listener = page.listen(tx);
         page.send(method::NETWORK_ENABLE, json!({}))?;
@@ -190,6 +198,7 @@ impl Traffic {
             events,
             _listener: listener,
             requests: Requests::default(),
+            held: Arc::clone(held),
         })
     }
 
@@ -216,16 +225,20 @@ impl Traffic {
         loop {
             // Without a browser the next command says so.
             self.arrived()?;
-            if !self.requests.0.is_empty() {
+            let held = lock(&self.held).clone();
+            self.requests.open.retain(|id, _| !held.contains(id));
+            if !self.requests.open.is_empty() {
                 // A short request of a page that polls can be open at the limit by chance.
                 let left = left_until(end + QUIET);
                 if left.is_zero() {
-                    let open = self.requests.0.values().map(|r| r.address.clone());
+                    let open = self.requests.open.values().map(|r| r.address.clone());
                     let mut open: Vec<String> = open.collect();
                     open.sort();
                     return Some(Busy::Loading { open, after: limit });
                 }
-                if let Ok(Incoming::Event { method, params }) = self.events.recv_timeout(left) {
+                if let Ok(Incoming::Event { method, params }) =
+                    self.events.recv_timeout(left.min(LOOKS_AGAIN))
+                {
                     self.requests.take(&method, &params);
                 }
                 continue;
@@ -264,7 +277,7 @@ mod tests {
         let mut event = sent("1", SCRIPT);
         event[key::REQUEST] = json!({ (key::URL): format!("{NEVER}?token=x#top") });
         requests.take(START, &event);
-        assert_eq!(requests.0["1"].address, NEVER);
+        assert_eq!(requests.open["1"].address, NEVER);
         for (url, shown) in [
             ("http://user:pass@localhost/never", NEVER),
             ("https://u@host", "https://host"),
@@ -299,7 +312,7 @@ mod tests {
         for lasting in LASTING {
             assert!(!requests.take(START, &sent(STREAM, lasting)), "{lasting}");
         }
-        assert_eq!(requests.0.len(), 1);
+        assert_eq!(requests.open.len(), 1);
         assert!(requests.take(method::NETWORK_LOADING_FAILED, &ended(PAGE)));
         assert!(!requests.take(method::NETWORK_LOADING_FINISHED, &ended(PAGE)));
         // A stream that is read with `fetch` is known by its answer.
@@ -307,7 +320,7 @@ mod tests {
         let answer = |kind: &str| json!({ (key::REQUEST_ID): STREAM, (key::RESPONSE): { (key::MIME_TYPE): kind } });
         assert!(!requests.take(method::NETWORK_RESPONSE_RECEIVED, &answer("text/html")));
         assert!(requests.take(method::NETWORK_RESPONSE_RECEIVED, &answer(EVENT_STREAM)));
-        assert!(requests.0.is_empty());
+        assert!(requests.open.is_empty());
         assert!(!requests.take("Network.dataReceived", &ended(PAGE)));
     }
 
@@ -332,7 +345,7 @@ mod tests {
         };
         assert!(!other(OTHER.1), "the icon of the tab");
         assert!(other("parser"), "an SVG sprite");
-        requests.0.clear();
+        requests.open.clear();
 
         let went = |frame: &str, parent: Option<&str>| json!({ (key::FRAME): { (key::ID): frame, (key::PARENT_ID): parent, (key::LOADER_ID): NEXT } });
         let navigated = method::PAGE_FRAME_NAVIGATED;
@@ -343,16 +356,16 @@ mod tests {
         // A frame that leads on takes its own requests with it, the page all of them.
         start(&mut requests);
         assert!(requests.take(navigated, &went(CHILD, Some(TOP))));
-        assert_eq!(requests.0.keys().collect::<Vec<_>>(), [OWN]);
+        assert_eq!(requests.open.keys().collect::<Vec<_>>(), [OWN]);
         start(&mut requests);
         requests.take(START, &with(NEW, key::LOADER_ID, NEXT.into()));
         assert!(requests.take(navigated, &went(TOP, None)));
-        assert_eq!(requests.0.keys().collect::<Vec<_>>(), [NEW]);
-        requests.0.clear();
+        assert_eq!(requests.open.keys().collect::<Vec<_>>(), [NEW]);
+        requests.open.clear();
         start(&mut requests);
         let gone = |reason: &str| json!({ (key::FRAME_ID): CHILD, (key::REASON): reason });
         assert!(!requests.take(method::PAGE_FRAME_DETACHED, &gone(SWAP)));
         assert!(requests.take(method::PAGE_FRAME_DETACHED, &gone("remove")));
-        assert_eq!(requests.0.len(), 1);
+        assert_eq!(requests.open.len(), 1);
     }
 }

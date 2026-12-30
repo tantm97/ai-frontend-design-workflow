@@ -3,6 +3,7 @@ use std::cell::RefCell;
 use std::fs;
 
 use super::*;
+use crate::browser::visit::{Answer, Reply, Target};
 use crate::core::fixture::{screen_page, variant_page, SCREEN};
 use crate::core::paths::dfw_paths;
 use crate::core::test_dir::TestDir;
@@ -82,17 +83,15 @@ fn picture(job: &Job, dark: u32) -> ShotResult {
     ShotResult {
         out: job.out.clone(),
         ok: true,
-        error: None,
-        busy: None,
+        ..ShotResult::default()
     }
 }
 
 fn failure(job: &Job, why: &str) -> ShotResult {
     ShotResult {
         out: job.out.clone(),
-        ok: false,
         error: Some(why.to_string()),
-        busy: None,
+        ..ShotResult::default()
     }
 }
 
@@ -121,6 +120,8 @@ fn ask(screens: &[&str]) -> Request {
         whole_app: false,
         url: APP.into(),
         route: None,
+        session: None,
+        script: Script::default(),
     }
 }
 
@@ -546,4 +547,283 @@ fn a_page_that_was_still_loading_is_not_recorded() {
     assert!(told.get(field::NOT_RECORDED).is_none());
     let note = &told[field::BREAKPOINTS][0][field::STILL_BUSY];
     assert_eq!(note, "still changing after 10 s");
+}
+
+const EMPTY: &str = "empty";
+const ERROR: &str = "error";
+/// The page of a state that is not the page of the screen.
+const OTHER: &str = "/cart/7";
+
+/// The way into a state: an answer, and another page when `route` names one.
+fn way(state: &str, route: Option<&str>) -> Way {
+    Way {
+        state: state.into(),
+        route: route.map(str::to_string),
+        answers: vec![Answer {
+            method: None,
+            path: "/api/*".into(),
+            reply: Reply::Fails,
+            times: None,
+        }],
+        steps: Vec::new(),
+    }
+}
+
+fn with_ways(screen: &str, ways: Vec<Way>) -> Request {
+    Request {
+        script: Script(BTreeMap::from([(screen.to_string(), ways)])),
+        ..ask(&[CART])
+    }
+}
+
+/// A state is compared with the drawing of that state, and the one nobody said how to get into is
+/// named as before.
+#[test]
+fn a_state_with_a_way_into_it_is_compared_and_kept_with_the_default_one() {
+    const LOADING: &str = "loading";
+    let root = project("verify-states");
+    set_cart(&root, key::STATES, json!([EMPTY, ERROR, LOADING]));
+    let request = with_ways(
+        CART,
+        vec![way(ERROR, Some("/cart/7?x=1")), way(EMPTY, None)],
+    );
+    let seen = RefCell::new(Vec::new());
+    let all = run(&root, &request, |job| {
+        seen.borrow_mut()
+            .push((job.url.clone(), job.visit.answers.len()));
+        let dark = if job.url.contains(OTHER) { 1 } else { 2 };
+        picture(job, if is_app(job) { dark } else { 0 })
+    })
+    .unwrap();
+    let page = format!("{STUDIO}{}", rel::screen(&screen_page(CART)));
+    let app = format!("{APP}/cart");
+    let seen = seen.into_inner();
+    let narrow: Vec<_> = seen.chunks(2).step_by(2).flatten().cloned().collect();
+    let want = [
+        (page.clone(), 0),
+        (app.clone(), 0),
+        (format!("{page}?state=empty"), 0),
+        (app, 1),
+        (format!("{page}?state=error"), 0),
+        (format!("{APP}/cart/7?x=1"), 1),
+    ];
+    assert_eq!(narrow, want);
+    assert_eq!(all[0].states, [LOADING]);
+    assert!(all[0].is_kept());
+    let told = all[0].to_json();
+    let states = told[field::COMPARED_STATES].as_array().unwrap();
+    assert_eq!(states[1][field::STATE], ERROR);
+    assert_eq!(states[1][tracking::field::DIFFERS], 0.25);
+    assert_eq!(states[1][tracking::field::ROUTE], OTHER);
+    let shot = &states[0][field::BREAKPOINTS][0][field::APP];
+    assert_eq!(*shot, image_of(CART, "mobile__empty-app.png"));
+    let check = tracking::overview(&root).unwrap().rows[1].check.clone();
+    let check = check.unwrap();
+    assert_eq!((check.differs, check.route.as_str()), (0.5, "/cart"));
+    let shares = [(EMPTY.to_string(), 0.5), (ERROR.to_string(), 0.25)];
+    assert_eq!(check.states, shares);
+    // The next comparison takes the place of the whole one before.
+    run(&root, &ask(&[CART]), draw).unwrap();
+    assert!(!recorded(&root).contains(EMPTY));
+}
+
+#[test]
+fn a_state_that_was_not_reached_is_not_kept_and_the_others_are() {
+    let root = project("verify-state-failed");
+    set_cart(&root, key::STATES, json!([EMPTY, ERROR]));
+    let request = with_ways(CART, vec![way(ERROR, Some(OTHER)), way(EMPTY, None)]);
+    let all = run(&root, &request, |job| {
+        if job.url.ends_with(OTHER) {
+            failure(job, "step 1 (wait \"h1\"): no such element")
+        } else {
+            draw(job)
+        }
+    })
+    .unwrap();
+    assert!(all[0].outcome.is_ok() && !all[0].is_kept());
+    let file = recorded(&root);
+    assert!(file.contains(EMPTY) && !file.contains(ERROR), "{file}");
+    let told = all[0].to_json();
+    let why = told[field::COMPARED_STATES][1][field::ERROR].as_str();
+    assert!(why.unwrap().starts_with("the app: step 1"), "{why:?}");
+
+    // Without the default state nothing is kept, and each state says so.
+    let all = run(&root, &request, |job| {
+        if is_app(job) && job.visit.answers.is_empty() {
+            failure(job, "gone")
+        } else {
+            draw(job)
+        }
+    })
+    .unwrap();
+    assert_eq!(recorded(&root), file, "the comparison of before stays");
+    let told = all[0].to_json();
+    let why = &told[field::COMPARED_STATES][0][field::NOT_RECORDED];
+    assert_eq!(*why, WITHOUT_DEFAULT);
+}
+
+#[test]
+fn ways_into_what_the_design_does_not_have_start_no_browser() {
+    const SPACED: &str = "loading state";
+    let root = project("verify-ways-wrong");
+    set_cart(&root, key::STATES, json!([EMPTY, SPACED]));
+    let gone = "gone";
+    assert!(refused(&root, &with_ways(gone, vec![way(EMPTY, None)])).contains(gone));
+    let why = refused(&root, &with_ways(CART, vec![way(gone, None)]));
+    assert!(
+        why.contains(gone) && why.contains("Its states: empty"),
+        "{why}"
+    );
+    let why = refused(&root, &with_ways(CART, vec![way(SPACED, None)]));
+    assert!(why.contains("name of an image"), "{why}");
+    let evil = "//evil.example";
+    let why = refused(&root, &with_ways(CART, vec![way(EMPTY, Some(evil))]));
+    assert!(why.contains(evil), "{why}");
+}
+
+/// The session goes to the app alone: the Studio is another program on the same machine.
+#[test]
+fn only_the_app_gets_the_session() {
+    const ENDED: &str = "ended at /login";
+    const SECRET: &str = "s3cret";
+    let root = project("verify-session");
+    let session = Session {
+        cookies: vec![json!({ "value": SECRET })],
+        storage: Vec::new(),
+    };
+    let request = Request {
+        session: Some(session),
+        ..ask(&[CART])
+    };
+    let all = run(&root, &request, |job| {
+        assert_eq!(job.visit.session.is_some(), is_app(job), "{}", job.url);
+        if is_app(job) {
+            failure(job, ENDED)
+        } else {
+            draw(job)
+        }
+    })
+    .unwrap();
+    let why = all[0].outcome.as_ref().unwrap_err();
+    assert!(
+        why.contains("nothing in the session file is for localhost"),
+        "{why}"
+    );
+    assert!(!format!("{all:?}{request:?}").contains(SECRET));
+
+    let mut request = request;
+    let own = request.session.as_mut().unwrap();
+    own.cookies = vec![json!({ "domain": "localhost" })];
+    let all = run(&root, &request, |job| failure(job, ENDED)).unwrap();
+    let why = all[0].outcome.as_ref().unwrap_err();
+    assert!(why.contains("save the session again"), "{why}");
+}
+
+fn wait() -> Step {
+    Step::Wait(Target {
+        css: "h1".into(),
+        text: None,
+    })
+}
+
+/// `default` is the state a screen opens in: its own answers and steps, and the same drawing.
+#[test]
+fn the_default_state_can_have_a_way_too() {
+    const DEFAULT_PAGE: &str = "default";
+    let root = project("verify-default");
+    set_cart(&root, key::STATES, json!([EMPTY]));
+    let mut own = way(DEFAULT_PAGE, None);
+    own.steps = vec![wait()];
+    let request = with_ways(CART, vec![own.clone()]);
+    let all = run(&root, &request, |job| {
+        assert!(!job.url.contains("state="), "{}", job.url);
+        assert_eq!(job.visit.steps.len(), usize::from(is_app(job)));
+        draw(job)
+    })
+    .unwrap();
+    assert!(all[0].in_states.is_empty() && !all[0].no_wait);
+    assert_eq!(all[0].states, [EMPTY]);
+    assert!(recorded(&root).contains(CART));
+
+    own.route = Some(OTHER.into());
+    let elsewhere = project("verify-default-route");
+    let why = refused(&elsewhere, &with_ways(CART, vec![own]));
+    assert!(why.contains("--route"), "{why}");
+}
+
+/// A request that was made is not yet a state that was drawn.
+#[test]
+fn a_state_without_a_wait_at_its_end_is_told() {
+    let root = project("verify-no-wait");
+    set_cart(&root, key::STATES, json!([EMPTY, ERROR]));
+    let mut waits = way(ERROR, None);
+    waits.steps = vec![wait()];
+    let all = run(&root, &with_ways(CART, vec![way(EMPTY, None), waits]), draw).unwrap();
+    let told: Vec<bool> = all[0].in_states.iter().map(|state| state.no_wait).collect();
+    assert_eq!((told, all[0].no_wait), (vec![true, false], false));
+    let told = all[0].to_json();
+    assert_eq!(told[field::COMPARED_STATES][0][field::NO_WAIT], true);
+    assert!(all[0].is_kept(), "it fails nothing");
+}
+
+/// Beside a new comparison the images of a state from before would look like its.
+#[test]
+fn images_of_states_do_not_outlive_the_next_run() {
+    let root = project("verify-old-images");
+    set_cart(&root, key::STATES, json!([EMPTY]));
+    let all = run(&root, &with_ways(CART, vec![way(EMPTY, None)]), draw).unwrap();
+    let shots = all[0].in_states[0].outcome.as_ref().unwrap();
+    let of_state = root.join(&shots[0].app);
+    let other = root.join(image_of(CART, "my__notes.txt"));
+    write_atomic(&other, "mine").unwrap();
+    assert!(of_state.is_file());
+    run(&root, &ask(&[CART]), draw).unwrap();
+    assert!(!of_state.exists() && other.is_file());
+}
+
+/// The image of the page at the step that failed is named, when there is one.
+#[test]
+fn the_page_at_a_failed_step_is_named() {
+    let root = project("verify-pictured");
+    let all = run(&root, &ask(&[CART]), |job| {
+        let mut shot = draw(job);
+        if is_app(job) {
+            (shot.ok, shot.pictured) = (false, job.width == 4);
+            shot.error = Some("step 1".into());
+        }
+        shot
+    })
+    .unwrap();
+    let why = all[0].outcome.as_ref().unwrap_err();
+    let image = image_of(CART, "mobile-app.png");
+    assert!(why.ends_with(&format!("showed then: {image}")), "{why}");
+}
+
+/// A page with its frame and no content differs from a mostly white design by very little. It is
+/// kept as before, and told.
+#[test]
+fn a_page_that_lacks_the_text_of_the_drawing_is_told() {
+    const ROW: &str = "Blue vase, 12 cm";
+    const FRAME: &str = "Items on hold";
+    let root = project("verify-lack");
+    let all = run(&root, &ask(&[CART, SCREEN]), |job| {
+        let rows = [ROW, "Reserved by Ann Lee", "Cancel or hand over"];
+        let bare = is_app(job) && job.url.ends_with(CART);
+        let rows = if bare { &rows[..0] } else { &rows[..] };
+        let texts = [&[FRAME], rows].concat();
+        ShotResult {
+            texts: Some(texts.iter().map(|text| text.to_string()).collect()),
+            ..picture(job, u32::from(is_app(job)))
+        }
+    })
+    .unwrap();
+    let told = all[0].to_json();
+    let lack = &told[field::BREAKPOINTS][0][field::LACKS_TEXT];
+    assert_eq!(lack[field::MISSING][0], ROW);
+    assert_eq!(lack[field::EMPTY], false);
+    assert!(all[0].is_kept() && recorded(&root).contains(CART));
+    let other = all[1].to_json();
+    assert!(other[field::BREAKPOINTS][0]
+        .get(field::LACKS_TEXT)
+        .is_none());
 }
