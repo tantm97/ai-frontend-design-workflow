@@ -40,4 +40,4 @@ Loaded by every page, and not searched for the token names above.
 - [ ] Each state above, at each breakpoint and in each theme, matches the page.
 - [ ] Accessibility: WCAG 2.2 AA; the keyboard reaches and shows every control.
 - [ ] No hard-coded colors or sizes where the design uses a token.
-- [ ] Somebody compared the running app with the page (`dfw phase verify`), then `dfw screen mark {{id}} --status verified --route <route>`.
+- [ ] Somebody compared the running app with the page (`dfw verify --screens {{id}} --url <address of the app>`, which changes no phase), then `dfw screen mark {{id}} --status verified --route <route>`.
