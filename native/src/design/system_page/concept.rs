@@ -84,7 +84,8 @@ pub(super) fn concept(style: &Value, md: &str, inline: &Inline) -> Result<String
     let [dos, donts] = [["do", "dos"], ["dont", "donts"]].map(|names| {
         let text = body(&|part| names.contains(&plain_heading(part).as_str()));
         let own = bullets(&text, 1);
-        own.into_iter().map(str::to_string).collect::<Vec<_>>()
+        let own = own.into_iter().filter(|line| !line.starts_with("TODO"));
+        own.map(str::to_string).collect::<Vec<_>>()
     });
     let origin = origin(style, &dos, &donts);
     let card = |name: &str, own: &[String], key: &str| {
@@ -205,7 +206,11 @@ mod tests {
         let other = cards("## Do not forget\n- Own yes.\n## Donations\n- Own no.\n");
         assert!(!other.contains("Own"), "{other}");
         // A section without a line says nothing yet.
-        for empty in ["", "## Do\n<!-- - an example -->\n\n## Don't\n"] {
+        for empty in [
+            "",
+            "## Do\n- TODO\n\n## Don't\n- TODO after G1\n",
+            "## Do\n<!-- - an example -->\n\n## Don't\n",
+        ] {
             let guide = cards(empty);
             assert!(guide.contains("Guide yes.") && guide.contains("Guide no."));
             assert!(!guide.contains("DESIGN.md has no"));
