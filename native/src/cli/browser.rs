@@ -5,7 +5,7 @@ use std::path::Path;
 
 use serde_json::{json, Value};
 
-use super::tracking::{check_flags, named_screens, percent};
+use super::tracking::{check_flags, named_screens, percent, with_days};
 use super::word::{command, sub};
 use super::{flag_key, Ctx, Handler};
 use crate::browser::a11y::{a11y_check, A11yOptions};
@@ -331,6 +331,10 @@ fn verify_report(places: &Places, all: &[Compared]) -> Vec<String> {
             .filter(|(_, names)| any && !names.is_empty())
             .map(|(what, names)| format!("{what} {}", names.join(", ")))
             .collect();
+        if any && !screen.earlier.is_empty() {
+            let earlier = with_days(&screen.earlier);
+            lines.push(format!("  from an earlier run: states {earlier}"));
+        }
         if !rest.is_empty() {
             lines.push(format!("  not compared: {}", rest.join("; ")));
         }

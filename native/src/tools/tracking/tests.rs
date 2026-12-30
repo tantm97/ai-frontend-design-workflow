@@ -161,7 +161,7 @@ fn a_mark_is_stale_when_its_own_design_changed() {
     let before = fs::read_to_string(&master).unwrap();
     fs::write(&master, before.replace("<button>", "<button class=\"x\">")).unwrap();
     approve(&root, "v2");
-    let changed = "cart: verified at v1, and a part it shares with other screens (a component, a token, a style) has changed since";
+    let changed = "cart: verified at v1, and a part it shares with other screens (a component, a token or a style) has changed since";
     assert_eq!(told(&root), ["home: verified at v1", changed]);
     assert_eq!(unchecked(&root), [CART]);
     write_page(&root, CART, "<p>other</p>");

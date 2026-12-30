@@ -881,3 +881,91 @@ fn a_page_that_lacks_the_text_of_the_drawing_is_told() {
         .get(field::LACKS_TEXT)
         .is_none());
 }
+
+/// Also when the default state fails too, and there is nothing new to keep.
+#[test]
+fn a_state_that_is_lost_with_the_default_one_loses_its_share() {
+    let root = project("verify-lost-both");
+    set_cart(&root, key::STATES, json!([EMPTY, ERROR]));
+    let request = with_ways(CART, vec![way(ERROR, None)]);
+    run(&root, &request, draw).unwrap();
+    run(&root, &request, |job| failure(job, "HTTP 500")).unwrap();
+    let row = tracking::overview(&root).unwrap().rows.remove(1);
+    assert_eq!(row.not_compared, [EMPTY, ERROR]);
+    assert!(row.check.unwrap().differs > 0.0, "the default one stays");
+}
+
+/// The share of a state on one page says nothing of another page.
+#[test]
+fn another_route_keeps_no_share_of_before() {
+    let root = project("verify-other-route");
+    set_cart(&root, key::STATES, json!([EMPTY, ERROR]));
+    run(&root, &with_ways(CART, vec![way(ERROR, None)]), draw).unwrap();
+    let image = root.join(image_of(CART, "mobile__error-app.png"));
+    assert!(image.is_file());
+    let request = Request {
+        route: Some(OTHER.into()),
+        ..ask(&[CART])
+    };
+    run(&root, &request, draw).unwrap();
+    let row = tracking::overview(&root).unwrap().rows.remove(1);
+    assert_eq!(row.not_compared, [EMPTY, ERROR]);
+    assert!(!image.exists());
+}
+
+/// The states every screen has are no part of the design of one.
+#[test]
+fn a_state_taken_out_of_the_design_keeps_no_share() {
+    let root = project("verify-state-gone");
+    redesign(&root, |m| m[key::STATES] = json!([EMPTY, ERROR]));
+    let request = with_ways(CART, vec![way(ERROR, None), way(EMPTY, None)]);
+    run(&root, &request, draw).unwrap();
+    redesign(&root, |m| m[key::STATES] = json!([EMPTY]));
+    run(&root, &ask(&[CART]), draw).unwrap();
+    let file = recorded(&root);
+    assert!(file.contains(EMPTY) && !file.contains(ERROR), "{file}");
+}
+
+/// What a run leaves out and an earlier one compared is not told as never compared.
+#[test]
+fn a_state_with_a_share_of_before_is_told_as_such() {
+    const EARLIER: &str = "fromEarlierRun";
+    let root = project("verify-earlier");
+    set_cart(&root, key::STATES, json!([EMPTY, ERROR]));
+    run(&root, &with_ways(CART, vec![way(ERROR, None)]), draw).unwrap();
+    let all = run(&root, &ask(&[CART]), draw).unwrap();
+    let told = all[0].to_json();
+    assert_eq!(told[field::NOT_COMPARED][field::STATES], json!([EMPTY]));
+    assert!(told[EARLIER][ERROR].is_string(), "{told}");
+    let other = Request {
+        route: Some(OTHER.into()),
+        ..ask(&[CART])
+    };
+    let told = run(&root, &other, draw).unwrap()[0].to_json();
+    assert_eq!(
+        told[field::NOT_COMPARED][field::STATES],
+        json!([EMPTY, ERROR])
+    );
+    assert!(told.get(EARLIER).is_none());
+}
+
+/// A share of another drawing compares nothing, also when the screen was marked since.
+#[test]
+fn shares_of_an_older_design_count_as_not_compared() {
+    let root = project("verify-old-shares");
+    set_cart(&root, key::STATES, json!([EMPTY, ERROR]));
+    let ways = vec![way(ERROR, None), way(EMPTY, None)];
+    run(&root, &with_ways(CART, ways), draw).unwrap();
+    let row = || tracking::overview(&root).unwrap().rows.remove(1);
+    assert!(row().not_compared.is_empty());
+    set_cart(&root, key::TITLE, "Another");
+    assert_eq!(row().not_compared, [EMPTY, ERROR]);
+    let built = tracking::Edit::Mark {
+        progress: Some(tracking::Progress::Implemented),
+        route: None,
+    };
+    tracking::edit(&root, &[CART.to_string()], &built).unwrap();
+    let row = row();
+    assert_eq!((row.stale, row.not_compared.len()), (false, 2));
+    assert!(row.check.unwrap().stale, "the mark is no comparison");
+}

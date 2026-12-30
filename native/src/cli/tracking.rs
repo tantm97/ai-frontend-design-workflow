@@ -146,6 +146,15 @@ pub fn percent(share: f64) -> String {
     format!("{:.2}%", share * 100.0)
 }
 
+/// States with the day of their shares: `error (2026-01-07), empty (2026-01-08)`.
+pub fn with_days(states: &[(String, String)]) -> String {
+    let states = states.iter().map(|(state, at)| {
+        let day: String = at.chars().take(10).collect();
+        format!("{state} ({day})")
+    });
+    states.collect::<Vec<_>>().join(", ")
+}
+
 /// The last comparison in words: `compared at v1: 2.13% different`.
 fn comparison(check: &Check) -> String {
     let stale = if check.stale {
@@ -154,7 +163,16 @@ fn comparison(check: &Check) -> String {
         ""
     };
     let share = percent(check.differs);
-    format!("compared at {}: {share} different{stale}", check.version)
+    let older = with_days(&check.states_at);
+    let older = if older.is_empty() {
+        older
+    } else {
+        format!("; states from an earlier run: {older}")
+    };
+    format!(
+        "compared at {}: {share} different{stale}{older}",
+        check.version
+    )
 }
 
 /// One line per screen: id, where it stands, route, links, the last comparison.
@@ -226,4 +244,31 @@ pub fn report(places: &Places, all: &Overview, g4: bool) -> Vec<String> {
         ));
     }
     lines
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A share that is older than the comparison must not look as new.
+    #[test]
+    fn the_day_of_an_older_share_is_told() {
+        const ERROR: &str = "error";
+        let mut check = Check {
+            version: "v1".into(),
+            at: "2026-01-09T10:00:00.000Z".into(),
+            route: "/".into(),
+            differs: 0.5,
+            states: vec![("empty".into(), 0.5), (ERROR.into(), 0.5)],
+            states_at: vec![(ERROR.into(), "2026-01-07T10:00:00.000Z".into())],
+            stale: false,
+        };
+        let told = comparison(&check);
+        assert!(
+            told.ends_with("; states from an earlier run: error (2026-01-07)"),
+            "{told}"
+        );
+        check.states_at.clear();
+        assert_eq!(comparison(&check), "compared at v1: 50.00% different");
+    }
 }

@@ -255,10 +255,14 @@ fn check_with(entry: Option<&Value>, stamp: &Stamp) -> Option<Check> {
     (hash == Some(stamp.design_hash.as_str())).then(|| check_of(block))
 }
 
+/// The comparison of the screen `id` that was made with the design `stamp` names.
+pub fn last_check(root: &Project, id: &str, stamp: &Stamp) -> Result<Option<Check>, DfwError> {
+    Ok(check_with(read(root)?.get(id), stamp))
+}
+
 /// The states of the screen `id` whose shares were made with the design `stamp` names.
 pub fn compared_states(root: &Project, id: &str, stamp: &Stamp) -> Result<Vec<String>, DfwError> {
-    let check = check_with(read(root)?.get(id), stamp);
-    let states = check.map_or_else(Vec::new, |check| check.states);
+    let states = last_check(root, id, stamp)?.map_or_else(Vec::new, |check| check.states);
     Ok(states.into_iter().map(|(name, _)| name).collect())
 }
 
@@ -325,7 +329,7 @@ pub fn standing(row: &Row) -> String {
     let stale = match (row.stale, row.stale_shared) {
         (false, _) => "",
         (true, false) => ", and its design has changed since",
-        (true, true) => ", and a part it shares with other screens (a component, a token, a style) has changed since",
+        (true, true) => ", and a part it shares with other screens (a component, a token or a style) has changed since",
     };
     format!("{status}{at}{stale}")
 }
@@ -342,9 +346,44 @@ pub fn routes(root: &Project) -> Result<BTreeMap<String, String>, DfwError> {
         .collect())
 }
 
+/// Take the shares of the states `lost` out of the comparison of the screen `id` with the design
+/// `stamp` names: they were tried again and not reached, and there is no comparison to keep.
+pub fn lose_states(
+    root: &Project,
+    id: &str,
+    stamp: &Stamp,
+    lost: &[String],
+) -> Result<(), DfwError> {
+    let is_lost = |name: &str| lost.iter().any(|lost| lost == name);
+    if !compared_states(root, id, stamp)?
+        .iter()
+        .any(|name| is_lost(name))
+    {
+        return Ok(());
+    }
+    let _held = hold(root)?;
+    let mut tracked = read(root)?;
+    let Some(before) = check_with(tracked.get(id), stamp) else {
+        return Ok(());
+    };
+    let entry = tracked.get_mut(id);
+    let Some(check) = entry.and_then(|entry| entry.get_mut(field::CHECK)) else {
+        return Ok(());
+    };
+    if let Some(check) = check.as_object_mut() {
+        check.shift_remove(field::STATES);
+        check.shift_remove(field::STATES_AT);
+    }
+    let (mut states, mut at) = (before.states, before.states_at);
+    states.retain(|(name, _)| !is_lost(name));
+    at.retain(|(name, _)| !is_lost(name));
+    add_states(check, &states, &at);
+    write(root, &tracked)
+}
+
 /// Keep the comparison of the screen `id` in place of the one before; its links and its mark
-/// stay, and so do the shares of the states that were not in this run, as long as the design is the
-/// one they were compared with. `false` when the design of the screen is no longer the one it was
+/// stay, and so do the shares of the states that were not in this run, as long as the design, its
+/// states and the page are those they were compared with. `false` when the design of the screen is no longer the one it was
 /// compared with, and nothing is written then.
 pub fn record_check(root: &Project, id: &str, checked: &Checked) -> Result<bool, DfwError> {
     ignore_cache(root)?;
@@ -365,10 +404,16 @@ pub fn record_check(root: &Project, id: &str, checked: &Checked) -> Result<bool,
             (field::DIFFERS): checked.differs,
         });
         let (mut states, mut at) = (checked.states.clone(), Vec::new());
-        if let Some(before) = check_with(tracked.get(id), &checked.stamp) {
+        let before = check_with(tracked.get(id), &checked.stamp);
+        // Another page (another order, say) is another comparison.
+        if let Some(before) = before.filter(|before| before.route == checked.route) {
+            let screen = design.screens().find(|(of, _)| *of == id);
+            let known = screen.map_or_else(Vec::new, |(_, screen)| {
+                states_of(screen.value(), design.manifest())
+            });
             for (name, share) in before.states {
                 let now = states.iter().map(|(name, _)| name).chain(&checked.lost);
-                if now.into_iter().any(|now| *now == name) {
+                if now.into_iter().any(|now| *now == name) || !known.contains(&name) {
                     continue;
                 }
                 let own = before.states_at.iter().find(|(of, _)| *of == name);
@@ -726,7 +771,8 @@ fn row(
         }
         _ => Vec::new(),
     };
-    if let Some(check) = &check {
+    // Shares of another drawing compare nothing.
+    if let Some(check) = check.as_ref().filter(|check| !check.stale) {
         not_compared.retain(|state| !check.states.iter().any(|(name, _)| name == state));
     }
     Ok(Row {
