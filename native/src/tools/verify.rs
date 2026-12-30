@@ -797,8 +797,8 @@ fn compare(
 }
 
 /// Keep the comparison, unless the design of the screen is another one by now: nothing of the run
-/// counts then. The states are kept with the default one, beside those of earlier runs; without it the comparison of before, if
-/// there is one, stays.
+/// counts then. The states are kept with the default one, beside those of earlier runs; without it
+/// the comparison of before, if there is one, stays.
 fn record(root: &Project, plan: &Plan, one: &mut Compared) {
     let (Ok(shots), Some(route)) = (&one.outcome, &one.route) else {
         return;

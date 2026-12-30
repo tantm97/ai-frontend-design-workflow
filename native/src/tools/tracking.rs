@@ -344,8 +344,8 @@ pub fn routes(root: &Project) -> Result<BTreeMap<String, String>, DfwError> {
 
 /// Keep the comparison of the screen `id` in place of the one before; its links and its mark
 /// stay, and so do the shares of the states that were not in this run, as long as the design is the
-/// one they were compared with. `false` when the design of the screen is no longer the one it was compared with, and
-/// nothing is written then.
+/// one they were compared with. `false` when the design of the screen is no longer the one it was
+/// compared with, and nothing is written then.
 pub fn record_check(root: &Project, id: &str, checked: &Checked) -> Result<bool, DfwError> {
     ignore_cache(root)?;
     let _held = hold(root)?;
