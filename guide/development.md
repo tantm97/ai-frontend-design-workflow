@@ -29,6 +29,7 @@ npm run check            # every check above in CI's order; on macOS and Linux a
 npm run styles           # regenerate the 12 style guides with the binary's colour maths (fails on any senior-audit error)
 npm run presets          # regenerate the neutral presets
 npm run icons -- --tag <lucide tag>   # re-vendor the Lucide icon bundle
+node scripts/make-seeds.mjs   # after a change of the ideas or layouts that concept-seed deals (overlays/files/impeccable/*.txt); then npm run build
 npm run bench            # check benchmark: seeded defects -> detection, false positives, time (tests/bench/README.md)
 npm run knowledge -- check|sync|bump <id>   # vendored knowledge files (registry "knowledge")
 ```

@@ -42,8 +42,8 @@
     {
       "name": "impeccable",
       "source": "./plugins/impeccable",
-      "description": "Impeccable design commands (critique, audit, polish, harden, typeset, layout, ...) and its 62-rule detector. Adapted for use with dfw: init, document, extract, craft and the new-work flow are not available, hooks are removed, telemetry and update checks are off. For standalone use, take the upstream project.",
-      "version": "0.0.0-c4cd192-b0ff02b2",
+      "description": "Impeccable design commands (critique, audit, polish, harden, typeset, layout, ...) and its 62-rule detector. Adapted for use with dfw: init, document, extract, craft and the new-work flow are not available, hooks are removed, telemetry and update checks are off, and no command reaches its servers. For standalone use, take the upstream project.",
+      "version": "0.0.0-c4cd192-f2f59fd6",
       "category": "design",
       "license": "Apache-2.0"
     },

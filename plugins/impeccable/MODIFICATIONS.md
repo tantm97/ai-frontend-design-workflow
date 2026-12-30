@@ -10,6 +10,12 @@ This plugin is a copy of https://github.com/pbakaus/impeccable at commit `c4cd19
 - `skills/impeccable/reference/doctor.md`: text replaced. `doctor --fix` can rewrite hook entries in host settings without asking; dfw forbids enabling or repairing Impeccable hooks.
 - `skills/impeccable/scripts/impeccable`: text replaced. Applies the approved privacy defaults to every invocation, including ones the model runs from the skill text.
 - `skills/impeccable/scripts/impeccable.cmd`: text replaced. Windows twin of the sh launcher defaults; after setlocal so they reach the engine process without leaking into the caller shell.
+- `skills/impeccable/scripts/impeccable`: text replaced. R3, R9, R10: no command reaches Impeccable's servers, concept-seed deals dfw's own ideas from disk, and a picture request goes to OpenAI only, after the user has seen it. It stands before every exec of the launcher.
+- `skills/impeccable/scripts/impeccable.cmd`: text replaced. R3, R9, R10: Windows twin of the guard. generate-image does not start there: cmd cannot show the request safely before it is sent.
+- `skills/impeccable/scripts/ideas/concept-ingredients.json`: file written by dfw-marketplace. R3: the ideas and layouts concept-seed deals, in dfw's own words (scripts/make-seeds.mjs writes them from ideas.txt and layouts.txt). Upstream's list is on its server.
+- `skills/impeccable/scripts/ideas/concept-reviews.json`: file written by dfw-marketplace. R3: the ideas and layouts concept-seed deals, in dfw's own words (scripts/make-seeds.mjs writes them from ideas.txt and layouts.txt). Upstream's list is on its server.
+- `skills/impeccable/scripts/ideas/composition-ingredients.json`: file written by dfw-marketplace. R3: the ideas and layouts concept-seed deals, in dfw's own words (scripts/make-seeds.mjs writes them from ideas.txt and layouts.txt). Upstream's list is on its server.
+- `skills/impeccable/scripts/ideas/composition-reviews.json`: file written by dfw-marketplace. R3: the ideas and layouts concept-seed deals, in dfw's own words (scripts/make-seeds.mjs writes them from ideas.txt and layouts.txt). Upstream's list is on its server.
 - `skills/impeccable/SKILL.md`: text replaced. R2, R3, R4, R9: the agent reads the rulings before the text they overrule.
 - `skills/impeccable/SKILL.md`: text replaced. R2: the hint offered three commands that write PRODUCT.md, DESIGN.md or the design system.
 - `skills/impeccable/SKILL.md`: text replaced. R2: the command table offered the three commands that write PRODUCT.md, DESIGN.md and the design system.

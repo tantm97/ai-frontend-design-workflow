@@ -52,6 +52,36 @@
     },
     {
       "op": "replace",
+      "file": "skills/impeccable/scripts/impeccable",
+      "why": "R3, R9, R10: no command reaches Impeccable's servers, concept-seed deals dfw's own ideas from disk, and a picture request goes to OpenAI only, after the user has seen it. It stands before every exec of the launcher."
+    },
+    {
+      "op": "replace",
+      "file": "skills/impeccable/scripts/impeccable.cmd",
+      "why": "R3, R9, R10: Windows twin of the guard. generate-image does not start there: cmd cannot show the request safely before it is sent."
+    },
+    {
+      "op": "write",
+      "file": "skills/impeccable/scripts/ideas/concept-ingredients.json",
+      "why": "R3: the ideas and layouts concept-seed deals, in dfw's own words (scripts/make-seeds.mjs writes them from ideas.txt and layouts.txt). Upstream's list is on its server."
+    },
+    {
+      "op": "write",
+      "file": "skills/impeccable/scripts/ideas/concept-reviews.json",
+      "why": "R3: the ideas and layouts concept-seed deals, in dfw's own words (scripts/make-seeds.mjs writes them from ideas.txt and layouts.txt). Upstream's list is on its server."
+    },
+    {
+      "op": "write",
+      "file": "skills/impeccable/scripts/ideas/composition-ingredients.json",
+      "why": "R3: the ideas and layouts concept-seed deals, in dfw's own words (scripts/make-seeds.mjs writes them from ideas.txt and layouts.txt). Upstream's list is on its server."
+    },
+    {
+      "op": "write",
+      "file": "skills/impeccable/scripts/ideas/composition-reviews.json",
+      "why": "R3: the ideas and layouts concept-seed deals, in dfw's own words (scripts/make-seeds.mjs writes them from ideas.txt and layouts.txt). Upstream's list is on its server."
+    },
+    {
+      "op": "replace",
       "file": "skills/impeccable/SKILL.md",
       "why": "R2, R3, R4, R9: the agent reads the rulings before the text they overrule."
     },

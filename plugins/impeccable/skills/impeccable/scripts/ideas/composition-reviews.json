@@ -1,0 +1,101 @@
+{
+ "schemaVersion": 2,
+ "reviews": {
+  "proof-first": {
+   "status": "approved",
+   "reviewedBy": "dfw-marketplace",
+   "reviewedAt": "2026-12-30T00:00:00.000Z",
+   "formHash": "45d7fd43f0b3"
+  },
+  "one-question-door": {
+   "status": "approved",
+   "reviewedBy": "dfw-marketplace",
+   "reviewedAt": "2026-12-30T00:00:00.000Z",
+   "formHash": "a217076a259a"
+  },
+  "long-counter": {
+   "status": "approved",
+   "reviewedBy": "dfw-marketplace",
+   "reviewedAt": "2026-12-30T00:00:00.000Z",
+   "formHash": "189b93bc52cd"
+  },
+  "walk-down-the-street": {
+   "status": "approved",
+   "reviewedBy": "dfw-marketplace",
+   "reviewedAt": "2026-12-30T00:00:00.000Z",
+   "formHash": "d8ee44601876"
+  },
+  "list-and-bench": {
+   "status": "approved",
+   "reviewedBy": "dfw-marketplace",
+   "reviewedAt": "2026-12-30T00:00:00.000Z",
+   "formHash": "6eda4d41e680"
+  },
+  "board-of-lanes": {
+   "status": "approved",
+   "reviewedBy": "dfw-marketplace",
+   "reviewedAt": "2026-12-30T00:00:00.000Z",
+   "formHash": "bd270b4b4c25"
+  },
+  "now-next-later": {
+   "status": "approved",
+   "reviewedBy": "dfw-marketplace",
+   "reviewedAt": "2026-12-30T00:00:00.000Z",
+   "formHash": "32d000fa79a8"
+  },
+  "two-truths": {
+   "status": "approved",
+   "reviewedBy": "dfw-marketplace",
+   "reviewedAt": "2026-12-30T00:00:00.000Z",
+   "formHash": "0866a9394c31"
+  },
+  "margin-companion": {
+   "status": "approved",
+   "reviewedBy": "dfw-marketplace",
+   "reviewedAt": "2026-12-30T00:00:00.000Z",
+   "formHash": "cc5161642510"
+  },
+  "stairs-of-depth": {
+   "status": "approved",
+   "reviewedBy": "dfw-marketplace",
+   "reviewedAt": "2026-12-30T00:00:00.000Z",
+   "formHash": "0f5a32c2f39d"
+  },
+  "atlas-and-index": {
+   "status": "approved",
+   "reviewedBy": "dfw-marketplace",
+   "reviewedAt": "2026-12-30T00:00:00.000Z",
+   "formHash": "3bdbff6e851e"
+  },
+  "reference-shelf": {
+   "status": "approved",
+   "reviewedBy": "dfw-marketplace",
+   "reviewedAt": "2026-12-30T00:00:00.000Z",
+   "formHash": "88b207fb20e7"
+  },
+  "slow-reveal": {
+   "status": "approved",
+   "reviewedBy": "dfw-marketplace",
+   "reviewedAt": "2026-12-30T00:00:00.000Z",
+   "formHash": "a44284abf56c"
+  },
+  "room-with-objects": {
+   "status": "approved",
+   "reviewedBy": "dfw-marketplace",
+   "reviewedAt": "2026-12-30T00:00:00.000Z",
+   "formHash": "086566d82c19"
+  },
+  "duet": {
+   "status": "approved",
+   "reviewedBy": "dfw-marketplace",
+   "reviewedAt": "2026-12-30T00:00:00.000Z",
+   "formHash": "851d3bf086b3"
+  },
+  "instrument-to-play": {
+   "status": "approved",
+   "reviewedBy": "dfw-marketplace",
+   "reviewedAt": "2026-12-30T00:00:00.000Z",
+   "formHash": "aa73248f204f"
+  }
+ }
+}
