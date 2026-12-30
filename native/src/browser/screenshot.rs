@@ -166,15 +166,22 @@ fn shoot(renderer: &Renderer, job: &Job, seen: &mut ShotResult) -> Result<(), Df
         if job.stays && !steps.is_empty() {
             stayed(&ended()?)?;
         }
+        // Another tab that was opened lies before the page.
+        let shows = || match watch.saw_window() {
+            true => page.to_front(),
+            false => Ok(()),
+        };
         for (i, step) in steps.iter().enumerate() {
-            let done = visit::take(&page, step, &watch).and_then(|()| {
+            let done = shows().and_then(|()| visit::take(&page, step, &watch));
+            let done = done.and_then(|()| {
                 seen.busy = settle();
                 watch.check()
             });
             if let Err(why) = done {
                 let place = ended().ok().and_then(|found| elsewhere(&found));
                 // Of somebody who is signed in, nothing is kept that was not asked for.
-                seen.pictured = session.is_none() && capture(&page, job).is_ok();
+                seen.pictured =
+                    session.is_none() && shows().and_then(|()| capture(&page, job)).is_ok();
                 let mut why = format!("step {} ({step}): {}", i + 1, why.message());
                 if let Some(place) = place {
                     why.push_str(&format!("; the page is at {place} now"));
@@ -190,6 +197,7 @@ fn shoot(renderer: &Renderer, job: &Job, seen: &mut ShotResult) -> Result<(), Df
         if !steps.is_empty() {
             page.evaluate(TO_THE_TOP, None)?;
         }
+        shows()?;
         fonts_ready(&page, 3000)?;
         page.wait_for_timeout(60);
         capture(&page, job).map_err(or_dialog)?;

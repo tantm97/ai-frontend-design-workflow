@@ -56,6 +56,7 @@ pub mod method {
     pub const PAGE_FRAME_DETACHED: &str = "Page.frameDetached";
     pub const PAGE_FRAME_NAVIGATED: &str = "Page.frameNavigated";
     pub const PAGE_GET_LAYOUT_METRICS: &str = "Page.getLayoutMetrics";
+    pub const PAGE_BRING_TO_FRONT: &str = "Page.bringToFront";
     pub const PAGE_HANDLE_DIALOG: &str = "Page.handleJavaScriptDialog";
     pub const PAGE_DIALOG_OPENING: &str = "Page.javascriptDialogOpening";
     pub const PAGE_LOAD_EVENT_FIRED: &str = "Page.loadEventFired";
@@ -906,6 +907,12 @@ impl Page {
             .and_then(|res| res.get(key::VALUE))
             .cloned()
             .unwrap_or(Value::Null))
+    }
+
+    /// Put the tab before those it opened. The browser may draw a tab behind another one no more:
+    /// a screenshot of it then has no answer.
+    pub fn to_front(&self) -> Result<(), DfwError> {
+        self.send(method::PAGE_BRING_TO_FRONT, json!({})).map(drop)
     }
 
     /// Let the page run for `ms` milliseconds.

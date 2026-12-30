@@ -554,8 +554,11 @@ describe('verify', { skip: skipReason() }, () => {
       assert.doesNotMatch(all.stdout, /token/, 'the query of a page can hold a secret');
       assert.equal(of.save.differs, 0, String(of.save.error));
       assert.equal(all.files['posts.txt'], undefined, 'the server got the form that has an answer');
-      const [shown] = of.ask.error.match(/\.dfw\/shots\/verify\/items\/\S+__ask-app\.png/);
-      assert.ok(shown in all.files, shown);
+      // Also of a page that lies behind the tab it opened.
+      for (const name of ['ask', 'tabwait']) {
+        const [shown] = of[name].error.match(/\.dfw\/shots\/verify\/items\/\S+-app\.png/) || [];
+        assert.ok(shown in all.files, `${name}: ${shown}`);
+      }
       const led = (name) => of[name].breakpoints.map((shot) => shot.ledTo);
       assert.deepEqual([...new Set(led('login'))], ['/login']);
       assert.deepEqual([...new Set(led('leave'))], ['/left']);
