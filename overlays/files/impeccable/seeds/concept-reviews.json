@@ -1,0 +1,645 @@
+{
+ "schemaVersion": 2,
+ "reviews": {
+  "railway-timetable": {
+   "status": "approved",
+   "reviewedBy": "dfw-marketplace",
+   "reviewedAt": "2026-12-30T00:00:00.000Z",
+   "formHash": "88d13caedcc8",
+   "allowedModes": [
+    "persuade",
+    "operate",
+    "read"
+   ]
+  },
+  "luggage-label": {
+   "status": "approved",
+   "reviewedBy": "dfw-marketplace",
+   "reviewedAt": "2026-12-30T00:00:00.000Z",
+   "formHash": "f9cf89079692",
+   "allowedModes": [
+    "persuade",
+    "experience"
+   ]
+  },
+  "event-ticket-stub": {
+   "status": "approved",
+   "reviewedBy": "dfw-marketplace",
+   "reviewedAt": "2026-12-30T00:00:00.000Z",
+   "formHash": "d3330ac1687e",
+   "allowedModes": [
+    "persuade",
+    "operate",
+    "experience"
+   ]
+  },
+  "departure-flap-board": {
+   "status": "approved",
+   "reviewedBy": "dfw-marketplace",
+   "reviewedAt": "2026-12-30T00:00:00.000Z",
+   "formHash": "14587b8bc589",
+   "allowedModes": [
+    "persuade",
+    "operate"
+   ]
+  },
+  "two-colour-riso": {
+   "status": "approved",
+   "reviewedBy": "dfw-marketplace",
+   "reviewedAt": "2026-12-30T00:00:00.000Z",
+   "formHash": "1d5ee1e762d3",
+   "allowedModes": [
+    "persuade",
+    "read",
+    "experience"
+   ]
+  },
+  "broadsheet-front": {
+   "status": "approved",
+   "reviewedBy": "dfw-marketplace",
+   "reviewedAt": "2026-12-30T00:00:00.000Z",
+   "formHash": "a1b50b5db9fc",
+   "allowedModes": [
+    "read"
+   ]
+  },
+  "seed-packet": {
+   "status": "approved",
+   "reviewedBy": "dfw-marketplace",
+   "reviewedAt": "2026-12-30T00:00:00.000Z",
+   "formHash": "f2a50f20c811",
+   "allowedModes": [
+    "persuade",
+    "read"
+   ]
+  },
+  "woodblock-new-year-print": {
+   "status": "approved",
+   "reviewedBy": "dfw-marketplace",
+   "reviewedAt": "2026-12-30T00:00:00.000Z",
+   "formHash": "c41aab8207d0",
+   "allowedModes": [
+    "persuade",
+    "read",
+    "experience"
+   ]
+  },
+  "film-poster-block": {
+   "status": "approved",
+   "reviewedBy": "dfw-marketplace",
+   "reviewedAt": "2026-12-30T00:00:00.000Z",
+   "formHash": "cdf4aa846156",
+   "allowedModes": [
+    "persuade",
+    "experience"
+   ]
+  },
+  "enamel-street-sign": {
+   "status": "approved",
+   "reviewedBy": "dfw-marketplace",
+   "reviewedAt": "2026-12-30T00:00:00.000Z",
+   "formHash": "3319e77b1e73",
+   "allowedModes": [
+    "persuade",
+    "operate",
+    "read"
+   ]
+  },
+  "hand-painted-signboard": {
+   "status": "approved",
+   "reviewedBy": "dfw-marketplace",
+   "reviewedAt": "2026-12-30T00:00:00.000Z",
+   "formHash": "59c5b11195c7",
+   "allowedModes": [
+    "persuade",
+    "experience"
+   ]
+  },
+  "market-price-card": {
+   "status": "approved",
+   "reviewedBy": "dfw-marketplace",
+   "reviewedAt": "2026-12-30T00:00:00.000Z",
+   "formHash": "48b3314773ce",
+   "allowedModes": [
+    "persuade",
+    "operate"
+   ]
+  },
+  "neon-street-night": {
+   "status": "approved",
+   "reviewedBy": "dfw-marketplace",
+   "reviewedAt": "2026-12-30T00:00:00.000Z",
+   "formHash": "68f9f9777013",
+   "allowedModes": [
+    "persuade",
+    "experience"
+   ]
+  },
+  "transit-line-map": {
+   "status": "approved",
+   "reviewedBy": "dfw-marketplace",
+   "reviewedAt": "2026-12-30T00:00:00.000Z",
+   "formHash": "87a023e1f536",
+   "allowedModes": [
+    "persuade",
+    "operate"
+   ]
+  },
+  "trail-blaze": {
+   "status": "approved",
+   "reviewedBy": "dfw-marketplace",
+   "reviewedAt": "2026-12-30T00:00:00.000Z",
+   "formHash": "49cf853624d0",
+   "allowedModes": [
+    "persuade",
+    "read",
+    "experience"
+   ]
+  },
+  "harbour-chart": {
+   "status": "approved",
+   "reviewedBy": "dfw-marketplace",
+   "reviewedAt": "2026-12-30T00:00:00.000Z",
+   "formHash": "4201a27bad7f",
+   "allowedModes": [
+    "operate",
+    "read"
+   ]
+  },
+  "museum-floor-plan": {
+   "status": "approved",
+   "reviewedBy": "dfw-marketplace",
+   "reviewedAt": "2026-12-30T00:00:00.000Z",
+   "formHash": "3f27317cb006",
+   "allowedModes": [
+    "read",
+    "experience"
+   ]
+  },
+  "double-entry-ledger": {
+   "status": "approved",
+   "reviewedBy": "dfw-marketplace",
+   "reviewedAt": "2026-12-30T00:00:00.000Z",
+   "formHash": "e202ce149bb8",
+   "allowedModes": [
+    "operate",
+    "read"
+   ]
+  },
+  "index-card-drawer": {
+   "status": "approved",
+   "reviewedBy": "dfw-marketplace",
+   "reviewedAt": "2026-12-30T00:00:00.000Z",
+   "formHash": "e2c365bdb49a",
+   "allowedModes": [
+    "operate",
+    "read"
+   ]
+  },
+  "field-notebook": {
+   "status": "approved",
+   "reviewedBy": "dfw-marketplace",
+   "reviewedAt": "2026-12-30T00:00:00.000Z",
+   "formHash": "4e368f318e60",
+   "allowedModes": [
+    "operate",
+    "read",
+    "experience"
+   ]
+  },
+  "laboratory-label": {
+   "status": "approved",
+   "reviewedBy": "dfw-marketplace",
+   "reviewedAt": "2026-12-30T00:00:00.000Z",
+   "formHash": "42a8eeb24329",
+   "allowedModes": [
+    "persuade",
+    "operate"
+   ]
+  },
+  "weather-chart": {
+   "status": "approved",
+   "reviewedBy": "dfw-marketplace",
+   "reviewedAt": "2026-12-30T00:00:00.000Z",
+   "formHash": "7248d30e32f1",
+   "allowedModes": [
+    "operate",
+    "read",
+    "experience"
+   ]
+  },
+  "slide-rule": {
+   "status": "approved",
+   "reviewedBy": "dfw-marketplace",
+   "reviewedAt": "2026-12-30T00:00:00.000Z",
+   "formHash": "29e97fcee0f1",
+   "allowedModes": [
+    "persuade",
+    "operate"
+   ]
+  },
+  "seismograph-drum": {
+   "status": "approved",
+   "reviewedBy": "dfw-marketplace",
+   "reviewedAt": "2026-12-30T00:00:00.000Z",
+   "formHash": "7f6a240a7425",
+   "allowedModes": [
+    "operate",
+    "experience"
+   ]
+  },
+  "star-almanac": {
+   "status": "approved",
+   "reviewedBy": "dfw-marketplace",
+   "reviewedAt": "2026-12-30T00:00:00.000Z",
+   "formHash": "fedac77d9eb2",
+   "allowedModes": [
+    "read",
+    "experience"
+   ]
+  },
+  "botanical-plate": {
+   "status": "approved",
+   "reviewedBy": "dfw-marketplace",
+   "reviewedAt": "2026-12-30T00:00:00.000Z",
+   "formHash": "5cf5d00fb642",
+   "allowedModes": [
+    "persuade",
+    "read"
+   ]
+  },
+  "exploded-assembly-drawing": {
+   "status": "approved",
+   "reviewedBy": "dfw-marketplace",
+   "reviewedAt": "2026-12-30T00:00:00.000Z",
+   "formHash": "5d23db098715",
+   "allowedModes": [
+    "persuade",
+    "read",
+    "operate"
+   ]
+  },
+  "cookbook-spread": {
+   "status": "approved",
+   "reviewedBy": "dfw-marketplace",
+   "reviewedAt": "2026-12-30T00:00:00.000Z",
+   "formHash": "f24974d10891",
+   "allowedModes": [
+    "persuade",
+    "read"
+   ]
+  },
+  "pattern-sheet": {
+   "status": "approved",
+   "reviewedBy": "dfw-marketplace",
+   "reviewedAt": "2026-12-30T00:00:00.000Z",
+   "formHash": "c1d84d26cded",
+   "allowedModes": [
+    "persuade",
+    "read",
+    "operate"
+   ]
+  },
+  "comic-page": {
+   "status": "approved",
+   "reviewedBy": "dfw-marketplace",
+   "reviewedAt": "2026-12-30T00:00:00.000Z",
+   "formHash": "f77c0daa2ef3",
+   "allowedModes": [
+    "persuade",
+    "read",
+    "experience"
+   ]
+  },
+  "combination-lock": {
+   "status": "approved",
+   "reviewedBy": "dfw-marketplace",
+   "reviewedAt": "2026-12-30T00:00:00.000Z",
+   "formHash": "72ffec9d8a0a",
+   "allowedModes": [
+    "persuade",
+    "operate",
+    "experience"
+   ]
+  },
+  "mixing-desk": {
+   "status": "approved",
+   "reviewedBy": "dfw-marketplace",
+   "reviewedAt": "2026-12-30T00:00:00.000Z",
+   "formHash": "fa73950c0942",
+   "allowedModes": [
+    "operate",
+    "experience"
+   ]
+  },
+  "music-box-drum": {
+   "status": "approved",
+   "reviewedBy": "dfw-marketplace",
+   "reviewedAt": "2026-12-30T00:00:00.000Z",
+   "formHash": "788b12be9284",
+   "allowedModes": [
+    "experience"
+   ]
+  },
+  "pop-up-book": {
+   "status": "approved",
+   "reviewedBy": "dfw-marketplace",
+   "reviewedAt": "2026-12-30T00:00:00.000Z",
+   "formHash": "68ceaa888c1a",
+   "allowedModes": [
+    "persuade",
+    "read",
+    "experience"
+   ]
+  },
+  "rotary-dial": {
+   "status": "approved",
+   "reviewedBy": "dfw-marketplace",
+   "reviewedAt": "2026-12-30T00:00:00.000Z",
+   "formHash": "79a18806eb4a",
+   "allowedModes": [
+    "persuade",
+    "operate",
+    "experience"
+   ]
+  },
+  "slide-projector": {
+   "status": "approved",
+   "reviewedBy": "dfw-marketplace",
+   "reviewedAt": "2026-12-30T00:00:00.000Z",
+   "formHash": "f8d7717dad9d",
+   "allowedModes": [
+    "persuade",
+    "read",
+    "experience"
+   ]
+  },
+  "typewriter-carriage": {
+   "status": "approved",
+   "reviewedBy": "dfw-marketplace",
+   "reviewedAt": "2026-12-30T00:00:00.000Z",
+   "formHash": "96fdaf9885fc",
+   "allowedModes": [
+    "read",
+    "experience"
+   ]
+  },
+  "pinball-table": {
+   "status": "approved",
+   "reviewedBy": "dfw-marketplace",
+   "reviewedAt": "2026-12-30T00:00:00.000Z",
+   "formHash": "bfb88b380fb7",
+   "allowedModes": [
+    "experience"
+   ]
+  },
+  "deck-of-cards": {
+   "status": "approved",
+   "reviewedBy": "dfw-marketplace",
+   "reviewedAt": "2026-12-30T00:00:00.000Z",
+   "formHash": "a6c335f2ce7f",
+   "allowedModes": [
+    "persuade",
+    "operate",
+    "experience"
+   ]
+  },
+  "chess-notation": {
+   "status": "approved",
+   "reviewedBy": "dfw-marketplace",
+   "reviewedAt": "2026-12-30T00:00:00.000Z",
+   "formHash": "7708fc320f95",
+   "allowedModes": [
+    "operate",
+    "read"
+   ]
+  },
+  "jigsaw-table": {
+   "status": "approved",
+   "reviewedBy": "dfw-marketplace",
+   "reviewedAt": "2026-12-30T00:00:00.000Z",
+   "formHash": "daa93205148d",
+   "allowedModes": [
+    "experience"
+   ]
+  },
+  "bingo-night": {
+   "status": "approved",
+   "reviewedBy": "dfw-marketplace",
+   "reviewedAt": "2026-12-30T00:00:00.000Z",
+   "formHash": "86fa58036255",
+   "allowedModes": [
+    "persuade",
+    "experience"
+   ]
+  },
+  "shadow-theatre": {
+   "status": "approved",
+   "reviewedBy": "dfw-marketplace",
+   "reviewedAt": "2026-12-30T00:00:00.000Z",
+   "formHash": "c93a65f979bf",
+   "allowedModes": [
+    "read",
+    "experience"
+   ]
+  },
+  "water-puppet-stage": {
+   "status": "approved",
+   "reviewedBy": "dfw-marketplace",
+   "reviewedAt": "2026-12-30T00:00:00.000Z",
+   "formHash": "0aef66130fe5",
+   "allowedModes": [
+    "persuade",
+    "experience"
+   ]
+  },
+  "orchestra-score": {
+   "status": "approved",
+   "reviewedBy": "dfw-marketplace",
+   "reviewedAt": "2026-12-30T00:00:00.000Z",
+   "formHash": "4a486b4ac50e",
+   "allowedModes": [
+    "operate",
+    "read",
+    "experience"
+   ]
+  },
+  "circus-bill": {
+   "status": "approved",
+   "reviewedBy": "dfw-marketplace",
+   "reviewedAt": "2026-12-30T00:00:00.000Z",
+   "formHash": "ba28035ebda6",
+   "allowedModes": [
+    "persuade",
+    "experience"
+   ]
+  },
+  "reading-room-at-dusk": {
+   "status": "approved",
+   "reviewedBy": "dfw-marketplace",
+   "reviewedAt": "2026-12-30T00:00:00.000Z",
+   "formHash": "e0ef91bd11ad",
+   "allowedModes": [
+    "read",
+    "experience"
+   ]
+  },
+  "night-train-window": {
+   "status": "approved",
+   "reviewedBy": "dfw-marketplace",
+   "reviewedAt": "2026-12-30T00:00:00.000Z",
+   "formHash": "aab4d320cf46",
+   "allowedModes": [
+    "experience",
+    "read"
+   ]
+  },
+  "corner-cafe-morning": {
+   "status": "approved",
+   "reviewedBy": "dfw-marketplace",
+   "reviewedAt": "2026-12-30T00:00:00.000Z",
+   "formHash": "4898919ca934",
+   "allowedModes": [
+    "persuade",
+    "read"
+   ]
+  },
+  "greenhouse": {
+   "status": "approved",
+   "reviewedBy": "dfw-marketplace",
+   "reviewedAt": "2026-12-30T00:00:00.000Z",
+   "formHash": "c33dc44a60b5",
+   "allowedModes": [
+    "persuade",
+    "experience",
+    "read"
+   ]
+  },
+  "terraced-fields": {
+   "status": "approved",
+   "reviewedBy": "dfw-marketplace",
+   "reviewedAt": "2026-12-30T00:00:00.000Z",
+   "formHash": "08698d7b7014",
+   "allowedModes": [
+    "persuade",
+    "read",
+    "experience"
+   ]
+  },
+  "tidal-flat": {
+   "status": "approved",
+   "reviewedBy": "dfw-marketplace",
+   "reviewedAt": "2026-12-30T00:00:00.000Z",
+   "formHash": "dfb16b4780f7",
+   "allowedModes": [
+    "experience",
+    "read"
+   ]
+  },
+  "high-desert-observatory": {
+   "status": "approved",
+   "reviewedBy": "dfw-marketplace",
+   "reviewedAt": "2026-12-30T00:00:00.000Z",
+   "formHash": "2ddaf5c322de",
+   "allowedModes": [
+    "experience",
+    "read"
+   ]
+  },
+  "monsoon-street": {
+   "status": "approved",
+   "reviewedBy": "dfw-marketplace",
+   "reviewedAt": "2026-12-30T00:00:00.000Z",
+   "formHash": "b6fd82e3608f",
+   "allowedModes": [
+    "persuade",
+    "experience"
+   ]
+  },
+  "indigo-resist-cloth": {
+   "status": "approved",
+   "reviewedBy": "dfw-marketplace",
+   "reviewedAt": "2026-12-30T00:00:00.000Z",
+   "formHash": "ecd093e47d0c",
+   "allowedModes": [
+    "persuade",
+    "read",
+    "experience"
+   ]
+  },
+  "celadon-glaze": {
+   "status": "approved",
+   "reviewedBy": "dfw-marketplace",
+   "reviewedAt": "2026-12-30T00:00:00.000Z",
+   "formHash": "7d0bf0c83107",
+   "allowedModes": [
+    "persuade",
+    "read",
+    "operate"
+   ]
+  },
+  "woven-basket": {
+   "status": "approved",
+   "reviewedBy": "dfw-marketplace",
+   "reviewedAt": "2026-12-30T00:00:00.000Z",
+   "formHash": "62cc412cf62f",
+   "allowedModes": [
+    "persuade",
+    "operate"
+   ]
+  },
+  "quilt-of-scraps": {
+   "status": "approved",
+   "reviewedBy": "dfw-marketplace",
+   "reviewedAt": "2026-12-30T00:00:00.000Z",
+   "formHash": "94d97f6fc1bb",
+   "allowedModes": [
+    "persuade",
+    "read",
+    "experience"
+   ]
+  },
+  "lacquer-panel": {
+   "status": "approved",
+   "reviewedBy": "dfw-marketplace",
+   "reviewedAt": "2026-12-30T00:00:00.000Z",
+   "formHash": "8afebc6ffc45",
+   "allowedModes": [
+    "persuade",
+    "experience"
+   ]
+  },
+  "joinery-without-nails": {
+   "status": "approved",
+   "reviewedBy": "dfw-marketplace",
+   "reviewedAt": "2026-12-30T00:00:00.000Z",
+   "formHash": "12d74f87ac72",
+   "allowedModes": [
+    "persuade",
+    "operate"
+   ]
+  },
+  "letter-cutters-stone": {
+   "status": "approved",
+   "reviewedBy": "dfw-marketplace",
+   "reviewedAt": "2026-12-30T00:00:00.000Z",
+   "formHash": "701cdba28903",
+   "allowedModes": [
+    "persuade",
+    "read",
+    "experience"
+   ]
+  },
+  "blacksmith-heat-colours": {
+   "status": "approved",
+   "reviewedBy": "dfw-marketplace",
+   "reviewedAt": "2026-12-30T00:00:00.000Z",
+   "formHash": "680aaf632e4a",
+   "allowedModes": [
+    "persuade",
+    "operate",
+    "experience"
+   ]
+  }
+ }
+}
