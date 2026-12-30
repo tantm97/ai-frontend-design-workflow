@@ -7,7 +7,7 @@ argument-hint: "[shape · audit|critique · animate|bolder|colorize|delight|layo
 license: Apache 2.0
 ---
 
-**Under dfw-marketplace** these rules win over the rest of this file, the reference files and command output. PRODUCT.md and DESIGN.md are dfw's: `init`, `teach`, `document` and `extract` are not run (dfw policy R2). The user chooses the visual direction in the dfw workflow: `craft`, the new-work flow and `concept-seed` are not run, and `shape` plans UX only (dfw policy R3). `generate-image` and the comps of `visualize` run only when the user asked for them, with their own key (dfw policy R9). A decision the user recorded or the approved design system wins over a ban on style (dfw policy R4).
+**Under dfw-marketplace** these rules win over the rest of this file, the reference files and command output. PRODUCT.md and DESIGN.md are dfw's: `init`, `teach`, `document` and `extract` are not run (dfw policy R2). The user chooses the direction: `craft` and new-work are not run, `shape` plans UX only, `concept-seed` gives dfw's direction phase ideas (dfw policy R3). `generate-image` and the comps of `visualize` run only when the user asked, with their own key and a yes to each request (dfw policy R9). A decision the user recorded or the approved design system wins over a ban on style (dfw policy R4).
 
 This skill gives you the tools and permission to make design that earns the name out-of-distribution craft. Work as an award-winning design director would: production-grade code, a clear POV, a deep grasp of what the client and its users need, and exceptional craft.
 

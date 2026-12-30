@@ -1,0 +1,1790 @@
+{
+ "schemaVersion": 7,
+ "catalogVersion": "dfw-1",
+ "qualityBar": {
+  "principle": "An idea names a real thing whose look gives a palette, a voice in type, a way to move and a way to answer, and which still works when the picture of the thing is taken away.",
+  "rejectIf": [
+   "It is a mood without a thing behind it.",
+   "It is a kind of software, not something from the world.",
+   "It gives a picture but no rule for navigation, dense data or controls.",
+   "It repeats another idea with a new name.",
+   "It needs a brand, a living artist or a sacred object to work."
+  ],
+  "reviewAxes": [
+   "recognition",
+   "clarity",
+   "system",
+   "use of the web",
+   "honesty",
+   "breadth",
+   "access",
+   "respect"
+  ]
+ },
+ "wells": [
+  {
+   "id": "print",
+   "label": "Printed matter",
+   "tier": "graphic",
+   "description": "Things that came off a press and had to be read by strangers: ink, paper, a grid and a fixed number of colours."
+  },
+  {
+   "id": "signs",
+   "label": "Signs and wayfinding",
+   "tier": "graphic",
+   "description": "Lettering made to be read while walking or riding past: strong contrast, few words, one job for each panel."
+  },
+  {
+   "id": "records",
+   "label": "Records and instruments",
+   "tier": "graphic",
+   "description": "Sheets, dials and ledgers people trusted with numbers: columns, units, ticks and a clear place for every value."
+  },
+  {
+   "id": "hands",
+   "label": "Objects worked by hand",
+   "tier": "interaction",
+   "description": "Objects with moving parts, where the hand learns the rule in one try and the state can be seen from the outside."
+  },
+  {
+   "id": "play",
+   "label": "Games and stages",
+   "tier": "interaction",
+   "description": "Play, turns and performance: a set of rules, a next move, and a moment when everybody sees the result."
+  },
+  {
+   "id": "places",
+   "label": "Places and weather",
+   "tier": "atmosphere",
+   "description": "Rooms, streets and landscapes at a certain hour, whose light and air set the mood before a word is read."
+  },
+  {
+   "id": "craft",
+   "label": "Materials and making",
+   "tier": "atmosphere",
+   "description": "Cloth, clay, wood and metal shaped slowly, where the trace of the tool is the ornament."
+  }
+ ],
+ "families": [
+  {
+   "id": "timetables",
+   "label": "Timetables and tickets",
+   "well": "print",
+   "concepts": [
+    {
+     "id": "railway-timetable",
+     "form": "a pocket railway timetable, where stations run down the page, trains run across it, and small symbols carry every exception",
+     "lineage": "Folded national railway timetables of the mid twentieth century, set in small grotesque numerals",
+     "tags": [
+      "columns",
+      "times",
+      "footnotes"
+     ],
+     "strength": "dual",
+     "system": [
+      "Palette/material: thin cream paper, black ink, one route red for the line being followed",
+      "Type/composition: condensed grotesque numerals in strict columns, bold only for the hours that matter",
+      "Topology/navigation: read down for place and across for time; the crossing cell is the answer",
+      "Controls/state: picking a row tints the whole journey; symbols open their footnote in place",
+      "Responsive/motion: columns drop by importance until one train per card is left; rows slide in the reading direction"
+     ],
+     "spark": "You lay a finger on your station and the whole evening opens to the right of it, every connection already in step, with one red line that goes all the way home.",
+     "webLeverage": "Sticky row and column heads, container queries that turn the table into cards, tabular figures",
+     "avoid": [
+      "no ornamental train pictures",
+      "no colour used for decoration when it could mark a route"
+     ],
+     "cardBoard": "none",
+     "cardHero": "none"
+    },
+    {
+     "id": "luggage-label",
+     "form": "a wall of hotel luggage labels, where each stop on a journey has its own shape, two inks and a proud name",
+     "lineage": "Lithographed hotel labels pasted on travel trunks between 1900 and 1960",
+     "tags": [
+      "stickers",
+      "layers",
+      "travel"
+     ],
+     "strength": "world",
+     "system": [
+      "Palette/material: trunk brown ground, chalky sky blue, sun yellow and brick, each label limited to two inks",
+      "Type/composition: hand drawn display names bent to fit the label, plain small caps for the address",
+      "Topology/navigation: labels overlap like a travel history; the newest stop lies on top and older ones stay reachable",
+      "Controls/state: lifting a label shows what is under it; a visited stop keeps a worn corner",
+      "Responsive/motion: the pile becomes a swipeable stack; labels settle with a small turn and then stay still"
+     ],
+     "spark": "The trunk swings round and there is the whole trip at once: a palm, a snowy pass, a harbour at night, each label shouting the name of a place you now want to see.",
+     "webLeverage": "SVG shapes with text on a path, view transitions from label to page",
+     "avoid": [
+      "no fake grunge texture over the text",
+      "no more than two inks in one label"
+     ],
+     "cardBoard": "none",
+     "cardHero": "none"
+    },
+    {
+     "id": "event-ticket-stub",
+     "form": "a printed admission ticket, with a stub that tears off, a serial number and one side for the visitor and one for the house",
+     "lineage": "Letterpress roll tickets and theatre stubs with perforated edges",
+     "tags": [
+      "perforation",
+      "serial",
+      "halves"
+     ],
+     "strength": "dual",
+     "system": [
+      "Palette/material: tinted card stock in one flat colour per type, black overprint, a paler stub",
+      "Type/composition: wide slab capitals for the event, monospaced serial numbers, tiny terms on the edge",
+      "Topology/navigation: every record has a main half with the promise and a stub with the facts",
+      "Controls/state: confirming tears the stub away and leaves a proof; a used ticket shows its punched hole",
+      "Responsive/motion: halves stand side by side on wide screens and stack at the perforation on narrow ones"
+     ],
+     "spark": "One clean tear along the dots, a serial number that is yours alone, and a stub in the pocket that still smells of ink the next morning.",
+     "webLeverage": "CSS masks for perforated edges, a drag or key press that completes the tear",
+     "avoid": [
+      "no golden ticket gloss",
+      "no perforation on things that never separate"
+     ],
+     "cardBoard": "none",
+     "cardHero": "none"
+    },
+    {
+     "id": "departure-flap-board",
+     "form": "a split flap departure board, where every row is one promise and a change is heard before it is read",
+     "lineage": "Electromechanical flap boards of stations and airports from the 1950s on",
+     "tags": [
+      "rows",
+      "flaps",
+      "status"
+     ],
+     "strength": "dual",
+     "system": [
+      "Palette/material: matt black flaps, warm white letters, amber for a change and nothing else in colour",
+      "Type/composition: one width of capital letters, one character to a flap, columns never move",
+      "Topology/navigation: the next departure is on top; rows climb as time passes",
+      "Controls/state: a changed value flips once and stays marked until it has been seen",
+      "Responsive/motion: fewer columns on small screens, never smaller letters; flips are replaced by a fade when motion is reduced"
+     ],
+     "spark": "The hall goes quiet, a ripple of flaps runs down the board, and your row stops first: gate four, on time, twelve minutes.",
+     "webLeverage": "Transform based flips on single cells, live regions that read out only the changed row",
+     "avoid": [
+      "no constant flipping for show",
+      "no flap effect on long text"
+     ],
+     "cardBoard": "none",
+     "cardHero": "none"
+    }
+   ]
+  },
+  {
+   "id": "press-and-poster",
+   "label": "Press and poster",
+   "well": "print",
+   "concepts": [
+    {
+     "id": "two-colour-riso",
+     "form": "a two colour stencil print, where overlapping inks make the third colour and nothing lines up perfectly",
+     "lineage": "Risograph zines and school notices printed one drum at a time",
+     "tags": [
+      "overprint",
+      "grain",
+      "misfit"
+     ],
+     "strength": "world",
+     "system": [
+      "Palette/material: off white uncoated stock, fluorescent coral and deep teal, their overlap as the only dark",
+      "Type/composition: chunky grotesque headlines, typewriter body, both slightly heavy from the ink",
+      "Topology/navigation: big blocks of ink divide the page; each section swaps which drum leads",
+      "Controls/state: hover prints the second colour; a pressed button looks overprinted",
+      "Responsive/motion: blocks stack and keep their overlap; the misfit is a fixed offset, never an animation"
+     ],
+     "spark": "The second drum comes down on the first and a colour nobody ordered appears in the middle, brighter than both, a hair out of line and better for it.",
+     "webLeverage": "mix-blend-mode multiply with a safe fallback colour, SVG grain kept below the text",
+     "avoid": [
+      "no gradients",
+      "no grain over body text",
+      "no third ink"
+     ],
+     "cardBoard": "none",
+     "cardHero": "none"
+    },
+    {
+     "id": "broadsheet-front",
+     "form": "a morning broadsheet front page, where size is the ranking and the fold decides what must be said first",
+     "lineage": "Newspaper front pages set in narrow columns under a wide nameplate",
+     "tags": [
+      "fold",
+      "columns",
+      "rank"
+     ],
+     "strength": "dual",
+     "system": [
+      "Palette/material: newsprint grey, dense black, one hairline rule colour, photographs in one tone",
+      "Type/composition: a heavy serif for the lead, lighter cuts as the news gets smaller, justified narrow text",
+      "Topology/navigation: the lead story owns the most columns; the rest falls in order around it",
+      "Controls/state: a story continues inside and says on which page; read stories turn lighter",
+      "Responsive/motion: columns collapse from six to one and keep the ranking; no movement but a page turn"
+     ],
+     "spark": "The bundle hits the pavement, the string is cut, and before you have bent down you already know what happened, because one line is four columns wide.",
+     "webLeverage": "CSS multi column and subgrid, article landmarks that follow the ranking",
+     "avoid": [
+      "no invented headlines or dates",
+      "no blackletter nameplate as a joke"
+     ],
+     "cardBoard": "none",
+     "cardHero": "none"
+    },
+    {
+     "id": "seed-packet",
+     "form": "a rack of seed packets, with a generous picture on the front and exact sowing facts on the back",
+     "lineage": "Chromolithographed seed packets with planting tables on the reverse",
+     "tags": [
+      "front-back",
+      "season",
+      "instructions"
+     ],
+     "strength": "dual",
+     "system": [
+      "Palette/material: garden greens, tomato red and squash yellow on white paper, with a pale back",
+      "Type/composition: a friendly bold serif for the name, compact sans tables for depth, distance and months",
+      "Topology/navigation: the rack is sorted by season; each packet turns from promise to instructions",
+      "Controls/state: turning a packet is the main action; a month strip shows what can be done now",
+      "Responsive/motion: the rack becomes one packet at a time; a turn is a simple slide when motion is reduced"
+     ],
+     "spark": "A fat red tomato on the front, and on the back the truth: half a centimetre deep, a hand apart, after the last frost. You can already taste August.",
+     "webLeverage": "Two sided cards that stay reachable by keyboard, a month strip built from a real table",
+     "avoid": [
+      "no vague eco leaves",
+      "no promise on the front without facts on the back"
+     ],
+     "cardBoard": "none",
+     "cardHero": "none"
+    },
+    {
+     "id": "woodblock-new-year-print",
+     "form": "a village new year woodblock print, where a strong black outline holds a few flat earth colours and every animal is a wish",
+     "lineage": "Vietnamese Dong Ho prints on shell coated paper",
+     "tags": [
+      "outline",
+      "flat-colour",
+      "symbols"
+     ],
+     "strength": "world",
+     "system": [
+      "Palette/material: shimmering shell white, brick red, leaf green, sulphur yellow, charcoal outline",
+      "Type/composition: sturdy brush like display letters inside the frame, quiet humanist text outside it",
+      "Topology/navigation: each section is one framed print with a border; prints hang in a row like on a house wall",
+      "Controls/state: colours are laid down one block at a time as a section is chosen; the outline comes last",
+      "Responsive/motion: the row becomes a vertical scroll of frames; the printing order plays once or not at all"
+     ],
+     "spark": "The last block is lifted and the black line pulls everything together: a fat pig, a lotus, a wish for a full house, on paper that glints like the inside of a shell.",
+     "webLeverage": "Layered SVG separations revealed in order, prefers-reduced-motion shows the finished print",
+     "avoid": [
+      "no copy of a known print",
+      "no sacred image as decoration",
+      "no shading or gradients"
+     ],
+     "cardBoard": "none",
+     "cardHero": "none"
+    },
+    {
+     "id": "film-poster-block",
+     "form": "a hand painted cinema hoarding, with one huge face, a diagonal title and a block of names below",
+     "lineage": "Painted cinema hoardings above city cinemas before digital printing",
+     "tags": [
+      "billing",
+      "cutout",
+      "diagonal"
+     ],
+     "strength": "world",
+     "system": [
+      "Palette/material: saturated poster paint, a night blue ground, skin in warm orange, a title in hard yellow",
+      "Type/composition: slanted display capitals with thick sides, ultra condensed credits",
+      "Topology/navigation: one giant subject, one title, one line of facts; the next act is another hoarding",
+      "Controls/state: the call to act sits where the showtimes were; choosing a time lights it up",
+      "Responsive/motion: the diagonal flattens on narrow screens and the face is cropped, never shrunk"
+     ],
+     "spark": "Four metres of painted eyes look over the traffic at dusk, the title leans into the street, and under it the only thing you need: tonight, half past seven.",
+     "webLeverage": "clip-path cutouts, art directed crops with the picture element",
+     "avoid": [
+      "no real actors or films",
+      "no title that covers the subject's eyes"
+     ],
+     "cardBoard": "none",
+     "cardHero": "none"
+    }
+   ]
+  },
+  {
+   "id": "shop-signs",
+   "label": "Shop signs",
+   "well": "signs",
+   "concepts": [
+    {
+     "id": "enamel-street-sign",
+     "form": "an enamel house number and street plate, with a thick border, white letters and nothing that is not needed",
+     "lineage": "Fired enamel plates on corners and doors of old European and Asian towns",
+     "tags": [
+      "plate",
+      "border",
+      "number"
+     ],
+     "strength": "dual",
+     "system": [
+      "Palette/material: deep cobalt enamel, white, chipped iron at the edges only as a hairline",
+      "Type/composition: one sturdy sans with open shapes, numbers larger than names",
+      "Topology/navigation: plates are addresses: each level of the product has a plate and a number",
+      "Controls/state: the current place is the plate that is lit; hovering thickens the inner border",
+      "Responsive/motion: plates shrink to number only when space is short; no motion but light"
+     ],
+     "spark": "You have been walking the wrong way for ten minutes, and then there it is on the corner, blue and white and certain: the street you were looking for, number twelve.",
+     "webLeverage": "Nested borders with outline and inset shadows, breadcrumbs shown as plates",
+     "avoid": [
+      "no rust texture",
+      "no plate for text longer than a line"
+     ],
+     "cardBoard": "none",
+     "cardHero": "none"
+    },
+    {
+     "id": "hand-painted-signboard",
+     "form": "a hand painted shop signboard, where the trade is named in huge shaded letters and the goods are drawn beside it",
+     "lineage": "Painted shopfronts of old Saigon and Hanoi, with block shadows and framed panels",
+     "tags": [
+      "letter-shadow",
+      "frame",
+      "trade"
+     ],
+     "strength": "dual",
+     "system": [
+      "Palette/material: signboard blue, vermilion, cream letters, gold line for the frame",
+      "Type/composition: tall painted capitals with a hard side shadow and correct Vietnamese accents, plain sans for details",
+      "Topology/navigation: panels follow the shop: name on top, goods in the middle, hours and address at eye level",
+      "Controls/state: a panel is pressed like a shutter; the open panel keeps its painted frame",
+      "Responsive/motion: panels stack in shop order; letters keep their shadow at one fixed angle"
+     ],
+     "spark": "The painter steps back from the ladder, the last stroke of red still wet, and the whole street can now read from the corner what is sold here and by whom.",
+     "webLeverage": "Layered text shadows set from tokens, variable fonts that keep stacked accents clear",
+     "avoid": [
+      "no faded wall behind text",
+      "no accents that touch the letter shadow"
+     ],
+     "cardBoard": "none",
+     "cardHero": "none"
+    },
+    {
+     "id": "market-price-card",
+     "form": "hand lettered market price cards, where the price is the picture and everything else is an aside",
+     "lineage": "Marker and brush price cards stuck into crates at wet markets",
+     "tags": [
+      "marker",
+      "price",
+      "stack"
+     ],
+     "strength": "dual",
+     "system": [
+      "Palette/material: bright card yellow, marker black, tomato red for the price of today",
+      "Type/composition: fast brush numerals at a very large size, small neat notes in one line",
+      "Topology/navigation: a crate per kind, a card per crate, sorted by what is fresh now",
+      "Controls/state: a changed price is crossed out and rewritten beside it, so the old one is still seen",
+      "Responsive/motion: crates become a list with the price fixed at the right; new prices are written in, not faded"
+     ],
+     "spark": "Six in the morning, crates still dripping, and a card goes in with two fast strokes: forty today, and the aunt behind it already knows you will take a kilo.",
+     "webLeverage": "Tabular price column with del and ins elements, a script font for digits only",
+     "avoid": [
+      "no fake discounts",
+      "no brush face for body text"
+     ],
+     "cardBoard": "none",
+     "cardHero": "none"
+    },
+    {
+     "id": "neon-street-night",
+     "form": "a street of neon shop signs after rain, where each sign is one bent line of light and the wet road repeats it",
+     "lineage": "Hand bent neon tubes of Asian shopping streets at night",
+     "tags": [
+      "tubes",
+      "layers",
+      "glow"
+     ],
+     "strength": "world",
+     "system": [
+      "Palette/material: wet asphalt black, rose, turquoise and warm white light, never all at once in one sign",
+      "Type/composition: single line letters that a tube could really follow, small steady sans for reading",
+      "Topology/navigation: signs hang at different depths; the nearest one is what you can do now",
+      "Controls/state: an available action is lit, an unavailable one is the grey unlit tube",
+      "Responsive/motion: depth flattens to a list of signs; the light comes on once and never flickers"
+     ],
+     "spark": "The rain stops, the road turns to a mirror, and every shop is written twice, once in the air and once under your shoes, in pink that hums.",
+     "webLeverage": "SVG strokes with layered blur kept off the text, colour contrast checked on the unlit state",
+     "avoid": [
+      "no flickering light",
+      "no glow behind body text",
+      "no purple gradient sky"
+     ],
+     "cardBoard": "none",
+     "cardHero": "none"
+    }
+   ]
+  },
+  {
+   "id": "wayfinding",
+   "label": "Ways and maps",
+   "well": "signs",
+   "concepts": [
+    {
+     "id": "transit-line-map",
+     "form": "a metro line map, where geography gives way to order and every stop is the same distance from the next",
+     "lineage": "Schematic underground maps drawn at fixed angles since the 1930s",
+     "tags": [
+      "lines",
+      "stops",
+      "interchange"
+     ],
+     "strength": "dual",
+     "system": [
+      "Palette/material: white ground, up to six line colours of equal strength, black ring for an interchange",
+      "Type/composition: a clear humanist sans at one size, names always horizontal",
+      "Topology/navigation: every process is a line, every step a stop, every handover an interchange",
+      "Controls/state: the travelled part is solid and the rest is outlined; a closed stop is crossed, not hidden",
+      "Responsive/motion: a map on wide screens, one vertical line with stops on narrow ones; the train moves, the map does not"
+     ],
+     "spark": "Eleven stops, one change, no weather and no hills: the whole confusing city folded into a drawing you can keep in your head.",
+     "webLeverage": "SVG lines at 45 degrees with real list markup beneath, focus that follows the line",
+     "avoid": [
+      "no line without a meaning",
+      "no curves that are only decoration"
+     ],
+     "cardBoard": "none",
+     "cardHero": "none"
+    },
+    {
+     "id": "trail-blaze",
+     "form": "a waymarked mountain trail, where a painted mark at each turn says you are right and a post gives the time to the next hut",
+     "lineage": "Painted trail blazes and yellow walking signs of alpine paths",
+     "tags": [
+      "marks",
+      "distance",
+      "cairn"
+     ],
+     "strength": "dual",
+     "system": [
+      "Palette/material: granite grey, lichen green, signal yellow posts with black text, red and white marks",
+      "Type/composition: compact sign lettering with walking times, calm text for the way between",
+      "Topology/navigation: one path with marks; side paths leave at posts that name what they reach",
+      "Controls/state: a mark fills when passed; the post always shows the next hut and the time to it",
+      "Responsive/motion: the path runs down the screen; marks appear at the edge as it scrolls"
+     ],
+     "spark": "Fog on the ridge, nothing but grey, and then a hand of red and white on a stone: this way, and forty minutes to soup.",
+     "webLeverage": "Scroll driven progress with a plain list as base, position sticky for the next post",
+     "avoid": [
+      "no stock mountain photograph as a hero",
+      "no mark where there is no decision"
+     ],
+     "cardBoard": "none",
+     "cardHero": "none"
+    },
+    {
+     "id": "harbour-chart",
+     "form": "a harbour chart, where shallow and deep are printed as numbers and coloured marks say on which side to pass",
+     "lineage": "Engraved nautical charts with soundings, buoys and compass roses",
+     "tags": [
+      "soundings",
+      "buoys",
+      "bearing"
+     ],
+     "strength": "dual",
+     "system": [
+      "Palette/material: pale shoal blue, white deep water, buff land, magenta for notes and lights",
+      "Type/composition: small italic for water, upright for land, numbers without units explained once in the margin",
+      "Topology/navigation: the safe channel is the main path; hazards are marked where they are, with a note",
+      "Controls/state: placing a waypoint draws a line with its distance; danger inside the line is raised at once",
+      "Responsive/motion: the chart pans on large screens and becomes an ordered list of marks on small ones"
+     ],
+     "spark": "Dusk, the engine slow, six metres under the keel, then five, and the green light opens exactly where the chart said it would.",
+     "webLeverage": "SVG or canvas with a parallel table of marks, pointer and arrow keys move the same cursor",
+     "avoid": [
+      "no treasure map look",
+      "no compass rose without a use"
+     ],
+     "cardBoard": "none",
+     "cardHero": "none"
+    },
+    {
+     "id": "museum-floor-plan",
+     "form": "a museum floor plan, with numbered rooms, one suggested route and a short caption at every door",
+     "lineage": "Folded visitor plans and wall captions of public museums",
+     "tags": [
+      "rooms",
+      "sequence",
+      "captions"
+     ],
+     "strength": "dual",
+     "system": [
+      "Palette/material: gallery white, warm grey walls, one accent that belongs to the current exhibition",
+      "Type/composition: a quiet grotesque in two sizes, captions no longer than a breath",
+      "Topology/navigation: rooms are chapters; the route is a proposal and every door is open",
+      "Controls/state: the room you stand in is filled; seen rooms keep a thin tint",
+      "Responsive/motion: the plan folds to a room list with a small locator; moving on slides to the next room"
+     ],
+     "spark": "You unfold it at the entrance, find the star that means you are here, and see that the room with the thing you came for is only two doors away.",
+     "webLeverage": "Inline SVG plan linked to headings, scroll snapping by room with visible focus",
+     "avoid": [
+      "no caption that explains the design",
+      "no route that hides an exit"
+     ],
+     "cardBoard": "none",
+     "cardHero": "none"
+    }
+   ]
+  },
+  {
+   "id": "ledgers",
+   "label": "Ledgers and forms",
+   "well": "records",
+   "concepts": [
+    {
+     "id": "double-entry-ledger",
+     "form": "a double entry ledger, where every amount stands on two sides and the foot of the page has to agree",
+     "lineage": "Ruled account books with red and blue lines and carried totals",
+     "tags": [
+      "columns",
+      "balance",
+      "carry"
+     ],
+     "strength": "dual",
+     "system": [
+      "Palette/material: pale green ruled paper, blue black ink, red rules, red figures only below zero",
+      "Type/composition: old style figures in text, lining tabular figures in columns, small caps for accounts",
+      "Topology/navigation: accounts are pages, entries are lines, and the total is carried to the next page",
+      "Controls/state: a line that does not balance keeps the page open; a correction is a new entry, never an erasure",
+      "Responsive/motion: two sides stand next to each other or one below the other with the balance fixed at the foot"
+     ],
+     "spark": "The clerk draws the double line under the column, and both sides end in the same number, and for one evening the whole business is true.",
+     "webLeverage": "Real tables with sticky totals, decimal alignment, error text tied to the row",
+     "avoid": [
+      "no leather and gold",
+      "no red that means anything but negative"
+     ],
+     "cardBoard": "none",
+     "cardHero": "none"
+    },
+    {
+     "id": "index-card-drawer",
+     "form": "a library card catalogue, where each thing has one card, one place, and references to its neighbours",
+     "lineage": "Oak card catalogues with typed cards and brass label holders",
+     "tags": [
+      "tabs",
+      "cards",
+      "cross-reference"
+     ],
+     "strength": "dual",
+     "system": [
+      "Palette/material: buff cards, typewriter black, tab colours in muted red, blue and green, oak only as a line",
+      "Type/composition: monospaced entries with a fixed indent, a serif for the heading word",
+      "Topology/navigation: drawer, tab, card: three levels and never a fourth",
+      "Controls/state: pulling a card raises it above its neighbours; a see also opens beside it, not instead of it",
+      "Responsive/motion: tabs move to the top edge; cards flick past in order without inertia"
+     ],
+     "spark": "The drawer runs out on its rails, your thumb walks over the tabs, and there between two books you did not know is the one you came for.",
+     "webLeverage": "Roving focus through cards, anchor positioned side card, search that keeps the order",
+     "avoid": [
+      "no wood texture",
+      "no card without its place in the order"
+     ],
+     "cardBoard": "none",
+     "cardHero": "none"
+    },
+    {
+     "id": "field-notebook",
+     "form": "a naturalist's field notebook, where a drawing, a date, a place and a measurement always come together",
+     "lineage": "Pocket notebooks of field biologists and surveyors",
+     "tags": [
+      "sketch",
+      "date",
+      "measure"
+     ],
+     "strength": "dual",
+     "system": [
+      "Palette/material: grid paper, pencil grey, one waterproof blue, a pressed leaf green for confirmed sightings",
+      "Type/composition: a narrow hand for notes in small doses, a clean sans for data, units always written",
+      "Topology/navigation: days are pages, observations are entries, and the margin holds place and weather",
+      "Controls/state: a new entry starts with its date and place filled in; unsure values carry a question mark",
+      "Responsive/motion: margin notes move above the entry; sketches keep their size and scroll sideways"
+     ],
+     "spark": "Rain on the cover, a stub of pencil, and between two smudges the line that matters: seen at 06:40, on the third branch, and it sang.",
+     "webLeverage": "Grid lines from repeating gradients, figures with captions, quick entry by keyboard",
+     "avoid": [
+      "no fake coffee stains",
+      "no handwriting font for long text"
+     ],
+     "cardBoard": "none",
+     "cardHero": "none"
+    },
+    {
+     "id": "laboratory-label",
+     "form": "a laboratory sample label, with fixed fields, a batch number and one bold class that can be read across the bench",
+     "lineage": "Printed reagent and sample labels with class colours and check boxes",
+     "tags": [
+      "batch",
+      "hazard",
+      "fields"
+     ],
+     "strength": "dual",
+     "system": [
+      "Palette/material: clinical white, black fields, one class colour per label as a solid bar",
+      "Type/composition: a compact sans with large class letters and monospaced codes",
+      "Topology/navigation: every object has the same label with the fields in the same places",
+      "Controls/state: a field is empty, filled or verified, and each looks different without colour",
+      "Responsive/motion: the class bar turns from the side to the top; fields keep their order"
+     ],
+     "spark": "Forty identical tubes in a rack, and still the hand goes to the right one, because the letter on it is as tall as the label allows.",
+     "webLeverage": "Description lists on a fixed grid, print styles that give a real label",
+     "avoid": [
+      "no hazard colours for ordinary states",
+      "no fields that are always empty"
+     ],
+     "cardBoard": "none",
+     "cardHero": "none"
+    }
+   ]
+  },
+  {
+   "id": "gauges",
+   "label": "Gauges and charts",
+   "well": "records",
+   "concepts": [
+    {
+     "id": "weather-chart",
+     "form": "a printed weather chart, where lines of equal pressure show at a glance where the wind will be hard",
+     "lineage": "Hand drawn synoptic charts with station symbols and fronts",
+     "tags": [
+      "isobars",
+      "fronts",
+      "station"
+     ],
+     "strength": "dual",
+     "system": [
+      "Palette/material: chart paper, thin blue and red fronts, grey land, black station marks",
+      "Type/composition: small precise numerals placed on the lines, a plain sans for the outlook",
+      "Topology/navigation: the whole situation first, then a station, then its next hours",
+      "Controls/state: moving along the time strip moves the fronts; a station opens its readings in place",
+      "Responsive/motion: small screens start at the nearest station and keep the chart as an overview"
+     ],
+     "spark": "The lines crowd together off the coast like the grain of wood round a knot, and you know, without one word, to take the washing in.",
+     "webLeverage": "SVG contours with a time slider, the same values in a table for a screen reader",
+     "avoid": [
+      "no weather icons as decoration",
+      "no rainbow scale"
+     ],
+     "cardBoard": "none",
+     "cardHero": "none"
+    },
+    {
+     "id": "slide-rule",
+     "form": "an engineer's slide rule, where two scales slide against each other and a hairline reads the answer",
+     "lineage": "Boxwood and celluloid slide rules with engraved logarithmic scales",
+     "tags": [
+      "scales",
+      "cursor",
+      "ratio"
+     ],
+     "strength": "composition",
+     "system": [
+      "Palette/material: ivory scale, black and red engraving, a clear cursor with a single hairline",
+      "Type/composition: tiny engraved numerals and long ticks at round values",
+      "Topology/navigation: the scale is the page; what you compare lies on the line",
+      "Controls/state: dragging or arrow keys move the cursor; every scale shows its value under the hairline",
+      "Responsive/motion: scales turn upright on small screens; the hairline stays in the middle and the scale moves"
+     ],
+     "spark": "One push of the slide, the hairline drops between two marks, and the bridge has its beam: no screen, no battery, three good digits.",
+     "webLeverage": "Range inputs with a shared hairline, pointer capture, values repeated as text",
+     "avoid": [
+      "no brass and steam ornament",
+      "no scale without a unit"
+     ],
+     "cardBoard": "none",
+     "cardHero": "none"
+    },
+    {
+     "id": "seismograph-drum",
+     "form": "a drum recorder, where a quiet line runs for hours and the one jump explains itself",
+     "lineage": "Seismographs and barographs that wrote on smoked or ruled paper",
+     "tags": [
+      "trace",
+      "time",
+      "threshold"
+     ],
+     "strength": "dual",
+     "system": [
+      "Palette/material: ruled cream paper, one ink trace, a faint red line for the threshold",
+      "Type/composition: small time marks along the edge, a large plain numeral for now",
+      "Topology/navigation: the present is at the right edge, the past runs left at a constant speed",
+      "Controls/state: a jump can be marked and named; brushing over a stretch enlarges it below",
+      "Responsive/motion: fewer hours on small screens, never a thinner line; the trace advances in steps when motion is reduced"
+     ],
+     "spark": "All night the pen draws the same patient line, and then at 03:12 it leaps, and the whole valley's fright is there in four centimetres of ink.",
+     "webLeverage": "Canvas trace with a text summary, brush selection with keyboard handles",
+     "avoid": [
+      "no pulse animation without data",
+      "no medical alarm look"
+     ],
+     "cardBoard": "none",
+     "cardHero": "none"
+    },
+    {
+     "id": "star-almanac",
+     "form": "a yearly star almanac, where the sky is given as tables, small moon discs and one wide chart for each month",
+     "lineage": "Printed almanacs for sailors, farmers and amateur astronomers",
+     "tags": [
+      "tables",
+      "phases",
+      "night"
+     ],
+     "strength": "world",
+     "system": [
+      "Palette/material: deep night blue plates, pale yellow stars, cream table pages",
+      "Type/composition: a bookish serif with fine tabular figures, tiny signs for the planets",
+      "Topology/navigation: twelve months, each with a chart, a table and three things to look for",
+      "Controls/state: tonight is always marked; a phase opens its times of rise and set",
+      "Responsive/motion: the chart becomes a round window; the months run as a strip"
+     ],
+     "spark": "Page for the eighth month, a black disc at the tenth, and a small star next to the twelfth: go outside after midnight, face north east, and wait.",
+     "webLeverage": "SVG charts drawn from data, conic gradients for the phases, a print sheet for one month",
+     "avoid": [
+      "no zodiac kitsch",
+      "no star field behind text"
+     ],
+     "cardBoard": "none",
+     "cardHero": "none"
+    }
+   ]
+  },
+  {
+   "id": "books-and-plates",
+   "label": "Books and plates",
+   "well": "print",
+   "concepts": [
+    {
+     "id": "botanical-plate",
+     "form": "an engraved botanical plate, with the whole plant in the middle and its parts numbered around it",
+     "lineage": "Hand coloured engravings of floras and herbals",
+     "tags": [
+      "specimen",
+      "details",
+      "caption"
+     ],
+     "strength": "world",
+     "system": [
+      "Palette/material: ivory paper, leaf greens laid thin over grey line work, one flower colour",
+      "Type/composition: a fine italic for names, roman for the key, small numbers beside the parts",
+      "Topology/navigation: whole in the centre, parts around it, key at the foot",
+      "Controls/state: choosing a number draws the eye to the part and its line in the key",
+      "Responsive/motion: parts move below the whole and keep their numbers; a zoom shows the line work"
+     ],
+     "spark": "Someone sat before this plant for nine days, and drew the root, the seed cut in half, and the bee's way in, and gave each one a small number so you would not get lost.",
+     "webLeverage": "SVG hotspots tied to an ordered list, high resolution zoom that loads on demand",
+     "avoid": [
+      "no floral border as filler",
+      "no number without its line in the key"
+     ],
+     "cardBoard": "none",
+     "cardHero": "none"
+    },
+    {
+     "id": "exploded-assembly-drawing",
+     "form": "an exploded assembly drawing, where the parts float along one axis in the order they go together",
+     "lineage": "Service manuals of cameras, bicycles and engines",
+     "tags": [
+      "axis",
+      "parts",
+      "order"
+     ],
+     "strength": "dual",
+     "system": [
+      "Palette/material: drawing white, one line weight of graphite, a single highlight colour for the part in hand",
+      "Type/composition: technical sans with part numbers in circles, a list in a narrow column",
+      "Topology/navigation: the axis is the story: outside first, core last",
+      "Controls/state: scrolling or stepping closes the gaps; picking a part isolates it and names what it touches",
+      "Responsive/motion: the axis turns vertical on small screens; steps can be taken by button"
+     ],
+     "spark": "Thirty two pieces hang in the air like a held breath, then they slide home along one line, and what was a heap of screws is a camera.",
+     "webLeverage": "Scroll driven transforms with step buttons as an equal way, an ordered parts list",
+     "avoid": [
+      "no floating parts without order",
+      "no three dimensional spin for show"
+     ],
+     "cardBoard": "none",
+     "cardHero": "none"
+    },
+    {
+     "id": "cookbook-spread",
+     "form": "a well used cookbook spread, with ingredients in the margin, steps in the middle and the finished dish across the fold",
+     "lineage": "Domestic cookbooks written by cooks who tested each recipe at home",
+     "tags": [
+      "ingredients",
+      "steps",
+      "margin"
+     ],
+     "strength": "dual",
+     "system": [
+      "Palette/material: flour white, butter yellow, paprika, enamel blue for the pot, photographs in daylight",
+      "Type/composition: a warm serif for the voice, a tidy sans for amounts, numbers large enough to read from the stove",
+      "Topology/navigation: margin for what, middle for how, picture for why",
+      "Controls/state: a step is ticked with a wet thumb: large targets, and the place is kept",
+      "Responsive/motion: the margin becomes a drawer that can be reached from every step; the screen stays awake"
+     ],
+     "spark": "The page falls open by itself at this recipe, there is a butter stain next to step four, and that is how you know it works.",
+     "webLeverage": "Wake lock, sticky ingredients, amounts that scale with the number of guests",
+     "avoid": [
+      "no life story before the recipe",
+      "no amounts hidden in the text"
+     ],
+     "cardBoard": "none",
+     "cardHero": "none"
+    },
+    {
+     "id": "pattern-sheet",
+     "form": "a dressmaking pattern sheet, where many sizes lie on one paper and each has its own dashed line",
+     "lineage": "Tissue pattern sheets folded into sewing magazines",
+     "tags": [
+      "outlines",
+      "sizes",
+      "notches"
+     ],
+     "strength": "dual",
+     "system": [
+      "Palette/material: tissue beige, line colours in red, blue, green and black, chalk white marks",
+      "Type/composition: small upright labels on the lines, bold letters for the pieces",
+      "Topology/navigation: all variants overlie each other; choosing one line quiets the rest",
+      "Controls/state: picking a size draws its line solid; notches show where two pieces meet",
+      "Responsive/motion: the sheet pans; on small screens each piece stands alone with its size line"
+     ],
+     "spark": "At first it is a tangle, then you find your own line, the long green dash, and follow it round the sleeve, and a coat steps out of the paper.",
+     "webLeverage": "SVG strokes with dash patterns and labels, comparison of variants without colour alone",
+     "avoid": [
+      "no scissors as cursor",
+      "no line without a legend"
+     ],
+     "cardBoard": "none",
+     "cardHero": "none"
+    },
+    {
+     "id": "comic-page",
+     "form": "a comic page, where the size of a panel is the length of the moment and the gutter does the telling",
+     "lineage": "Newspaper strips and black and white story comics",
+     "tags": [
+      "panels",
+      "gutter",
+      "timing"
+     ],
+     "strength": "composition",
+     "system": [
+      "Palette/material: paper white, solid black, one flat tint for the mood of the scene",
+      "Type/composition: capital lettering in balloons, heavy sound words drawn by hand, plain captions",
+      "Topology/navigation: panels in reading order; a wide one slows, three narrow ones hurry",
+      "Controls/state: the reader sets the pace; the next panel is always one press away",
+      "Responsive/motion: the page is cut into its panels on small screens and keeps their order and size relation"
+     ],
+     "spark": "Three thin panels: the cup tips, the cup hangs, the cup is gone. Then a whole wide one of nothing but the floor, and you hear it.",
+     "webLeverage": "CSS grid areas for the panels, alternative text that tells the sequence, scroll snapping",
+     "avoid": [
+      "no balloon for interface labels",
+      "no famous character"
+     ],
+     "cardBoard": "none",
+     "cardHero": "none"
+    }
+   ]
+  },
+  {
+   "id": "mechanisms",
+   "label": "Mechanisms",
+   "well": "hands",
+   "concepts": [
+    {
+     "id": "combination-lock",
+     "form": "a brass combination lock, where a few rings turn on their own and the lock opens only when all of them agree",
+     "lineage": "Letter locks and safe dials",
+     "tags": [
+      "dials",
+      "align",
+      "release"
+     ],
+     "strength": "dual",
+     "system": [
+      "Palette/material: satin brass, dark slots, white engraved marks, a green dot when it opens",
+      "Type/composition: engraved capitals on the rings, one label for each ring",
+      "Topology/navigation: each ring is one choice; the line across them is the result",
+      "Controls/state: rings turn by drag, wheel or arrow keys, and stop at each mark; the line reads the current set",
+      "Responsive/motion: rings stack one above the other; stops are steps and never spin freely"
+     ],
+     "spark": "The third ring gives a small click that the other two did not, the shackle jumps, and what was shut for years is in your hand.",
+     "webLeverage": "Spin buttons under every ring, scroll snapping, a live result line",
+     "avoid": [
+      "no guessing without feedback",
+      "no lock on things that are free"
+     ],
+     "cardBoard": "none",
+     "cardHero": "none"
+    },
+    {
+     "id": "mixing-desk",
+     "form": "a sound mixing desk, where every source has the same strip and the hand sees the balance before the ear hears it",
+     "lineage": "Analogue consoles of studios and radio stations",
+     "tags": [
+      "channels",
+      "faders",
+      "level"
+     ],
+     "strength": "dual",
+     "system": [
+      "Palette/material: charcoal panel, cream caps, one colour per group, level lights in green, amber and red",
+      "Type/composition: small engraved labels, a paper strip for names written by the user",
+      "Topology/navigation: channels side by side, the sum at the right, groups by colour",
+      "Controls/state: mute, solo and level in the same place on each strip; the level is always shown",
+      "Responsive/motion: strips page sideways in fours; faders lie down when height is short"
+     ],
+     "spark": "Eyes on the stage, two fingers push the voices up a hair and the drums down another, and the whole hall leans in without knowing why.",
+     "webLeverage": "Range inputs with labels, meters as text for a reader, saved scenes",
+     "avoid": [
+      "no knobs for yes or no",
+      "no decorative meters"
+     ],
+     "cardBoard": "none",
+     "cardHero": "none"
+    },
+    {
+     "id": "music-box-drum",
+     "form": "a music box, where pins on a turning drum pluck a comb and the tune can be seen before it is heard",
+     "lineage": "Cylinder and disc music boxes with punched paper strips",
+     "tags": [
+      "pins",
+      "comb",
+      "turn"
+     ],
+     "strength": "world",
+     "system": [
+      "Palette/material: walnut line, brass drum, steel comb, a velvet dark red floor",
+      "Type/composition: small engraved titles, thin numerals along the strip",
+      "Topology/navigation: time runs round the drum; a pin is an event at its place",
+      "Controls/state: setting a pin adds a note; the crank moves time, forward and back",
+      "Responsive/motion: the drum unrolls to a strip that scrolls; sound only starts when asked"
+     ],
+     "spark": "You turn the crank once, slowly, and the little steel teeth pick the tune out of the air one pin at a time, and it was there in the brass all along.",
+     "webLeverage": "Web Audio after a user action, a grid of toggles, a strip that follows the crank",
+     "avoid": [
+      "no sound without asking",
+      "no endless loop"
+     ],
+     "cardBoard": "none",
+     "cardHero": "none"
+    },
+    {
+     "id": "pop-up-book",
+     "form": "a pop-up book, where a page stands up when it is opened and folds flat again without a trace",
+     "lineage": "Paper engineered children's books with tabs and wheels",
+     "tags": [
+      "fold",
+      "layers",
+      "reveal"
+     ],
+     "strength": "world",
+     "system": [
+      "Palette/material: matt card in clear flat colours, white cut edges, soft shadows from one lamp",
+      "Type/composition: a round friendly serif on the flat part, never on a moving layer",
+      "Topology/navigation: one spread, one scene; tabs hold what can be tried",
+      "Controls/state: a tab pulls exactly one thing; closing puts everything back",
+      "Responsive/motion: layers keep their depth in portrait; reduced motion shows the opened page"
+     ],
+     "spark": "The cover opens, there is a sigh of paper, and a whole harbour stands up from the page with its masts still trembling.",
+     "webLeverage": "CSS 3D transforms on few layers, details elements as the base for the tabs",
+     "avoid": [
+      "no tilt on every card",
+      "no text on a slanted plane"
+     ],
+     "cardBoard": "none",
+     "cardHero": "none"
+    }
+   ]
+  },
+  {
+   "id": "controls-of-old-devices",
+   "label": "Devices with one good control",
+   "well": "hands",
+   "concepts": [
+    {
+     "id": "rotary-dial",
+     "form": "a rotary telephone dial, where the finger goes round, the spring brings it back and the count is kept by the machine",
+     "lineage": "Bakelite desk telephones with ten finger holes",
+     "tags": [
+      "dial",
+      "return",
+      "number"
+     ],
+     "strength": "dual",
+     "system": [
+      "Palette/material: warm black, ivory number ring, one red mark at the finger stop",
+      "Type/composition: large clear numerals in a ring, a small card in the middle for the own number",
+      "Topology/navigation: choices stand round a centre that shows what has been chosen",
+      "Controls/state: a choice travels to the stop and returns; the centre adds it and can take it back",
+      "Responsive/motion: the ring stays thumb sized at the lower edge; the return is short and may be left out"
+     ],
+     "spark": "Finger in the seven, all the way round to the stop, and the long purr of the return gives you just enough time to think of what to say.",
+     "webLeverage": "Radial layout with buttons in reading order, trigonometric CSS functions",
+     "avoid": [
+      "no dial for typing long numbers",
+      "no waiting for an animation to finish"
+     ],
+     "cardBoard": "none",
+     "cardHero": "none"
+    },
+    {
+     "id": "slide-projector",
+     "form": "a slide projector evening, where one picture fills the dark and a click brings the next",
+     "lineage": "Carousel projectors and family slide evenings",
+     "tags": [
+      "carousel",
+      "frame",
+      "beam"
+     ],
+     "strength": "dual",
+     "system": [
+      "Palette/material: dark room brown, a warm white beam, the colours belong to the pictures",
+      "Type/composition: small captions on the slide mount, large numerals for the place in the tray",
+      "Topology/navigation: a tray in order with one frame in the light",
+      "Controls/state: forward, back and the tray as an overview; the place in the tray is always known",
+      "Responsive/motion: the picture fills the short side; the caption goes below; a cut replaces the slide when motion is reduced"
+     ],
+     "spark": "Clunk, dark, clunk, light: and there is the beach of 1974, two metres wide on the bedroom wall, and somebody in the dark says, look how young we were.",
+     "webLeverage": "Preloaded neighbours, keyboard and swipe, a real caption for every picture",
+     "avoid": [
+      "no automatic advance",
+      "no blur behind the picture"
+     ],
+     "cardBoard": "none",
+     "cardHero": "none"
+    },
+    {
+     "id": "typewriter-carriage",
+     "form": "a mechanical typewriter, where the text stands still, the paper moves and a bell warns before the margin",
+     "lineage": "Portable typewriters of reporters and writers",
+     "tags": [
+      "line",
+      "bell",
+      "return"
+     ],
+     "strength": "dual",
+     "system": [
+      "Palette/material: paper white, ribbon black and ribbon red, enamel sage for the machine",
+      "Type/composition: one monospaced face in one size; emphasis by red ribbon or underline only",
+      "Topology/navigation: the line being written is always at the same height; the rest goes up and away",
+      "Controls/state: margins and tabs are the only settings; a slip is struck through or lifted off",
+      "Responsive/motion: the writing line stays above the keyboard on phones; the paper moves without easing"
+     ],
+     "spark": "Ding: seven letters left. You choose the shorter word, sweep the lever, and the page jumps up a line as if it wanted to know how it goes on.",
+     "webLeverage": "Editable text with a fixed caret line, character counts said politely",
+     "avoid": [
+      "no typing animation for ready text",
+      "no key sound by default"
+     ],
+     "cardBoard": "none",
+     "cardHero": "none"
+    },
+    {
+     "id": "pinball-table",
+     "form": "a pinball table, where lit targets say what counts now and the ball writes the story",
+     "lineage": "Electromechanical pinball tables with painted backglass",
+     "tags": [
+      "ramps",
+      "targets",
+      "score"
+     ],
+     "strength": "world",
+     "system": [
+      "Palette/material: lacquered dark blue, orange inserts, chrome lines, a score in warm light",
+      "Type/composition: wide comic display on the glass, reel numerals for the score",
+      "Topology/navigation: goals are lit places on one field; the glass above tells the chapter",
+      "Controls/state: two actions, left and right; what is lit counts, what is dark waits",
+      "Responsive/motion: the table is tall already and fits a phone; without motion the goals form a list"
+     ],
+     "spark": "The ball drops off the ramp, three lamps are lit and one is not, and both your thumbs know it before you do.",
+     "webLeverage": "Canvas with a list of goals beside it, pointer and key input alike",
+     "avoid": [
+      "no score without a goal",
+      "no flashing faster than three times a second"
+     ],
+     "cardBoard": "none",
+     "cardHero": "none"
+    }
+   ]
+  },
+  {
+   "id": "table-games",
+   "label": "Table games",
+   "well": "play",
+   "concepts": [
+    {
+     "id": "deck-of-cards",
+     "form": "a deck of playing cards, where four suits and a few ranks are enough for a thousand games",
+     "lineage": "French suited and Tarot cards with double headed figures",
+     "tags": [
+      "suits",
+      "hand",
+      "deal"
+     ],
+     "strength": "dual",
+     "system": [
+      "Palette/material: linen white, two pip colours, a patterned back in one ink",
+      "Type/composition: corner indices that can be read in a fanned hand",
+      "Topology/navigation: a dealt hand, a table and a pile; each thing lies in one of the three",
+      "Controls/state: a card is held, played or turned; a move can be taken back until the next one",
+      "Responsive/motion: the hand fans at the lower edge; the table scrolls; a deal is instant when motion is reduced"
+     ],
+     "spark": "Five cards slide over the felt, you lift the corners one at a time, and the fifth is the one that makes the other four a story.",
+     "webLeverage": "Fan layout with custom properties, drag with button equivalents, clear focus order",
+     "avoid": [
+      "no gambling cues",
+      "no card backs as wallpaper"
+     ],
+     "cardBoard": "none",
+     "cardHero": "none"
+    },
+    {
+     "id": "chess-notation",
+     "form": "an annotated chess game, with a small board beside a column of moves and the road not taken in brackets",
+     "lineage": "Tournament bulletins and chess columns with diagrams",
+     "tags": [
+      "board",
+      "moves",
+      "variation"
+     ],
+     "strength": "dual",
+     "system": [
+      "Palette/material: newsprint cream, two board tones, one mark colour for the critical move",
+      "Type/composition: figurine notation in tabular columns, a serif for the comment",
+      "Topology/navigation: moves lead, the board follows; variations branch and return",
+      "Controls/state: stepping through moves changes the board; a remark hangs on its move",
+      "Responsive/motion: the board stays at the top and the moves scroll below it"
+     ],
+     "spark": "Move twenty three has two exclamation marks and no comment, and you set up the board, and look, and after a while you laugh out loud.",
+     "webLeverage": "Arrow key stepping, nested lists for the variations, a board described in text",
+     "avoid": [
+      "no chess pieces as symbols of strategy",
+      "no board without a position"
+     ],
+     "cardBoard": "none",
+     "cardHero": "none"
+    },
+    {
+     "id": "jigsaw-table",
+     "form": "a jigsaw on the dining table, where the border is done first and islands of picture grow towards each other",
+     "lineage": "Family jigsaws left on the table for a week",
+     "tags": [
+      "edges",
+      "clusters",
+      "gap"
+     ],
+     "strength": "world",
+     "system": [
+      "Palette/material: table wood as a quiet flat brown, picture colours, grey card backs",
+      "Type/composition: a plain sans that keeps away; progress in words",
+      "Topology/navigation: border, islands, loose pieces: from sure to unsure",
+      "Controls/state: a piece snaps only where it fits; a cluster moves as one",
+      "Responsive/motion: loose pieces go to a tray below; pinch and buttons both zoom"
+     ],
+     "spark": "Everybody who walks past puts in one piece, and on Thursday somebody finds the bit of blue that was never sky but the edge of a boat.",
+     "webLeverage": "Pointer events with snapping, saved state, buttons to place by number",
+     "avoid": [
+      "no puzzle piece as an icon for cooperation",
+      "no piece that cannot be reached by keyboard"
+     ],
+     "cardBoard": "none",
+     "cardHero": "none"
+    },
+    {
+     "id": "bingo-night",
+     "form": "a village bingo evening, where one number is called at a time and everybody checks the same kind of card",
+     "lineage": "Loto cards and singing callers of Vietnamese fairs and church halls",
+     "tags": [
+      "grid",
+      "call",
+      "mark"
+     ],
+     "strength": "dual",
+     "system": [
+      "Palette/material: card colours in pink, green and yellow, black numbers, a thick red marker",
+      "Type/composition: very large numerals, a caller's line in a lively serif",
+      "Topology/navigation: the call in front, the own card in hand, the history at the side",
+      "Controls/state: marking is one press and can be undone; one short of a row is shown",
+      "Responsive/motion: the card fills the width; the call stays at the top"
+     ],
+     "spark": "The caller sings the number in a rhyme and lets it hang, and across forty tables you hear the small wet sound of markers coming down.",
+     "webLeverage": "Live region for the call, a grid with toggle buttons, shared state over events",
+     "avoid": [
+      "no money and no prizes",
+      "no confetti before somebody has won"
+     ],
+     "cardBoard": "none",
+     "cardHero": "none"
+    }
+   ]
+  },
+  {
+   "id": "stages",
+   "label": "Stages and shows",
+   "well": "play",
+   "concepts": [
+    {
+     "id": "shadow-theatre",
+     "form": "a shadow theatre, where a lamp, a cloth and cut leather are enough for a whole war",
+     "lineage": "Shadow puppet traditions of South East Asia",
+     "tags": [
+      "screen",
+      "silhouette",
+      "lamp"
+     ],
+     "strength": "world",
+     "system": [
+      "Palette/material: lamp amber cloth, solid black figures, pierced holes that let colour through",
+      "Type/composition: a calm serif below the cloth, never on it",
+      "Topology/navigation: one cloth, figures from the left and the right, the teller below",
+      "Controls/state: the reader moves the lamp or the scene; figures change size with their distance",
+      "Responsive/motion: the cloth keeps its shape and the teller moves under it; scenes cut without motion"
+     ],
+     "spark": "The lamp swings, a paper king grows to twice his size and shrinks again, and behind the cloth is only one old man with six hands.",
+     "webLeverage": "SVG silhouettes, scroll or button driven scenes, a transcript for each",
+     "avoid": [
+      "no sacred figures as ornament",
+      "no more than three figures at a time"
+     ],
+     "cardBoard": "none",
+     "cardHero": "none"
+    },
+    {
+     "id": "water-puppet-stage",
+     "form": "a water puppet stage, where figures rise from a green pond in front of a red pavilion and vanish below it",
+     "lineage": "Water puppetry of the Red River delta villages",
+     "tags": [
+      "water",
+      "entrance",
+      "pavilion"
+     ],
+     "strength": "world",
+     "system": [
+      "Palette/material: pond green, lacquer red, gold line, bright flat figure colours",
+      "Type/composition: a festive display with full accents for titles, a calm sans on the bank",
+      "Topology/navigation: the pavilion is the frame, the pond is the stage, the bank is for reading",
+      "Controls/state: a figure surfaces when it is called and leaves by diving; the water shows where it was",
+      "Responsive/motion: the pond crops at the sides; ripples stop when motion is reduced"
+     ],
+     "spark": "The pond is flat, a drum starts, and out of nowhere a lacquered dragon breaks the green water, spits, and is gone with only rings to prove it.",
+     "webLeverage": "SVG ripples limited to one at a time, view transitions for entrances",
+     "avoid": [
+      "no caricature",
+      "no water effect behind text"
+     ],
+     "cardBoard": "none",
+     "cardHero": "none"
+    },
+    {
+     "id": "orchestra-score",
+     "form": "a full orchestral score, where all parts run under each other and one bar line goes through them all",
+     "lineage": "Engraved conductor's scores with part names in the margin",
+     "tags": [
+      "staves",
+      "parts",
+      "bar"
+     ],
+     "strength": "dual",
+     "system": [
+      "Palette/material: ivory paper, black staves, one pencil blue for the conductor's marks",
+      "Type/composition: italic for tempo, small caps for parts, numbers in boxes for the landmarks",
+      "Topology/navigation: parts are rows, time is the way to the right, boxes are the places to meet",
+      "Controls/state: a part can be brought forward while the others stay readable; a box jumps everybody there",
+      "Responsive/motion: small screens show one part with the cue of its neighbour above it"
+     ],
+     "spark": "Rehearsal mark twelve: eleven players count silence, one oboe breathes in, and the conductor's blue circle has been waiting there since March.",
+     "webLeverage": "Synchronised horizontal scroll, sticky part names, jump links to the marks",
+     "avoid": [
+      "no loose notes as ornament",
+      "no part without its name"
+     ],
+     "cardBoard": "none",
+     "cardHero": "none"
+    },
+    {
+     "id": "circus-bill",
+     "form": "a travelling circus bill, where the acts are stacked in wooden type and each is bigger than the last",
+     "lineage": "Letterpress circus and fair bills with mixed wooden type",
+     "tags": [
+      "acts",
+      "ring",
+      "order"
+     ],
+     "strength": "world",
+     "system": [
+      "Palette/material: straw paper, red and black, one night blue for the headline act",
+      "Type/composition: a different wood type width for every line, all in capitals, all justified",
+      "Topology/navigation: the order of the bill is the order of the page; the headline act has its own ring",
+      "Controls/state: an act steps into the ring when chosen; the bill at the side says what is next",
+      "Responsive/motion: lines keep their full width and scale by viewport; no movement in the bill itself"
+     ],
+     "spark": "Tonight only, says the wall, and under it eleven lines of wood type, each one louder than the last, until the bottom line just says: elephants by request, no elephants.",
+     "webLeverage": "Fluid type with container units, a strict order in the markup",
+     "avoid": [
+      "no animals as attractions",
+      "no more than one exclamation in the page"
+     ],
+     "cardBoard": "none",
+     "cardHero": "none"
+    }
+   ]
+  },
+  {
+   "id": "rooms-and-hours",
+   "label": "Rooms at a certain hour",
+   "well": "places",
+   "concepts": [
+    {
+     "id": "reading-room-at-dusk",
+     "form": "a public reading room at dusk, where every desk has its own lamp and the room beyond it is dark",
+     "lineage": "Domed reading rooms with green shaded lamps",
+     "tags": [
+      "lamps",
+      "desks",
+      "quiet"
+     ],
+     "strength": "dual",
+     "system": [
+      "Palette/material: lamp warm paper, deep green shade, walnut dark for the room",
+      "Type/composition: a generous text serif with long lines avoided, small sans for the apparatus",
+      "Topology/navigation: one lit desk is the text; the room round it holds the catalogue",
+      "Controls/state: opening a note widens the circle of light; leaving a desk remembers the page",
+      "Responsive/motion: the dark margins vanish on small screens and the paper fills them; light changes slowly or not at all"
+     ],
+     "spark": "Six o'clock, the windows go blue, and one after another forty small lamps come on, and nobody looks up.",
+     "webLeverage": "color-scheme with two real themes, reading position kept, notes with the popover attribute",
+     "avoid": [
+      "no vignette over text",
+      "no fake dust"
+     ],
+     "cardBoard": "none",
+     "cardHero": "none"
+    },
+    {
+     "id": "night-train-window",
+     "form": "the window of a night train, where lights pass outside and the lit compartment is reflected in the glass",
+     "lineage": "Sleeper trains and the long north south line of Vietnam",
+     "tags": [
+      "passing",
+      "reflection",
+      "compartment"
+     ],
+     "strength": "world",
+     "system": [
+      "Palette/material: ink blue outside, tungsten inside, the red of one signal",
+      "Type/composition: a slim grotesque like the compartment signs, large quiet station names",
+      "Topology/navigation: stations are chapters; between them there is time to read",
+      "Controls/state: a station can be got off at; the line shows how far it is to the next",
+      "Responsive/motion: the window becomes a band at the top; without motion each station is a still"
+     ],
+     "spark": "Somewhere after Vinh a level crossing goes by with one motorbike waiting, a lamp, a dog, and then your own face again in the black glass.",
+     "webLeverage": "Scroll driven layers of few elements, chapters with real headings",
+     "avoid": [
+      "no endless parallax",
+      "no steam engine romance"
+     ],
+     "cardBoard": "none",
+     "cardHero": "none"
+    },
+    {
+     "id": "corner-cafe-morning",
+     "form": "a corner coffee house in the morning, with low stools, a glass on a saucer and a list that has not changed in years",
+     "lineage": "Pavement coffee houses with aluminium filters and small plastic stools",
+     "tags": [
+      "counter",
+      "chalk",
+      "regulars"
+     ],
+     "strength": "dual",
+     "system": [
+      "Palette/material: condensed milk cream, coffee brown, faded sky blue shutters, stool red",
+      "Type/composition: painted menu lettering for the few names, a plain sans for the rest",
+      "Topology/navigation: the list is short and ranked by habit; the counter is always in reach",
+      "Controls/state: the usual is one press away; a change to the order is said in words",
+      "Responsive/motion: list first and counter at the lower edge; nothing moves but the drip that shows waiting"
+     ],
+     "spark": "The filter lets go one drop, and another, and nobody hurries it, and by the time the glass is dark enough the whole street has gone past and said good morning.",
+     "webLeverage": "Progress shown as a drip with text, sticky order bar, few and fast pages",
+     "avoid": [
+      "no latte art photograph",
+      "no hand drawn beans"
+     ],
+     "cardBoard": "none",
+     "cardHero": "none"
+    },
+    {
+     "id": "greenhouse",
+     "form": "an iron and glass greenhouse, where narrow paths lead between beds and each climate has its own door",
+     "lineage": "Nineteenth century palm houses of botanical gardens",
+     "tags": [
+      "glass",
+      "beds",
+      "humidity"
+     ],
+     "strength": "dual",
+     "system": [
+      "Palette/material: white iron lines, wet leaf greens, pale sky through glass, terracotta",
+      "Type/composition: a light serif for plant names, small enamel labels for facts",
+      "Topology/navigation: houses are sections with their own climate; beds are lists",
+      "Controls/state: a door leads to the next climate; a label opens at the plant",
+      "Responsive/motion: the ribs of the glass become the column lines; leaves stay outside the text"
+     ],
+     "spark": "The door shuts behind you, your glasses go white, and when they clear there is a leaf the size of a table, dripping, with a very small sign beside it.",
+     "webLeverage": "Grid lines as visible structure, theme tokens that change by section",
+     "avoid": [
+      "no leaves over the text",
+      "no frosted glass panels"
+     ],
+     "cardBoard": "none",
+     "cardHero": "none"
+    }
+   ]
+  },
+  {
+   "id": "landscapes",
+   "label": "Landscapes",
+   "well": "places",
+   "concepts": [
+    {
+     "id": "terraced-fields",
+     "form": "rice terraces on a hillside, where each step follows the contour and holds its own piece of sky",
+     "lineage": "Terraced rice fields of northern Vietnam through the four seasons",
+     "tags": [
+      "steps",
+      "contour",
+      "season"
+     ],
+     "strength": "dual",
+     "system": [
+      "Palette/material: water silver, young green, harvest gold or bare earth, one season at a time",
+      "Type/composition: an open humanist sans with room between the lines",
+      "Topology/navigation: steps down the hill are sections; each is level in itself and leads to the next",
+      "Controls/state: a season switch changes every terrace at once; the step in view is the bright one",
+      "Responsive/motion: the contours flatten to gentle edges; the season changes without a transition when asked"
+     ],
+     "spark": "In May the hill is nothing but mirrors, four hundred of them, one above the other, and a man walks along the edge of the sky with a hoe.",
+     "webLeverage": "SVG contour edges between sections, colour themes from one set of tokens",
+     "avoid": [
+      "no postcard photograph as a hero",
+      "no wave dividers without the terrace logic"
+     ],
+     "cardBoard": "none",
+     "cardHero": "none"
+    },
+    {
+     "id": "tidal-flat",
+     "form": "a tidal flat at low water, where the sea has gone out and left lines, pools and tracks to read",
+     "lineage": "Mudflats and mangrove coasts between two tides",
+     "tags": [
+      "ebb",
+      "traces",
+      "low-light"
+     ],
+     "strength": "world",
+     "system": [
+      "Palette/material: wet sand grey, pool silver, a thin line of rose at the horizon",
+      "Type/composition: a light wide sans, few words, wide margins",
+      "Topology/navigation: the tide sets what can be reached; at low water everything lies open",
+      "Controls/state: a slider of hours lets the water in and out; what is covered is still named",
+      "Responsive/motion: the horizon stays high; pools turn into a list of finds; no waves"
+     ],
+     "spark": "For two hours the sea floor belongs to whoever has boots, and every worm and heron has written down exactly where it went.",
+     "webLeverage": "Scroll or range driven water line, calm shader with a still fallback",
+     "avoid": [
+      "no turquoise beach",
+      "no text over moving water"
+     ],
+     "cardBoard": "none",
+     "cardHero": "none"
+    },
+    {
+     "id": "high-desert-observatory",
+     "form": "an observatory in a high desert, where the day is blinding and empty and the night is the working day",
+     "lineage": "Mountain observatories with white domes",
+     "tags": [
+      "horizon",
+      "dome",
+      "exposure"
+     ],
+     "strength": "world",
+     "system": [
+      "Palette/material: salt white and pale ochre by day, near black and star white by night",
+      "Type/composition: an exact thin grotesque, coordinates in monospace",
+      "Topology/navigation: day holds what is known, night holds what is being looked at",
+      "Controls/state: the dome opens on a target; a longer look brings out more of it",
+      "Responsive/motion: domes shrink to one slit of sky; the exposure builds in steps"
+     ],
+     "spark": "The dome groans round, the slit finds one patch of nothing, and after forty minutes of nothing there are eleven galaxies in it.",
+     "webLeverage": "Progressive image detail tied to dwell or a button, two full themes",
+     "avoid": [
+      "no purple nebula wallpaper",
+      "no moving star field"
+     ],
+     "cardBoard": "none",
+     "cardHero": "none"
+    },
+    {
+     "id": "monsoon-street",
+     "form": "a street in the monsoon, where everybody waits under the same awning and the rain draws the only straight lines",
+     "lineage": "City streets in the wet season, ponchos on motorbikes, tin awnings",
+     "tags": [
+      "rain",
+      "awning",
+      "shine"
+     ],
+     "strength": "world",
+     "system": [
+      "Palette/material: rain grey, poncho colours in clear blue, yellow and pink, wet black road",
+      "Type/composition: a firm grotesque that stands upright, like people under a roof",
+      "Topology/navigation: the awning is the shelter where the main thing stands; the street beyond holds the rest",
+      "Controls/state: stepping out opens the next place; the poncho colour marks whose thing it is",
+      "Responsive/motion: the awning stays on top of small screens; the rain is a still pattern unless motion is welcome"
+     ],
+     "spark": "It comes down all at once, forty engines stop, and under one tin roof strangers in pink and yellow plastic start to talk.",
+     "webLeverage": "One lightweight canvas for rain that pauses off screen, strong static fallback",
+     "avoid": [
+      "no sad blue mood",
+      "no rain across the text"
+     ],
+     "cardBoard": "none",
+     "cardHero": "none"
+    }
+   ]
+  },
+  {
+   "id": "cloth-and-clay",
+   "label": "Cloth and clay",
+   "well": "craft",
+   "concepts": [
+    {
+     "id": "indigo-resist-cloth",
+     "form": "an indigo resist cloth, where the pattern is what the dye could not reach",
+     "lineage": "Batik and folded resist dyeing of highland weavers",
+     "tags": [
+      "repeat",
+      "resist",
+      "fold"
+     ],
+     "strength": "world",
+     "system": [
+      "Palette/material: five depths of indigo from nearly black to sky, undyed cotton white",
+      "Type/composition: a plain sturdy sans in white on indigo, thin only at large sizes",
+      "Topology/navigation: a repeat sets the grid; the border names the section",
+      "Controls/state: choosing deepens the dye one step; a disabled thing stays undyed",
+      "Responsive/motion: the repeat keeps its size and shows fewer tiles; dye deepens without a transition when asked"
+     ],
+     "spark": "It comes out of the vat green, and in the time of three breaths the air turns it blue, and where the wax was there is a bird.",
+     "webLeverage": "SVG patterns as tokens, one hue in even lightness steps with checked contrast",
+     "avoid": [
+      "no pattern of a named community without credit",
+      "no pattern under text"
+     ],
+     "cardBoard": "none",
+     "cardHero": "none"
+    },
+    {
+     "id": "celadon-glaze",
+     "form": "a celadon bowl, where one thin green glaze is pale on the rim and deep where it gathers",
+     "lineage": "Celadon stoneware of Song and Ly dynasty kilns",
+     "tags": [
+      "pooling",
+      "crackle",
+      "form"
+     ],
+     "strength": "dual",
+     "system": [
+      "Palette/material: grey green in four depths, unglazed clay as the only warm tone",
+      "Type/composition: a refined low contrast serif for titles, a soft sans for work",
+      "Topology/navigation: soft rims frame each area; depth of tone means depth of level",
+      "Controls/state: pressing sinks a surface into the darker glaze; focus is a clay coloured ring",
+      "Responsive/motion: shapes keep their round corners and lose their shadow; changes of tone are short"
+     ],
+     "spark": "It weighs nothing, it is the colour of a pond under cloud, and when you tilt it the green runs together at the bottom as if it were still wet.",
+     "webLeverage": "One hue ramp in OKLCH, inner shadows from two tokens, high contrast mode without them",
+     "avoid": [
+      "no crackle texture under text",
+      "no gold repair lines as a metaphor"
+     ],
+     "cardBoard": "none",
+     "cardHero": "none"
+    },
+    {
+     "id": "woven-basket",
+     "form": "a split bamboo basket, where one over and one under repeated makes something that carries weight",
+     "lineage": "Bamboo and rattan baskets of river and mountain villages",
+     "tags": [
+      "over-under",
+      "modules",
+      "rim"
+     ],
+     "strength": "composition",
+     "system": [
+      "Palette/material: bamboo straw, smoked brown, one dyed red strand",
+      "Type/composition: a sturdy sans with even stroke, labels at the rim",
+      "Topology/navigation: rows and columns cross; each crossing is an item; the rim holds the actions",
+      "Controls/state: following a strand highlights its row or column; the red strand is the chosen one",
+      "Responsive/motion: columns become strands to flick through; the rim stays at the lower edge"
+     ],
+     "spark": "Over, under, over, under, ten thousand times by a woman who is talking about something else, and at the end it holds water long enough to reach the house.",
+     "webLeverage": "Table with row and column highlight by has selectors, sticky rim of actions",
+     "avoid": [
+      "no weave as a background image",
+      "no more than one red strand"
+     ],
+     "cardBoard": "none",
+     "cardHero": "none"
+    },
+    {
+     "id": "quilt-of-scraps",
+     "form": "a patchwork quilt, where each block has its own past and the seams make them one",
+     "lineage": "Household quilts pieced from worn clothes",
+     "tags": [
+      "blocks",
+      "seams",
+      "origin"
+     ],
+     "strength": "dual",
+     "system": [
+      "Palette/material: washed cottons in eight related tones, one plain backing colour, visible white stitches",
+      "Type/composition: a homely serif with a plain sans, block names embroidered small",
+      "Topology/navigation: equal blocks, each from another giver; the border says who made the whole",
+      "Controls/state: a block opens to its story and folds back to its place; new blocks join at the edge",
+      "Responsive/motion: blocks reflow by rows and keep their neighbours; stitches are drawn once"
+     ],
+     "spark": "That square was the kitchen curtain, that one a school shirt, and this bit of green nobody can remember, and it is the one everybody touches.",
+     "webLeverage": "Grid with dense packing, view transitions from block to story, SVG stitches",
+     "avoid": [
+      "no bento grid of equal feature cards",
+      "no fabric photographs under text"
+     ],
+     "cardBoard": "none",
+     "cardHero": "none"
+    }
+   ]
+  },
+  {
+   "id": "wood-metal-lacquer",
+   "label": "Wood, metal and lacquer",
+   "well": "craft",
+   "concepts": [
+    {
+     "id": "lacquer-panel",
+     "form": "a lacquer panel, where the picture is painted, covered, and then found again by polishing",
+     "lineage": "Vietnamese lacquer painting with eggshell, silver and gold leaf",
+     "tags": [
+      "layers",
+      "polish",
+      "gold"
+     ],
+     "strength": "world",
+     "system": [
+      "Palette/material: deep brown black, cinnabar, gold leaf, broken eggshell white",
+      "Type/composition: an elegant high contrast serif in gold at large sizes, a clear sans on calm areas",
+      "Topology/navigation: what matters most lies nearest to the surface; the rest waits a layer down",
+      "Controls/state: rubbing or scrolling polishes a layer away; a button does it for everybody else",
+      "Responsive/motion: panels hang one below the other; without motion the polished picture is shown"
+     ],
+     "spark": "Twelve coats down there is a moon, and the painter knows where, and rubs with wet stone and hair until, on a Tuesday, it comes up.",
+     "webLeverage": "Mask driven reveal with a button, dark theme with contrast checked on gold",
+     "avoid": [
+      "no gold gradient on text",
+      "no black and gold luxury template"
+     ],
+     "cardBoard": "none",
+     "cardHero": "none"
+    },
+    {
+     "id": "joinery-without-nails",
+     "form": "a timber joint without nails, where two shapes hold because each is what the other lacks",
+     "lineage": "Temple and house carpentry in East and South East Asia",
+     "tags": [
+      "joint",
+      "fit",
+      "sequence"
+     ],
+     "strength": "composition",
+     "system": [
+      "Palette/material: planed cypress, end grain darker, ink line black for the marks",
+      "Type/composition: a carpenter's plain sans, small measures at the edges",
+      "Topology/navigation: parts show the side on which they join; the order of assembly is the order of the page",
+      "Controls/state: things that fit slide together and stay; things that do not fit say why",
+      "Responsive/motion: a joint is drawn from the front on small screens; parts move on one axis only"
+     ],
+     "spark": "Two beams, four cuts, one tap of the mallet, and the sound changes from two pieces of wood to one house.",
+     "webLeverage": "Drag with snapping and an equal button, steps with a clear done state",
+     "avoid": [
+      "no wood texture",
+      "no joint that is only decoration"
+     ],
+     "cardBoard": "none",
+     "cardHero": "none"
+    },
+    {
+     "id": "letter-cutters-stone",
+     "form": "an inscription cut in slate, where each letter is a valley and the light of the day reads it",
+     "lineage": "Hand cut memorial and house name stones",
+     "tags": [
+      "incision",
+      "shadow",
+      "spacing"
+     ],
+     "strength": "world",
+     "system": [
+      "Palette/material: slate blue grey, cut letters paler, one line of gilding at most",
+      "Type/composition: roman capitals with wide spacing at large sizes, a sober serif for the text",
+      "Topology/navigation: one stone, one statement; the next is a new stone",
+      "Controls/state: light moves over the stone as a choice is made; the chosen line is the gilded one",
+      "Responsive/motion: line breaks are set by hand for wide and narrow; the light stands still when motion is reduced"
+     ],
+     "spark": "He has been cutting the same R since lunch, and when the sun comes round the corner the whole line stands up out of the stone at once.",
+     "webLeverage": "Text shadows from one light token, balanced line breaks, no images of text",
+     "avoid": [
+      "no marble or fake stone",
+      "no long text in capitals"
+     ],
+     "cardBoard": "none",
+     "cardHero": "none"
+    },
+    {
+     "id": "blacksmith-heat-colours",
+     "form": "a smith's row of heat colours, where the iron says by its colour what can be done to it now",
+     "lineage": "Forging and tempering colour charts on workshop walls",
+     "tags": [
+      "temperature",
+      "stages",
+      "strike"
+     ],
+     "strength": "dual",
+     "system": [
+      "Palette/material: soot black, then cherry, orange, straw and near white, cold steel blue at the end",
+      "Type/composition: a broad industrial sans, temperatures in tabular figures",
+      "Topology/navigation: stages stand in the order of heat; work happens only in the window between two marks",
+      "Controls/state: a thing in its window is bright and can be worked; outside of it says how long to wait",
+      "Responsive/motion: the row turns upright; the glow is a flat colour and no blur"
+     ],
+     "spark": "Not yet, not yet, the red goes to orange, now: four strokes, and back in the fire before it sulks.",
+     "webLeverage": "A scale with labelled steps, states named in words beside the colour",
+     "avoid": [
+      "no flames as decoration",
+      "no heat colours for things that have no stages"
+     ],
+     "cardBoard": "none",
+     "cardHero": "none"
+    }
+   ]
+  }
+ ]
+}

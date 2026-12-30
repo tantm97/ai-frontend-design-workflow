@@ -101,7 +101,7 @@
       "author": "Paul Bakaus",
       "homepage": "https://impeccable.style",
       "role": "Critique, audit, polish, harden; detector used by dfw check",
-      "description": "Impeccable design commands (critique, audit, polish, harden, typeset, layout, ...) and its 62-rule detector. Adapted for use with dfw: init, document, extract, craft and the new-work flow are not available, hooks are removed, telemetry and update checks are off. For standalone use, take the upstream project.",
+      "description": "Impeccable design commands (critique, audit, polish, harden, typeset, layout, ...) and its 62-rule detector. Adapted for use with dfw: init, document, extract, craft and the new-work flow are not available, hooks are removed, telemetry and update checks are off, and no command reaches its servers. For standalone use, take the upstream project.",
       "include": [{ "from": "plugin/skills", "to": "skills" }],
       "licenseFiles": ["LICENSE", "NOTICE.md"],
       "provides": ["impeccable"],

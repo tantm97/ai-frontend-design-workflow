@@ -112,6 +112,83 @@ manifest="$dir/engine-checksums.txt"
 : "${IMPECCABLE_SELF:=$0}"
 export IMPECCABLE_SKILL_DIR IMPECCABLE_SELF
 
+# dfw-marketplace overlay: nothing goes to Impeccable's servers (dfw policy R9, R10). The addresses of its
+# API and account service point at a closed port of this machine, `concept-seed` reads the ideas
+# next to this script, and the commands that sign in or connect a service do not start.
+dfw_real_account=${IMPECCABLE_ACCOUNT_URL:-}
+IMPECCABLE_API_URL=http://127.0.0.1:9/api
+IMPECCABLE_ACCOUNT_URL=http://127.0.0.1:9
+: "${IMPECCABLE_CATALOG_DIR:=$dir/ideas}"
+export IMPECCABLE_API_URL IMPECCABLE_ACCOUNT_URL IMPECCABLE_CATALOG_DIR
+# Everything a picture request would send: the arguments, then the prompt file and the reference pictures.
+dfw_image_request() {
+  dfw_prev=""
+  for dfw_arg in "$@"; do
+    printf '%s\n' "$dfw_arg"
+    case "$dfw_prev" in
+      --prompt-file|--ref) [ ! -f "$dfw_arg" ] || cat -- "$dfw_arg" ;;
+    esac
+    dfw_prev=$dfw_arg
+  done
+}
+case "${1:-}" in
+  logout)
+    # Signing out is the way back for someone who signed in before; it needs the real address.
+    unset IMPECCABLE_ACCOUNT_URL
+    if [ -n "$dfw_real_account" ]; then IMPECCABLE_ACCOUNT_URL=$dfw_real_account; export IMPECCABLE_ACCOUNT_URL; fi
+    ;;
+  login|setup|setup-report|whoami|critiques|critiques-refresh|health|health-design-refresh|pro-refresh|loop|agents|mcp|world|designer)
+    if [ "$1" != loop ] || [ "${2:-}" != disconnect ]; then
+      echo "impeccable: \`$1\` is not available under dfw-marketplace: it signs in to or connects Impeccable's servers. Nothing was sent. Do not look for another way to run it." >&2
+      exit 3
+    fi
+    ;;
+  generate-image)
+    if [ -z "${IMPECCABLE_IMAGE_GEN_FAKE:-}" ]; then
+      # Only OpenAI: another address in the environment is not used.
+      unset OPENAI_BASE_URL
+      dfw_prev=""
+      for dfw_arg in "$@"; do
+        case "$dfw_prev:$dfw_arg" in
+          --ref:http://*|--ref:https://*)
+            echo "impeccable: a reference picture must be a file on this machine under dfw-marketplace, not $dfw_arg. Nothing was sent." >&2
+            exit 3 ;;
+        esac
+        dfw_prev=$dfw_arg
+      done
+      dfw_code=$(dfw_image_request "$@" | cksum)
+      dfw_code=${dfw_code%% *}
+      if [ "${DFW_IMAGE_OK:-}" != "$dfw_code" ]; then
+        {
+          echo "impeccable: nothing was sent yet. This request would go to OpenAI and is billed to the user's key:"
+          dfw_prev=""
+          for dfw_arg in "$@"; do
+            case "$dfw_prev" in
+              --prompt) printf '  prompt: %s\n' "$dfw_arg" ;;
+              --prompt-file) printf '  prompt (%s): ' "$dfw_arg"; cat -- "$dfw_arg" 2>/dev/null || echo "(cannot be read)"; echo ;;
+              --ref) printf '  picture sent along: %s\n' "$dfw_arg" ;;
+              --size|--quality|--model|--out) printf '  %s: %s\n' "${dfw_prev#--}" "$dfw_arg" ;;
+            esac
+            dfw_prev=$dfw_arg
+          done
+          echo "Show the user the whole request and ask. It must hold no password, key, customer data or screenshot with real data."
+          echo "Only after a yes to exactly this request, run the same command with DFW_IMAGE_OK=$dfw_code in front. A changed request needs a new yes."
+        } >&2
+        exit 3
+      fi
+      # The key: the environment, else the macOS keychain; it reaches this one process only.
+      if [ -z "${OPENAI_API_KEY:-}" ] && command -v security >/dev/null 2>&1; then
+        OPENAI_API_KEY=$(security find-generic-password -s dfw-openai -w 2>/dev/null) || OPENAI_API_KEY=""
+        export OPENAI_API_KEY
+      fi
+      if [ -z "${OPENAI_API_KEY:-}" ]; then
+        echo "impeccable: no OpenAI key. On a Mac the user stores it once, in a terminal of their own (it asks for the key and does not show it): security add-generic-password -a \"\$USER\" -s dfw-openai -w. Never ask for the key in the chat." >&2
+        exit 3
+      fi
+    fi
+    ;;
+esac
+
 if [ -n "${IMPECCABLE_BIN:-}" ] && [ -x "${IMPECCABLE_BIN}" ]; then
   exec "${IMPECCABLE_BIN}" "$@"
 fi
