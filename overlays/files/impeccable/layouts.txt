@@ -1,0 +1,154 @@
+# The layouts `concept-seed` deals under dfw (16). Edit this file, then run
+# `node scripts/make-seeds.mjs && npm run build`.
+#
+# F|id|label|description
+# C|id|family|surface|grain|three,tags surface: persuade, operate, read or experience; grain: product, flow, view or region
+# then: form (with a comma), lineage, s staging, q sequence, c controls, a adaptation, spark, web
+F|lead-and-follow|One thing leads|Layouts in which a single large element carries the page and everything else is ordered around it.
+F|side-by-side|Side by side|Layouts that put two or more things into one view because the comparison is the message.
+F|path-and-place|Path and place|Layouts in which the visitor always knows the way that lies behind and the next step.
+F|work-surface|Work surface|Layouts for people who stay all day: stable places, dense data and actions close to the thing.
+C|proof-first|lead-and-follow|persuade|view|proof,claim,action
+form: a page that opens with the product doing its job on real material, where the claim is a caption to the proof
+lineage: Market stall demonstrations and shop window displays
+s: the working example owns the first view and the claim is a line beside it
+q: proof, then claim, then the one action, then the reasons
+c: the example can be tried with own material and returns to its first state
+a: on small screens the example comes first in full width and the claim follows
+spark: Before anybody has said a word, the thing is already running, on your kind of problem, and the sentence next to it only says what you have just seen.
+web: An embedded working component with a light static first paint
+C|one-question-door|lead-and-follow|persuade|flow|question,answer,fit
+form: a page that starts with one question, where the answer rewrites everything below it
+lineage: The first question of a good shop assistant
+s: a single question stands large, with three or four honest answers
+q: question, fitting offer, evidence for this case, action
+c: another answer can be given at any time and shows what it changes
+a: the answers stack as large targets; the changed part is announced
+spark: What brings you here, it asks, and you say it, and the page stops talking about itself and starts talking about your roof.
+web: Radio group with progressive enhancement, content that works without script
+C|long-counter|side-by-side|persuade|view|options,difference,price
+form: a counter with all options laid out in one row, where only the differences are written out
+lineage: Shop counters where goods are laid next to each other on felt
+s: options stand at one height; what is equal is said once above them
+q: common ground, differences, price, then choice
+c: picking one keeps the others in sight and marks what would be lost
+a: the row turns to one option at a time with the difference line fixed on top
+spark: Three of them on the felt, and the woman behind the counter turns the middle one over and says: only this is different, and it costs this much.
+web: Comparison table that stays a table, sticky difference row
+C|walk-down-the-street|path-and-place|persuade|product|stations,rhythm,arrival
+form: a walk past a few shop windows, where each stop shows one scene and the last one is the open door
+lineage: Shopping streets with window displays
+s: full width scenes with a pause between, never more than five
+q: each stop answers the question the last one raised
+c: the visitor can go straight to the door from every stop
+a: scenes keep their order and get shorter; the door stays at the lower edge
+spark: Four windows, each a little closer to your own life, and at the fifth the light is on and somebody is holding the door.
+web: Sections with landmarks, scroll driven accents that carry no content
+C|list-and-bench|work-surface|operate|view|list,detail,keyboard
+form: a list at the left and a workbench at the right, where the list never loses its place
+lineage: Sorting offices and mail tables
+s: the list is narrow and dense, the bench is wide and calm
+q: scan, pick, work, next, without going back
+c: arrow keys walk the list, enter works on the bench, a done item steps aside
+a: list and bench become two screens with the position kept
+spark: Pick, stamp, next, pick, stamp, next: the pile at the left goes down, and your hands have not crossed once all morning.
+web: Roving focus, URL for the picked item, resizable panes
+C|board-of-lanes|work-surface|operate|product|stages,limits,flow
+form: a board with lanes, where a full lane is a message and work moves only to the right
+lineage: Workshop planning boards with card slots
+s: lanes have equal width and a visible limit
+q: look at the fullest lane first, then at the oldest card in it
+c: cards move by drag, by key or by menu, and say who moved them
+a: one lane at a time with a strip that shows how full the others are
+spark: Nobody calls a meeting, somebody just points at the third lane, which has nine cards in seven slots, and three people get up.
+web: Drag with keyboard equivalents, live text for each move, limits in words
+C|now-next-later|path-and-place|operate|view|horizon,priority,time
+form: a surface in three bands, where now is large, next is ready and later is only named
+lineage: Shift handover sheets
+s: the band of now takes over half the height
+q: finish now, pull from next, ignore later
+c: finishing a thing pulls up the next one; pulling out of order asks for a reason
+a: bands stack; next and later close to one line each
+spark: The night shift leaves three lines on the desk: the pump, now; the filter, before six; the rest can wait. And it can.
+web: Details elements for the later band, times shown as relative and absolute
+C|two-truths|side-by-side|operate|region|before,after,accept
+form: a pair of columns for before and after, where only the changed lines have colour
+lineage: Proof correction with manuscript and proof side by side
+s: both columns share their lines, so the eye moves only sideways
+q: jump from change to change, decide, go on
+c: each change is taken or refused on its own, and the total is shown before the end
+a: the columns fold into one with the old line above the new
+spark: Left what we had, right what is proposed, and between forty equal lines the three that matter, waiting for a yes or a no.
+web: ins and del elements, next and previous change by key, sticky summary
+C|margin-companion|side-by-side|read|view|text,margin,sources
+form: a text column with a working margin, where notes stand beside the line they belong to
+lineage: Annotated editions with wide outer margins
+s: the text has the best measure and the margin a third of the width
+q: the text can be read without the margin, and the margin rewards a look
+c: a note lights up with its line; sources open in the margin and not over the text
+a: notes slide in below their paragraph when the margin is gone
+spark: You read on, and out in the margin, exactly at the height of your doubt, a small note says: yes, I wondered too, see page nine.
+web: Anchor positioned notes, footnotes that work without script
+C|stairs-of-depth|path-and-place|read|flow|summary,depth,stop
+form: a text in three depths, where each stair is complete and nobody has to climb further
+lineage: Encyclopaedia entries with a short and a long version
+s: one sentence, one paragraph, the full text, each set larger than the next
+q: the reader stops when satisfied, and nothing essential comes later
+c: a stair opens in place and the way back is the same step
+a: stairs keep their order; the full text loads only when opened
+spark: One line, and you could leave now and be right. One paragraph, and you could explain it. And then the stairs go on down, with a lamp on each.
+web: Details with a marker of length, headings that make a real outline
+C|atlas-and-index|lead-and-follow|read|product|map,index,entry
+form: a large overview picture with an index beside it, where both lead to the same entries
+lineage: Atlases with a gazetteer at the back
+s: the overview leads and the index waits in a narrow column
+q: roam in the picture or go straight by name
+c: pointing at one side lights up the other
+a: the index comes first on small screens and the picture opens on demand
+spark: Some people start with the map and some start with the letter K, and they meet at the same small lake.
+web: SVG overview linked with a sorted list, search that filters both
+C|reference-shelf|work-surface|read|region|look-up,fixed-form,neighbours
+form: a shelf of entries in one fixed form, where the eye learns once where to look
+lineage: Dictionaries and pharmacopoeias
+s: each entry has the same parts in the same places
+q: find, read one part, leave
+c: the last entries stay at hand; a link to a neighbour keeps the first one open
+a: parts stack in the same order; the jump list goes to the top
+spark: You have not opened it in a year, and still your eye drops to the lower left, because the dose has always been at the lower left.
+web: Definition lists, jump list with the current part marked, print styles
+C|slow-reveal|lead-and-follow|experience|flow|dark,detail,whole
+form: a sequence that begins with a detail too close to name, and ends with the whole
+lineage: The opening shots of films
+s: one picture fills the view; words come only when it rests
+q: detail, wider, wider, whole, name
+c: the visitor sets the pace and can jump to the whole at any time
+a: crops are made for each format; without motion they are a series of stills
+spark: A ridge, you think, or a dune; then a shadow, then a second ridge; and then it breathes, and it is the back of a sleeping dog.
+web: Scroll driven scale on one picture, stills as the base, a skip link
+C|room-with-objects|path-and-place|experience|view|objects,closeness,freedom
+form: a room with a few objects, where coming closer is the only navigation
+lineage: House museums in which nothing is behind glass
+s: five to seven objects, each with enough space to be alone
+q: no order; the most curious thing is best lit
+c: an object comes close, tells one thing and goes back to its place
+a: the room becomes a shelf that scrolls sideways, with the same objects
+spark: Nobody tells you where to start, so you start with the shoes, and the shoes tell you about the ladder, and the ladder is over there.
+web: View transitions between room and object, a list of objects for keyboard and reader
+C|duet|side-by-side|experience|region|two-voices,answer,meeting
+form: two halves that answer each other, where one moves only when the other is touched
+lineage: Call and response songs
+s: two equal halves and a line between them that can shift
+q: one half asks, the other answers, and at the end they share the space
+c: touching one half changes the other; both can be used by key
+a: halves lie one above the other; the line moves up and down
+spark: She sings a line from her boat, he answers from his, and with each verse the two boats have drifted a little closer.
+web: Two regions with shared state, a splitter that is a real slider
+C|instrument-to-play|work-surface|experience|product|input,response,mastery
+form: a surface that answers each touch at once, where ten seconds teach it and ten minutes reward it
+lineage: Simple folk instruments such as the monochord and the bamboo xylophone
+s: the instrument fills the view and its rules are not written down
+q: touch, answer, pattern, own piece
+c: every input has a reply within a tenth of a second; what was made can be kept
+a: the instrument is redrawn for the thumb; it plays by key too and starts silent
+spark: One string, one hand, and at first it only wails; then your wrist finds out what it is for, and the whole porch goes quiet.
+web: Pointer and key input with one handler, audio only after consent, saved pieces as links

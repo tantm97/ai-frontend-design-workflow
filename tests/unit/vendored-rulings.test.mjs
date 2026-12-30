@@ -258,14 +258,22 @@ test('rulings: every ruling an overlay cites is in conflicts.md, in words that c
       /a decision the user recorded \(level 1 or 2\) ranks above it/,
       /Never use UI UX Pro Max `--persist`/,
     ],
-    R3: [/`shape` is allowed for UX planning only/, /never run `concept-seed`, `craft` or new-work/],
+    R3: [
+      /`shape` is allowed for UX planning only/,
+      /never run `craft` or new-work/,
+      /`concept-seed` may be run .*from disk and asks no server.*the user still picks at G1/,
+    ],
     R4: [
       /absolute bans of the two skills yield to both/,
       /A user request \(level 1\) or an approved design system \(level 3\) can bring them back/,
     ],
     R8: [/user-supplied copy is verbatim \(level 1\)/, /the word budget yields to it/],
     R7: [/UI UX Pro Max's Pre-Delivery Checklist is input to the review, never a gate/],
-    R9: [/only on explicit user request with their own key/, /a key in the environment is not a request/],
+    R9: [
+      /only on explicit user request with their own key/,
+      /a key in the environment is not a request/,
+      /nothing before the user has seen the whole request/,
+    ],
   };
   for (const [r, sentences] of Object.entries(covers)) for (const s of sentences) assert.match(section(r), s, r);
   assert.doesNotMatch(policy, /output proposals/);

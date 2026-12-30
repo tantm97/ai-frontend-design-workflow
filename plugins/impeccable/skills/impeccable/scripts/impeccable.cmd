@@ -27,6 +27,18 @@ rem   fallback (Windows on ARM runs x64 binaries), each only when the manifest
 rem   has a line for it.
 if not defined IMPECCABLE_SKILL_DIR set "IMPECCABLE_SKILL_DIR=%~dp0.."
 if not defined IMPECCABLE_SELF set "IMPECCABLE_SELF=%~f0"
+rem dfw-marketplace overlay: nothing goes to Impeccable's servers (dfw policy R9, R10); see the sh launcher.
+if /I "%~1"=="logout" goto dfw_ready
+set "IMPECCABLE_API_URL=http://127.0.0.1:9/api"
+set "IMPECCABLE_ACCOUNT_URL=http://127.0.0.1:9"
+if not defined IMPECCABLE_CATALOG_DIR set "IMPECCABLE_CATALOG_DIR=%~dp0ideas"
+if /I "%~1 %~2"=="loop disconnect" goto dfw_ready
+for %%V in (login setup setup-report whoami critiques critiques-refresh health health-design-refresh pro-refresh loop agents mcp world designer generate-image) do if /I "%~1"=="%%V" goto dfw_blocked
+goto dfw_ready
+:dfw_blocked
+echo impeccable: "%~1" is not available under dfw-marketplace on Windows: it reaches a server. Nothing was sent. Do not look for another way to run it. 1>&2
+exit /b 3
+:dfw_ready
 set "arch=x64"
 if /I "%PROCESSOR_ARCHITECTURE%"=="ARM64" set "arch=arm64"
 
