@@ -171,7 +171,7 @@ describe('verify', { skip: skipReason() }, () => {
     for (const [args, message] of [
       [
         ['status', '--screens'],
-        /verified at v1, and a part it shares with other screens .* has changed since .*states not compared: error$/m,
+        /verified at v1, and a part it shares with other screens .* has changed since .*states not compared: empty, error$/m,
       ],
       [['status', '--screens', '--json'], /"staleShared": true/],
     ]) {
