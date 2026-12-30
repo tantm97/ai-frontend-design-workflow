@@ -62,6 +62,8 @@ mod field {
     /// The states `--steps` says how to get into; only when there are any.
     pub const COMPARED_STATES: &str = "comparedStates";
     pub const STATE: &str = "state";
+    /// The states of `--steps` that are not in the drawing; only when there are any.
+    pub const UNDRAWN_STATES: &str = "undrawnStates";
     /// The states that were not in this run and have a share of an earlier one, each with its time;
     /// only when there are any.
     pub const EARLIER: &str = "fromEarlierRun";
@@ -98,29 +100,35 @@ pub struct Request {
     pub script: Script,
 }
 
-/// One screen at one breakpoint.
+/// What the app showed at one breakpoint.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Shot {
+pub struct Picture {
     pub breakpoint: String,
-    /// The share of pixels that differ, 0 to 1.
-    pub differs: f64,
-    /// `390x800 -> 390x960` when the pages are not of one size.
-    pub size_changed: Option<String>,
-    /// What the page of the app was still doing when it was shot; the share is then no settled
-    /// fact.
+    /// What the page was still doing when it was shot; a share is then no settled fact.
     pub busy: Option<Busy>,
-    /// The page shows much less text than the drawing, or other text: the share is then no sign of
-    /// a match.
-    pub lack: Option<Lack>,
     /// Another page of the app than the one asked for, to which a click led.
     pub led_to: Option<String>,
     /// The app opened another window or tab, which the image does not show.
     pub other_window: bool,
     /// The answers of `--steps` that went out, and when.
     pub given: Vec<Given>,
-    /// The images, from the project's folder.
-    pub design: String,
+    /// The image, from the project's folder.
     pub app: String,
+}
+
+/// One screen at one breakpoint, compared.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Shot {
+    pub picture: Picture,
+    /// The share of pixels that differ, 0 to 1.
+    pub differs: f64,
+    /// `390x800 -> 390x960` when the pages are not of one size.
+    pub size_changed: Option<String>,
+    /// The page shows much less text than the drawing, or other text: the share is then no sign of
+    /// a match.
+    pub lack: Option<Lack>,
+    /// The other two images, from the project's folder.
+    pub design: String,
     pub diff: String,
 }
 
@@ -140,6 +148,8 @@ pub struct Compared {
     pub no_wait: bool,
     /// The states the app was brought into (`--steps`), in the order of the design.
     pub in_states: Vec<InState>,
+    /// The states of the app that the design does not draw (`"drawn": false`).
+    pub undrawn: Vec<Undrawn>,
     /// What the screen has besides that and was not compared.
     pub states: Vec<String>,
     pub themes: Vec<String>,
@@ -157,6 +167,18 @@ pub struct InState {
     pub outcome: Result<Vec<Shot>, String>,
     /// Nothing says that the app had drawn the state when it was shot: its steps do not end with a
     /// `wait`.
+    pub no_wait: bool,
+}
+
+/// A state of the app that is not in the drawing: a picture of it, or why there is none. It is no
+/// comparison, so it neither fails the run nor counts for the screen.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Undrawn {
+    pub state: String,
+    pub page: String,
+    pub route: String,
+    pub outcome: Result<Vec<Picture>, String>,
+    /// As [`InState::no_wait`].
     pub no_wait: bool,
 }
 
@@ -196,7 +218,7 @@ impl Compared {
         self.earlier = Vec::into_iter(earlier).map(at).collect();
     }
 
-    /// Everything that was asked for was compared and kept.
+    /// Everything that can be compared was compared and kept.
     pub fn is_kept(&self) -> bool {
         let kept = |state: &InState| state.outcome.is_ok() && unfinished_of(state).is_none();
         self.outcome.is_ok() && self.not_recorded().is_none() && self.in_states.iter().all(kept)
@@ -242,6 +264,30 @@ impl Compared {
             });
             screen[field::COMPARED_STATES] = Value::Array(states.collect());
         }
+        if !self.undrawn.is_empty() {
+            let states = self.undrawn.iter().map(|state| {
+                let pictures = state.outcome.as_deref().unwrap_or_default().iter();
+                let pictures = pictures.map(|picture| {
+                    let mut one = json!({
+                        (tracking::field::ID): picture.breakpoint,
+                        (field::APP): picture.app,
+                    });
+                    add_notes(&mut one, picture);
+                    one
+                });
+                let mut one = json!({
+                    (field::STATE): state.state,
+                    (tracking::field::ROUTE): state.route,
+                    (field::BREAKPOINTS): pictures.collect::<Vec<_>>(),
+                    (field::ERROR): state.outcome.as_ref().err(),
+                });
+                if state.no_wait {
+                    one[field::NO_WAIT] = json!(true);
+                }
+                one
+            });
+            screen[field::UNDRAWN_STATES] = Value::Array(states.collect());
+        }
         screen
     }
 }
@@ -255,16 +301,13 @@ fn shots_json(outcome: &Result<Vec<Shot>, String>) -> Vec<Value> {
     shots
         .map(|shot| {
             let mut one = json!({
-                (tracking::field::ID): shot.breakpoint,
+                (tracking::field::ID): shot.picture.breakpoint,
                 (tracking::field::DIFFERS): shot.differs,
                 (field::SIZE): shot.size_changed,
                 (field::DESIGN): shot.design,
-                (field::APP): shot.app,
+                (field::APP): shot.picture.app,
                 (field::DIFF): shot.diff,
             });
-            if let Some(busy) = &shot.busy {
-                one[field::STILL_BUSY] = json!(busy.to_string());
-            }
             if let Some(lack) = &shot.lack {
                 one[field::LACKS_TEXT] = json!({
                     (field::EMPTY): lack.empty,
@@ -272,34 +315,42 @@ fn shots_json(outcome: &Result<Vec<Shot>, String>) -> Vec<Value> {
                     (field::MISSING): lack.missing,
                 });
             }
-            if let Some(place) = &shot.led_to {
-                one[field::LED_TO] = json!(place);
-            }
-            if shot.other_window {
-                one[field::OTHER_WINDOW] = json!(true);
-            }
-            if !shot.given.is_empty() {
-                let given = shot.given.iter().map(|given| {
-                    json!({
-                        (field::INDEX): given.index + 1,
-                        (field::ANSWER): given.answer,
-                        (field::DURING): given.during,
-                        (field::TIMES): given.times,
-                    })
-                });
-                one[field::ANSWERS] = Value::Array(given.collect());
-            }
+            add_notes(&mut one, &shot.picture);
             one
         })
         .collect()
+}
+
+/// What there is to say of a picture; each key only when there is something.
+fn add_notes(one: &mut Value, picture: &Picture) {
+    if let Some(busy) = &picture.busy {
+        one[field::STILL_BUSY] = json!(busy.to_string());
+    }
+    if let Some(place) = &picture.led_to {
+        one[field::LED_TO] = json!(place);
+    }
+    if picture.other_window {
+        one[field::OTHER_WINDOW] = json!(true);
+    }
+    if !picture.given.is_empty() {
+        let given = picture.given.iter().map(|given| {
+            json!({
+                (field::INDEX): given.index + 1,
+                (field::ANSWER): given.answer,
+                (field::DURING): given.during,
+                (field::TIMES): given.times,
+            })
+        });
+        one[field::ANSWERS] = Value::Array(given.collect());
+    }
 }
 
 /// Where the page still loaded when it was shot, if anywhere: such a share is that of an unfinished
 /// page, and a false number is worse than none. A page that has everything and only goes on
 /// changing is not one of these.
 fn unfinished(shots: &[Shot]) -> Option<String> {
-    let loading = shots.iter().filter_map(|shot| match &shot.busy {
-        Some(busy @ Busy::Loading { .. }) => Some(format!("{busy} at {}", shot.breakpoint)),
+    let loading = shots.iter().filter_map(|shot| match &shot.picture.busy {
+        Some(busy @ Busy::Loading { .. }) => Some(format!("{busy} at {}", shot.picture.breakpoint)),
         _ => None,
     });
     let loading: Vec<String> = loading.collect();
@@ -337,11 +388,22 @@ struct Plan {
 struct View {
     /// `None`: the default state.
     state: Option<String>,
+    /// There is a drawing to compare it with.
+    drawn: bool,
     page: Address,
     visit: Visit,
 }
 
 impl View {
+    /// The pages that are shot for it at each breakpoint, in this order.
+    fn sides(&self) -> &'static [&'static str] {
+        if self.drawn {
+            &[field::DESIGN, field::APP]
+        } else {
+            &[field::APP]
+        }
+    }
+
     /// There is a way into it that does not end with a `wait`.
     fn no_wait(&self) -> bool {
         let Visit { answers, steps, .. } = &self.visit;
@@ -389,7 +451,10 @@ pub fn verify_screens(
                 visit: view.visit.clone(),
                 ..job(root, plan, view, at, field::APP, view.page.url.clone())
             };
-            [job(root, plan, view, at, field::DESIGN, design), app]
+            let design = view
+                .drawn
+                .then(|| job(root, plan, view, at, field::DESIGN, design));
+            design.into_iter().chain([app])
         })
         .collect();
     // Those of a screen without a page are of a run with `--route`, and stay beside its comparison.
@@ -405,7 +470,7 @@ pub fn verify_screens(
     } else {
         shoot(&jobs)?
     };
-    let mut per_view = results.chunks(2 * breakpoints.len());
+    let mut left = results.as_slice();
     let compared = plans.iter().map(|plan| {
         let mut one = Compared {
             id: plan.id.clone(),
@@ -415,6 +480,7 @@ pub fn verify_screens(
             outcome: Ok(Vec::new()),
             no_wait: false,
             in_states: Vec::new(),
+            undrawn: Vec::new(),
             states: plan.states.clone(),
             themes: plan.themes.clone(),
             earlier: Vec::new(),
@@ -427,7 +493,19 @@ pub fn verify_screens(
             }
         };
         for view in views {
-            let results = per_view.next().unwrap_or_default();
+            let own = view.sides().len() * breakpoints.len();
+            let (results, others) = left.split_at(own.min(left.len()));
+            left = others;
+            if let (Some(state), false) = (&view.state, view.drawn) {
+                one.undrawn.push(Undrawn {
+                    state: state.clone(),
+                    page: view.page.shown.clone(),
+                    route: view.page.route.clone(),
+                    outcome: pictures(root, plan, view, &breakpoints, results),
+                    no_wait: view.no_wait(),
+                });
+                continue;
+            }
             let outcome = compare(root, plan, view, &breakpoints, results);
             match &view.state {
                 None => {
@@ -563,7 +641,14 @@ fn views(
     let manifest = || root.design(in_design::MANIFEST);
     // A design can have a state of that name; it is then one like the others.
     let is_default = |way: &&Way| way.state == DEFAULT && !states.contains(&way.state);
-    let unknown = |way: &&Way| !states.contains(&way.state) && !is_default(way);
+    let unknown = |way: &&Way| way.drawn && !states.contains(&way.state) && !is_default(way);
+    let hidden = |way: &&Way| !way.drawn && (states.contains(&way.state) || is_default(way));
+    if let Some(way) = ways.iter().find(hidden) {
+        return Err(DfwError::new(format!(
+            "The file of --steps says \"drawn\": false for the state {:?} of the screen \"{id}\", but the design has it. Take \"drawn\" away, so that the two are compared.",
+            way.state
+        )));
+    }
     let default = ways.iter().find(is_default);
     if default.is_some_and(|way| way.route.is_some()) {
         return Err(DfwError::new(format!(
@@ -572,7 +657,7 @@ fn views(
     }
     if let Some(way) = ways.iter().find(unknown) {
         return Err(DfwError::new(format!(
-            "The file of --steps has the state {:?} of the screen \"{id}\", which {} does not have. Its states: {}.",
+            "The file of --steps has the state {:?} of the screen \"{id}\", which {} does not have. Its states: {}. A state of the app that is not in the drawing needs \"drawn\": false; it is then pictured, not compared.",
             way.state,
             manifest(),
             if states.is_empty() { "none".into() } else { states.join(", ") }
@@ -585,20 +670,30 @@ fn views(
     };
     let mut views = vec![View {
         state: None,
+        drawn: true,
         page: page.clone(),
         visit: default.map_or_else(|| visit.clone(), led),
     }];
+    let drawn = states
+        .iter()
+        .filter_map(|state| ways.iter().find(|way| way.state == *state));
+    let undrawn = ways.iter().filter(|way| !way.drawn);
     let mut names = HashSet::new();
-    for state in states {
-        let Some(way) = ways.iter().find(|way| way.state == *state) else {
-            continue;
-        };
+    let of_design: HashSet<String> = states.iter().map(|state| state.to_lowercase()).collect();
+    for way in drawn.chain(undrawn) {
+        let state = &way.state;
         // It becomes a part of the names of the images.
         let good = !state.contains('/') && file_name_of(&root.places, state).is_ok();
-        if !good || !names.insert(state.to_lowercase()) {
-            return Err(DfwError::new(format!(
-                "The state {state:?} of the screen \"{id}\" cannot be a part of the name of an image: it needs a plain name of its own in {} (letters, digits, \"-\", \"_\", \".\").",
+        // Beside a drawn state of the same letters its images would take the place of that one's.
+        let taken = !way.drawn && of_design.contains(&state.to_lowercase());
+        if !good || taken || !names.insert(state.to_lowercase()) {
+            let place = if way.drawn {
                 manifest()
+            } else {
+                "the file of --steps".into()
+            };
+            return Err(DfwError::new(format!(
+                "The state {state:?} of the screen \"{id}\" cannot be a part of the name of an image: it needs a plain name of its own in {place} (letters, digits, \"-\", \"_\", \".\").",
             )));
         }
         let page = match &way.route {
@@ -607,6 +702,7 @@ fn views(
         };
         views.push(View {
             state: Some(state.clone()),
+            drawn: way.drawn,
             page,
             visit: led(way),
         });
@@ -744,21 +840,23 @@ fn job(root: &Path, plan: &Plan, view: &View, at: &Breakpoint, what: &str, url: 
     }
 }
 
-/// Compare the shots of one screen: `results` has the design and the app for each breakpoint.
-fn compare(
+/// Whether every page of the view was seen; `results` has its [`View::sides`] for each breakpoint.
+fn all_seen(
     root: &Path,
-    plan: &Plan,
     view: &View,
     breakpoints: &[Breakpoint],
     results: &[ShotResult],
-) -> Result<Vec<Shot>, String> {
-    let pairs = breakpoints.iter().zip(results.chunks(2));
+) -> Result<(), String> {
+    let sides = view.sides();
+    let pairs = breakpoints.iter().zip(results.chunks(sides.len()));
     let mut failed: Vec<(String, Vec<&str>)> = Vec::new();
     let mut pictured = Vec::new();
     for (at, pair) in pairs {
-        for (what, result) in ["the design", APP_PAGE].iter().zip(pair) {
+        for (side, result) in sides.iter().zip(pair) {
+            let is_app = *side == field::APP;
+            let what = if is_app { APP_PAGE } else { "the design" };
             // An empty page hardly differs from a mostly white design.
-            let blank = result.ok && *what == APP_PAGE && is_blank(&result.out);
+            let blank = result.ok && is_app && is_blank(&result.out);
             if !result.ok || blank {
                 let why = if blank {
                     "the page is one plain colour: it is empty, or was still loading"
@@ -795,7 +893,47 @@ fn compare(
         }
         return Err(why);
     }
-    let pairs: Vec<Pair> = breakpoints
+    Ok(())
+}
+
+/// The picture of the app at one breakpoint.
+fn picture(root: &Path, plan: &Plan, view: &View, at: &Breakpoint, app: &ShotResult) -> Picture {
+    Picture {
+        breakpoint: at.id.clone(),
+        busy: app.busy.clone(),
+        led_to: app.led_to.clone(),
+        other_window: app.other_window,
+        given: app.given.clone(),
+        app: relative_path(root, &image(plan, view, at, field::APP)),
+    }
+}
+
+/// The pictures of a view that has no drawing.
+fn pictures(
+    root: &Path,
+    plan: &Plan,
+    view: &View,
+    breakpoints: &[Breakpoint],
+    results: &[ShotResult],
+) -> Result<Vec<Picture>, String> {
+    all_seen(root, view, breakpoints, results)?;
+    let all = breakpoints.iter().zip(results);
+    Ok(all
+        .map(|(at, app)| picture(root, plan, view, at, app))
+        .collect())
+}
+
+/// Compare the shots of one screen: `results` has the design and the app for each breakpoint.
+fn compare(
+    root: &Path,
+    plan: &Plan,
+    view: &View,
+    breakpoints: &[Breakpoint],
+    results: &[ShotResult],
+) -> Result<Vec<Shot>, String> {
+    all_seen(root, view, breakpoints, results)?;
+    let (pairs, _) = results.as_chunks::<2>();
+    let images: Vec<Pair> = breakpoints
         .iter()
         .map(|at| Pair {
             a: image(plan, view, at, field::DESIGN),
@@ -807,27 +945,19 @@ fn compare(
     let shown = |at: &Breakpoint, what: &str| relative_path(root, &image(plan, view, at, what));
     breakpoints
         .iter()
-        .zip(diff_images(&pairs, THRESHOLD))
-        .zip(results.chunks(2))
-        .map(|((at, result), pair)| {
+        .zip(diff_images(&images, THRESHOLD))
+        .zip(pairs)
+        .map(|((at, result), [design, app])| {
             let diff = result
                 .outcome
                 .map_err(|why| format!("the images of {} cannot be compared: {why}", at.id))?;
             Ok(Shot {
-                breakpoint: at.id.clone(),
+                picture: picture(root, plan, view, at, app),
                 differs: diff.ratio,
                 size_changed: diff.size_changed,
-                busy: pair.last().and_then(|app| app.busy.clone()),
-                lack: match pair {
-                    [design, app] => design.texts.as_ref().zip(app.texts.as_ref()),
-                    _ => None,
-                }
-                .and_then(|(design, app)| words::lack(design, app)),
-                led_to: pair.last().and_then(|app| app.led_to.clone()),
-                other_window: pair.last().is_some_and(|app| app.other_window),
-                given: pair.last().map_or_else(Vec::new, |app| app.given.clone()),
+                lack: (design.texts.as_ref().zip(app.texts.as_ref()))
+                    .and_then(|(design, app)| words::lack(design, app)),
                 design: shown(at, field::DESIGN),
-                app: shown(at, field::APP),
                 diff: shown(at, field::DIFF),
             })
         })

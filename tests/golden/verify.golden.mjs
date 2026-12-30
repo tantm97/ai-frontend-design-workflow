@@ -83,7 +83,8 @@ describe('verify', { skip: skipReason() }, () => {
       ['--session', '{"cookies":[],"origins":[]}', /has no cookie and no local storage/],
       ['--steps', steps({ items: { empty: { step: [] } } }), /items\.empty has the key "step"/],
       ['--steps', steps({ gone: {} }), /the screen "gone"/],
-      ['--steps', steps({ items: { gone: { route: '/x' } } }), /the state "gone"/],
+      ['--steps', steps({ items: { gone: { route: '/x' } } }), /the state "gone".*needs "drawn": false/],
+      ['--steps', steps({ items: { default: { drawn: false, steps: [{ wait: 'h1' }] } } }), /but the design has it/],
     ]) {
       const r = run([...verify('items', APP), flag, 'given.json'], { state, setup: approved(route('/items'), studio, given(text)) });
       assertSame(r, { stderr: true });
@@ -404,6 +405,7 @@ describe('verify', { skip: skipReason() }, () => {
               { wait: '[role=dialog]' },
             ],
           },
+          offline: { drawn: false, answers: [{ ...list, fails: true }], steps: [{ wait: '[role=alert]' }] },
         },
       };
       const steps = { schema: 1, screens };
@@ -412,7 +414,10 @@ describe('verify', { skip: skipReason() }, () => {
       fs.writeFileSync(path.join(root, 'steps.json'), JSON.stringify(steps));
       const never = { answers: [{ url: '/api/other', json: [] }] };
       const lost = { steps: [{ click: '#gone' }] };
-      fs.writeFileSync(path.join(root, 'lost.json'), JSON.stringify({ schema: 1, screens: { items: { empty: never, cancel: lost } } }));
+      fs.writeFileSync(
+        path.join(root, 'lost.json'),
+        JSON.stringify({ schema: 1, screens: { items: { empty: never, cancel: lost, gone: { ...lost, drawn: false } } } }),
+      );
       return app;
     };
     const states = manifest((doc) => (doc.screens[0].states = ['empty', 'loading', 'error', 'cancel']));
@@ -451,6 +456,13 @@ describe('verify', { skip: skipReason() }, () => {
         ['cancel', 0],
       ]);
       assert.deepEqual(screen.notCompared.states, []);
+      const [offline, ...others] = screen.undrawnStates;
+      assert.deepEqual([offline.state, offline.error, others], ['offline', null, []]);
+      for (const picture of offline.breakpoints) {
+        assert.match(picture.app, /__offline-app\.png$/);
+        assert.ok(picture.app in all.files, picture.app);
+        assert.ok(!('differs' in picture));
+      }
       assert.doesNotMatch(all.stdout, /lacksText|stillBusy/);
       const { check } = JSON.parse(all.files[FILE]).screens.items;
       assert.deepEqual(check.states, { empty: 0, loading: 0, error: 0, cancel: 0 });
@@ -473,6 +485,7 @@ describe('verify', { skip: skipReason() }, () => {
       assert.equal(lost.code, 2, lost.stdout + lost.stderr);
       assert.match(lost.stdout, /items, state empty: NOT COMPARED at .*never asked for \/api\/other/);
       assert.match(lost.stdout, /items, state cancel: NOT COMPARED at .*step 1 \(click "#gone"\): no such element is to be seen/);
+      assert.match(lost.stdout, /items, state gone: not in the drawing, and no picture of .*step 1/);
       assert.match(lost.stdout, /not compared: states loading, error/);
       assert.doesNotMatch(lost.stdout, /What the app showed/, 'a page of somebody who is signed in');
       const kept = Object.keys(lost.files).filter((name) => /__(empty|cancel)-app\.png$/.test(name));

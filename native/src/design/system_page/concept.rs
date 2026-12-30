@@ -19,17 +19,52 @@ fn items(value: Option<&Value>) -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// Whose the advice on the page is, for a reader who would take it for the project's own: the guide
+/// was written for some kinds of product, and a project of another kind chose it for its looks.
+fn origin(style: &Value, dos: &[String], donts: &[String]) -> String {
+    let of_guide = |own: &[String], key: &str| own.is_empty() && !items(style.get(key)).is_empty();
+    let [guide_dos, guide_donts] = [of_guide(dos, "do"), of_guide(donts, "dont")];
+    let fits = items(style.get(style_key::FITS));
+    let mut parts = Vec::new();
+    if (guide_dos || guide_donts || of_guide(&[], "components")) && !fits.is_empty() {
+        parts.push(format!(
+            "The style guide was made for {}. Where DESIGN.md says otherwise, DESIGN.md decides.",
+            esc(&fits.join(", "))
+        ));
+    }
+    let other = match (guide_dos, guide_donts) {
+        (true, false) if !donts.is_empty() => Some("Do"),
+        (false, true) if !dos.is_empty() => Some("Don't"),
+        _ => None,
+    };
+    parts.extend(other.map(|other| {
+        format!("{other}: from the style guide, DESIGN.md has no section of that name with a list.")
+    }));
+    if parts.is_empty() {
+        return String::new();
+    }
+    format!("\n  <p>{}</p>", parts.join(" "))
+}
+
+/// The heading of a part of DESIGN.md without what people write in different ways: letter case,
+/// apostrophes, a colon at the end. `Do's:` is `dos`; empty for a part without a heading.
+fn plain_heading(part: &str) -> String {
+    let first = part.lines().next().unwrap_or_default();
+    let name = first.strip_prefix("## ").unwrap_or_default().trim();
+    let name = name.strip_suffix(':').unwrap_or(name).trim_end();
+    let name = name.replace(['\'', '\u{2018}', '\u{2019}'], "");
+    name.to_lowercase()
+}
+
 /// The section for style guide `style`; `md` is the text of DESIGN.md (empty without one).
 pub(super) fn concept(style: &Value, md: &str, inline: &Inline) -> Result<String, DfwError> {
-    let section = |h: &str| -> String {
-        match md_parts(md)
-            .into_iter()
-            .find(|part| has_heading(part, &[h]))
-        {
+    let body = |is_it: &dyn Fn(&str) -> bool| -> String {
+        match md_parts(md).into_iter().find(|part| is_it(part)) {
             Some(part) => js::trim(&without_comments(part_body(part))).to_string(),
             None => String::new(),
         }
     };
+    let section = |heading: &str| body(&|part| has_heading(part, &[heading]));
     // `split(/\n\s*\n/)[0]`: the first paragraph.
     let direction = section("Direction");
     let blank_line = with_js_classes(r"\n\s*\n")?;
@@ -46,22 +81,23 @@ pub(super) fn concept(style: &Value, md: &str, inline: &Inline) -> Result<String
     } else {
         project_why.iter().map(|s| s.to_string()).collect()
     };
-    // The advice below is the guide's, which was written for some kinds of product: a project of
-    // another kind chose it for its looks.
-    let fits = items(style.get(style_key::FITS));
-    let made_for = if fits.is_empty() {
-        String::new()
-    } else {
-        format!(
-            "\n  <p>The style guide was made for {}. Where DESIGN.md says otherwise, DESIGN.md decides.</p>",
-            esc(&fits.join(", "))
-        )
-    };
-    let card = |title: &str, key: &str| {
-        let list = items(style.get(key));
+    let [dos, donts] = [["do", "dos"], ["dont", "donts"]].map(|names| {
+        let text = body(&|part| names.contains(&plain_heading(part).as_str()));
+        let own = bullets(&text, 1);
+        let own = own.into_iter().filter(|line| !line.starts_with("TODO"));
+        own.map(str::to_string).collect::<Vec<_>>()
+    });
+    let origin = origin(style, &dos, &donts);
+    let card = |name: &str, own: &[String], key: &str| {
+        let (list, whose) = if own.is_empty() {
+            (items(style.get(key)), "style guide")
+        } else {
+            (own.to_vec(), "DESIGN.md")
+        };
         if list.is_empty() {
             return String::new();
         }
+        let title = format!("{name} ({whose})");
         let lines: String = list
             .iter()
             .map(|x| format!("<li>{}</li>", inline.lead(x)))
@@ -104,7 +140,7 @@ pub(super) fn concept(style: &Value, md: &str, inline: &Inline) -> Result<String
         });
     Ok(format!(
         "<section data-dfw-id=\"system.style\"><h2>Concept</h2>
-  <p class=\"ds-lead\">{lead}</p>{made_for}
+  <p class=\"ds-lead\">{lead}</p>{origin}
   <div class=\"ds-cards\">
   {why_card}
   {}
@@ -114,9 +150,9 @@ pub(super) fn concept(style: &Value, md: &str, inline: &Inline) -> Result<String
   {}
   </div>
   </section>",
-        card("Do (style guide)", "do"),
-        card("Don't (style guide)", "dont"),
-        card("Component rules (style guide)", "components"),
+        card("Do", &dos, "do"),
+        card("Don't", &donts, "dont"),
+        card("Component rules", &[], "components"),
     ))
 }
 
@@ -132,6 +168,54 @@ mod tests {
         let open = "ds-lead\">";
         let start = html.find(open).unwrap() + open.len();
         html[start..start + html[start..].find("</p>").unwrap()].to_string()
+    }
+
+    /// The titles of the cards and the words of the guide, for DESIGN.md text `md`.
+    fn cards(md: &str) -> String {
+        let style = json!({ "fits": ["shops"], "do": ["Guide yes."], "dont": ["Guide no."] });
+        concept(&style, md, &Inline::new().unwrap()).unwrap()
+    }
+
+    /// As with the reasons: what the project wrote stands in the place of the guide's.
+    #[test]
+    fn the_projects_own_dos_and_donts_replace_those_of_the_guide() {
+        const GUIDE: &str = "Guide";
+        const OWN_NO: &str = "<h4>Don't (DESIGN.md)</h4><ul><li>Own no.</li></ul>";
+        let both = cards("# T\n## Do\n- Own yes.\n\n## Don't\n- Own no.\n");
+        for part in ["<h4>Do (DESIGN.md)</h4><ul><li>Own yes.</li></ul>", OWN_NO] {
+            assert!(both.contains(part), "{part}: {both}");
+        }
+        assert!(!both.contains(GUIDE) && !both.contains("made for"));
+        // One of them: the other stays the guide's, and each says whose it is.
+        let one = cards("# T\n## Don\u{2019}t\n- Own no.\n");
+        for part in [
+            "<h4>Do (style guide)</h4><ul><li>Guide yes.</li></ul>",
+            OWN_NO,
+            "Do: from the style guide, DESIGN.md has no",
+            "made for shops",
+        ] {
+            assert!(one.contains(part), "{part}: {one}");
+        }
+        for (yes, no) in [
+            ("Dos", "Don'ts"),
+            ("Do's:", "DON\u{2019}T :"),
+            ("do\u{2019}s", "don\u{2018}ts:"),
+        ] {
+            let own = cards(&format!("## {yes}\n- Own yes.\n## {no}\n- Own no.\n"));
+            assert!(!own.contains(GUIDE), "{yes}, {no}: {own}");
+        }
+        let other = cards("## Do not forget\n- Own yes.\n## Donations\n- Own no.\n");
+        assert!(!other.contains("Own"), "{other}");
+        // A section without a line says nothing yet.
+        for empty in [
+            "",
+            "## Do\n- TODO\n\n## Don't\n- TODO after G1\n",
+            "## Do\n<!-- - an example -->\n\n## Don't\n",
+        ] {
+            let guide = cards(empty);
+            assert!(guide.contains("Guide yes.") && guide.contains("Guide no."));
+            assert!(!guide.contains("DESIGN.md has no"));
+        }
     }
 
     #[test]
