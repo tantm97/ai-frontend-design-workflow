@@ -286,6 +286,45 @@ fn layout_check_finds_overlap_overflow_anchor_and_void() {
     assert_no_browser_left(&sb);
 }
 
+/// What lies over the page on purpose is no overlap: a dialog that asks again, a message, a bar at
+/// the bottom. A bar at the top that covers the page is one, and so are two things in one dialog.
+#[test]
+#[ignore = "needs Chrome"]
+fn layout_check_compares_what_lies_in_one_layer() {
+    const LIST: &str = "<main><div style=\"height:880px;background:#eee\"><h1 data-dfw-id=\"list.title\" style=\"margin:0\">Orders of this week</h1><p data-dfw-id=\"list.row\" style=\"margin:0;padding-top:300px\">A row of the list that is as wide as the page and lies under the dialog, with more words so that it fills some lines</p></div></main>";
+    /// The two screens whose overlap is a fault.
+    const COVERED: &str = "covered";
+    const INSIDE: &str = "inside";
+    let over = |name: &str, parts: &str| {
+        let body = LIST.replace("</main>", &format!("</main>{parts}"));
+        (name.to_string(), page(&body))
+    };
+    let asks = "<h2 data-dfw-id=\"ask.title\" style=\"margin:0\">Remove this order for good?</h2><button data-dfw-id=\"ask.yes\" data-dfw-component=\"button\" style=\"height:48px\">Remove</button>";
+    let screens = [
+        over("wrapped", &format!("<div style=\"position:fixed;inset:0;display:grid;place-items:center\"><section style=\"width:300px;background:#fff\">{asks}</section></div>")),
+        over("modal", &format!("<section role=\"alertdialog\" aria-modal=\"true\" style=\"position:absolute;top:280px;left:20px;width:320px;background:#fff\">{asks}</section>")),
+        over("saved", "<div style=\"position:fixed;bottom:0;left:0;right:0;height:64px;background:#fff\"><p style=\"margin:0\">Saved</p></div>"),
+        over(COVERED, "<header style=\"position:fixed;top:0;left:0;right:0;height:64px;background:#fff\"><p data-dfw-id=\"bar\" style=\"margin:0\">The name of the shop</p></header>"),
+        over(INSIDE, "<div style=\"position:fixed;inset:0\"><p data-dfw-id=\"one\" style=\"position:absolute;top:500px;left:20px;margin:0\">First text</p><p data-dfw-id=\"two\" style=\"position:absolute;top:505px;left:24px;margin:0\">Second text</p></div>"),
+    ];
+    let sb = sandbox("layers");
+    let screens: Vec<(&str, &str)> = screens
+        .iter()
+        .map(|(name, html)| (name.as_str(), html.as_str()))
+        .collect();
+    design(&sb.join("project"), &screens);
+    let (_, stdout, stderr) = dfw(&sb, &[command::LAYOUT, sub::CHECK, flag::JSON], "");
+    let mut found: Vec<String> = findings(&stdout)
+        .iter()
+        .filter(|f| f["rule"] == "overlap")
+        .map(|f| f["message"].as_str().unwrap().to_string())
+        .map(|message| message.split('/').next().unwrap().to_string())
+        .collect();
+    found.dedup();
+    assert_eq!(found, [COVERED, INSIDE], "{stdout}{stderr}");
+    assert_no_browser_left(&sb);
+}
+
 /// The clean and the broken screen of the tests of what a run records.
 const ONE: &str = "one";
 const TWO: &str = "two";

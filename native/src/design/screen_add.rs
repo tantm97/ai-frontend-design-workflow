@@ -59,6 +59,8 @@ mod part {
     pub const PAGE: &str = "page";
     pub const VARIANT: &str = "variant";
     pub const TITLE: &str = "title";
+    /// The prop of a shell that names the active entry of its menu.
+    pub const CURRENT: &str = "current";
     pub const HTML: &str = "html";
     pub const LANG: &str = "lang";
     pub const BODY: &str = "body";
@@ -193,17 +195,19 @@ pub fn add_screen(root: &Project, new: &NewScreen) -> Result<Added, DfwError> {
     }
     let (sibling, layout) =
         sibling_frame(&p.design, &m, &neighbours(&on_page, new.after.as_deref()))?;
+    let title = new.title.as_deref().unwrap_or(id.as_str());
     let frame = new_frame(
         sibling.as_ref().map(|(_, frame)| frame),
         &load_components(root)?,
         layout.as_ref().and_then(Value::as_str),
     );
+    let frame = own_words(frame, title);
     let link_from = link_files(&root.places, &m, &new.from);
     let skeleton = skeleton(
         &crate::assets::template_text(&root.places, TEMPLATE)?,
         id.as_str(),
         &Skeleton {
-            title: new.title.as_deref().unwrap_or(id.as_str()),
+            title,
             product: m.get(key::PRODUCT).and_then(Value::as_str),
             lang: m.get(key::LANG).and_then(Value::as_str),
             frame: &frame,
@@ -529,6 +533,23 @@ fn new_frame(sibling: Option<&Frame>, lib: &Library, layout: Option<&str>) -> Fr
     frame
 }
 
+/// The frame without what the sibling says of itself: a `title` becomes the one of the new screen,
+/// and no entry of the menu is active until somebody names it.
+fn own_words(mut frame: Frame, title: &str) -> Frame {
+    for attr in frame.iter_mut().flat_map(|link| &mut link.attrs) {
+        let name = attr.split('=').next().unwrap_or_default().trim();
+        let own = if name.eq_ignore_ascii_case(part::TITLE) {
+            title
+        } else if name.eq_ignore_ascii_case(part::CURRENT) {
+            ""
+        } else {
+            continue;
+        };
+        *attr = format!("{name}=\"{}\"", escape_attr(own));
+    }
+    frame
+}
+
 /// The id of an instance of the frame: `shell` for the app shell (as every screen names it),
 /// `<screen>.<master>` for the others.
 fn link_id(id: &str, master: &str) -> String {
@@ -801,7 +822,7 @@ mod tests {
         // The sibling's frame with every prop as written, its content left out.
         assert_eq!(
             body(&html),
-            "<body>\n  <dfw-use c=\"app-shell\" variant=\"counter\" current=\"orders\" cart='2' id=\"shell\">\n    <dfw-use c=\"page\" variant=\"split\" id=\"order-review.page\"></dfw-use>\n  </dfw-use>\n</body>"
+            "<body>\n  <dfw-use c=\"app-shell\" variant=\"counter\" current=\"\" cart='2' id=\"shell\">\n    <dfw-use c=\"page\" variant=\"split\" id=\"order-review.page\"></dfw-use>\n  </dfw-use>\n</body>"
         );
         assert!(
             html.contains("<style>\n  </style>"),
@@ -829,7 +850,7 @@ mod tests {
         let html = fs::read_to_string(root.join(&added.file)).unwrap();
         assert_eq!(
             body(&html),
-            "<body>\n  <dfw-use c=\"app-shell\" variant=\"counter\" current=\"orders\" cart='2' id=\"shell\">\n    <div class=\"screen-body\" data-dfw-id=\"order-review.body\"></div>\n  </dfw-use>\n</body>"
+            "<body>\n  <dfw-use c=\"app-shell\" variant=\"counter\" current=\"\" cart='2' id=\"shell\">\n    <div class=\"screen-body\" data-dfw-id=\"order-review.body\"></div>\n  </dfw-use>\n</body>"
         );
         assert!(html.contains(".screen-body {"), "{html}");
         // Without any master: only the body.
@@ -871,6 +892,10 @@ mod tests {
         assert_eq!(masters(&f), [part::SHELL, part::PAGE]);
         assert_eq!(f[1].attrs, [PAGE_C, "variant=\"flow\""]);
         assert!(new_frame(Some(&sibling), &Library::default(), None).is_empty());
+        let named = frame_of("<dfw-use c=\"page\" title='Orders' current=\"orders\">").unwrap();
+        let own = own_words(named, "Say \"yes\"");
+        let want = [PAGE_C, "title=\"Say &quot;yes&quot;\"", "current=\"\""];
+        assert_eq!(own[0].attrs, want);
     }
 
     #[test]

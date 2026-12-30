@@ -61,11 +61,25 @@ function measure(opts) {
   // Overlap between leaf content (text/media/controls) that are not nested. Decorative layers
   // (aria-hidden) may sit over content on purpose, like the touch-target check below skips them.
   const decor = (el) => el.closest('[aria-hidden="true"]');
+  // Only things in one layer can overlap by mistake: a dialog, a message or a bar at the bottom
+  // lies over the page on purpose. A fixed box at the top that does not cover the page (a header, a
+  // side bar) belongs to the page, which has to leave room for it.
+  const layerOf = (el) => {
+    for (let a = el; a && a !== document.body; a = a.parentElement) {
+      if (a.matches('dialog, [aria-modal="true"], [role="dialog"], [role="alertdialog"]')) return a;
+      if (getComputedStyle(a).position !== 'fixed') continue;
+      const r = a.getBoundingClientRect();
+      if (r.top > 1 || r.width * r.height > vw * vh * 0.6) return a;
+    }
+    return null;
+  };
+  for (const p of painted) p.layer = layerOf(p.el);
   const leaves = painted.filter((p) => (p.hasText || p.replaced) && p.cs.position !== 'fixed' && !decor(p.el));
   for (let i = 0; i < leaves.length; i++) {
     for (let j = i + 1; j < leaves.length; j++) {
       const a = leaves[i];
       const b = leaves[j];
+      if (a.layer !== b.layer) continue;
       if (a.el.contains(b.el) || b.el.contains(a.el)) continue;
       // Overlap designed inside one component master (e.g. an icon over a select) is intentional.
       const ra = a.el.closest('[data-dfw-component]');
@@ -84,6 +98,7 @@ function measure(opts) {
     for (let j = i + 1; j < boxes.length; j++) {
       const a = boxes[i];
       const b = boxes[j];
+      if (a.layer !== b.layer) continue;
       if (a.el.contains(b.el) || b.el.contains(a.el)) continue;
       const x = Math.min(a.r.right, b.r.right) - Math.max(a.r.left, b.r.left);
       const y = Math.min(a.r.bottom, b.r.bottom) - Math.max(a.r.top, b.r.top);
