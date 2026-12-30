@@ -300,18 +300,19 @@ mod tests {
 
     #[test]
     fn what_is_not_understood_is_refused_with_its_place() {
+        const NOTHING: &str = "says nothing";
         const ONE_OF: &str = "needs one of";
         const ONE_STEP: &str = "steps[0] needs one of";
         let answers = |own: Value| json!({ "answers": [own] });
         let steps = |own: Value| json!({ "steps": [own] });
         for (state, place) in [
             (json!([]), "cart.empty must"),
-            (json!({}), "says nothing"),
+            (json!({}), NOTHING),
             (json!({ "step": [] }), "\"step\""),
             (json!({ "route": 1 }), "cart.empty.route"),
             (json!({ "steps": {} }), "cart.empty.steps"),
             (json!({ "route": "/x", "drawn": "no" }), "cart.empty.drawn"),
-            (json!({ "drawn": false }), "says nothing"),
+            (json!({ "drawn": false }), NOTHING),
             (
                 answers(json!({ "url": "http://a.example/x", "json": 1 })),
                 "answers[0].url",

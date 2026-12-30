@@ -1061,13 +1061,15 @@ fn a_picture_of_a_state_does_not_stand_for_the_screen() {
 /// `drawn: false` on what the design has would hide a drawing that nobody compared.
 #[test]
 fn a_state_the_design_has_is_not_told_as_undrawn() {
+    const HAS_IT: &str = "the design has it";
+    const NO_NAME: &str = "cannot be a part of the name";
     let root = project("verify-undrawn-wrong");
     set_cart(&root, key::STATES, json!([EMPTY]));
     for (state, says) in [
-        (EMPTY, "the design has it"),
-        (DEFAULT, "the design has it"),
-        ("Empty", "cannot be a part of the name"),
-        ("a/b", "cannot be a part of the name"),
+        (EMPTY, HAS_IT),
+        (DEFAULT, HAS_IT),
+        ("Empty", NO_NAME),
+        ("a/b", NO_NAME),
     ] {
         let ways = json!({ (state): { "drawn": false, "route": OTHER } });
         let why = refused(&root, &with_file(&root, ways));

@@ -414,7 +414,10 @@ describe('verify', { skip: skipReason() }, () => {
       fs.writeFileSync(path.join(root, 'steps.json'), JSON.stringify(steps));
       const never = { answers: [{ url: '/api/other', json: [] }] };
       const lost = { steps: [{ click: '#gone' }] };
-      fs.writeFileSync(path.join(root, 'lost.json'), JSON.stringify({ schema: 1, screens: { items: { empty: never, cancel: lost, gone: { ...lost, drawn: false } } } }));
+      fs.writeFileSync(
+        path.join(root, 'lost.json'),
+        JSON.stringify({ schema: 1, screens: { items: { empty: never, cancel: lost, gone: { ...lost, drawn: false } } } }),
+      );
       return app;
     };
     const states = manifest((doc) => (doc.screens[0].states = ['empty', 'loading', 'error', 'cancel']));

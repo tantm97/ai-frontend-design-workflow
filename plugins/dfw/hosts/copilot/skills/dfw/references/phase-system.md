@@ -4,7 +4,7 @@ Goal: a complete, reviewed design system **before any screen**: tokens (color, t
 
 Skills (budget): base `frontend-design`; support `ui-ux-pro-max` (palette/type data, UX rules) and `impeccable` (`critique` on the system page). Marketing surface: Hallmark leads instead (custom mode with DESIGN.md).
 
-Method: `references/design-system-thinking.md` (read it before changing any colour or size). Every decision gets a line in DESIGN.md `## Rationale`.
+Method: `references/design-system-thinking.md` (read it before changing any colour or size). Every decision gets a line in DESIGN.md `## Rationale`. Where the style guide's "Do" and "Don't" do not fit this product, write its own as lists under `## Do` and `## Don't`: they replace the guide's on the Design System page, each by itself.
 
 ## Steps (inventory first, then design every master for this product)
 
