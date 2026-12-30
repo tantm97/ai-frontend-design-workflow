@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://dfw.local/schemas/verify-steps.schema.json",
   "title": "How the app gets into the states of its screens (dfw verify --steps <file>)",
-  "description": "Written by hand and committed beside the app's tests, not below design/. By screen id and state of design/design.json. It holds no password: a page behind a sign-in is opened with --session. A key that is not listed here is refused.",
+  "description": "Written by hand and committed beside the app's tests, not below design/. By screen id and state of design/design.json; a state that is not there has \"drawn\": false. It holds no password: a page behind a sign-in is opened with --session. A key that is not listed here is refused.",
   "type": "object",
   "required": ["schema", "screens"],
   "additionalProperties": false,
@@ -12,11 +12,15 @@
       "type": "object",
       "additionalProperties": {
         "type": "object",
-        "description": "By state, or default for the one the screen opens in (without a route); each needs at least one of the three keys",
+        "description": "By state, or default for the one the screen opens in (without a route); each needs at least one of route, answers and steps",
         "additionalProperties": {
           "type": "object",
           "additionalProperties": false,
           "properties": {
+            "drawn": {
+              "type": "boolean",
+              "description": "false: a state of the app that the design does not have. Its picture is taken and compared with nothing: no share, no failure, and it does not count as a comparison of the screen. Refused for a state the design has"
+            },
             "route": { "type": "string", "description": "Another page than that of the screen" },
             "answers": {
               "type": "array",

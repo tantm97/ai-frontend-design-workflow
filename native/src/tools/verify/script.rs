@@ -5,7 +5,8 @@
 //! { "schema": 1, "screens": { "orders": {
 //!   "empty": { "answers": [{ "url": "/api/orders", "json": [] }] },
 //!   "loading": { "answers": [{ "url": "/api/orders", "never": true }] },
-//!   "cancel": { "route": "/orders/42", "steps": [{ "click": "button", "text": "Cancel" }] }
+//!   "cancel": { "route": "/orders/42", "steps": [{ "click": "button", "text": "Cancel" }] },
+//!   "offline": { "drawn": false, "answers": [{ "url": "/api/*", "fails": true }] }
 //! } } }
 //! ```
 //!
@@ -27,6 +28,7 @@ mod field {
     pub const ROUTE: &str = "route";
     pub const ANSWERS: &str = "answers";
     pub const STEPS: &str = "steps";
+    pub const DRAWN: &str = "drawn";
     /* An answer: a request, and one of `json` (with `status`), `never` and `fails`. */
     pub const URL: &str = "url";
     pub const METHOD: &str = "method";
@@ -54,6 +56,8 @@ pub struct Way {
     pub route: Option<String>,
     pub answers: Vec<Answer>,
     pub steps: Vec<Step>,
+    /// The design has a drawing of it. Without one the app is pictured and compared with nothing.
+    pub drawn: bool,
 }
 
 /// The states of the file, by screen.
@@ -90,7 +94,15 @@ fn parse(all: &Value) -> Result<Script, String> {
 
 fn way(id: &str, state: &str, own: &Value) -> Result<Way, String> {
     let at = format!("{id}.{state}");
-    let own = object(own, &at, &[field::ROUTE, field::ANSWERS, field::STEPS])?;
+    let own = object(
+        own,
+        &at,
+        &[field::ROUTE, field::ANSWERS, field::STEPS, field::DRAWN],
+    )?;
+    let drawn = own.get(field::DRAWN).map(|drawn| {
+        let drawn = drawn.as_bool();
+        drawn.ok_or_else(|| format!("{at}.{} must be true or false", field::DRAWN))
+    });
     let list = |name: &str| match own.get(name) {
         None => Ok(&[][..]),
         Some(Value::Array(list)) => Ok(list.as_slice()),
@@ -106,6 +118,7 @@ fn way(id: &str, state: &str, own: &Value) -> Result<Way, String> {
         route: text(own, field::ROUTE, &at)?,
         answers: answers.collect::<Result<_, _>>()?,
         steps: steps.collect::<Result<_, _>>()?,
+        drawn: drawn.transpose()?.unwrap_or(true),
     };
     if way.route.is_none() && way.answers.is_empty() && way.steps.is_empty() {
         return Err(format!(
@@ -297,6 +310,8 @@ mod tests {
             (json!({ "step": [] }), "\"step\""),
             (json!({ "route": 1 }), "cart.empty.route"),
             (json!({ "steps": {} }), "cart.empty.steps"),
+            (json!({ "route": "/x", "drawn": "no" }), "cart.empty.drawn"),
+            (json!({ "drawn": false }), "says nothing"),
             (
                 answers(json!({ "url": "http://a.example/x", "json": 1 })),
                 "answers[0].url",

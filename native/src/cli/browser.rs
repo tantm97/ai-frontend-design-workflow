@@ -24,7 +24,7 @@ use crate::design::layout_cache::{changed_screens, record_checked};
 use crate::design::tokens::relative_path as relative;
 use crate::tools::tracking::field as tracking_key;
 use crate::tools::verify::words::Lack;
-use crate::tools::verify::{script, session, verify_screens, Compared, Request, Shot};
+use crate::tools::verify::{script, session, verify_screens, Compared, Picture, Request, Shot};
 
 /// The keys of what `dfw layout --json` prints, besides the check result's.
 mod layout_key {
@@ -324,6 +324,25 @@ fn verify_report(places: &Places, all: &[Compared]) -> Vec<String> {
                 }
             }
         }
+        for one in &screen.undrawn {
+            let (state, page) = (&one.state, &one.page);
+            match &one.outcome {
+                Err(why) => lines.push(format!(
+                    "{id}, state {state}: not in the drawing, and no picture of {page}: {why}"
+                )),
+                Ok(pictures) => {
+                    lines.push(format!(
+                        "{id}, state {state}: not in the drawing, a picture of {page} compared with nothing"
+                    ));
+                    for picture in pictures {
+                        lines.push(format!("  {}:", picture.breakpoint));
+                        lines.extend(notes(picture, ""));
+                        lines.push(format!("    {}", picture.app));
+                    }
+                    lines.extend(no_wait(one.no_wait));
+                }
+            }
+        }
         // Of a screen that was not compared at all everything is missing, which its line says.
         let any = screen.outcome.is_ok() || !screen.in_states.is_empty();
         let rest: Vec<String> = [("states", &screen.states), ("themes", &screen.themes)]
@@ -356,32 +375,40 @@ fn shots_report(shots: &[Shot]) -> Vec<String> {
         let size = size.map_or(String::new(), |size| format!(" ({size})"));
         lines.push(format!(
             "  {}: {} different{size}",
-            shot.breakpoint,
+            shot.picture.breakpoint,
             percent(shot.differs)
         ));
-        if let Some(busy) = &shot.busy {
-            lines.push(format!(
-                "    NOT SETTLED: the app was {busy}, so the image may show an unfinished page and the share says little"
-            ));
-        }
         if let Some(lack) = &shot.lack {
             lines.push(format!("    {}", lack_report(lack)));
         }
-        if let Some(place) = &shot.led_to {
-            lines.push(format!(
-                "    ENDED AT {place}: a click led to another page; when that is a sign-in or an error page, the share is no match"
-            ));
-        }
-        if shot.other_window {
-            lines.push("    OTHER WINDOW: the app opened another window or tab; the image shows the page it was opened from".into());
-        }
-        if !shot.given.is_empty() {
-            let given: Vec<String> = shot.given.iter().map(given_report).collect();
-            lines.push(format!("    answers: {}", given.join("; ")));
-        }
-        for file in [&shot.design, &shot.app, &shot.diff] {
+        lines.extend(notes(&shot.picture, " and the share says little"));
+        for file in [&shot.design, &shot.picture.app, &shot.diff] {
             lines.push(format!("    {file}"));
         }
+    }
+    lines
+}
+
+/// What there is to say of a picture of the app; `unsettled` is what a page that was not quiet
+/// means besides.
+fn notes(picture: &Picture, unsettled: &str) -> Vec<String> {
+    let mut lines = Vec::new();
+    if let Some(busy) = &picture.busy {
+        lines.push(format!(
+            "    NOT SETTLED: the app was {busy}, so the image may show an unfinished page{unsettled}"
+        ));
+    }
+    if let Some(place) = &picture.led_to {
+        lines.push(format!(
+            "    ENDED AT {place}: a click led to another page; when that is a sign-in or an error page, it is not the one you meant"
+        ));
+    }
+    if picture.other_window {
+        lines.push("    OTHER WINDOW: the app opened another window or tab; the image shows the page it was opened from".into());
+    }
+    if !picture.given.is_empty() {
+        let given: Vec<String> = picture.given.iter().map(given_report).collect();
+        lines.push(format!("    answers: {}", given.join("; ")));
     }
     lines
 }

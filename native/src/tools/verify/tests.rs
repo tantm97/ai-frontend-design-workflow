@@ -162,11 +162,11 @@ fn every_breakpoint_is_compared_and_the_largest_share_is_kept() {
     let shots = all[0].outcome.as_ref().unwrap();
     let shares: Vec<_> = shots
         .iter()
-        .map(|shot| (shot.breakpoint.as_str(), shot.differs))
+        .map(|shot| (shot.picture.breakpoint.as_str(), shot.differs))
         .collect();
     assert_eq!(shares, [(NARROW, 0.5), (WIDE, 0.25)]);
     assert_eq!(shots[0].diff, image_of(CART, "mobile-diff.png"));
-    for file in [&shots[1].design, &shots[1].app, &shots[1].diff] {
+    for file in [&shots[1].design, &shots[1].picture.app, &shots[1].diff] {
         assert!(root.join(file).is_file(), "{file}");
     }
     let rows = tracking::overview(&root).unwrap().rows;
@@ -443,7 +443,7 @@ fn an_id_becomes_a_folder_only_when_it_is_a_plain_name() {
     set_cart(&root, key::ID, nested);
     let all = run(&root, &ask(&[nested]), draw).unwrap();
     let shots = all[0].outcome.as_ref().unwrap();
-    assert_eq!(shots[0].app, image_of(nested, "mobile-app.png"));
+    assert_eq!(shots[0].picture.app, image_of(nested, "mobile-app.png"));
 }
 
 /// The images of a project never leave it, and nothing is recorded without them.
@@ -579,6 +579,7 @@ fn way(state: &str, route: Option<&str>) -> Way {
             from_step: 0,
         }],
         steps: Vec::new(),
+        drawn: true,
     }
 }
 
@@ -824,7 +825,7 @@ fn images_of_states_do_not_outlive_the_next_run() {
     set_cart(&root, key::STATES, json!([EMPTY]));
     let all = run(&root, &with_ways(CART, vec![way(EMPTY, None)]), draw).unwrap();
     let shots = all[0].in_states[0].outcome.as_ref().unwrap();
-    let of_state = root.join(&shots[0].app);
+    let of_state = root.join(&shots[0].picture.app);
     let other = root.join(image_of(CART, "my__notes.txt"));
     write_atomic(&other, "mine").unwrap();
     assert!(of_state.is_file());
@@ -968,4 +969,111 @@ fn shares_of_an_older_design_count_as_not_compared() {
     let row = row();
     assert_eq!((row.stale, row.not_compared.len()), (false, 2));
     assert!(row.check.unwrap().stale, "the mark is no comparison");
+}
+
+/// The request with a steps file of these states of the second screen.
+fn with_file(root: &Project, states: Value) -> Request {
+    let file = root.join("steps.json");
+    write_json(
+        &file,
+        &json!({ "schema": 1, "screens": { (CART): states } }),
+    )
+    .unwrap();
+    Request {
+        script: script::read(&file).unwrap(),
+        ..ask(&[CART])
+    }
+}
+
+const OFFLINE: &str = "offline";
+
+/// The app can have a state that the design does not draw: its picture is taken and nothing is
+/// compared, so it is no share, no failure and no sign that the screen was looked at.
+#[test]
+fn a_state_that_is_not_drawn_is_pictured_and_never_compared() {
+    const STATES: &str = "undrawnStates";
+    let root = project("verify-undrawn");
+    set_cart(&root, key::STATES, json!([EMPTY]));
+    let answers = json!([{ "url": "/api/*", "fails": true }]);
+    let undrawn = json!({ "drawn": false, "route": OTHER, "answers": answers });
+    let ways = json!({ (OFFLINE): undrawn, (EMPTY): { "answers": answers } });
+    let request = with_file(&root, ways);
+    let urls = RefCell::new(Vec::new());
+    let all = run(&root, &request, |job| {
+        urls.borrow_mut().push(job.url.clone());
+        draw(job)
+    })
+    .unwrap();
+    let urls = urls.into_inner();
+    let page = [APP, OTHER].concat();
+    assert_eq!(urls.iter().filter(|url| **url == page).count(), 2);
+    assert_eq!(urls.len(), 2 * (2 + 2 + 1), "no drawing is asked for");
+    assert!(all[0].is_kept() && all[0].states.is_empty());
+    let told = all[0].to_json();
+    let app = image_of(CART, "mobile__offline-app.png");
+    assert!(root.join(&app).is_file());
+    let one = &told[STATES][0];
+    assert_eq!(
+        (&one[field::STATE], &one[field::NO_WAIT]),
+        (&json!(OFFLINE), &json!(true))
+    );
+    let shot = json!({ (tracking::field::ID): NARROW, (field::APP): app });
+    assert_eq!(one[field::BREAKPOINTS][0], shot);
+    assert_eq!(told[field::COMPARED_STATES].as_array().unwrap().len(), 1);
+    assert!(!recorded(&root).contains(OFFLINE));
+    // A page that is not seen fails nothing here, and the picture of before is gone.
+    let undrawn = json!({ "drawn": false, "route": OTHER });
+    let request = with_file(&root, json!({ (OFFLINE): undrawn }));
+    let all = run(&root, &request, |job| {
+        if job.url == page {
+            failure(job, "HTTP 500")
+        } else {
+            draw(job)
+        }
+    })
+    .unwrap();
+    assert!(all[0].is_kept());
+    let told = all[0].to_json();
+    let why = told[STATES][0][field::ERROR].as_str().unwrap();
+    assert!(why.contains("the app: HTTP 500"), "{why}");
+    assert!(!root.join(&app).exists());
+}
+
+/// With only such a picture nothing of the screen was compared.
+#[test]
+fn a_picture_of_a_state_does_not_stand_for_the_screen() {
+    let root = project("verify-undrawn-only");
+    let undrawn = json!({ "drawn": false, "route": OTHER });
+    let request = with_file(&root, json!({ (OFFLINE): undrawn }));
+    let all = run(&root, &request, |job| {
+        if job.url.ends_with(CART) {
+            failure(job, "HTTP 404")
+        } else {
+            draw(job)
+        }
+    })
+    .unwrap();
+    assert!(!all[0].is_kept());
+    let row = tracking::overview(&root).unwrap().rows.remove(1);
+    assert!(row.check.is_none());
+}
+
+/// `drawn: false` on what the design has would hide a drawing that nobody compared.
+#[test]
+fn a_state_the_design_has_is_not_told_as_undrawn() {
+    let root = project("verify-undrawn-wrong");
+    set_cart(&root, key::STATES, json!([EMPTY]));
+    for (state, says) in [
+        (EMPTY, "the design has it"),
+        (DEFAULT, "the design has it"),
+        ("Empty", "cannot be a part of the name"),
+        ("a/b", "cannot be a part of the name"),
+    ] {
+        let ways = json!({ (state): { "drawn": false, "route": OTHER } });
+        let why = refused(&root, &with_file(&root, ways));
+        assert!(why.contains(says), "{state}: {why}");
+    }
+    let ways = json!({ (OFFLINE): { "route": OTHER } });
+    let why = refused(&root, &with_file(&root, ways));
+    assert!(why.contains("\"drawn\": false"), "{why}");
 }
