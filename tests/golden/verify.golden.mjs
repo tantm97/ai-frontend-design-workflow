@@ -84,7 +84,7 @@ describe('verify', { skip: skipReason() }, () => {
       ['--steps', steps({ items: { empty: { step: [] } } }), /items\.empty has the key "step"/],
       ['--steps', steps({ gone: {} }), /the screen "gone"/],
       ['--steps', steps({ items: { gone: { route: '/x' } } }), /the state "gone".*needs "drawn": false/],
-      ['--steps', steps({ items: { default: { drawn: false, steps: [] } } }), /but the design has it/],
+      ['--steps', steps({ items: { default: { drawn: false, steps: [{ wait: 'h1' }] } } }), /but the design has it/],
     ]) {
       const r = run([...verify('items', APP), flag, 'given.json'], { state, setup: approved(route('/items'), studio, given(text)) });
       assertSame(r, { stderr: true });
