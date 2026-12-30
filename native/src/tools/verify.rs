@@ -62,6 +62,9 @@ mod field {
     /// The states `--steps` says how to get into; only when there are any.
     pub const COMPARED_STATES: &str = "comparedStates";
     pub const STATE: &str = "state";
+    /// The states that were not in this run and have a share of an earlier one, each with its time;
+    /// only when there are any.
+    pub const EARLIER: &str = "fromEarlierRun";
     /// Of a way into a state whose steps do not end with a `wait`.
     pub const NO_WAIT: &str = "noWait";
     /// Of a breakpoint: where the steps led, and that they opened another window.
@@ -140,6 +143,8 @@ pub struct Compared {
     /// What the screen has besides that and was not compared.
     pub states: Vec<String>,
     pub themes: Vec<String>,
+    /// The states of the design that this run left out and an earlier one compared, with the time.
+    pub earlier: Vec<(String, String)>,
 }
 
 /// A state of a screen after the run.
@@ -172,6 +177,25 @@ impl Compared {
         unfinished(shots).or_else(|| (!default_is_kept).then(|| WITHOUT_DEFAULT.into()))
     }
 
+    /// Move the states that have a share in `check` from those nobody compared to the earlier ones.
+    fn take_earlier(&mut self, check: Option<&tracking::Check>) {
+        let of_page = check.filter(|check| Some(&check.route) == self.route.as_ref());
+        let Some(check) = of_page else {
+            return;
+        };
+        let shared = |state: &String| check.states.iter().any(|(name, _)| name == state);
+        let (earlier, rest) = std::mem::take(&mut self.states)
+            .into_iter()
+            .partition(shared);
+        self.states = rest;
+        let at = |state: String| {
+            let own = check.states_at.iter().find(|(name, _)| *name == state);
+            let at = own.map_or(&check.at, |(_, at)| at).clone();
+            (state, at)
+        };
+        self.earlier = Vec::into_iter(earlier).map(at).collect();
+    }
+
     /// Everything that was asked for was compared and kept.
     pub fn is_kept(&self) -> bool {
         let kept = |state: &InState| state.outcome.is_ok() && unfinished_of(state).is_none();
@@ -188,6 +212,11 @@ impl Compared {
             (field::NOT_COMPARED): { (field::STATES): self.states, (field::THEMES): self.themes },
             (field::ERROR): self.outcome.as_ref().err(),
         });
+        if !self.earlier.is_empty() {
+            let states = self.earlier.iter();
+            let states = states.map(|(state, at)| (state.clone(), json!(at)));
+            screen[field::EARLIER] = Value::Object(states.collect());
+        }
         if let Some(why) = self.not_recorded() {
             screen[field::NOT_RECORDED] = json!(why);
         }
@@ -252,7 +281,7 @@ fn shots_json(outcome: &Result<Vec<Shot>, String>) -> Vec<Value> {
             if !shot.given.is_empty() {
                 let given = shot.given.iter().map(|given| {
                     json!({
-                        (field::INDEX): given.index,
+                        (field::INDEX): given.index + 1,
                         (field::ANSWER): given.answer,
                         (field::DURING): given.during,
                         (field::TIMES): given.times,
@@ -388,6 +417,7 @@ pub fn verify_screens(
             in_states: Vec::new(),
             states: plan.states.clone(),
             themes: plan.themes.clone(),
+            earlier: Vec::new(),
         };
         let views = match &plan.views {
             Ok(views) => views,
@@ -416,6 +446,14 @@ pub fn verify_screens(
             }
         }
         record(root, plan, &mut one);
+        if let Ok(check) = tracking::last_check(root, &plan.id, &plan.stamp) {
+            // Images without a share would look like those of a state that was compared.
+            let states = check.iter().flat_map(|check| &check.states);
+            let mut kept: Vec<String> = states.map(|(name, _)| name.clone()).collect();
+            kept.extend(views.iter().filter_map(|view| view.state.clone()));
+            forget_states(root, plan, &kept);
+            one.take_earlier(check.as_ref());
+        }
         one
     });
     Ok(compared.collect())
@@ -798,14 +836,8 @@ fn compare(
 
 /// Keep the comparison, unless the design of the screen is another one by now: nothing of the run
 /// counts then. The states are kept with the default one, beside those of earlier runs; without it
-/// the comparison of before, if there is one, stays.
+/// the comparison of before, if there is one, stays, but for the states that were not reached now.
 fn record(root: &Project, plan: &Plan, one: &mut Compared) {
-    let (Ok(shots), Some(route)) = (&one.outcome, &one.route) else {
-        return;
-    };
-    if unfinished(shots).is_some() {
-        return;
-    }
     let (mut states, mut lost) = (Vec::new(), Vec::new());
     for state in &one.in_states {
         match state.outcome.as_deref() {
@@ -815,6 +847,13 @@ fn record(root: &Project, plan: &Plan, one: &mut Compared) {
             _ => lost.push(state.state.clone()),
         }
     }
+    let default = one.outcome.as_ref().ok().zip(one.route.as_ref());
+    let Some((shots, route)) = default.filter(|(shots, _)| unfinished(shots).is_none()) else {
+        if let Err(err) = tracking::lose_states(root, &plan.id, &plan.stamp, &lost) {
+            one.outcome = Err(err.message().to_string());
+        }
+        return;
+    };
     let checked = Checked {
         stamp: plan.stamp.clone(),
         route: route.clone(),

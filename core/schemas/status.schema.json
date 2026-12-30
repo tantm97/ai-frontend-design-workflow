@@ -85,7 +85,7 @@
         "version": { "type": ["string", "null"], "description": "The approved version it was marked for" },
         "at": { "type": ["string", "null"] },
         "stale": { "type": "boolean", "description": "The design of the screen has changed since it was marked" },
-        "staleShared": { "type": "boolean", "description": "With stale: only a part it shares with other screens has changed (a component, a token, a style). Only when that is known" },
+        "staleShared": { "type": "boolean", "description": "With stale: only a part it shares with other screens has changed (a component, a token or a style). Only when that is known" },
         "statesNotCompared": {
           "type": "array",
           "items": { "type": "string" },

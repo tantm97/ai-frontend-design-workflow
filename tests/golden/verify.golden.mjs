@@ -628,6 +628,8 @@ describe('verify', { skip: skipReason() }, () => {
       assert.equal(of.since.differs, 0, String(of.since.error));
       const given = of.since.breakpoints.map((shot) => shot.answers.map((one) => one.duringSteps.join()));
       assert.deepEqual([...new Set(given.map(String))].sort(), ['0,0,1,1', '0,1,1'], 'which answer went out when');
+      const numbers = of.since.breakpoints.flatMap((shot) => shot.answers.map((one) => one.index));
+      assert.equal(Math.min(...numbers), 1, 'counted as in the text');
 
       const told = compare();
       assert.match(told.stdout, /ENDED AT \/login: a click led to another page/);
