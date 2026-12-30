@@ -35,6 +35,7 @@ mod field {
     pub const NEVER: &str = "never";
     pub const FAILS: &str = "fails";
     pub const TIMES: &str = "times";
+    pub const FROM_STEP: &str = "fromStep";
     /* A step: one of the first three. */
     pub const CLICK: &str = "click";
     pub const FILL: &str = "fill";
@@ -95,9 +96,10 @@ fn way(id: &str, state: &str, own: &Value) -> Result<Way, String> {
         Some(Value::Array(list)) => Ok(list.as_slice()),
         Some(_) => Err(format!("{at}.{name} must be a list")),
     };
+    let steps = list(field::STEPS)?;
     let answers = list(field::ANSWERS)?.iter().enumerate();
-    let answers = answers.map(|(i, own)| answer(own, &format!("{at}.answers[{i}]")));
-    let steps = list(field::STEPS)?.iter().enumerate();
+    let answers = answers.map(|(i, own)| answer(own, steps.len(), &format!("{at}.answers[{i}]")));
+    let steps = steps.iter().enumerate();
     let steps = steps.map(|(i, own)| step(own, &format!("{at}.steps[{i}]")));
     let way = Way {
         state: state.to_string(),
@@ -113,7 +115,8 @@ fn way(id: &str, state: &str, own: &Value) -> Result<Way, String> {
     Ok(way)
 }
 
-fn answer(own: &Value, at: &str) -> Result<Answer, String> {
+/// One answer of a state with `steps` steps.
+fn answer(own: &Value, steps: usize, at: &str) -> Result<Answer, String> {
     let own = object(
         own,
         at,
@@ -125,6 +128,7 @@ fn answer(own: &Value, at: &str) -> Result<Answer, String> {
             field::NEVER,
             field::FAILS,
             field::TIMES,
+            field::FROM_STEP,
         ],
     )?;
     let path = text(own, field::URL, at)?.unwrap_or_default();
@@ -171,11 +175,20 @@ fn answer(own: &Value, at: &str) -> Result<Answer, String> {
         let times = times.and_then(|times| u32::try_from(times).ok());
         times.ok_or(format!("{at}.times must be a number from 1"))
     });
+    let from = own.get(field::FROM_STEP).map(|from| {
+        let from = from.as_u64().and_then(|from| usize::try_from(from).ok());
+        let from = from.filter(|from| (1..=steps).contains(from));
+        from.ok_or_else(|| match steps {
+            0 => format!("{at}.fromStep needs steps, and this state has none"),
+            _ => format!("{at}.fromStep must be the number of a step of this state, 1 to {steps}"),
+        })
+    });
     Ok(Answer {
         method: text(own, field::METHOD, at)?,
         path,
         reply,
         times: times.transpose()?,
+        from_step: from.transpose()?.unwrap_or_default(),
     })
 }
 
@@ -246,7 +259,7 @@ mod tests {
                 { "url": LIST, "json": [], "times": 2 },
                 { "url": LIST, "method": "POST", "status": 500 },
                 { "url": "*", "never": true },
-                { "url": "/a", "fails": true },
+                { "url": "/a", "fails": true, "fromStep": 3 },
             ],
             "steps": [{ "click": "button", "text": "Pay" }, { "fill": "#name", "with": "" }, { "wait": "h1" }],
         }))
@@ -254,6 +267,8 @@ mod tests {
         assert_eq!(way.route.as_deref(), Some(PAGE));
         let times: Vec<_> = way.answers.iter().map(|answer| answer.times).collect();
         assert_eq!(times, [Some(2), None, None, None]);
+        let from: Vec<_> = way.answers.iter().map(|answer| answer.from_step).collect();
+        assert_eq!(from, [0, 0, 0, 3]);
         let replies: Vec<Reply> = way.answers.into_iter().map(|answer| answer.reply).collect();
         let json = |status, body: &str| Reply::Json {
             status,
@@ -299,6 +314,14 @@ mod tests {
             (
                 answers(json!({ "url": "/x", "json": 1, "times": 0 })),
                 "times must",
+            ),
+            (
+                answers(json!({ "url": "/x", "json": 1, "fromStep": 1 })),
+                "this state has none",
+            ),
+            (
+                json!({ "answers": [{ "url": "/x", "json": 1, "fromStep": 2 }], "steps": [{ "wait": "h1" }] }),
+                "1 to 1",
             ),
             (steps(json!({ "text": "Pay" })), ONE_STEP),
             (steps(json!({ "click": "a", "wait": "b" })), ONE_STEP),

@@ -564,6 +564,7 @@ fn way(state: &str, route: Option<&str>) -> Way {
             path: "/api/*".into(),
             reply: Reply::Fails,
             times: None,
+            from_step: 0,
         }],
         steps: Vec::new(),
     }

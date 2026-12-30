@@ -13,6 +13,7 @@ use crate::browser::layout_check::{layout_check, LayoutOptions, LayoutResult};
 use crate::browser::pixeldiff::{decode_rgba, diff_images, diff_pairs, format_line, THRESHOLD};
 use crate::browser::screenshot::{screenshot, CONCURRENCY};
 use crate::browser::shoot::{shoot_breakpoints, studio_jobs, url_jobs, ShootOptions};
+use crate::browser::visit::Given;
 use crate::core::error::exit;
 use crate::core::error::DfwError;
 use crate::core::level::result as result_key;
@@ -370,11 +371,30 @@ fn shots_report(shots: &[Shot]) -> Vec<String> {
         if shot.other_window {
             lines.push("    OTHER WINDOW: the app opened another window or tab; the image shows the page it was opened from".into());
         }
+        if !shot.given.is_empty() {
+            let given: Vec<String> = shot.given.iter().map(given_report).collect();
+            lines.push(format!("    answers: {}", given.join("; ")));
+        }
         for file in [&shot.design, &shot.app, &shot.diff] {
             lines.push(format!("    {file}"));
         }
     }
     lines
+}
+
+/// An answer of `--steps` and the requests that got it: `1. /api/orders: 2 before the steps`.
+fn given_report(given: &Given) -> String {
+    let when = given.during.chunk_by(|one, next| one == next).map(|same| {
+        let when = match same[0] {
+            0 => "before the steps".to_string(),
+            step => format!("in step {step}"),
+        };
+        format!("{} {when}", same.len())
+    });
+    let when = when.collect::<Vec<_>>().join(", ");
+    let of = given.times.map(|times| format!(" (of {times})"));
+    let of = of.unwrap_or_default();
+    format!("{}. {}: {when}{of}", given.index + 1, given.answer)
 }
 
 /// The warning for a page that lacks much of the drawing's text.
@@ -480,6 +500,25 @@ mod tests {
             ])),
             ShootOptions::default()
         );
+    }
+
+    /// Whether a list was read once or twice is seen here, and what was left over.
+    #[test]
+    fn the_answers_that_went_out_are_told_with_their_steps() {
+        let given = |times, during: &[usize]| {
+            given_report(&Given {
+                index: 1,
+                answer: "/api/orders".into(),
+                times,
+                during: during.to_vec(),
+            })
+        };
+        assert_eq!(
+            given(None, &[0, 0, 2]),
+            "2. /api/orders: 2 before the steps, 1 in step 2"
+        );
+        let left = given(Some(2), &[1]);
+        assert!(left.ends_with(": 1 in step 1 (of 2)"), "{left}");
     }
 
     #[test]

@@ -18,7 +18,7 @@ use crate::browser::pixeldiff::{decode_rgba, diff_images, Pair, THRESHOLD};
 use crate::browser::screenshot::{Job, ShotResult, ENDED_AT};
 use crate::browser::settle::Busy;
 use crate::browser::shoot::{query, shoot_breakpoints};
-use crate::browser::visit::{origin_and_host, Session, Step, Visit};
+use crate::browser::visit::{origin_and_host, Given, Session, Step, Visit};
 use crate::core::config::Breakpoint;
 use crate::core::error::DfwError;
 use crate::core::js;
@@ -67,6 +67,12 @@ mod field {
     /// Of a breakpoint: where the steps led, and that they opened another window.
     pub const LED_TO: &str = "ledTo";
     pub const OTHER_WINDOW: &str = "otherWindow";
+    /// Of a breakpoint: the answers of `--steps` that went out; only when there are any.
+    pub const ANSWERS: &str = "answers";
+    pub const ANSWER: &str = "answer";
+    pub const INDEX: &str = "index";
+    pub const TIMES: &str = "times";
+    pub const DURING: &str = "duringSteps";
 }
 
 /// Takes the screenshots, one result per job and in their order.
@@ -107,6 +113,8 @@ pub struct Shot {
     pub led_to: Option<String>,
     /// The app opened another window or tab, which the image does not show.
     pub other_window: bool,
+    /// The answers of `--steps` that went out, and when.
+    pub given: Vec<Given>,
     /// The images, from the project's folder.
     pub design: String,
     pub app: String,
@@ -240,6 +248,17 @@ fn shots_json(outcome: &Result<Vec<Shot>, String>) -> Vec<Value> {
             }
             if shot.other_window {
                 one[field::OTHER_WINDOW] = json!(true);
+            }
+            if !shot.given.is_empty() {
+                let given = shot.given.iter().map(|given| {
+                    json!({
+                        (field::INDEX): given.index,
+                        (field::ANSWER): given.answer,
+                        (field::DURING): given.during,
+                        (field::TIMES): given.times,
+                    })
+                });
+                one[field::ANSWERS] = Value::Array(given.collect());
             }
             one
         })
@@ -757,6 +776,7 @@ fn compare(
                 .and_then(|(design, app)| words::lack(design, app)),
                 led_to: pair.last().and_then(|app| app.led_to.clone()),
                 other_window: pair.last().is_some_and(|app| app.other_window),
+                given: pair.last().map_or_else(Vec::new, |app| app.given.clone()),
                 design: shown(at, field::DESIGN),
                 app: shown(at, field::APP),
                 diff: shown(at, field::DIFF),

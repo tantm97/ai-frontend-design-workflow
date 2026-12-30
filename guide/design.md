@@ -43,9 +43,9 @@ dfw asks your communication language once per session (artifacts stay in English
             "cancel": { "route": "/orders/42", "steps": [{ "click": "button", "text": "Cancel" }, { "wait": "dialog" }] },
             "removed": {
               "answers": [
-                { "url": "/api/orders", "json": [{ "id": 1 }, { "id": 2 }], "times": 1 },
+                { "url": "/api/orders", "json": [{ "id": 1 }, { "id": 2 }] },
                 { "url": "/api/orders/1", "method": "DELETE", "status": 204 },
-                { "url": "/api/orders", "json": [{ "id": 2 }] }
+                { "url": "/api/orders", "json": [{ "id": 2 }], "fromStep": 1 }
               ],
               "steps": [{ "click": "#order-1 .remove" }, { "wait": "[role=status]", "text": "Removed" }]
             }
@@ -56,7 +56,8 @@ dfw asks your communication language once per session (artifacts stay in English
 
       `answers` stand in the place of the server's for the paths they name (`*` for any text, `"method"` for one method only, `"fails": true` as without a network); everything else reaches the server, so a step that saves something saves it, once for each breakpoint and at the same time: answer that request too. `steps` are `click`, `fill` (with `"with": "<text>"`) and `wait`, each with a CSS selector and, when needed, the `text` of the element. The state `default` is the one the screen opens in; it takes `answers` and `steps`, and no `route`. All keys: `core/schemas/verify-steps.schema.json`.
       - **End the steps with a `wait`** for something that only this state shows. Without one dfw knows that the request was made, not that the app has drawn the answer: an app that asks again after an error still shows its loading rows. Such a state is compared and gets the note `NO WAIT`.
-      - **A list that is read again after a change** needs an answer for each time, as in `removed`: `"times": 1` is used up by the first request, and the next answer that fits follows. With one fixed answer the old list comes back, and a wrong drawing can match it. A development build that reads twice needs `"times": 2`. The other way is a real test server with example data and no `answers`.
+      - **A list that is read again after a change** needs an answer for each time, as in `removed`: `"fromStep": 1` begins with the first step (the click that removes the row) and goes before the earlier answers from then on. With one fixed answer the old list comes back, and a wrong drawing can match it. `"times": 1` counts requests instead: the answer is used up by the first one, and the next that fits follows. Count only where the number is certain, as for a list that a retry button reads again: a development build reads a list once or twice, not always the same, and an answer that is left over then shows the old list. The other way is a real test server with example data and no `answers`.
+      - **Which answers went out** stands at every breakpoint: `answers: 1. /api/orders: 2 before the steps; 2. DELETE /api/orders/1: 1 in step 1; 3. /api/orders from step 1: 1 in step 1`. `1 before the steps (of 2)` is an answer with `"times": 2` that was asked for once: the next request got it too, or will.
       - **Where a click leads.** A page of another origin or an answer of 400 and above is not compared. Another path of the app is compared and named (`ENDED AT /login`), because dfw cannot know whether it is meant: a sign-in or an error page there is no match. Steps without a `click` must stay on the page. A link that opens another window or tab leaves the picture at the first page, and `OTHER WINDOW` says so.
       - **Dialogs of the browser** (`alert`, `confirm`, `prompt`) are in no picture: dfw dismisses them, and the page is not compared, also without `--steps`; the reason names the kind of dialog. The question whether to leave a page is answered with yes.
       - The page itself is never replaced by an answer, also when its address fits; when an answer fits nothing else, the reason says so. A form that is sent (`"method": "POST"`) is answered like any other request. When a step fails, the reason says where the page is by then and whether another window was opened, and the image of the app at that moment is kept and named. With `--session` no image of a state that was not reached is kept.
