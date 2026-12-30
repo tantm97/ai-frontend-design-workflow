@@ -20,7 +20,7 @@
             "route": { "type": "string", "description": "Another page than that of the screen" },
             "answers": {
               "type": "array",
-              "description": "Answers in the place of the server's; the first that fits and is not used up is taken. The rest of the requests reach the server, and so does the page itself",
+              "description": "Answers in the place of the server's. Of those that fit and are not used up the one with the latest fromStep is taken, and of these the first. The rest of the requests reach the server, and so does the page itself",
               "items": {
                 "type": "object",
                 "required": ["url"],
@@ -38,6 +38,11 @@
                     "type": "integer",
                     "minimum": 1,
                     "description": "How many requests it answers, after which the next that fits is taken: a list that is read again after a change. Every request without it"
+                  },
+                  "fromStep": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "The number of the step it begins with, counted from 1; it then goes before the answers of earlier steps, however often the page asked before. From the start without it"
                   },
                   "never": { "const": true, "description": "No answer comes: the page goes on loading" },
                   "fails": { "const": true, "description": "As without a network" }

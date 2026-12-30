@@ -36,6 +36,8 @@ npm run knowledge -- check|sync|bump <id>   # vendored knowledge files (registry
 
 When you change `core/` or an adapter, run `npm run build`; a change to files the binary embeds (`core/studio`, `templates`, `kits`, `assets`, `workflow`) also needs a new `cargo build` (`DFW_PLUGIN_ROOT=core` makes a debug binary read them from the source instead).
 
+Between two releases a build still has the version of the last one. `dfw version` then adds the commit it was built from (on stderr) and `dfw doctor` names it too; a build of the tag `v<version>` says nothing. So the next `cargo build` after a commit compiles the crate again.
+
 To raise the version, edit it in `native/Cargo.toml` only and run `npm run build`: it writes `core/manifest.json`, `package.json`, `package-lock.json` and `native/Cargo.lock`, and the plugin manifests follow (`node scripts/validate.mjs` fails when one differs). Installed copies update when it changes.
 
 A release tag builds binaries only after the `verify` job passes: the tagged commit is on `main`, lint, unit tests, `build --check`, validate, `cargo fmt`, `cargo test`, clippy and the golden tests pass; then each runner builds its own target with cargo and the release gets `SHA256SUMS`.

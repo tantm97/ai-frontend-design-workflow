@@ -651,7 +651,10 @@ fn nothing_is_recorded_until_the_user_turns_it_on() {
     );
     for _ in 0..2 {
         let ran = m.run(&[command::VERSION]);
-        assert_eq!((ran.code, ran.stderr.as_str()), (0, ""));
+        assert_eq!(ran.code, 0);
+        // A build between two releases names its commit; nothing else is said.
+        let mut said = ran.stderr.lines();
+        assert!(said.all(|line| line.starts_with("built from commit ")));
     }
     let hook = m.run_with(&[command::HOOK, hook_name::SESSION_START], "{}", &[]);
     assert_eq!(hook.stderr, "");

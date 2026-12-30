@@ -12,7 +12,7 @@ use serde_json::{json, Value};
 use super::cdp::{lock, Page, ShotOptions};
 use super::launch::{fonts_ready, open_renderer_with, LaunchOptions, Renderer};
 use super::settle::{Busy, Traffic};
-use super::visit::{self, Answering, Held, Step, Visit, Watch};
+use super::visit::{self, Answering, Given, Held, Step, Visit, Watch};
 use crate::core::error::DfwError;
 use crate::core::util::ensure_inside;
 
@@ -64,6 +64,8 @@ pub struct ShotResult {
     pub led_to: Option<String>,
     /// The page opened another window or tab, which is not in the picture.
     pub other_window: bool,
+    /// Which answers went out in the place of the server's (`Visit::answers`), and when.
+    pub given: Vec<Given>,
     /// The job failed at a step, and `out` shows the page as it was then.
     pub pictured: bool,
 }
@@ -172,6 +174,9 @@ fn shoot(renderer: &Renderer, job: &Job, seen: &mut ShotResult) -> Result<(), Df
             false => Ok(()),
         };
         for (i, step) in steps.iter().enumerate() {
+            if let Some(answering) = &answering {
+                answering.begin(i + 1);
+            }
             let done = shows().and_then(|()| visit::take(&page, step, &watch));
             let done = done.and_then(|()| {
                 seen.busy = settle();
@@ -215,6 +220,7 @@ fn shoot(renderer: &Renderer, job: &Job, seen: &mut ShotResult) -> Result<(), Df
         }
         if let Some(answering) = answering {
             answering.check()?;
+            seen.given = answering.given();
         }
         // Only a hint is made of it, so a page that cannot be read is no failure.
         let texts = job.reads.then(|| page.evaluate(TEXTS, None).ok()).flatten();

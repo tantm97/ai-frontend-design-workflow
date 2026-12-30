@@ -10,6 +10,19 @@ use super::util::plugin_manifest;
 /// The version of the program that runs, whatever plugin started it.
 pub const PROGRAM_VERSION: &str = env!("CARGO_PKG_VERSION");
 
+/// The commit of a build that is no release (`build.rs`); empty for a release.
+const BUILT_FROM: &str = env!("DFW_BUILT_FROM");
+
+/// What the version does not say of this build: between two releases it is that of the last one.
+pub fn unreleased() -> Option<String> {
+    unreleased_note(BUILT_FROM)
+}
+
+fn unreleased_note(commit: &str) -> Option<String> {
+    (!commit.is_empty())
+        .then(|| format!("built from commit {commit}, which is not the release {PROGRAM_VERSION}"))
+}
+
 /// The GitHub repository whose releases carry the binaries (also the default marketplace source):
 /// `repository` of `core/manifest.json`, fixed when the binary is built (`build.rs`).
 pub const RELEASE_REPO: &str = env!("DFW_RELEASE_REPO");
@@ -229,6 +242,14 @@ fn elf_interpreter(head: &[u8], read_at: &dyn Fn(u64, usize) -> Option<Vec<u8>>)
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_build_between_two_releases_names_its_commit() {
+        const COMMIT: &str = "0123456789ab";
+        assert_eq!(unreleased_note(""), None);
+        let note = unreleased_note(COMMIT).unwrap();
+        assert!(note.contains(COMMIT) && note.ends_with(PROGRAM_VERSION));
+    }
 
     #[test]
     fn names_are_the_ones_node_uses() {

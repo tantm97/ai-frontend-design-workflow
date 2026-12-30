@@ -4,18 +4,17 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { tmpDir } from '../support/tmp.mjs';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const tmp = (p) => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), p)));
 const posix = { skip: process.platform === 'win32' ? 'the sh launcher runs on macOS and Linux' : false };
 
 /** A plugin dir holding the real launcher at version 9.9.9, plus a DFW_HOME with fake binaries. */
 function launcherFixture(versions, { manifest = '.claude-plugin/plugin.json' } = {}) {
-  const root = tmp('dfw-launch-');
+  const root = tmpDir('dfw-launch-');
   const plugin = path.join(root, 'plugin');
   fs.mkdirSync(path.join(plugin, 'bin'), { recursive: true });
   fs.mkdirSync(path.dirname(path.join(plugin, manifest)), { recursive: true });

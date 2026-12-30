@@ -46,6 +46,17 @@ pub(super) fn concept(style: &Value, md: &str, inline: &Inline) -> Result<String
     } else {
         project_why.iter().map(|s| s.to_string()).collect()
     };
+    // The advice below is the guide's, which was written for some kinds of product: a project of
+    // another kind chose it for its looks.
+    let fits = items(style.get(style_key::FITS));
+    let made_for = if fits.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "\n  <p>The style guide was made for {}. Where DESIGN.md says otherwise, DESIGN.md decides.</p>",
+            esc(&fits.join(", "))
+        )
+    };
     let card = |title: &str, key: &str| {
         let list = items(style.get(key));
         if list.is_empty() {
@@ -93,7 +104,7 @@ pub(super) fn concept(style: &Value, md: &str, inline: &Inline) -> Result<String
         });
     Ok(format!(
         "<section data-dfw-id=\"system.style\"><h2>Concept</h2>
-  <p class=\"ds-lead\">{lead}</p>
+  <p class=\"ds-lead\">{lead}</p>{made_for}
   <div class=\"ds-cards\">
   {why_card}
   {}
@@ -103,9 +114,9 @@ pub(super) fn concept(style: &Value, md: &str, inline: &Inline) -> Result<String
   {}
   </div>
   </section>",
-        card("Do", "do"),
-        card("Don't", "dont"),
-        card("Component rules", "components"),
+        card("Do (style guide)", "do"),
+        card("Don't (style guide)", "dont"),
+        card("Component rules (style guide)", "components"),
     ))
 }
 

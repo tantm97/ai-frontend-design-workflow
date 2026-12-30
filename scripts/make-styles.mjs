@@ -356,7 +356,7 @@ const GUIDES = [
     layout: 'Single-column forms max 640; steps on top; help text beside on desktop.',
     components: ['Inputs 44-48px, labels always visible, errors in words.', 'One primary per step.', 'Large readable body 16-17.'],
     do: ['Explain next steps.', 'Use plain language.', 'Show progress.'],
-    dont: ['Red for anything that is not an error.', 'Dense tables for patients.', 'Stock photos of smiling doctors.'],
+    dont: ['Red for anything that is not an error.', 'Dense tables for readers who are not experts.', 'Stock photos of smiling people.'],
   },
   {
     id: 'ledger-finance',

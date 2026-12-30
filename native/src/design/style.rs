@@ -50,6 +50,8 @@ pub mod key {
     pub const ROLES: &str = "roles";
     /// The display face (in a font set) or the display sizes (in [`TYPE`]).
     pub const DISPLAY: &str = "display";
+    /// The weights of the display face that are loaded, `500;600`.
+    pub const DISPLAY_WEIGHTS: &str = "displayWeights";
     /// The body face of a font set.
     pub const BODY: &str = "body";
     /// A remark on the font set.
@@ -455,6 +457,13 @@ pub fn fonts_of(tokens: &Value, asked: &str) -> String {
         .to_string()
 }
 
+/// The weights of the display font that are loaded with the font set `which`.
+fn display_weights(g: &Value, which: &str) -> String {
+    let own = fonts_for(g, which).and_then(|fonts| fonts.get(key::DISPLAY_WEIGHTS));
+    own.filter(|own| js::truthy(Some(own)))
+        .map_or("400;600".to_string(), |own| text(Some(own)))
+}
+
 /// The font links of a guide (`which` is `vi` or `latin`).
 pub fn head_for(g: &Value, which: &str) -> String {
     let f = fonts_for(g, which);
@@ -476,10 +485,7 @@ pub fn head_for(g: &Value, which: &str) -> String {
         }
     };
     add(font("body"), "400;500;600;700");
-    let display_weights = font("displayWeights")
-        .filter(|w| js::truthy(Some(w)))
-        .map_or("400;600".to_string(), |w| text(Some(w)));
-    add(font("display"), &display_weights);
+    add(font("display"), &display_weights(g, which));
     add(font("mono"), "400;500");
     let query: Vec<String> = families
         .iter()
@@ -534,7 +540,7 @@ pub fn style_tokens(g: &Value, fonts: &str) -> Result<Value, DfwError> {
     let display = text(fonts_for(g, fonts).and_then(|f| f.get(key::DISPLAY)));
     group(&mut t, &[group::FONT])?.insert(group::FAMILY.into(), font_families(g, fonts, &display));
     write_font_sizes(&mut t, g)?;
-    write_display_font(&mut t, &display)?;
+    write_display_font(&mut t, &display, &display_weights(g, fonts))?;
     group(&mut t, &[group::FONT])?.insert(group::EYEBROW.into(), eyebrow_tokens(g));
     group(&mut t, &[])?.insert(group::RADIUS.into(), radius_tokens(g));
     let sizes = group(&mut t, &["size"])?;
@@ -677,11 +683,15 @@ fn write_font_sizes(t: &mut Value, g: &Value) -> Result<(), DfwError> {
     Ok(())
 }
 
-/// The display weight, leading and tracking: lighter and looser for a serif display face.
-fn write_display_font(t: &mut Value, display: &str) -> Result<(), DfwError> {
+/// The display weight, leading and tracking: lighter and looser for a serif display face. The weight
+/// is one of `loaded` (`400;600`), the nearest: a browser draws another one with a face it has.
+fn write_display_font(t: &mut Value, display: &str, loaded: &str) -> Result<(), DfwError> {
     let serif = SERIF_DISPLAY.iter().any(|s| display.contains(s));
+    let wanted: u32 = if serif { 400 } else { 600 };
+    let loaded = loaded.split(';').filter_map(|one| one.parse::<u32>().ok());
+    let weight = loaded.min_by_key(|one| one.abs_diff(wanted));
     for (name, value) in [
-        ("weight", json!(if serif { 400 } else { 600 })),
+        ("weight", json!(weight.unwrap_or(wanted))),
         ("leading", json!(if serif { 1.05 } else { 1.02 })),
         (
             "tracking",
@@ -1157,6 +1167,26 @@ mod tests {
     use crate::design::system::DEFAULT_PRESET;
 
     /// Style library: every guide has rationale, axes, a generated palette and no MUST audit
+    #[test]
+    fn every_guide_uses_a_display_weight_that_its_fonts_load() {
+        for g in list_styles().unwrap() {
+            for fonts in ["vi", "latin"] {
+                let id = &g["id"];
+                let tokens = style_tokens(&g, fonts).unwrap();
+                let weight = tokens["font"]["weight"]["display"]["$value"].to_string();
+                let set = fonts_for(&g, fonts).unwrap();
+                let name = text(set.get(key::DISPLAY)).replace(' ', "+");
+                let links = head_for(&g, fonts);
+                let loaded = links.split(&format!("family={name}:wght@")).nth(1).unwrap();
+                let loaded = loaded.split('&').next().unwrap();
+                assert!(
+                    loaded.split(';').any(|one| one == weight),
+                    "{id} {fonts}: {weight} of {loaded}"
+                );
+            }
+        }
+    }
+
     #[test]
     fn every_guide_has_rationale_axes_palette_and_no_must_audit() {
         let guides = list_styles().unwrap();

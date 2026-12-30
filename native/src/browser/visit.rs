@@ -5,7 +5,7 @@
 
 use std::collections::HashSet;
 use std::fmt;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -88,8 +88,8 @@ impl fmt::Debug for Session {
     }
 }
 
-/// The answer to the requests of a page that it fits; the first that fits and is not used up is
-/// taken. The page itself is never answered.
+/// The answer to the requests of a page that it fits. Of those that fit and are not used up, the one
+/// of the latest step is taken, and of these the first. The page itself is never answered.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Answer {
     /// Any method when there is none.
@@ -101,6 +101,21 @@ pub struct Answer {
     /// How many requests it answers; every one without it. The next that fits follows, and after
     /// the last one the server.
     pub times: Option<u32>,
+    /// The number of the step it begins with, counted from 1; 0 from the start. How often a page
+    /// reads a list before a step does not matter then.
+    pub from_step: usize,
+}
+
+/// What became of an answer: which requests got it, and when.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Given {
+    /// Its place in the list, from 0.
+    pub index: usize,
+    /// [`Answer::shown`].
+    pub answer: String,
+    pub times: Option<u32>,
+    /// For each request, the number of the step that was under way; 0 before the first.
+    pub during: Vec<usize>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -132,7 +147,11 @@ impl Answer {
     /// How a message names it.
     pub fn shown(&self) -> String {
         let method = self.method.as_ref().map(|method| format!("{method} "));
-        format!("{}{}", method.unwrap_or_default(), self.path)
+        let from = match self.from_step {
+            0 => String::new(),
+            step => format!(" from step {step}"),
+        };
+        format!("{}{}{from}", method.unwrap_or_default(), self.path)
     }
 }
 
@@ -295,8 +314,8 @@ pub type Held = Arc<Mutex<HashSet<String>>>;
 /// What became of one answer.
 #[derive(Default)]
 struct Use {
-    /// How many requests got it.
-    times: AtomicU32,
+    /// The step under way at each request that got it.
+    during: Mutex<Vec<usize>>,
     /// It fitted the address of a page too, and a page is never answered.
     fits_page: AtomicBool,
 }
@@ -306,6 +325,14 @@ pub struct Answering {
     _listener: ListenerGuard,
     used: Arc<Vec<Use>>,
     answers: Vec<Answer>,
+    /// The number of the step under way.
+    step: Arc<AtomicUsize>,
+}
+
+impl Use {
+    fn count(&self) -> usize {
+        lock(&self.during).len()
+    }
 }
 
 impl Answering {
@@ -313,15 +340,36 @@ impl Answering {
     pub fn of(page: &Page, answers: &[Answer], held: &Held) -> Result<Answering, DfwError> {
         let used: Vec<Use> = answers.iter().map(|_| Use::default()).collect();
         let used = Arc::new(used);
+        let step = Arc::new(AtomicUsize::new(0));
         let (own, seen, held) = (answers.to_vec(), Arc::clone(&used), Arc::clone(held));
+        let now = Arc::clone(&step);
         let listener = on_paused(page, move |wire, params| {
-            answer(wire, &own, &seen, &held, params);
+            let now = now.load(Ordering::SeqCst);
+            answer(wire, &own, &seen, now, &held, params);
         })?;
         Ok(Answering {
             _listener: listener,
             used,
             answers: answers.to_vec(),
+            step,
         })
+    }
+
+    /// The step `number`, counted from 1, begins: what it asks for gets the answers from then on.
+    pub fn begin(&self, number: usize) {
+        self.step.store(number, Ordering::SeqCst);
+    }
+
+    /// The answers that went out.
+    pub fn given(&self) -> Vec<Given> {
+        let all = self.answers.iter().zip(&*self.used).enumerate();
+        let all = all.map(|(index, (answer, used))| Given {
+            index,
+            answer: answer.shown(),
+            times: answer.times,
+            during: lock(&used.during).clone(),
+        });
+        all.filter(|one| !one.during.is_empty()).collect()
     }
 
     /// The answers nothing asked for: the page is then not in the state they were to give it.
@@ -332,9 +380,10 @@ impl Answering {
 
 fn unused(answers: &[Answer], used: &[Use]) -> Result<(), DfwError> {
     let left = |of_page: bool| {
-        let left = answers.iter().zip(used).filter(|(_, one)| {
-            one.times.load(Ordering::SeqCst) == 0 && one.fits_page.load(Ordering::SeqCst) == of_page
-        });
+        let left = answers
+            .iter()
+            .zip(used)
+            .filter(|(_, one)| one.count() == 0 && one.fits_page.load(Ordering::SeqCst) == of_page);
         let left: Vec<String> = left.map(|(answer, _)| answer.shown()).collect();
         (!left.is_empty()).then(|| left.join(", "))
     };
@@ -377,17 +426,21 @@ const DOCUMENT: &str = "Document";
 /// must not reach the server when there is an answer for it.
 const OPENS: [&str; 2] = ["GET", "HEAD"];
 
-/// Which answer a request gets: the first that fits and is not used up.
-fn next(answers: &[Answer], used: &[Use], method: &str, url: &str) -> Option<usize> {
-    let mut all = answers.iter().zip(used);
-    all.position(|(answer, used)| {
-        let left = |times: u32| used.times.load(Ordering::SeqCst) < times;
-        answer.times.is_none_or(left) && answer.fits(method, url)
-    })
+/// Which answer a request gets while the step `now` is under way: of those that have begun, fit and
+/// are not used up, the first of the latest step.
+fn next(answers: &[Answer], used: &[Use], now: usize, method: &str, url: &str) -> Option<usize> {
+    let all = answers.iter().zip(used).enumerate();
+    let fitting = all.filter(|(_, (answer, used))| {
+        let left = |times: u32| used.count() < times as usize;
+        answer.from_step <= now && answer.times.is_none_or(left) && answer.fits(method, url)
+    });
+    // `min_by_key` takes the first of equals.
+    let best = fitting.min_by_key(|(_, (answer, _))| std::cmp::Reverse(answer.from_step));
+    best.map(|(at, _)| at)
 }
 
 /// Answer one paused request, or let it go on to the server.
-fn answer(wire: &Wire, answers: &[Answer], used: &[Use], held: &Held, params: &Value) {
+fn answer(wire: &Wire, answers: &[Answer], used: &[Use], now: usize, held: &Held, params: &Value) {
     let request = params.get(key::REQUEST).unwrap_or(&Value::Null);
     let text = |name: &str| request.get(name).and_then(Value::as_str);
     let url = text(key::URL).unwrap_or_default();
@@ -432,7 +485,7 @@ fn answer(wire: &Wire, answers: &[Answer], used: &[Use], held: &Held, params: &V
         }
         None
     } else {
-        next(answers, used, asked.unwrap_or(own_method), url)
+        next(answers, used, now, asked.unwrap_or(own_method), url)
     };
     let (command, params) = match found {
         None => (
@@ -441,7 +494,7 @@ fn answer(wire: &Wire, answers: &[Answer], used: &[Use], held: &Held, params: &V
         ),
         Some(_) if asked.is_some() => fulfill(204, ""),
         Some(at) => {
-            used[at].times.fetch_add(1, Ordering::SeqCst);
+            lock(&used[at].during).push(now);
             match &answers[at].reply {
                 Reply::Never => {
                     if let Some(id) = params.get(key::NETWORK_ID).and_then(Value::as_str) {
@@ -611,6 +664,7 @@ mod tests {
             path: path.into(),
             reply: Reply::Never,
             times: None,
+            from_step: 0,
         }
     }
 
@@ -620,7 +674,7 @@ mod tests {
     fn an_answer_only_a_page_fitted_is_told_apart() {
         let answers = ["/api/used", "/orders", "/api/other"].map(|path| answer(None, path));
         let used = [(1, true), (0, true), (0, false)].map(|(times, page)| Use {
-            times: AtomicU32::new(times),
+            during: Mutex::new(vec![0; times]),
             fits_page: AtomicBool::new(page),
         });
         let told = |n: usize| {
@@ -649,12 +703,35 @@ mod tests {
         let answers = [some(Some(2)), answer(None, "/other"), some(Some(1))];
         let used = [(); 3].map(|()| Use::default());
         let ask = || {
-            let at = next(&answers, &used, GET, URL)?;
-            used[at].times.fetch_add(1, Ordering::SeqCst);
+            let at = next(&answers, &used, 0, GET, URL)?;
+            lock(&used[at].during).push(0);
             Some(at)
         };
         let taken: Vec<Option<usize>> = (0..4).map(|_| ask()).collect();
         assert_eq!(taken, [Some(0), Some(0), Some(2), None]);
+    }
+
+    /// A development build reads a list once or twice: what follows a step does not depend on it.
+    #[test]
+    fn an_answer_of_a_step_begins_with_it_and_goes_before_the_earlier_ones() {
+        const LIST: &str = "/api/orders";
+        let from = |from_step, times| Answer {
+            times,
+            from_step,
+            ..answer(None, LIST)
+        };
+        let answers = [
+            from(0, None),
+            from(2, None),
+            from(3, Some(1)),
+            from(2, None),
+        ];
+        let used = [(); 4].map(|()| Use::default());
+        let ask = |now| next(&answers, &used, now, GET, URL);
+        assert_eq!([0, 0, 1, 2, 2, 3].map(ask), [0, 0, 0, 1, 1, 2].map(Some));
+        lock(&used[2].during).push(3);
+        assert_eq!(ask(3), Some(1), "the one of step 3 is used up");
+        assert_eq!(answers[1].shown(), "/api/orders from step 2");
     }
 
     #[test]

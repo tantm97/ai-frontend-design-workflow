@@ -16,7 +16,7 @@
       "stderr": "",
       "files": {
         ".dfw/cache/.gitignore": "*\n",
-        "design/tracking.json": "{\n  \"schema\": 1,\n  \"screens\": {\n    \"items\": {\n      \"implementation\": {\n        \"status\": \"implemented\",\n        \"route\": \"/items\",\n        \"at\": \"2026-01-02T03:04:05.678Z\",\n        \"version\": \"v1\",\n        \"designHash\": \"c2b731463030a24991163083dd4f36e2a274170d18fa0a548b946ef3a82a9ce6\"\n      }\n    }\n  }\n}\n"
+        "design/tracking.json": "{\n  \"schema\": 1,\n  \"screens\": {\n    \"items\": {\n      \"implementation\": {\n        \"status\": \"implemented\",\n        \"route\": \"/items\",\n        \"at\": \"2026-01-02T03:04:05.678Z\",\n        \"version\": \"v1\",\n        \"designHash\": \"c2b731463030a24991163083dd4f36e2a274170d18fa0a548b946ef3a82a9ce6\",\n        \"ownHash\": \"2b5e4df1f6de3b051d345c88d8d5723467e0677001ba1b0ede91303fd9633c38\"\n      }\n    }\n  }\n}\n"
       }
     },
     {
@@ -25,7 +25,7 @@
       "stderr": "",
       "files": {
         ".dfw/cache/.gitignore": "*\n",
-        "design/tracking.json": "{\n  \"schema\": 1,\n  \"screens\": {\n    \"items\": {\n      \"implementation\": {\n        \"status\": \"verified\",\n        \"route\": \"/items\",\n        \"at\": \"2026-01-02T03:04:05.678Z\",\n        \"version\": \"v1\",\n        \"designHash\": \"c2b731463030a24991163083dd4f36e2a274170d18fa0a548b946ef3a82a9ce6\"\n      }\n    }\n  }\n}\n"
+        "design/tracking.json": "{\n  \"schema\": 1,\n  \"screens\": {\n    \"items\": {\n      \"implementation\": {\n        \"status\": \"verified\",\n        \"route\": \"/items\",\n        \"at\": \"2026-01-02T03:04:05.678Z\",\n        \"version\": \"v1\",\n        \"designHash\": \"c2b731463030a24991163083dd4f36e2a274170d18fa0a548b946ef3a82a9ce6\",\n        \"ownHash\": \"2b5e4df1f6de3b051d345c88d8d5723467e0677001ba1b0ede91303fd9633c38\"\n      }\n    }\n  }\n}\n"
       }
     },
     {

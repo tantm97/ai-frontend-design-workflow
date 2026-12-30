@@ -369,7 +369,7 @@ test('texts: the skeleton, the target size and the handoff point at what exists'
   assert.match(handoff, /"For the implementation"/);
   const template = readRepo('core/templates/handoff.md');
   const mapping = section(template, '8. For the implementation');
-  inOrder(mapping, ['Map each design component', 'No raw values', 'ask the user', '`dfw phase verify`']);
+  inOrder(mapping, ['Map each design component', 'No raw values', 'ask the user', '`dfw verify --screens']);
 });
 
 test('texts: the Flutter guide has each part a web design needs a translation for', () => {

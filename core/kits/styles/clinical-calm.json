@@ -126,8 +126,8 @@
   ],
   "dont": [
     "Red for anything that is not an error.",
-    "Dense tables for patients.",
-    "Stock photos of smiling doctors."
+    "Dense tables for readers who are not experts.",
+    "Stock photos of smiling people."
   ],
   "palette": {
     "xanh-ngoc-50": {

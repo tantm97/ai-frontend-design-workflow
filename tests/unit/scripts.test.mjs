@@ -4,7 +4,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
@@ -50,9 +49,9 @@ import {
   SETTING_ISSUE_TITLE,
 } from '../../scripts/ci-upstream.mjs';
 import { getHost, pluginUpdateSteps } from '../../scripts/lib/host.mjs';
+import { tmpDir } from '../support/tmp.mjs';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const tmp = (p) => fs.mkdtempSync(path.join(os.tmpdir(), p));
 const write = (file, text, mode) => {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, text, mode ? { mode } : undefined);
@@ -118,7 +117,7 @@ test('overlay: the hooks reference is a short "not available" note and context i
 });
 
 test('checks: Impeccable text that tells how to enable hooks fails validation; the repo has none', () => {
-  const root = tmp('dfw-left-');
+  const root = tmpDir('dfw-left-');
   const ref = path.join(root, 'impeccable', 'skills', 'impeccable', 'reference');
   write(
     path.join(ref, 'ok.md'),
@@ -177,7 +176,7 @@ test('texts: R9 names generate-image, shape is planning only, the reviewer says 
 });
 
 test('checks: built plugins with <skill-dir> or a hook installer are errors; the repo has none', () => {
-  const root = tmp('dfw-left-');
+  const root = tmpDir('dfw-left-');
   fs.mkdirSync(path.join(root, 'p', 'skills', 's', 'scripts'), { recursive: true });
   fs.writeFileSync(path.join(root, 'p', 'skills', 's', 'ok.md'), 'Run node ${CLAUDE_SKILL_DIR}/scripts/x.mjs\n');
   assert.deepEqual(leftoverCheck({ pluginsRoot: root }), []);
@@ -204,7 +203,7 @@ test('upstream bot: propose outcomes, one blocked issue per commit, missing repo
   assert.ok(seen.includes('open'));
   assert.equal(issueExists(title, gh('Upstream update blocked: hallmark aaaaaaa -> ccccccc')), false); // fuzzy search hit
   assert.equal(issueExists(title, gh('')), false);
-  const root = tmp('dfw-rep-');
+  const root = tmpDir('dfw-rep-');
   assert.equal(findReport('hallmark', 'b'.repeat(40), root), null);
   fs.mkdirSync(path.join(root, 'reports', 'proposals'), { recursive: true });
   for (const d of ['2026-11-01', '2026-11-08']) fs.writeFileSync(path.join(root, 'reports', 'proposals', `${d}-hallmark-bbbbbbb.md`), '');
@@ -216,7 +215,7 @@ test('upstream bot: propose outcomes, one blocked issue per commit, missing repo
  * line to its output (a string) or to a function that may throw; every command line is recorded.
  */
 function botWorld(on = {}, { report = true } = {}) {
-  const root = tmp('dfw-bot-');
+  const root = tmpDir('dfw-bot-');
   const calls = [];
   const answer = (line) => {
     calls.push(line);
@@ -461,7 +460,7 @@ test('upstream bot: a failed proposal or build is an error for that skill and le
 
 /** A folder with the files that carry the release version, all at 1.2.3. */
 function versionFiles() {
-  const root = tmp('dfw-versions-');
+  const root = tmpDir('dfw-versions-');
   const files = {
     'native/Cargo.toml':
       '# a note\n[package]\nname = "dfw"\nversion = "1.2.3"\nedition = "2021"\n\n[dependencies]\nserde = { version = "1.2.3" }\n',
@@ -520,7 +519,7 @@ test('versions: every file of the repository has the version of native/Cargo.tom
 });
 
 test('checks: rust-version is the pinned toolchain and native/deny.toml has the released targets; the repo does', () => {
-  const root = tmp('dfw-supply-');
+  const root = tmpDir('dfw-supply-');
   const target = 'x86_64-unknown-linux-musl';
   const files = {
     'native/Cargo.toml': '[package]\nrust-version = "1.2.3"\n',
@@ -552,7 +551,7 @@ test('checks: both workflows run the same cargo-deny, by version and hash', () =
 
 test('checks: tracked local tooling (AGENTS.md, docs/) is an error; vendored .claude/ folders are not; the repo has none', () => {
   const repoWith = (files) => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dfw-tooling-'));
+    const dir = tmpDir('dfw-tooling-');
     execFileSync('git', ['init', '-q', dir]);
     for (const f of files) {
       fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true });
@@ -568,7 +567,7 @@ test('checks: tracked local tooling (AGENTS.md, docs/) is an error; vendored .cl
 });
 
 test('checks: a workflow line that pipes into grep -q is an error; a comment is not; the repo has none', () => {
-  const root = tmp('dfw-workflows-');
+  const root = tmpDir('dfw-workflows-');
   const yml = (lines) => write(path.join(root, WORKFLOWS_DIR, 'ci.yml'), `jobs:\n  x:\n    steps:\n${lines.join('\n')}\n`);
   yml(['      - run: rustc -vV | grep -q "host: x"']);
   assert.match(workflowPipeCheck(root).join('\n'), /ci\.yml:4: a pipe into grep -q/);
@@ -580,7 +579,7 @@ test('checks: a workflow line that pipes into grep -q is an error; a comment is 
 });
 
 test('checks: Linux release targets are musl and the static-link step runs on Linux rows; the repo passes', () => {
-  const root = tmp('dfw-static-linux-');
+  const root = tmpDir('dfw-static-linux-');
   const yml = ({ linux = 'x86_64-unknown-linux-musl', step = true, cond = "startsWith(matrix.platform, 'linux-')" } = {}) =>
     write(
       path.join(root, WORKFLOWS_DIR, 'release-binaries.yml'),
@@ -683,7 +682,7 @@ test('no-op compiler: writes the -o file and the archive empty, and nothing for 
   assert.equal(outputOf(['cq', 'libring.a', 'a.o', 'b.o']), 'libring.a');
   assert.equal(outputOf(['s', 'libring.a']), 'libring.a');
   assert.equal(outputOf(['-E', 'detect_compiler_family.c']), undefined);
-  const dir = tmp('dfw-no-op-cc-');
+  const dir = tmpDir('dfw-no-op-cc-');
   const src = write(path.join(dir, 'probe.c'), 'int x;');
   execFileSync(process.execPath, [NO_OP_CC, '-c', src, '-o', path.join(dir, 'probe.o')]);
   execFileSync(process.execPath, [NO_OP_CC, '-E', src]);

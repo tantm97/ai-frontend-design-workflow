@@ -344,7 +344,7 @@ fn a_wrong_request_starts_no_browser() {
     assert!(!why.contains("s3cret"), "{why}");
     let many = "/orders/:id";
     set_cart(&root, key::ROUTE, many);
-    assert!(refused(&root, &ask(&[SCREEN, CART])).contains(many));
+    assert!(refused(&root, &ask(&[CART])).contains(many));
     set_cart(&root, key::ROUTE, Value::Null);
     assert!(refused(&root, &ask(&[CART])).contains("no route"));
     let rename = |id: &str| redesign(&root, |m| m[key::BREAKPOINTS][1][key::ID] = id.into());
@@ -460,6 +460,18 @@ fn a_folder_that_leads_out_of_the_project_gets_no_image() {
     assert!(!diff.exists() && !root.join(rel::TRACKING).exists());
 }
 
+/// One of several screens without a page of its own stops only itself; alone it is refused.
+#[test]
+fn several_named_screens_are_compared_without_the_one_that_has_no_single_page() {
+    let root = project("verify-several");
+    set_cart(&root, key::ROUTE, "/cart/:id");
+    let all = run(&root, &ask(&[CART, SCREEN]), draw).unwrap();
+    let why = all[0].outcome.as_ref().unwrap_err();
+    assert!(why.contains("has a placeholder"), "{why}");
+    assert!(!all[0].is_kept() && all[1].is_kept());
+    assert!(recorded(&root).contains(SCREEN) && !recorded(&root).contains(CART));
+}
+
 /// Of a whole app the screens without one page are reported and the others compared; the same
 /// screen by its name is refused.
 #[test]
@@ -470,7 +482,7 @@ fn an_app_is_compared_without_the_screens_that_name_no_single_page() {
         whole_app: true,
         ..ask(&[CART, SCREEN])
     };
-    let named = refused(&root, &ask(&[CART, SCREEN]));
+    let named = refused(&root, &ask(&[CART]));
     let kept = root.join(image_of(CART, "mobile-app.png"));
     write_atomic(&kept, "of a run with --route").unwrap();
     let all = run(&root, &whole, |job| {
@@ -564,6 +576,7 @@ fn way(state: &str, route: Option<&str>) -> Way {
             path: "/api/*".into(),
             reply: Reply::Fails,
             times: None,
+            from_step: 0,
         }],
         steps: Vec::new(),
     }
@@ -622,9 +635,46 @@ fn a_state_with_a_way_into_it_is_compared_and_kept_with_the_default_one() {
     assert_eq!((check.differs, check.route.as_str()), (0.5, "/cart"));
     let shares = [(EMPTY.to_string(), 0.5), (ERROR.to_string(), 0.25)];
     assert_eq!(check.states, shares);
-    // The next comparison takes the place of the whole one before.
+}
+
+/// A run with fewer states says nothing of the others: their shares stay, with the time they were
+/// compared, until the design of the screen is another one.
+#[test]
+fn a_run_with_fewer_states_keeps_the_shares_of_the_others() {
+    const LOADING: &str = "loading";
+    let root = project("verify-fewer");
+    set_cart(&root, key::STATES, json!([EMPTY, ERROR, LOADING]));
+    run(
+        &root,
+        &with_ways(CART, vec![way(EMPTY, None), way(ERROR, None)]),
+        draw,
+    )
+    .unwrap();
+    let row = || tracking::overview(&root).unwrap().rows.remove(1);
+    let first = row().check.unwrap();
+    assert!(first.states_at.is_empty(), "all of one run");
+    assert_eq!(row().not_compared, [LOADING]);
+    run(&root, &with_ways(CART, vec![way(ERROR, None)]), |job| {
+        picture(job, u32::from(is_app(job)))
+    })
+    .unwrap();
+    let check = row().check.unwrap();
+    let shares = [(EMPTY.to_string(), 0.5), (ERROR.to_string(), 0.25)];
+    assert_eq!(check.states, shares);
+    assert_eq!(check.states_at, [(EMPTY.to_string(), first.at)]);
+    // What was tried now and not reached is no longer true.
+    run(&root, &with_ways(CART, vec![way(ERROR, None)]), |job| {
+        if job.visit.answers.is_empty() {
+            draw(job)
+        } else {
+            failure(job, "step 1")
+        }
+    })
+    .unwrap();
+    assert_eq!(row().not_compared, [ERROR, LOADING]);
+    set_cart(&root, key::TITLE, "Another");
     run(&root, &ask(&[CART]), draw).unwrap();
-    assert!(!recorded(&root).contains(EMPTY));
+    assert!(!recorded(&root).contains(EMPTY), "of another drawing");
 }
 
 #[test]
@@ -766,7 +816,8 @@ fn a_state_without_a_wait_at_its_end_is_told() {
     assert!(all[0].is_kept(), "it fails nothing");
 }
 
-/// Beside a new comparison the images of a state from before would look like its.
+/// The images of a state stay as long as its share does; beside another drawing they would look like
+/// its.
 #[test]
 fn images_of_states_do_not_outlive_the_next_run() {
     let root = project("verify-old-images");
@@ -777,6 +828,9 @@ fn images_of_states_do_not_outlive_the_next_run() {
     let other = root.join(image_of(CART, "my__notes.txt"));
     write_atomic(&other, "mine").unwrap();
     assert!(of_state.is_file());
+    run(&root, &ask(&[CART]), draw).unwrap();
+    assert!(of_state.is_file(), "its share is kept");
+    set_cart(&root, key::TITLE, "Another");
     run(&root, &ask(&[CART]), draw).unwrap();
     assert!(!of_state.exists() && other.is_file());
 }
@@ -826,4 +880,115 @@ fn a_page_that_lacks_the_text_of_the_drawing_is_told() {
     assert!(other[field::BREAKPOINTS][0]
         .get(field::LACKS_TEXT)
         .is_none());
+}
+
+/// Also when the default state fails too, and there is nothing new to keep.
+#[test]
+fn a_state_that_is_lost_with_the_default_one_loses_its_share() {
+    let root = project("verify-lost-both");
+    set_cart(&root, key::STATES, json!([EMPTY, ERROR]));
+    let request = with_ways(CART, vec![way(ERROR, None)]);
+    run(&root, &request, draw).unwrap();
+    run(&root, &request, |job| failure(job, "HTTP 500")).unwrap();
+    let row = tracking::overview(&root).unwrap().rows.remove(1);
+    assert_eq!(row.not_compared, [EMPTY, ERROR]);
+    assert!(row.check.unwrap().differs > 0.0, "the default one stays");
+}
+
+/// The share of a state on one page says nothing of another page.
+#[test]
+fn another_route_keeps_no_share_of_before() {
+    let root = project("verify-other-route");
+    set_cart(&root, key::STATES, json!([EMPTY, ERROR]));
+    run(&root, &with_ways(CART, vec![way(ERROR, None)]), draw).unwrap();
+    let image = root.join(image_of(CART, "mobile__error-app.png"));
+    assert!(image.is_file());
+    let request = Request {
+        route: Some(OTHER.into()),
+        ..ask(&[CART])
+    };
+    run(&root, &request, draw).unwrap();
+    let row = tracking::overview(&root).unwrap().rows.remove(1);
+    assert_eq!(row.not_compared, [EMPTY, ERROR]);
+    assert!(!image.exists());
+}
+
+/// The states every screen has are no part of the design of one.
+#[test]
+fn a_state_taken_out_of_the_design_keeps_no_share() {
+    let root = project("verify-state-gone");
+    redesign(&root, |m| m[key::STATES] = json!([EMPTY, ERROR]));
+    let request = with_ways(CART, vec![way(ERROR, None), way(EMPTY, None)]);
+    run(&root, &request, draw).unwrap();
+    redesign(&root, |m| m[key::STATES] = json!([EMPTY]));
+    run(&root, &ask(&[CART]), draw).unwrap();
+    let file = recorded(&root);
+    assert!(file.contains(EMPTY) && !file.contains(ERROR), "{file}");
+}
+
+/// What a run leaves out and an earlier one compared is not told as never compared.
+#[test]
+fn a_state_with_a_share_of_before_is_told_as_such() {
+    const EARLIER: &str = "fromEarlierRun";
+    let root = project("verify-earlier");
+    set_cart(&root, key::STATES, json!([EMPTY, ERROR]));
+    run(&root, &with_ways(CART, vec![way(ERROR, None)]), draw).unwrap();
+    let all = run(&root, &ask(&[CART]), draw).unwrap();
+    let told = all[0].to_json();
+    assert_eq!(told[field::NOT_COMPARED][field::STATES], json!([EMPTY]));
+    assert!(told[EARLIER][ERROR].is_string(), "{told}");
+    let other = Request {
+        route: Some(OTHER.into()),
+        ..ask(&[CART])
+    };
+    let told = run(&root, &other, draw).unwrap()[0].to_json();
+    assert_eq!(
+        told[field::NOT_COMPARED][field::STATES],
+        json!([EMPTY, ERROR])
+    );
+    assert!(told.get(EARLIER).is_none());
+}
+
+/// A share of another drawing compares nothing, also when the screen was marked since.
+#[test]
+fn shares_of_an_older_design_count_as_not_compared() {
+    let root = project("verify-old-shares");
+    set_cart(&root, key::STATES, json!([EMPTY, ERROR]));
+    let ways = vec![way(ERROR, None), way(EMPTY, None)];
+    run(&root, &with_ways(CART, ways), draw).unwrap();
+    let row = || tracking::overview(&root).unwrap().rows.remove(1);
+    assert!(row().not_compared.is_empty());
+    run(&root, &ask(&[CART]), draw).unwrap();
+    let earlier = || row().to_json()[tracking::field::CHECK][tracking::field::STATES_AT].clone();
+    assert!(earlier().is_object());
+    set_cart(&root, key::TITLE, "Another");
+    assert_eq!(row().not_compared, [EMPTY, ERROR]);
+    assert!(
+        earlier().is_null(),
+        "not both of an earlier run and not compared"
+    );
+    let built = tracking::Edit::Mark {
+        progress: Some(tracking::Progress::Implemented),
+        route: None,
+    };
+    tracking::edit(&root, &[CART.to_string()], &built).unwrap();
+    let row = row();
+    assert_eq!((row.stale, row.not_compared.len()), (false, 2));
+    assert!(row.check.unwrap().stale, "the mark is no comparison");
+}
+
+/// A state that fails on one page says nothing of its share on another.
+#[test]
+fn a_state_lost_on_another_route_keeps_its_share() {
+    let root = project("verify-lost-elsewhere");
+    set_cart(&root, key::STATES, json!([ERROR]));
+    let request = with_ways(CART, vec![way(ERROR, None)]);
+    run(&root, &request, draw).unwrap();
+    let before = recorded(&root);
+    let elsewhere = Request {
+        route: Some(OTHER.into()),
+        ..request
+    };
+    run(&root, &elsewhere, |job| failure(job, "HTTP 500")).unwrap();
+    assert_eq!(recorded(&root), before);
 }

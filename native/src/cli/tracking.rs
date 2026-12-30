@@ -146,6 +146,15 @@ pub fn percent(share: f64) -> String {
     format!("{:.2}%", share * 100.0)
 }
 
+/// States with the day of their shares: `error (2026-01-07), empty (2026-01-08)`.
+pub fn with_days(states: &[(String, String)]) -> String {
+    let states = states.iter().map(|(state, at)| {
+        let day: String = at.chars().take(10).collect();
+        format!("{state} ({day})")
+    });
+    states.collect::<Vec<_>>().join(", ")
+}
+
 /// The last comparison in words: `compared at v1: 2.13% different`.
 fn comparison(check: &Check) -> String {
     let stale = if check.stale {
@@ -154,7 +163,17 @@ fn comparison(check: &Check) -> String {
         ""
     };
     let share = percent(check.differs);
-    format!("compared at {}: {share} different{stale}", check.version)
+    let older = with_days(&check.states_at);
+    // Of another design they are told as not compared.
+    let older = if older.is_empty() || check.stale {
+        String::new()
+    } else {
+        format!("; states from an earlier run: {older}")
+    };
+    format!(
+        "compared at {}: {share} different{stale}{older}",
+        check.version
+    )
 }
 
 /// One line per screen: id, where it stands, route, links, the last comparison.
@@ -176,6 +195,12 @@ fn table(rows: &[Row]) -> Vec<String> {
             }
         }
         rest.extend(row.check.as_ref().map(comparison));
+        if !row.not_compared.is_empty() {
+            rest.push(format!(
+                "states not compared: {}",
+                row.not_compared.join(", ")
+            ));
+        }
         let line = format!("  {id:ids$}  {state:states$}  {}", rest.join("; "));
         line.trim_end().to_string()
     };
@@ -220,4 +245,36 @@ pub fn report(places: &Places, all: &Overview, g4: bool) -> Vec<String> {
         ));
     }
     lines
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A share that is older than the comparison must not look as new.
+    #[test]
+    fn the_day_of_an_older_share_is_told() {
+        const ERROR: &str = "error";
+        let mut check = Check {
+            version: "v1".into(),
+            at: "2026-01-09T10:00:00.000Z".into(),
+            route: "/".into(),
+            differs: 0.5,
+            states: vec![("empty".into(), 0.5), (ERROR.into(), 0.5)],
+            states_at: vec![(ERROR.into(), "2026-01-07T10:00:00.000Z".into())],
+            stale: false,
+        };
+        let told = comparison(&check);
+        assert!(
+            told.ends_with("; states from an earlier run: error (2026-01-07)"),
+            "{told}"
+        );
+        // With another design by now the state is one nobody compared, and is told as such.
+        check.stale = true;
+        let told = comparison(&check);
+        assert!(told.ends_with("before its design changed"), "{told}");
+        check.stale = false;
+        check.states_at.clear();
+        assert_eq!(comparison(&check), "compared at v1: 50.00% different");
+    }
 }

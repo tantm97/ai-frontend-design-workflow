@@ -61,6 +61,71 @@ function measure(opts) {
   // Overlap between leaf content (text/media/controls) that are not nested. Decorative layers
   // (aria-hidden) may sit over content on purpose, like the touch-target check below skips them.
   const decor = (el) => el.closest('[aria-hidden="true"]');
+  // What lies over the page on purpose is a layer of its own: a dialog, a message, a bar at the
+  // bottom, a small fixed box, a sheet over the whole page. A fixed header, a side bar and a bar
+  // along the top belong to the page, wherever they start: it has to leave room for them.
+  const DIALOG = 'dialog, [aria-modal="true"], [role="dialog"], [role="alertdialog"]';
+  const MESSAGE = '[role="status"], [role="alert"], [aria-live="polite"], [aria-live="assertive"], output';
+  const FRAME = 'header, nav, aside, [role="banner"], [role="navigation"], [role="complementary"]';
+  const outOfFlow = (el) => /absolute|fixed/.test(getComputedStyle(el).position);
+  // The box that lifts a dialog out of the flow: itself, or a wrapper that holds nothing else.
+  const lifted = (dialog) => {
+    for (let a = dialog; a && a !== document.body; a = a.parentElement) {
+      const other = painted.some((p) => (p.hasText || p.replaced) && a.contains(p.el) && !dialog.contains(p.el));
+      if (other) return null;
+      if (outOfFlow(a)) return a;
+    }
+    return null;
+  };
+  const kindOfFixed = (a) => {
+    const r = a.getBoundingClientRect();
+    if (a.matches(MESSAGE)) return 'message';
+    if (r.width * r.height > vw * vh * 0.6) return 'cover';
+    if (r.width >= vw * 0.5 && r.top > vh / 2 && r.bottom > vh - 24) return 'bottom';
+    const side = r.height > vh * 0.6 && (r.left < 24 || r.right > vw - 24);
+    if (side || a.matches(FRAME)) return 'page';
+    if (a.querySelector(MESSAGE)) return 'message';
+    const top = r.width >= vw * 0.9 && r.bottom < vh / 3;
+    return top || a.querySelector(FRAME) ? 'page' : 'box';
+  };
+  const layers = new Map();
+  const layerAt = (a) => {
+    if (a.matches(DIALOG)) {
+      const el = lifted(a);
+      if (el) return { el, kind: 'dialog' };
+    }
+    if (getComputedStyle(a).position !== 'fixed') return null;
+    const kind = kindOfFixed(a);
+    return kind === 'page' ? null : { el: a, kind };
+  };
+  const layerOf = (el) => {
+    for (let a = el; a && a !== document.body; a = a.parentElement) {
+      if (!layers.has(a)) layers.set(a, layerAt(a));
+      if (layers.get(a)) return layers.get(a);
+    }
+    return null;
+  };
+  for (const p of painted) p.layer = layerOf(p.el);
+  // Whether the layer is painted over `other` where the two meet; where that is out of the window
+  // only a negative z-index says that it is not.
+  const isAbove = (layer, other, a, b) => {
+    const mid = (from, to) => (Math.max(a[from], b[from], 0) + Math.min(a[to], b[to], from === 'left' ? vw : vh)) / 2;
+    const stack = document.elementsFromPoint(mid('left', 'right'), mid('top', 'bottom'));
+    const at = [layer.el, other].map((el) => stack.findIndex((hit) => el.contains(hit)));
+    if (at[0] >= 0 && at[1] >= 0) return at[0] < at[1];
+    for (let el = layer.el; el && el !== document.body; el = el.parentElement) if (Number(getComputedStyle(el).zIndex) < 0) return false;
+    return true;
+  };
+  // Whether two things that meet do so on purpose.
+  const onPurpose = (a, b) => {
+    const [la, lb] = [a.layer, b.layer];
+    if (la?.el === lb?.el) return false;
+    const over = (layer) => layer?.kind === 'dialog' || layer?.kind === 'cover';
+    if (la && lb) return over(la) || over(lb);
+    const [layer, other] = la ? [la, b] : [lb, a];
+    // With the page at another place something else lies under a bar; see below.
+    return layer.kind === 'bottom' || layer.kind === 'cover' || isAbove(layer, other.el, a.r, b.r);
+  };
   const leaves = painted.filter((p) => (p.hasText || p.replaced) && p.cs.position !== 'fixed' && !decor(p.el));
   for (let i = 0; i < leaves.length; i++) {
     for (let j = i + 1; j < leaves.length; j++) {
@@ -72,7 +137,7 @@ function measure(opts) {
       if (ra && ra === b.el.closest('[data-dfw-component]')) continue;
       const x = Math.min(a.r.right, b.r.right) - Math.max(a.r.left, b.r.left);
       const y = Math.min(a.r.bottom, b.r.bottom) - Math.max(a.r.top, b.r.top);
-      if (x > 2 && y > 2 && x * y > 0.15 * Math.min(a.r.width * a.r.height, b.r.width * b.r.height)) {
+      if (x > 2 && y > 2 && x * y > 0.15 * Math.min(a.r.width * a.r.height, b.r.width * b.r.height) && !onPurpose(a, b)) {
         if (out.overlaps.length < 20) out.overlaps.push({ a: label(a.el.closest('[data-dfw-id],[data-dfw-component]') || a.el), b: label(b.el.closest('[data-dfw-id],[data-dfw-component]') || b.el), area: Math.round(x * y) });
       }
     }
@@ -87,8 +152,31 @@ function measure(opts) {
       if (a.el.contains(b.el) || b.el.contains(a.el)) continue;
       const x = Math.min(a.r.right, b.r.right) - Math.max(a.r.left, b.r.left);
       const y = Math.min(a.r.bottom, b.r.bottom) - Math.max(a.r.top, b.r.top);
-      if (x > 2 && y > 2 && out.overlaps.length < 20) out.overlaps.push({ a: label(a.el), b: label(b.el), area: Math.round(x * y), boxes: true });
+      if (x > 2 && y > 2 && out.overlaps.length < 20 && !onPurpose(a, b)) out.overlaps.push({ a: label(a.el), b: label(b.el), area: Math.round(x * y), boxes: true });
     }
+  }
+  // A bar at the bottom lies over what can be scrolled from under it. What it still covers with
+  // everything scrolled to its end cannot be reached: a control there is an overlap.
+  const bars = new Set(painted.filter((p) => p.layer?.kind === 'bottom').map((p) => p.layer.el));
+  if (bars.size) {
+    const scrolls = (el) => /auto|scroll/.test(getComputedStyle(el).overflowY) && el.scrollHeight > el.clientHeight + 1;
+    const moved = [document.scrollingElement, ...[...document.body.querySelectorAll('*')].filter(scrolls)].map((el) => [el, el.scrollTop]);
+    const scroll = (el, top) => el.scrollTo({ top, behavior: 'instant' });
+    for (const [el] of moved) scroll(el, el.scrollHeight);
+    for (const el of document.body.querySelectorAll('button, input:not([type="hidden"]), select, textarea, [role="button"]')) {
+      if (!vis(el) || decor(el) || layerOf(el) || getComputedStyle(el).position === 'fixed') continue;
+      const r = visibleRect(el);
+      if (!r) continue;
+      for (const bar of bars) {
+        const over = painted.filter((p) => p.layer?.el === bar).map((p) => p.el.getBoundingClientRect());
+        const areas = over.map((b) => Math.max(0, Math.min(r.right, b.right) - Math.max(r.left, b.left)) * Math.max(0, Math.min(r.bottom, b.bottom) - Math.max(r.top, b.top)));
+        const area = Math.max(0, ...areas);
+        const pair = { a: label(el), b: label(bar), area: Math.round(area) };
+        const hides = area > 0.15 * r.width * r.height && isAbove({ el: bar }, el, r, bar.getBoundingClientRect());
+        if (hides && out.overlaps.length < 20) out.overlaps.push(pair);
+      }
+    }
+    for (const [el, top] of moved) scroll(el, top);
   }
   // Clipped text: by its own box, or cut off horizontally by a clipping ancestor (vertical cuts are
   // normal inside scroll areas).

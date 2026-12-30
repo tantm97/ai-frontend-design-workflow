@@ -12,6 +12,7 @@ use std::sync::LazyLock;
 
 use serde_json::{json, Map, Value};
 
+use crate::browser::layout_check::states_of;
 use crate::core::error::DfwError;
 use crate::core::js;
 use crate::core::lock;
@@ -22,7 +23,7 @@ use crate::core::util::{now_iso, read_json, write_json_inside, RESERVED_KEYS};
 use crate::design::malformed;
 use crate::design::manifest::Screen;
 use crate::design::pages::Apps;
-use crate::design::screen_files::{Design, ScreenFiles};
+use crate::design::screen_files::{is_shared, Design, ScreenFiles};
 use crate::workflow::approved_tree::ignore_cache;
 use crate::workflow::lock::{
     content_hash, differences, hash_of, lock_of, Difference, Found, LockedFile,
@@ -44,15 +45,24 @@ pub mod field {
     pub const VERSION: &str = "version";
     pub const AT: &str = "at";
     pub const DESIGN_HASH: &str = "designHash";
+    /// The same over what the screen shares with no other: its entry and its page.
+    pub const OWN_HASH: &str = "ownHash";
     /// The last comparison of the app with the approved design (`dfw verify`).
     pub const CHECK: &str = "check";
     /// The largest share of pixels that differed over the breakpoints, 0 to 1.
     pub const DIFFERS: &str = "differs";
     /// The states compared beside the default one, each with its share; only when there were any.
     pub const STATES: &str = "states";
+    /// When a state was compared that was not in the last run; only when there is one.
+    pub const STATES_AT: &str = "statesAt";
     /// Printed only: the screen, and whether its design has changed since the mark.
     pub const ID: &str = "id";
     pub const STALE: &str = "stale";
+    /// Printed only: the change is one of a shared part; only when it is.
+    pub const STALE_SHARED: &str = "staleShared";
+    /// Printed only: the states of the design that have no share; only when there are any, of a
+    /// screen that was compared or is `verified`.
+    pub const NOT_COMPARED: &str = "statesNotCompared";
 }
 
 mod once;
@@ -117,6 +127,8 @@ pub struct Checked {
     pub differs: f64,
     /// The states that were compared too, each with its share.
     pub states: Vec<(String, f64)>,
+    /// The states that were tried and not reached: a share from before is no longer true.
+    pub lost: Vec<String>,
 }
 
 /// The last comparison of a screen as the commands print it. It is no mark: nobody has to have
@@ -128,6 +140,8 @@ pub struct Check {
     pub route: String,
     pub differs: f64,
     pub states: Vec<(String, f64)>,
+    /// The states that were compared before `at`, each with its time.
+    pub states_at: Vec<(String, String)>,
     /// The design of the screen is another one than when it was compared.
     pub stale: bool,
 }
@@ -142,6 +156,10 @@ pub struct Row {
     pub route: Option<String>,
     /// The design of the screen is another one than when it was marked.
     pub stale: bool,
+    /// It is `stale` by a part it shares with other screens alone; its own page is as it was.
+    pub stale_shared: bool,
+    /// The states nobody compared, of a screen that was compared or is `verified`.
+    pub not_compared: Vec<String>,
     /// Values per kind of link ([`LINKS`]), each kind there.
     pub links: Vec<(&'static str, Vec<String>)>,
     pub check: Option<Check>,
@@ -158,7 +176,7 @@ impl Row {
         for (kind, values) in &self.links {
             links.insert(kind.to_string(), json!(values));
         }
-        json!({
+        let mut row = json!({
             (field::ID): self.id,
             (field::STATUS): self.progress.map(Progress::name),
             (field::VERSION): self.version,
@@ -174,21 +192,80 @@ impl Row {
                     (field::DIFFERS): check.differs,
                     (field::STALE): check.stale,
                 });
-                add_states(&mut one, &check.states);
+                // Those of another design are in `statesNotCompared`.
+                let at = if check.stale { &[] } else { &check.states_at[..] };
+                add_states(&mut one, &check.states, at);
                 one
             }),
-        })
+        });
+        if self.stale_shared {
+            row[field::STALE_SHARED] = json!(true);
+        }
+        if !self.not_compared.is_empty() {
+            row[field::NOT_COMPARED] = json!(self.not_compared);
+        }
+        row
     }
 }
 
-/// The states of a comparison, when it has any.
-fn add_states(check: &mut Value, states: &[(String, f64)]) {
+/// The states of a comparison, when it has any, and when the older ones were compared.
+fn add_states(check: &mut Value, states: &[(String, f64)], at: &[(String, String)]) {
     if !states.is_empty() {
         let states = states
             .iter()
             .map(|(name, share)| (name.clone(), json!(share)));
         check[field::STATES] = Value::Object(states.collect());
     }
+    if !at.is_empty() {
+        let at = at.iter().map(|(name, at)| (name.clone(), json!(at)));
+        check[field::STATES_AT] = Value::Object(at.collect());
+    }
+}
+
+/// The comparison `block` of the file; `stale` is not in it.
+fn check_of(block: &Value) -> Check {
+    let text = |key: &str| {
+        let text = block.get(key).and_then(Value::as_str);
+        text.unwrap_or_default().to_string()
+    };
+    let of_states = |key: &str| {
+        let all = block.get(key).and_then(Value::as_object);
+        all.into_iter().flatten()
+    };
+    Check {
+        version: text(field::VERSION),
+        at: text(field::AT),
+        route: text(field::ROUTE),
+        differs: block
+            .get(field::DIFFERS)
+            .and_then(Value::as_f64)
+            .unwrap_or_default(),
+        states: of_states(field::STATES)
+            .filter_map(|(name, share)| Some((name.clone(), share.as_f64()?)))
+            .collect(),
+        states_at: of_states(field::STATES_AT)
+            .filter_map(|(name, at)| Some((name.clone(), at.as_str()?.to_string())))
+            .collect(),
+        stale: false,
+    }
+}
+
+/// The comparison of `entry` with the design `stamp` names, when there is one.
+fn check_with(entry: Option<&Value>, stamp: &Stamp) -> Option<Check> {
+    let block = entry?.get(field::CHECK)?;
+    let hash = block.get(field::DESIGN_HASH).and_then(Value::as_str);
+    (hash == Some(stamp.design_hash.as_str())).then(|| check_of(block))
+}
+
+/// The comparison of the screen `id` that was made with the design `stamp` names.
+pub fn last_check(root: &Project, id: &str, stamp: &Stamp) -> Result<Option<Check>, DfwError> {
+    Ok(check_with(read(root)?.get(id), stamp))
+}
+
+/// The states of the screen `id` whose shares were made with the design `stamp` names.
+pub fn compared_states(root: &Project, id: &str, stamp: &Stamp) -> Result<Vec<String>, DfwError> {
+    let states = last_check(root, id, stamp)?.map_or_else(Vec::new, |check| check.states);
+    Ok(states.into_iter().map(|(name, _)| name).collect())
 }
 
 /// Every screen of the design that is neither an exploration nor archived, in the order of the
@@ -251,10 +328,10 @@ pub fn standing(row: &Row) -> String {
     let status = row.progress.map_or("not started", Progress::name);
     let version = row.version.as_ref();
     let at = version.map_or(String::new(), |v| format!(" at {v}"));
-    let stale = if row.stale {
-        ", and its design has changed since"
-    } else {
-        ""
+    let stale = match (row.stale, row.stale_shared) {
+        (false, _) => "",
+        (true, false) => ", and its design has changed since",
+        (true, true) => ", and a part it shares with other screens (a component, a token or a style) has changed since",
     };
     format!("{status}{at}{stale}")
 }
@@ -271,9 +348,46 @@ pub fn routes(root: &Project) -> Result<BTreeMap<String, String>, DfwError> {
         .collect())
 }
 
+/// Take the shares of the states `lost` out of the comparison of the screen `id` with the design
+/// `stamp` names and the page `route`: they were tried again there and not reached, and there is no
+/// comparison to keep.
+pub fn lose_states(
+    root: &Project,
+    id: &str,
+    stamp: &Stamp,
+    route: &str,
+    lost: &[String],
+) -> Result<(), DfwError> {
+    let is_lost = |name: &str| lost.iter().any(|lost| lost == name);
+    let holds =
+        |check: &Check| check.route == route && check.states.iter().any(|(name, _)| is_lost(name));
+    if !last_check(root, id, stamp)?.is_some_and(|check| holds(&check)) {
+        return Ok(());
+    }
+    let _held = hold(root)?;
+    let mut tracked = read(root)?;
+    let Some(before) = check_with(tracked.get(id), stamp).filter(holds) else {
+        return Ok(());
+    };
+    let entry = tracked.get_mut(id);
+    let Some(check) = entry.and_then(|entry| entry.get_mut(field::CHECK)) else {
+        return Ok(());
+    };
+    if let Some(check) = check.as_object_mut() {
+        check.shift_remove(field::STATES);
+        check.shift_remove(field::STATES_AT);
+    }
+    let (mut states, mut at) = (before.states, before.states_at);
+    states.retain(|(name, _)| !is_lost(name));
+    at.retain(|(name, _)| !is_lost(name));
+    add_states(check, &states, &at);
+    write(root, &tracked)
+}
+
 /// Keep the comparison of the screen `id` in place of the one before; its links and its mark
-/// stay. `false` when the design of the screen is no longer the one it was compared with, and
-/// nothing is written then.
+/// stay, and so do the shares of the states that were not in this run, as long as the design, its
+/// states and the page are those they were compared with. `false` when the design of the screen is no longer the one it was
+/// compared with, and nothing is written then.
 pub fn record_check(root: &Project, id: &str, checked: &Checked) -> Result<bool, DfwError> {
     ignore_cache(root)?;
     let _held = hold(root)?;
@@ -292,7 +406,28 @@ pub fn record_check(root: &Project, id: &str, checked: &Checked) -> Result<bool,
             (field::ROUTE): checked.route,
             (field::DIFFERS): checked.differs,
         });
-        add_states(&mut check, &checked.states);
+        let (mut states, mut at) = (checked.states.clone(), Vec::new());
+        let before = check_with(tracked.get(id), &checked.stamp);
+        // Another page (another order, say) is another comparison.
+        if let Some(before) = before.filter(|before| before.route == checked.route) {
+            let screen = design.screens().find(|(of, _)| *of == id);
+            let known = screen.map_or_else(Vec::new, |(_, screen)| {
+                states_of(screen.value(), design.manifest())
+            });
+            for (name, share) in before.states {
+                let now = states.iter().map(|(name, _)| name).chain(&checked.lost);
+                if now.into_iter().any(|now| *now == name) || !known.contains(&name) {
+                    continue;
+                }
+                let own = before.states_at.iter().find(|(of, _)| *of == name);
+                at.push((name.clone(), own.map_or(&before.at, |(_, at)| at).clone()));
+                states.push((name, share));
+            }
+        }
+        // One order whatever the runs were, so the file changes only where a share does.
+        states.sort_by(|(a, _), (b, _)| a.cmp(b));
+        at.sort();
+        add_states(&mut check, &states, &at);
         // What `read` refuses is never written: the file would be of no use from then on.
         checked_shape(&root.places, &check, field::CHECK).map_err(|_| {
             DfwError::new("the comparison holds a text that cannot be kept (a control or an invisible character)")
@@ -384,6 +519,8 @@ fn no_screen(places: &Places, design: &Design, id: &str) -> DfwError {
 pub struct Stamp {
     pub version: String,
     pub design_hash: String,
+    /// The hash of what it shares with no other screen.
+    pub own_hash: String,
 }
 
 /// What a command says when a screen is not as it was approved: the ends of the sentences that
@@ -463,12 +600,14 @@ fn stamps(
         touching.extend(of_all.iter().cloned());
         if touching.is_empty() {
             let design_hash = hashes.of(*screen, &files)?;
+            let own_hash = hashes.own(*screen, &files)?;
             let version = version.clone();
             stamps.insert(
                 id.clone(),
                 Stamp {
                     version,
                     design_hash,
+                    own_hash,
                 },
             );
         } else {
@@ -579,7 +718,7 @@ fn mark(
         Some(Value::Object(mark)) => mark.clone(),
         _ => Map::new(),
     };
-    for key in [field::VERSION, field::DESIGN_HASH] {
+    for key in [field::VERSION, field::DESIGN_HASH, field::OWN_HASH] {
         mark.shift_remove(key);
     }
     mark.insert(field::STATUS.into(), progress.name().into());
@@ -590,6 +729,7 @@ fn mark(
     if let Some(stamp) = stamp {
         mark.insert(field::VERSION.into(), stamp.version.clone().into());
         mark.insert(field::DESIGN_HASH.into(), stamp.design_hash.clone().into());
+        mark.insert(field::OWN_HASH.into(), stamp.own_hash.clone().into());
     }
     entry.insert(field::IMPLEMENTATION.into(), Value::Object(mark));
 }
@@ -615,31 +755,38 @@ fn row(
         _ => None,
     };
     let [stale, check_stale] = then.map(|then| then.is_some() && then != now);
+    let stale_shared = match (screen, text(field::OWN_HASH)) {
+        (Some(screen), Some(own)) if stale => {
+            let files = hashes.design.files_of(screen)?;
+            hashes.own(screen, &files)? == own
+        }
+        _ => false,
+    };
     let check = check.map(|block| Check {
-        version: text_of(check, field::VERSION).unwrap_or_default(),
-        at: text_of(check, field::AT).unwrap_or_default(),
-        route: text_of(check, field::ROUTE).unwrap_or_default(),
-        differs: block
-            .get(field::DIFFERS)
-            .and_then(Value::as_f64)
-            .unwrap_or_default(),
-        states: block
-            .get(field::STATES)
-            .and_then(Value::as_object)
-            .into_iter()
-            .flatten()
-            .filter_map(|(name, share)| Some((name.clone(), share.as_f64()?)))
-            .collect(),
         stale: check_stale,
+        ..check_of(block)
     });
     let links = entry.and_then(|entry| entry.get(field::LINKS));
+    let progress = text(field::STATUS).as_deref().and_then(Progress::parse);
+    let mut not_compared = match screen {
+        Some(screen) if check.is_some() || progress == Some(Progress::Verified) => {
+            states_of(screen.value(), hashes.design.manifest())
+        }
+        _ => Vec::new(),
+    };
+    // Shares of another drawing compare nothing.
+    if let Some(check) = check.as_ref().filter(|check| !check.stale) {
+        not_compared.retain(|state| !check.states.iter().any(|(name, _)| name == state));
+    }
     Ok(Row {
         id: id.to_string(),
-        progress: text(field::STATUS).as_deref().and_then(Progress::parse),
+        progress,
         version: text(field::VERSION),
         at: text(field::AT),
         route: text(field::ROUTE),
         stale,
+        stale_shared,
+        not_compared,
         links: LINKS
             .map(|kind| (kind, texts(links.and_then(|links| links.get(kind)))))
             .to_vec(),
@@ -670,12 +817,30 @@ impl<'a> Hashes<'a> {
     /// The hash the lock would have over these files alone, with what the manifest asks of the
     /// screen in the place of the manifest.
     fn of(&mut self, screen: Screen, files: &ScreenFiles) -> Result<String, DfwError> {
+        self.over(screen, files.files.iter())
+    }
+
+    /// [`Hashes::of`] without the files other screens have too: tokens, styles and components.
+    fn own(&mut self, screen: Screen, files: &ScreenFiles) -> Result<String, DfwError> {
+        let masters = rel::join(file::SYSTEM, file::COMPONENTS);
+        let own = files.files.iter();
+        self.over(
+            screen,
+            own.filter(|path| !is_shared(path) && !rel::under(&masters, path)),
+        )
+    }
+
+    fn over<'p>(
+        &mut self,
+        screen: Screen,
+        files: impl Iterator<Item = &'p String>,
+    ) -> Result<String, DfwError> {
         let mut listed = vec![LockedFile {
             path: file::MANIFEST.into(),
             sha256: self.design.entry_hash(screen),
             blob: None,
         }];
-        for path in &files.files {
+        for path in files {
             let sha256 = match self.files.get(path) {
                 Some(known) => known.clone(),
                 None => {
@@ -810,6 +975,12 @@ fn checked_shape(places: &Places, check: &Value, at: &str) -> Result<(), DfwErro
         if !plain(name) || !is_share(Some(share)) {
             let at = format!("{at}.{}.{name}", field::STATES);
             return Err(must_be(places, &at, "a number from 0 to 1"));
+        }
+    }
+    for (name, when) in object(places, check, at, field::STATES_AT)? {
+        if !plain(name) || !is_plain_text(when) {
+            let at = format!("{at}.{}.{name}", field::STATES_AT);
+            return Err(must_be(places, &at, "a text"));
         }
     }
     Ok(())

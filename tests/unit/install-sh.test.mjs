@@ -13,6 +13,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { assetName, writeFakeCurl, writeRelease } from '../support/fake-release.mjs';
+import { tmpDir } from '../support/tmp.mjs';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const WIN32 = 'win32';
@@ -49,7 +50,7 @@ const posixOnly = { skip: onWindows ? 'symbolic links: install.sh writes a scrip
  *   Windows the real uname runs.
  */
 function fixture({ os: target = process.platform } = {}) {
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dfw-install-sh-')));
+  const root = tmpDir('dfw-install-sh-');
   const release = path.join(root, 'release');
   const fakebin = path.join(root, 'fakebin');
   const home = path.join(root, 'home');
@@ -161,9 +162,8 @@ test('install.sh on Windows: ~/.local/bin/dfw is a script of its own that runs t
   assert.equal(r.stdout, printed('version a b'));
 });
 
-test('the release workflow container step: the fakes written from the command line serve install.sh as sh scripts', posixOnly, (t) => {
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dfw-install-sh-cli-')));
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+test('the release workflow container step: the fakes written from the command line serve install.sh as sh scripts', posixOnly, () => {
+  const root = tmpDir('dfw-install-sh-cli-');
   const [release, fakebin, home, binary] = ['release', 'fakebin', 'home', 'dfw'].map((p) => path.join(root, p));
   fs.writeFileSync(binary, FAKE_SCRIPT, { mode: 0o755 });
   const name = assetName({ version: VERSION, os: process.platform, arch: process.arch === 'arm64' ? 'arm64' : 'x64' });

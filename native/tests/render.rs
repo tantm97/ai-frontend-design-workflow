@@ -286,6 +286,104 @@ fn layout_check_finds_overlap_overflow_anchor_and_void() {
     assert_no_browser_left(&sb);
 }
 
+/// What lies over the page on purpose is no overlap: a dialog that asks again, a message, a bar at
+/// the bottom. A bar at the top that covers the page is one, and so are two things in one dialog.
+#[test]
+#[ignore = "needs Chrome"]
+fn layout_check_compares_what_lies_in_one_layer() {
+    const LIST: &str = "<main><div style=\"height:880px;background:#eee\"><h1 data-dfw-id=\"list.title\" style=\"margin:0\">Orders of this week</h1><p data-dfw-id=\"list.row\" style=\"margin:0;padding-top:300px\">A row of the list that is as wide as the page and lies under the dialog, with more words so that it fills some lines</p></div></main>";
+    /// The two screens whose overlap is a fault.
+    const COVERED: &str = "covered";
+    const INSIDE: &str = "inside";
+    let over = |name: &str, parts: &str| {
+        let body = LIST.replace("</main>", &format!("</main>{parts}"));
+        (name.to_string(), page(&body))
+    };
+    let asks = "<h2 data-dfw-id=\"ask.title\" style=\"margin:0\">Remove this order for good?</h2><button data-dfw-id=\"ask.yes\" data-dfw-component=\"button\" style=\"height:48px\">Remove</button>";
+    let screens = [
+        over("wrapped", &format!("<div style=\"position:fixed;inset:0;display:grid;place-items:center\"><section style=\"width:300px;background:#fff\">{asks}</section></div>")),
+        over("modal", &format!("<section role=\"alertdialog\" aria-modal=\"true\" style=\"position:absolute;top:280px;left:20px;width:320px;background:#fff\">{asks}</section>")),
+        over("saved", "<div style=\"position:fixed;bottom:0;left:0;right:0;height:64px;background:#fff\"><p style=\"margin:0\">Saved</p></div>"),
+        over(COVERED, "<header style=\"position:fixed;top:0;left:0;right:0;height:64px;background:#fff\"><p data-dfw-id=\"bar\" style=\"margin:0\">The name of the shop</p></header>"),
+        over(INSIDE, "<div style=\"position:fixed;inset:0\"><p data-dfw-id=\"one\" style=\"position:absolute;top:500px;left:20px;margin:0\">First text</p><p data-dfw-id=\"two\" style=\"position:absolute;top:505px;left:24px;margin:0\">Second text</p></div>"),
+    ];
+    let sb = sandbox("layers");
+    let screens: Vec<(&str, &str)> = screens
+        .iter()
+        .map(|(name, html)| (name.as_str(), html.as_str()))
+        .collect();
+    design(&sb.join("project"), &screens);
+    let (_, stdout, stderr) = dfw(&sb, &[command::LAYOUT, sub::CHECK, flag::JSON], "");
+    let mut found: Vec<String> = findings(&stdout)
+        .iter()
+        .filter(|f| f["rule"] == "overlap")
+        .map(|f| f["message"].as_str().unwrap().to_string())
+        .map(|message| message.split('/').next().unwrap().to_string())
+        .collect();
+    found.dedup();
+    assert_eq!(found, [COVERED, INSIDE], "{stdout}{stderr}");
+    assert_no_browser_left(&sb);
+}
+
+/// What a fixed box is decides which layer it lies in, not where it starts: a header, a side bar
+/// and what is no dialog are compared with the page, a message is not, and two bars with each other.
+/// A bar at the bottom is measured with the page at its end, where nothing can be scrolled from
+/// under it.
+#[test]
+#[ignore = "needs Chrome"]
+fn layout_check_tells_the_layers_by_what_they_are() {
+    const LIST: &str = "<main><div style=\"height:880px;background:#eee\"><h1 data-dfw-id=\"list.title\" style=\"margin:0\">Orders of this week</h1><p data-dfw-id=\"list.row\" style=\"margin:0;padding-top:300px\">A row of the list that is as wide as the page, with more words so that it fills some lines</p></div></main>";
+    const ROWS: &str = "<div style=\"height:1400px;background:#eee\">Rows</div>";
+    const PAY: &str =
+        "<button data-dfw-id=\"pay\" style=\"height:48px;width:320px\">Pay now</button>";
+    const BAR: &str = "<div style=\"position:fixed;bottom:0;left:0;right:0;height:64px;background:#fff\"><p data-dfw-id=\"bar\" style=\"margin:0\">We use cookies on this page</p></div>";
+    const ASKS: &str =
+        "<h2 data-dfw-id=\"ask\" style=\"margin:0\">Remove this order for good?</h2>";
+    let list = |parts: &str| format!("{LIST}{parts}");
+    let screens = [
+        ("bad-header", list("<header style=\"position:fixed;top:8px;left:8px;right:8px;height:56px;background:#fff\"><p style=\"margin:0\">The shop</p></header>")),
+        ("bad-side", list("<div style=\"position:fixed;top:64px;left:0;bottom:0;width:240px;background:#fff\"><p style=\"margin:0\">Orders and customers</p></div>")),
+        ("bad-pay", format!("<main>{ROWS}{PAY}</main>{BAR}")),
+        ("bad-pay-inner", format!("<main style=\"height:100vh;overflow:auto\">{ROWS}{PAY}</main>{BAR}")),
+        ("bad-bars", list(&format!("{BAR}<div role=\"status\" style=\"position:fixed;bottom:0;left:0;right:0;height:64px;background:#fff\"><p style=\"margin:0\">Saved</p></div>"))),
+        ("bad-under", list(&format!("<section role=\"dialog\" style=\"position:fixed;z-index:-1;top:280px;left:20px;width:320px\">{ASKS}</section>"))),
+        ("bad-flow", list(&format!("<section role=\"dialog\" style=\"margin-top:-700px\">{ASKS}</section>"))),
+        ("good-message", list("<div role=\"status\" style=\"position:fixed;top:0;left:0;right:0;background:#fff\"><p style=\"margin:0\">Saved</p></div>")),
+        ("good-wrapped", list(&format!("<div style=\"position:absolute;top:280px;left:20px;width:320px;background:#fff\"><section role=\"dialog\">{ASKS}</section></div>"))),
+        ("good-asks", list(&format!("{BAR}<section role=\"dialog\" style=\"position:fixed;bottom:0;left:20px;width:320px;background:#fff\">{ASKS}</section>"))),
+        ("good-tabs", list("<nav style=\"position:fixed;bottom:0;left:0;right:0;height:64px;background:#fff\"><p style=\"margin:0\">Home</p></nav>")),
+        ("good-logout", "<main style=\"padding-left:240px\"><p style=\"margin:0;height:880px\">Orders</p></main><aside style=\"position:fixed;z-index:20;top:0;left:0;bottom:0;width:240px;background:#eee\"><button data-dfw-id=\"logout\" style=\"position:absolute;bottom:0;left:0;height:48px;width:200px\">Log out</button></aside><div style=\"position:fixed;z-index:10;left:0;right:0;bottom:0;height:64px;padding-left:240px;background:#fff\"><p style=\"margin:0\">Two orders chosen</p></div>".to_string()),
+        ("good-strip", format!("<main style=\"position:relative;z-index:1\">{ROWS}{PAY}</main><div style=\"position:fixed;z-index:0;left:0;right:0;bottom:0;height:64px;background:#dde\"><p style=\"margin:0\">Since 1998</p></div>")),
+        ("good-pay", format!("<main style=\"padding-bottom:80px\">{ROWS}{PAY}</main>{BAR}")),
+    ];
+    let sb = sandbox("layer-kinds");
+    let screens = screens.map(|(name, body)| (name, page(&body)));
+    let pages: Vec<(&str, &str)> = screens
+        .iter()
+        .map(|(name, html)| (*name, html.as_str()))
+        .collect();
+    design(&sb.join("project"), &pages);
+    let (_, stdout, stderr) = dfw(&sb, &[command::LAYOUT, sub::CHECK, flag::JSON], "");
+    let found: std::collections::BTreeSet<String> = findings(&stdout)
+        .iter()
+        .filter(|f| f["rule"] == "overlap")
+        .map(|f| {
+            f["message"]
+                .as_str()
+                .unwrap()
+                .split('/')
+                .next()
+                .unwrap()
+                .to_string()
+        })
+        .collect();
+    let mut want: Vec<&str> = pages.iter().map(|(name, _)| *name).collect();
+    want.retain(|name| name.starts_with("bad"));
+    want.sort_unstable();
+    assert_eq!(found.iter().collect::<Vec<_>>(), want, "{stdout}{stderr}");
+    assert_no_browser_left(&sb);
+}
+
 /// The clean and the broken screen of the tests of what a run records.
 const ONE: &str = "one";
 const TWO: &str = "two";

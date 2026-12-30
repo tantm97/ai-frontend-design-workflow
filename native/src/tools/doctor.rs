@@ -19,7 +19,7 @@ use crate::core::marketplace::{
     Owner, Reach, State, Why, PLUGIN,
 };
 use crate::core::paths::{claude_dir, global_dir, Project};
-use crate::core::platform::PROGRAM_VERSION;
+use crate::core::platform::{unreleased, PROGRAM_VERSION};
 use crate::core::process::{find_executable, plan_for, run_timed};
 use crate::core::util::{read_json, MARKETPLACE_NAME};
 use crate::review::locate::{
@@ -183,10 +183,11 @@ fn check_runtime(report: &mut Report) {
     let exe = env::current_exe()
         .map(|p| p.display().to_string())
         .unwrap_or_default();
+    let note = unreleased().map_or(String::new(), |note| format!("; {note}"));
     report.add(
         "dfw runtime",
         true,
-        &format!("binary {PROGRAM_VERSION} ({exe})"),
+        &format!("binary {PROGRAM_VERSION} ({exe}{note})"),
     );
 }
 

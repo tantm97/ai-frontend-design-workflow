@@ -85,6 +85,12 @@
         "version": { "type": ["string", "null"], "description": "The approved version it was marked for" },
         "at": { "type": ["string", "null"] },
         "stale": { "type": "boolean", "description": "The design of the screen has changed since it was marked" },
+        "staleShared": { "type": "boolean", "description": "With stale: only a part it shares with other screens has changed (a component, a token or a style). Only when that is known" },
+        "statesNotCompared": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "The states that have no share of the design as it is; only when there are any, of a screen that was compared or is verified"
+        },
         "route": { "type": ["string", "null"] },
         "links": {
           "type": "object",
@@ -108,6 +114,11 @@
               "type": "object",
               "description": "The states that were compared too, each with its largest share; only when there were any",
               "additionalProperties": { "type": "number", "minimum": 0, "maximum": 1 }
+            },
+            "statesAt": {
+              "type": "object",
+              "description": "The states that were compared in an earlier run than at, each with its time; only when there are any, and not when stale",
+              "additionalProperties": { "type": "string" }
             },
             "stale": { "type": "boolean", "description": "The design of the screen has changed since it was compared" }
           }

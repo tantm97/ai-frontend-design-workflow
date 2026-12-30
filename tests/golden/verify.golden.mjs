@@ -148,6 +148,54 @@ describe('verify', { skip: skipReason() }, () => {
     assert.deepEqual(JSON.parse(none.native.files[FILE]).screens, {});
   });
 
+  test('what a verified screen does not say by itself: states nobody compared, and what has changed', () => {
+    const states = manifest((doc) => (doc.screens[0].states = ['empty', 'error']));
+    const mark = ['screen', 'mark', 'items', '--status', 'verified'];
+    const marked = run(mark, { state, setup: approved(states) });
+    assertSame(marked, { stderr: true });
+    assert.equal(marked.native.code, 0, marked.native.stderr);
+    assert.match(marked.native.stdout, /states not compared: empty, error/);
+    // The shares of an earlier run: one state is left.
+    const older = (root) => {
+      const file = path.join(root, FILE);
+      const doc = JSON.parse(fs.readFileSync(file, 'utf8'));
+      const { version, at, designHash } = doc.screens.items.implementation;
+      doc.screens.items.check = { version, at, designHash, route: '/items', differs: 0, states: { empty: 0.01 } };
+      fs.writeFileSync(file, JSON.stringify(doc, null, 2));
+    };
+    const token = (root) => {
+      fs.appendFileSync(path.join(root, 'design/tokens/tokens.json'), ' \n\n');
+      lockDesign(root, 'v2');
+    };
+    const schema = JSON.parse(fs.readFileSync(path.join(REPO, 'core/schemas/status.schema.json'), 'utf8'));
+    for (const [args, message] of [
+      [
+        ['status', '--screens'],
+        /verified at v1, and a part it shares with other screens .* has changed since .*states not compared: empty, error$/m,
+      ],
+      [['status', '--screens', '--json'], /"staleShared": true/],
+    ]) {
+      const r = run(args, { state, setup: approved(states, mark, older, token) });
+      assertSame(r, { stderr: true });
+      assert.equal(r.native.code, 0, r.native.stderr);
+      assert.match(r.native.stdout, message);
+      if (args.includes('--json')) assert.deepEqual(schemaProblems(schema, JSON.parse(r.native.stdout)), []);
+    }
+  });
+
+  test('several screens: one without a page of its own does not stop the others', () => {
+    // Both have none here, so neither a Studio nor a browser is needed.
+    const two = manifest((doc) => {
+      doc.screens[0].route = '/items/:id';
+      doc.screens.push({ ...doc.screens[0], id: 'other', route: undefined });
+      doc.pages[0].screens.push('other');
+    });
+    const r = run(verify('items,other', APP), { state, setup: approved(two) });
+    assertSame(r, { stderr: true });
+    assert.equal(r.native.code, 2, r.native.stderr);
+    assert.match(r.native.stdout, /items: NOT COMPARED: .*placeholder[\s\S]*other: NOT COMPARED: .*no route/);
+  });
+
   // Not recorded: the images depend on the fonts of the machine and the port is another one each time.
   unrecorded('a real browser: the same page, another one, 404, sign-in, a page that is not there', { skip: CHROME }, () => {
     // One server is the Studio (/design/...) and the app; it runs beside, because `run` waits for dfw.
@@ -456,6 +504,8 @@ describe('verify', { skip: skipReason() }, () => {
         on('leave', () => { addEventListener('beforeunload', (event) => event.preventDefault()); location.href = '/left'; });
         on('remove', () => fetch('/api/items/1', { method: 'DELETE' }).then(load));
         load();
+        // A development build that reads twice, but not always.
+        if (location.pathname === '/unsure' && innerWidth > 500) load();
       };
       const wanders = () => setTimeout(() => {
         document.querySelector('main').innerHTML = '<p id="soon">Soon</p>';
@@ -465,9 +515,9 @@ describe('verify', { skip: skipReason() }, () => {
         const url = new URL(req.url, 'http://x');
         const send = (code, body, type = 'text/html') => (res.writeHead(code, { 'content-type': type }), res.end(body));
         if (req.method === 'POST') fs.appendFileSync(path.join(root, 'posts.txt'), url.pathname + ' ');
-        if (url.pathname.startsWith('/design/')) return send(200, page(rows(/removed|page/.test(url.searchParams.get('state')) ? ['Tea bowl'] : ['Blue vase', 'Tea bowl'])));
+        if (url.pathname.startsWith('/design/')) return send(200, page(rows(/removed|page|since/.test(url.searchParams.get('state')) ? ['Tea bowl'] : ['Blue vase', 'Tea bowl'])));
         if (url.pathname === '/api/items') return send(200, '["Blue vase","Tea bowl"]', 'application/json');
-        if (url.pathname === '/items') return send(200, page('') + '<script>(' + app + ')()</script>');
+        if (/^\\/(items|unsure)$/.test(url.pathname)) return send(200, page('') + '<script>(' + app + ')()</script>');
         if (url.pathname === '/wanders') return send(200, page('') + '<script>(' + wanders + ')()</script>');
         if (url.pathname === '/late') return send(200, page('') + '<script>setTimeout(() => alert("Ann Lee"), 200)</script>');
         if (url.pathname === '/inline') return send(200, page('') + '<script>alert("Ann Lee")</script>');
@@ -498,6 +548,16 @@ describe('verify', { skip: skipReason() }, () => {
           list(['Blue vase', 'Tea bowl'], { times: 1 }),
           { url: '/api/items/1', method: 'DELETE', status: 204 },
           list(['Tea bowl']),
+        ],
+        steps: [{ click: '#remove' }, { wait: '.rows-1' }],
+      },
+      // Right however often the list was read before the click.
+      since: {
+        route: '/unsure',
+        answers: [
+          list(['Blue vase', 'Tea bowl']),
+          { url: '/api/items/1', method: 'DELETE', status: 204 },
+          list(['Tea bowl'], { fromStep: 1 }),
         ],
         steps: [{ click: '#remove' }, { wait: '.rows-1' }],
       },
@@ -565,11 +625,20 @@ describe('verify', { skip: skipReason() }, () => {
       assert.ok(of.tab.breakpoints.length > 0 && of.tab.breakpoints.every((shot) => shot.otherWindow && !shot.ledTo));
       assert.equal(of.removed.differs, 0, 'the list that is read again has the row no more');
       assert.equal(of.page.differs, 0, 'the page itself was answered');
+      assert.equal(of.since.differs, 0, String(of.since.error));
+      const given = of.since.breakpoints.map((shot) => shot.answers.map((one) => one.duringSteps.join()));
+      assert.deepEqual([...new Set(given.map(String))].sort(), ['0,0,1,1', '0,1,1'], 'which answer went out when');
+      const numbers = of.since.breakpoints.flatMap((shot) => shot.answers.map((one) => one.index));
+      assert.equal(Math.min(...numbers), 1, 'counted as in the text');
 
       const told = compare();
       assert.match(told.stdout, /ENDED AT \/login: a click led to another page/);
       assert.match(told.stdout, /OTHER WINDOW: the app opened/);
       assert.match(told.stdout, /NO WAIT/);
+      assert.match(
+        told.stdout,
+        /answers: 1\. \/api\/items: 1 before the steps \(of 1\); 2\. DELETE \/api\/items\/1: 1 in step 1; 3\. \/api\/items: 1 in step 1/,
+      );
 
       // Without a description too, a dialog is named and holds nothing up.
       for (const route of ['/late', '/inline']) {

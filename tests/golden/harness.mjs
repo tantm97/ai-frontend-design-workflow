@@ -323,6 +323,8 @@ export function runWith(cmd, cmdArgs, args, opts = {}) {
         t = t.split(escaped(from)).join(to).split(from).join(to);
       // The one line that names the runtime: "dfw 0.5.1 (node 22.1.0)" / "(binary)" / "(native)".
       t = t.replace(/^(dfw \S+) \((?:node [^)]+|binary|native)\)$/m, '$1 (<runtime>)');
+      // A build between two releases names its commit (dfw doctor, dfw version).
+      t = t.replace(/(; )?built from commit [0-9a-f]+, which is not the release \d+\.\d+\.\d+\n?/g, '');
       t = maskVersion(t);
       return opts.normalize ? opts.normalize(t) : t;
     };
