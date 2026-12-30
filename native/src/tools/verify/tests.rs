@@ -976,3 +976,19 @@ fn shares_of_an_older_design_count_as_not_compared() {
     assert_eq!((row.stale, row.not_compared.len()), (false, 2));
     assert!(row.check.unwrap().stale, "the mark is no comparison");
 }
+
+/// A state that fails on one page says nothing of its share on another.
+#[test]
+fn a_state_lost_on_another_route_keeps_its_share() {
+    let root = project("verify-lost-elsewhere");
+    set_cart(&root, key::STATES, json!([ERROR]));
+    let request = with_ways(CART, vec![way(ERROR, None)]);
+    run(&root, &request, draw).unwrap();
+    let before = recorded(&root);
+    let elsewhere = Request {
+        route: Some(OTHER.into()),
+        ..request
+    };
+    run(&root, &elsewhere, |job| failure(job, "HTTP 500")).unwrap();
+    assert_eq!(recorded(&root), before);
+}

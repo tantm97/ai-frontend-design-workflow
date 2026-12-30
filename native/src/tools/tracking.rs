@@ -349,23 +349,24 @@ pub fn routes(root: &Project) -> Result<BTreeMap<String, String>, DfwError> {
 }
 
 /// Take the shares of the states `lost` out of the comparison of the screen `id` with the design
-/// `stamp` names: they were tried again and not reached, and there is no comparison to keep.
+/// `stamp` names and the page `route`: they were tried again there and not reached, and there is no
+/// comparison to keep.
 pub fn lose_states(
     root: &Project,
     id: &str,
     stamp: &Stamp,
+    route: &str,
     lost: &[String],
 ) -> Result<(), DfwError> {
     let is_lost = |name: &str| lost.iter().any(|lost| lost == name);
-    if !compared_states(root, id, stamp)?
-        .iter()
-        .any(|name| is_lost(name))
-    {
+    let holds =
+        |check: &Check| check.route == route && check.states.iter().any(|(name, _)| is_lost(name));
+    if !last_check(root, id, stamp)?.is_some_and(|check| holds(&check)) {
         return Ok(());
     }
     let _held = hold(root)?;
     let mut tracked = read(root)?;
-    let Some(before) = check_with(tracked.get(id), stamp) else {
+    let Some(before) = check_with(tracked.get(id), stamp).filter(holds) else {
         return Ok(());
     };
     let entry = tracked.get_mut(id);
