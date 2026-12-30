@@ -368,7 +368,7 @@ fn shots_report(shots: &[Shot]) -> Vec<String> {
             ));
         }
         if shot.other_window {
-            lines.push("    OTHER WINDOW: a click opened another window or tab; the image shows the page it was opened from".into());
+            lines.push("    OTHER WINDOW: the app opened another window or tab; the image shows the page it was opened from".into());
         }
         for file in [&shot.design, &shot.app, &shot.diff] {
             lines.push(format!("    {file}"));

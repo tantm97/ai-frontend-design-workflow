@@ -1,5 +1,6 @@
 //! A list of screenshots in one browser run, a few pages at a time.
 
+use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
@@ -13,6 +14,7 @@ use super::launch::{fonts_ready, open_renderer_with, LaunchOptions, Renderer};
 use super::settle::{Busy, Traffic};
 use super::visit::{self, Answering, Held, Step, Visit, Watch};
 use crate::core::error::DfwError;
+use crate::core::util::ensure_inside;
 
 /// Pages rendered at the same time unless the caller says otherwise.
 pub const CONCURRENCY: usize = 6;
@@ -60,7 +62,7 @@ pub struct ShotResult {
     pub texts: Option<Vec<String>>,
     /// Where the steps led (`Visit::steps`), when that is another page than the one they began on.
     pub led_to: Option<String>,
-    /// A step opened another window or tab, which is not in the picture.
+    /// The page opened another window or tab, which is not in the picture.
     pub other_window: bool,
     /// The job failed at a step, and `out` shows the page as it was then.
     pub pictured: bool,
@@ -94,7 +96,10 @@ pub fn screenshot_with(
                 };
                 match shoot(&renderer, job, &mut result) {
                     Ok(()) => result.ok = true,
-                    Err(e) => result.error = Some(e.message().to_string()),
+                    Err(e) => {
+                        result.error = Some(e.message().to_string());
+                        forget(job);
+                    }
                 }
                 lock(&results)[i] = Some(result);
             });
@@ -137,8 +142,9 @@ fn shoot(renderer: &Renderer, job: &Job, seen: &mut ShotResult) -> Result<(), Df
         renderer.page(job.width, job.height, job.scale)?
     };
     let shot = (|| {
-        let watch = job.visit.is_apart().then(|| Watch::of(&page));
-        let watch = watch.transpose()?;
+        let watch = Watch::of(&page)?;
+        // A page that opened a dialog fails for that, whatever came of it.
+        let or_dialog = |why: DfwError| watch.check().err().unwrap_or(why);
         // "load" + fonts, not "network idle": the studio keeps a live-reload connection open.
         let held = Held::default();
         let traffic = job
@@ -147,7 +153,7 @@ fn shoot(renderer: &Renderer, job: &Job, seen: &mut ShotResult) -> Result<(), Df
         let mut traffic = traffic.transpose()?;
         let answering = (!answers.is_empty()).then(|| Answering::of(&page, answers, &held));
         let answering = answering.transpose()?;
-        page.goto(&job.url, 30_000)?;
+        page.goto(&job.url, 30_000).map_err(or_dialog)?;
         // The page of an app is not there yet: its route and its data come after "load".
         let mut settle = || {
             let (traffic, limit) = traffic.as_mut()?;
@@ -155,32 +161,40 @@ fn shoot(renderer: &Renderer, job: &Job, seen: &mut ShotResult) -> Result<(), Df
         };
         seen.busy = settle();
         let ended = || page.evaluate(WHERE, Some(&json!(job.url)));
-        if let Some(watch) = &watch {
-            watch.check()?;
-            // The steps begin on the page that was asked for.
-            if job.stays && !steps.is_empty() {
-                stayed(&ended()?)?;
-            }
-            for (i, step) in steps.iter().enumerate() {
-                let done = visit::take(&page, step, watch).and_then(|()| {
-                    seen.busy = settle();
-                    watch.check()
-                });
-                if let Err(why) = done {
-                    // Of somebody who is signed in, nothing is kept that was not asked for.
-                    seen.pictured = session.is_none() && capture(&page, job).is_ok();
-                    let why = why.message();
-                    return Err(DfwError::new(format!("step {} ({step}): {why}", i + 1)));
+        watch.check()?;
+        // The steps begin on the page that was asked for.
+        if job.stays && !steps.is_empty() {
+            stayed(&ended()?)?;
+        }
+        for (i, step) in steps.iter().enumerate() {
+            let done = visit::take(&page, step, &watch).and_then(|()| {
+                seen.busy = settle();
+                watch.check()
+            });
+            if let Err(why) = done {
+                let place = ended().ok().and_then(|found| elsewhere(&found));
+                // Of somebody who is signed in, nothing is kept that was not asked for.
+                seen.pictured = session.is_none() && capture(&page, job).is_ok();
+                let mut why = format!("step {} ({step}): {}", i + 1, why.message());
+                if let Some(place) = place {
+                    why.push_str(&format!("; the page is at {place} now"));
                 }
+                if watch.saw_window() {
+                    why.push_str(
+                        "; another window or tab was opened, and the steps stay in the first",
+                    );
+                }
+                return Err(DfwError::new(why));
             }
-            seen.other_window = watch.saw_window();
         }
         if !steps.is_empty() {
             page.evaluate(TO_THE_TOP, None)?;
         }
         fonts_ready(&page, 3000)?;
         page.wait_for_timeout(60);
-        capture(&page, job)?;
+        capture(&page, job).map_err(or_dialog)?;
+        watch.check()?;
+        seen.other_window = watch.saw_window();
         // After the shot: a page can lead on by a script.
         if job.stays {
             let ended = ended()?;
@@ -201,6 +215,16 @@ fn shoot(renderer: &Renderer, job: &Job, seen: &mut ShotResult) -> Result<(), Df
     })();
     page.close();
     shot
+}
+
+/// Of somebody who is signed in, no image of a page stays that was not the one asked for: whether it
+/// was is known after the shot.
+fn forget(job: &Job) {
+    let inside = job.inside.as_deref();
+    let is_ours = inside.is_none_or(|root| ensure_inside(root, &job.out).is_ok());
+    if job.visit.session.is_some() && is_ours {
+        let _ = fs::remove_file(&job.out);
+    }
 }
 
 fn capture(page: &Page, job: &Job) -> Result<(), DfwError> {
@@ -267,6 +291,14 @@ fn stayed(found: &Value) -> Result<(), DfwError> {
 fn led_to(found: &Value) -> Result<Option<String>, DfwError> {
     let place = other_page(found)?;
     answered(found).map(|()| place)
+}
+
+/// Where the page is when that is not where it began, without the query.
+fn elsewhere(found: &Value) -> Option<String> {
+    other_page(found).unwrap_or_else(|out| {
+        let place = out.message().trim_start_matches(ENDED_AT);
+        Some(place.to_string())
+    })
 }
 
 /// The path of the page when it is not the one that was asked for; another origin is an error.
@@ -357,6 +389,13 @@ mod tests {
         assert_eq!(at(404, HOST, "/gone").unwrap_err(), "answered 404");
         let out = at(200, "http://id.example", PAGE).unwrap_err();
         assert_eq!(out, "ended at http://id.example/cart");
+        let now = |origin: &str, path: &str| {
+            elsewhere(&json!({ "origin": [origin, HOST], "path": [path, PAGE], "hash": ["", ""] }))
+        };
+        assert_eq!(now(HOST, PAGE), None);
+        assert_eq!(now(HOST, LOGIN).as_deref(), Some(LOGIN));
+        let out = now("http://id.example:81", LOGIN);
+        assert_eq!(out.as_deref(), Some("http://id.example:81/login"));
     }
 
     fn job(url: &str, out: PathBuf) -> Job {

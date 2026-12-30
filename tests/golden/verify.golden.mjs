@@ -427,6 +427,8 @@ describe('verify', { skip: skipReason() }, () => {
       assert.match(lost.stdout, /items, state cancel: NOT COMPARED at .*step 1 \(click "#gone"\): no such element is to be seen/);
       assert.match(lost.stdout, /not compared: states loading, error/);
       assert.doesNotMatch(lost.stdout, /What the app showed/, 'a page of somebody who is signed in');
+      const kept = Object.keys(lost.files).filter((name) => /__(empty|cancel)-app\.png$/.test(name));
+      assert.deepEqual(kept, [], 'an image of a state that was not reached, of somebody who is signed in');
       assert.ok(JSON.parse(lost.files[FILE]).screens.items.check, 'the default state is kept');
     } finally {
       for (const child of children) child.kill();
@@ -439,7 +441,7 @@ describe('verify', { skip: skipReason() }, () => {
       const http = require('node:http'), fs = require('node:fs'), path = require('node:path');
       const [root, port] = process.argv.slice(1);
       const rows = (names) => names.map((name) => '<p>' + name + '</p>').join('');
-      const buttons = ['login', 'out', 'gone', 'ask', 'leave', 'remove'].map((id) => '<button id="' + id + '">' + id + '</button>').join(' ') + ' <a id="tab" target="_blank" href="/login">tab</a>';
+      const buttons = ['login', 'out', 'gone', 'ask', 'leave', 'remove'].map((id) => '<button id="' + id + '">' + id + '</button>').join(' ') + ' <a id="tab" target="_blank" href="/login">tab</a><form method="post" action="/save"><button id="save">save</button></form>';
       const page = (list) => '<!doctype html><title>Items</title><body style="margin:0;font:16px sans-serif"><h1>Items on hold</h1><main>' + list + '</main>' + buttons;
       const app = () => {
         const on = (id, act) => (document.querySelector('#' + id).onclick = act);
@@ -447,7 +449,7 @@ describe('verify', { skip: skipReason() }, () => {
           document.querySelector('main').innerHTML = names.map((name) => '<p>' + name + '</p>').join('');
           document.body.className = 'rows-' + names.length;
         });
-        on('login', () => (location.href = '/login'));
+        on('login', () => (location.href = '/login?token=abc'));
         on('out', () => (location.href = 'http://localhost:' + location.port + '/login'));
         on('gone', () => (location.href = '/gone'));
         on('ask', () => confirm('Remove the row of Ann Lee?') && load());
@@ -462,10 +464,15 @@ describe('verify', { skip: skipReason() }, () => {
       http.createServer((req, res) => {
         const url = new URL(req.url, 'http://x');
         const send = (code, body, type = 'text/html') => (res.writeHead(code, { 'content-type': type }), res.end(body));
+        if (req.method === 'POST') fs.appendFileSync(path.join(root, 'posts.txt'), url.pathname + ' ');
         if (url.pathname.startsWith('/design/')) return send(200, page(rows(/removed|page/.test(url.searchParams.get('state')) ? ['Tea bowl'] : ['Blue vase', 'Tea bowl'])));
         if (url.pathname === '/api/items') return send(200, '["Blue vase","Tea bowl"]', 'application/json');
         if (url.pathname === '/items') return send(200, page('') + '<script>(' + app + ')()</script>');
         if (url.pathname === '/wanders') return send(200, page('') + '<script>(' + wanders + ')()</script>');
+        if (url.pathname === '/late') return send(200, page('') + '<script>setTimeout(() => alert("Ann Lee"), 200)</script>');
+        if (url.pathname === '/inline') return send(200, page('') + '<script>alert("Ann Lee")</script>');
+        if (url.pathname === '/stuck') return send(200, page('') + '<script>alert("Ann Lee")</script><img src="/hangs">');
+        if (url.pathname === '/hangs') return;
         if (url.pathname === '/login' || url.pathname === '/left') return send(200, 'another page');
         send(404, 'nothing here');
       }).listen(0, function () { fs.writeFileSync(port, String(this.address().port)); });`;
@@ -479,6 +486,12 @@ describe('verify', { skip: skipReason() }, () => {
       ask: click('ask'),
       leave: click('leave'),
       tab: click('tab'),
+      tabwait: { steps: [{ click: '#tab' }, { wait: '#none' }] },
+      loginwait: { steps: [{ click: '#login' }, { wait: '#none' }] },
+      // The form is sent by the browser itself, not by a script.
+      save: { answers: [{ url: '/save', method: 'POST', status: 204 }], steps: [{ click: '#save' }, { wait: '.rows-2' }] },
+      itself: { answers: [{ url: '/items', json: [] }], steps: [{ wait: '.rows-2' }] },
+      stuck: { route: '/stuck', steps: [{ wait: 'h1' }] },
       wanders: { route: '/wanders', steps: [{ wait: '#soon' }] },
       removed: {
         answers: [
@@ -509,11 +522,12 @@ describe('verify', { skip: skipReason() }, () => {
     };
     const names = Object.keys(items).filter((name) => name !== 'default');
     const states = manifest((doc) => (doc.screens[0].states = names));
-    const compare = (...rest) => {
-      const args = ['verify', '--screens', 'items', '--url', '@app', '--route', '/items', '--steps', 'steps.json', ...rest];
+    const compareAt = (page, ...rest) => {
+      const args = ['verify', '--screens', 'items', '--url', '@app', '--route', page, ...rest];
       const setup = approved(states, (root) => (args[4] = serve(root)));
       return runWith(nativeBinary(), [], args, { state, setup });
     };
+    const compare = (...rest) => compareAt('/items', '--steps', 'steps.json', ...rest);
     try {
       const started = Date.now();
       const all = compare('--json');
@@ -526,13 +540,20 @@ describe('verify', { skip: skipReason() }, () => {
       for (const [name, why] of [
         ['out', /ended at http:\/\/localhost:\d+\/login/],
         ['gone', /answered 404/],
-        ['ask', /step 1 \(click "#ask"\): the app opened a dialog of the browser \(confirm\)/],
+        ['ask', /step 1 \(click "#ask"\): the page opened a dialog of the browser \(confirm\)/],
+        ['stuck', /the app: the page opened a dialog of the browser \(alert\)/],
+        ['tabwait', /step 2 \(wait "#none"\): no such element is to be seen, after 15 s; another window or tab was opened/],
+        ['loginwait', /step 2 \(wait "#none"\): no such element is to be seen, after 15 s; the page is at \/login now/],
+        ['itself', /only a page was opened at \/items, and the page itself is never answered/],
         ['wanders', /ended at \/login/],
       ]) {
         assert.match(String(of[name].error), why, name);
         assert.deepEqual(of[name].breakpoints, [], name);
       }
       assert.doesNotMatch(all.stdout, /Ann Lee/, 'the words of a dialog are data of the app');
+      assert.doesNotMatch(all.stdout, /token/, 'the query of a page can hold a secret');
+      assert.equal(of.save.differs, 0, String(of.save.error));
+      assert.equal(all.files['posts.txt'], undefined, 'the server got the form that has an answer');
       const [shown] = of.ask.error.match(/\.dfw\/shots\/verify\/items\/\S+__ask-app\.png/);
       assert.ok(shown in all.files, shown);
       const led = (name) => of[name].breakpoints.map((shot) => shot.ledTo);
@@ -544,8 +565,19 @@ describe('verify', { skip: skipReason() }, () => {
 
       const told = compare();
       assert.match(told.stdout, /ENDED AT \/login: a click led to another page/);
-      assert.match(told.stdout, /OTHER WINDOW/);
+      assert.match(told.stdout, /OTHER WINDOW: the app opened/);
       assert.match(told.stdout, /NO WAIT/);
+
+      // Without a description too, a dialog is named and holds nothing up.
+      for (const route of ['/late', '/inline']) {
+        const from = Date.now();
+        const plain = compareAt(route);
+        const ms = Date.now() - from;
+        assert.equal(plain.code, 2, plain.stdout + plain.stderr);
+        assert.match(plain.stdout, /the app: the page opened a dialog of the browser \(alert\)/, route);
+        assert.doesNotMatch(plain.stdout, /Ann Lee/, route);
+        assert.ok(ms < 25_000, `${route} held the comparison up: ${ms} ms`);
+      }
     } finally {
       for (const child of children) child.kill();
     }

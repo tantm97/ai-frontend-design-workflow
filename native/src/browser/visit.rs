@@ -292,17 +292,26 @@ fn on_events(
 /// waits for these.
 pub type Held = Arc<Mutex<HashSet<String>>>;
 
+/// What became of one answer.
+#[derive(Default)]
+struct Use {
+    /// How many requests got it.
+    times: AtomicU32,
+    /// It fitted the address of a page too, and a page is never answered.
+    fits_page: AtomicBool,
+}
+
 /// Answers the requests of a page until it is dropped.
 pub struct Answering {
     _listener: ListenerGuard,
-    used: Arc<Vec<AtomicU32>>,
+    used: Arc<Vec<Use>>,
     answers: Vec<Answer>,
 }
 
 impl Answering {
     /// Before the page is opened.
     pub fn of(page: &Page, answers: &[Answer], held: &Held) -> Result<Answering, DfwError> {
-        let used: Vec<AtomicU32> = answers.iter().map(|_| AtomicU32::new(0)).collect();
+        let used: Vec<Use> = answers.iter().map(|_| Use::default()).collect();
         let used = Arc::new(used);
         let (own, seen, held) = (answers.to_vec(), Arc::clone(&used), Arc::clone(held));
         let listener = on_paused(page, move |wire, params| {
@@ -317,19 +326,33 @@ impl Answering {
 
     /// The answers nothing asked for: the page is then not in the state they were to give it.
     pub fn check(&self) -> Result<(), DfwError> {
-        let left = self.answers.iter().zip(self.used.iter());
-        let left: Vec<String> = left
-            .filter(|(_, used)| used.load(Ordering::SeqCst) == 0)
-            .map(|(answer, _)| answer.shown())
-            .collect();
-        if left.is_empty() {
-            return Ok(());
-        }
-        Err(DfwError::new(format!(
-            "it never asked for {}, or a service worker of the app answered",
-            left.join(", ")
-        )))
+        unused(&self.answers, &self.used)
     }
+}
+
+fn unused(answers: &[Answer], used: &[Use]) -> Result<(), DfwError> {
+    let left = |of_page: bool| {
+        let left = answers.iter().zip(used).filter(|(_, one)| {
+            one.times.load(Ordering::SeqCst) == 0 && one.fits_page.load(Ordering::SeqCst) == of_page
+        });
+        let left: Vec<String> = left.map(|(answer, _)| answer.shown()).collect();
+        (!left.is_empty()).then(|| left.join(", "))
+    };
+    let mut why = Vec::new();
+    if let Some(left) = left(false) {
+        why.push(format!(
+            "it never asked for {left}, or a service worker of the app answered"
+        ));
+    }
+    if let Some(left) = left(true) {
+        why.push(format!(
+            "only a page was opened at {left}, and the page itself is never answered: name the requests it makes"
+        ));
+    }
+    if why.is_empty() {
+        return Ok(());
+    }
+    Err(DfwError::new(why.join("; ")))
 }
 
 /// The parameters of `Fetch.fulfillRequest`.
@@ -350,18 +373,21 @@ const ASKED_METHOD: &str = "Access-Control-Request-Method";
 const ASKED_HEADERS: &str = "Access-Control-Request-Headers";
 /// The type of a request for a page or the page of a frame.
 const DOCUMENT: &str = "Document";
+/// The methods that open a page. A form that is sent asks for a page too, with another method, and
+/// must not reach the server when there is an answer for it.
+const OPENS: [&str; 2] = ["GET", "HEAD"];
 
 /// Which answer a request gets: the first that fits and is not used up.
-fn next(answers: &[Answer], used: &[AtomicU32], method: &str, url: &str) -> Option<usize> {
+fn next(answers: &[Answer], used: &[Use], method: &str, url: &str) -> Option<usize> {
     let mut all = answers.iter().zip(used);
     all.position(|(answer, used)| {
-        let left = |times: u32| used.load(Ordering::SeqCst) < times;
+        let left = |times: u32| used.times.load(Ordering::SeqCst) < times;
         answer.times.is_none_or(left) && answer.fits(method, url)
     })
 }
 
 /// Answer one paused request, or let it go on to the server.
-fn answer(wire: &Wire, answers: &[Answer], used: &[AtomicU32], held: &Held, params: &Value) {
+fn answer(wire: &Wire, answers: &[Answer], used: &[Use], held: &Held, params: &Value) {
     let request = params.get(key::REQUEST).unwrap_or(&Value::Null);
     let text = |name: &str| request.get(name).and_then(Value::as_str);
     let url = text(key::URL).unwrap_or_default();
@@ -397,8 +423,17 @@ fn answer(wire: &Wire, answers: &[Answer], used: &[AtomicU32], held: &Held, para
             content(&id, status, &all, body),
         )
     };
-    let is_page = params.get(key::RESOURCE_TYPE).and_then(Value::as_str) == Some(DOCUMENT);
-    let found = next(answers, used, asked.unwrap_or(own_method), url).filter(|_| !is_page);
+    let is_page = params.get(key::RESOURCE_TYPE).and_then(Value::as_str) == Some(DOCUMENT)
+        && OPENS.contains(&own_method);
+    let found = if is_page {
+        let fitting = answers.iter().zip(used);
+        for (_, one) in fitting.filter(|(answer, _)| answer.fits(own_method, url)) {
+            one.fits_page.store(true, Ordering::SeqCst);
+        }
+        None
+    } else {
+        next(answers, used, asked.unwrap_or(own_method), url)
+    };
     let (command, params) = match found {
         None => (
             method::FETCH_CONTINUE_REQUEST,
@@ -406,7 +441,7 @@ fn answer(wire: &Wire, answers: &[Answer], used: &[AtomicU32], held: &Held, para
         ),
         Some(_) if asked.is_some() => fulfill(204, ""),
         Some(at) => {
-            used[at].fetch_add(1, Ordering::SeqCst);
+            used[at].times.fetch_add(1, Ordering::SeqCst);
             match &answers[at].reply {
                 Reply::Never => {
                     if let Some(id) = params.get(key::NETWORK_ID).and_then(Value::as_str) {
@@ -468,12 +503,12 @@ impl Watch {
         })
     }
 
-    /// An error once the app has opened a dialog: it is in no picture, and what the app does after
+    /// An error once the page has opened a dialog: it is in no picture, and what the app does after
     /// "Cancel" is not what was asked for.
     pub fn check(&self) -> Result<(), DfwError> {
         match lock(&self.dialog).as_ref() {
             Some(kind) => Err(DfwError::new(format!(
-                "the app opened a dialog of the browser ({kind}), which no picture shows; dfw dismissed it"
+                "the page opened a dialog of the browser ({kind}), which no picture shows; dfw dismissed it"
             ))),
             None => Ok(()),
         }
@@ -579,6 +614,30 @@ mod tests {
         }
     }
 
+    /// Why a state was not reached: what a page alone fitted is another mistake than what nothing
+    /// asked for.
+    #[test]
+    fn an_answer_only_a_page_fitted_is_told_apart() {
+        let answers = ["/api/used", "/orders", "/api/other"].map(|path| answer(None, path));
+        let used = [(1, true), (0, true), (0, false)].map(|(times, page)| Use {
+            times: AtomicU32::new(times),
+            fits_page: AtomicBool::new(page),
+        });
+        let told = |n: usize| {
+            let told = unused(&answers[..n], &used[..n]);
+            told.map_err(|err| err.message().to_string())
+        };
+        assert_eq!(told(1), Ok(()));
+        let page = told(2).unwrap_err();
+        assert!(
+            page.starts_with("only a page was opened at /orders,"),
+            "{page}"
+        );
+        let both = told(3).unwrap_err();
+        assert!(both.starts_with("it never asked for /api/other,"), "{both}");
+        assert!(both.ends_with(&page), "{both}");
+    }
+
     /// A list that is read again after a change has another content then.
     #[test]
     fn an_answer_that_is_used_up_leaves_the_place_to_the_next() {
@@ -588,10 +647,10 @@ mod tests {
             ..answer(None, LIST)
         };
         let answers = [some(Some(2)), answer(None, "/other"), some(Some(1))];
-        let used = [0, 0, 0].map(AtomicU32::new);
+        let used = [(); 3].map(|()| Use::default());
         let ask = || {
             let at = next(&answers, &used, GET, URL)?;
-            used[at].fetch_add(1, Ordering::SeqCst);
+            used[at].times.fetch_add(1, Ordering::SeqCst);
             Some(at)
         };
         let taken: Vec<Option<usize>> = (0..4).map(|_| ask()).collect();

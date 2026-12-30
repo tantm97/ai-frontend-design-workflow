@@ -105,7 +105,7 @@ pub struct Shot {
     pub lack: Option<Lack>,
     /// Another page of the app than the one asked for, to which a click led.
     pub led_to: Option<String>,
-    /// A click opened another window or tab, which the image does not show.
+    /// The app opened another window or tab, which the image does not show.
     pub other_window: bool,
     /// The images, from the project's folder.
     pub design: String,
