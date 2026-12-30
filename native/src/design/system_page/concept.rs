@@ -46,18 +46,25 @@ fn origin(style: &Value, dos: &[String], donts: &[String]) -> String {
     format!("\n  <p>{}</p>", parts.join(" "))
 }
 
+/// The heading of a part of DESIGN.md without what people write in different ways: letter case,
+/// apostrophes, a colon at the end. `Do's:` is `dos`; empty for a part without a heading.
+fn plain_heading(part: &str) -> String {
+    let first = part.lines().next().unwrap_or_default();
+    let name = first.strip_prefix("## ").unwrap_or_default().trim();
+    let name = name.strip_suffix(':').unwrap_or(name).trim_end();
+    let name = name.replace(['\'', '\u{2018}', '\u{2019}'], "");
+    name.to_lowercase()
+}
+
 /// The section for style guide `style`; `md` is the text of DESIGN.md (empty without one).
 pub(super) fn concept(style: &Value, md: &str, inline: &Inline) -> Result<String, DfwError> {
-    let named = |headings: &[&str]| -> String {
-        match md_parts(md)
-            .into_iter()
-            .find(|part| has_heading(part, headings))
-        {
+    let body = |is_it: &dyn Fn(&str) -> bool| -> String {
+        match md_parts(md).into_iter().find(|part| is_it(part)) {
             Some(part) => js::trim(&without_comments(part_body(part))).to_string(),
             None => String::new(),
         }
     };
-    let section = |heading: &str| named(&[heading]);
+    let section = |heading: &str| body(&|part| has_heading(part, &[heading]));
     // `split(/\n\s*\n/)[0]`: the first paragraph.
     let direction = section("Direction");
     let blank_line = with_js_classes(r"\n\s*\n")?;
@@ -74,9 +81,9 @@ pub(super) fn concept(style: &Value, md: &str, inline: &Inline) -> Result<String
     } else {
         project_why.iter().map(|s| s.to_string()).collect()
     };
-    let [dos, donts] = [named(&["Do"]), named(&["Don't", "Don\u{2019}t"])];
-    let [dos, donts] = [&dos, &donts].map(|text| {
-        let own = bullets(text, 1);
+    let [dos, donts] = [["do", "dos"], ["dont", "donts"]].map(|names| {
+        let text = body(&|part| names.contains(&plain_heading(part).as_str()));
+        let own = bullets(&text, 1);
         own.into_iter().map(str::to_string).collect::<Vec<_>>()
     });
     let origin = origin(style, &dos, &donts);
@@ -187,6 +194,16 @@ mod tests {
         ] {
             assert!(one.contains(part), "{part}: {one}");
         }
+        for (yes, no) in [
+            ("Dos", "Don'ts"),
+            ("Do's:", "DON\u{2019}T :"),
+            ("do\u{2019}s", "don\u{2018}ts:"),
+        ] {
+            let own = cards(&format!("## {yes}\n- Own yes.\n## {no}\n- Own no.\n"));
+            assert!(!own.contains("Guide"), "{yes}, {no}: {own}");
+        }
+        let other = cards("## Do not forget\n- Own yes.\n## Donations\n- Own no.\n");
+        assert!(!other.contains("Own"), "{other}");
         // A section without a line says nothing yet.
         for empty in ["", "## Do\n<!-- - an example -->\n\n## Don't\n"] {
             let guide = cards(empty);
