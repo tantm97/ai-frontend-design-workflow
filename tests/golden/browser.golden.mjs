@@ -763,6 +763,20 @@ describe('tools: install, uninstall, doctor (fake host CLIs)', { skip: skipReaso
     assert.match(missing.stdout, /\nWARN plugin hallmark - not found \(install from acme\)\n/);
   });
 
+  plain('doctor: a broken list of plugins is one problem, and the rest is checked', () => {
+    const file = '.claude/plugins/installed_plugins.json';
+    const broken = (_root, tmp) => write(path.join(tmp, 'home', file), '{ broken');
+    const r = other(['doctor'], { setup: broken });
+    assert.equal(r.code, 0, r.stderr);
+    assert.match(
+      row(r),
+      /^WARN host Claude Code - 9\.9\.9 \(fake claude\); dfw plugin not known: Invalid JSON in .*installed_plugins\.json: /,
+    );
+    assert.equal(r.stdout.split('Invalid JSON').length, 2, r.stdout);
+    assert.match(r.stdout, /\nok {3}duplicate install check - skipped \(installed_plugins\.json cannot be read\)\n/);
+    assert.match(r.stdout, /\nok {3}global config dir - /);
+  });
+
   plain('another marketplace: install and uninstall stay with the one dfw came from', () => {
     const env = { FAKE_LIST: LIST('acme') };
     const setup = both(claudeHas(['acme']), copilotHas('acme'));
