@@ -9,6 +9,7 @@ use crate::core::fixture::{screen_page, variant_page, SCREEN};
 use crate::core::paths::dfw_paths;
 use crate::core::test_dir::TestDir;
 use crate::core::util::{design_files, test_dir, write_atomic, write_json};
+use crate::tools::tracking::{Edit, Progress};
 use crate::workflow::lock::{content_hash, field as lock_key, hash_of, LockedFile};
 use crate::workflow::state::{field as state_key, mode_name, new_state, save_state};
 
@@ -217,6 +218,12 @@ fn a_page_that_was_not_seen_records_nothing_and_stops_no_other() {
         ..ask(&[CART])
     };
     run(&root, &request, draw).unwrap();
+    // The numbers of before go, and nothing else: the mark and the links stay.
+    let mark = Edit::Mark {
+        progress: Some(Progress::Verified),
+        route: None,
+    };
+    tracking::edit(&root, &[CART.to_string()], &mark).unwrap();
     let before = recorded(&root);
     assert!(before.contains(r#""/cart""#), "{before}");
     for part in ["s3cret", "top", "localhost"] {
@@ -233,7 +240,8 @@ fn a_page_that_was_not_seen_records_nothing_and_stops_no_other() {
     let why = all[0].outcome.as_ref().unwrap_err();
     let want = "the app: cannot open http://localhost:3000/cart: refused (mobile, desktop)";
     assert_eq!(why, want);
-    assert_eq!(recorded(&root), before, "the check it had stays");
+    let row = tracking::overview(&root).unwrap().rows.remove(1);
+    assert!(row.is_checked() && row.check.is_none(), "{row:?}");
     // The design alone, at one breakpoint, is enough; the other screen is recorded.
     let all = run(&root, &ask(&[CART, SCREEN]), |job| {
         let design = job.url.ends_with(&screen_page(CART));
@@ -521,12 +529,12 @@ fn an_app_is_compared_without_the_screens_that_name_no_single_page() {
 }
 
 /// The share of a page that was still loading is shown and not kept, and says why; the comparison
-/// of before and the other screens stay as they are.
+/// of before goes, and the other screens stay as they are.
 #[test]
 fn a_page_that_was_still_loading_is_not_recorded() {
     const AFTER: Duration = Duration::from_secs(10);
     let root = project("verify-loading");
-    run(&root, &ask(&[SCREEN]), draw).unwrap();
+    run(&root, &ask(&[SCREEN, CART]), draw).unwrap();
     let before = recorded(&root);
     let with = |screens: &[&str], busy: Busy| {
         run(&root, &ask(screens), |job| {
@@ -542,7 +550,9 @@ fn a_page_that_was_still_loading_is_not_recorded() {
     };
     let open = vec!["http://localhost:3000/never".to_string()];
     let all = with(&[SCREEN], Busy::Loading { open, after: AFTER });
-    assert_eq!(recorded(&root), before, "the check it had stays");
+    let checks = tracking::overview(&root).unwrap().rows;
+    let checks: Vec<bool> = checks.iter().map(|row| row.check.is_some()).collect();
+    assert_eq!(checks, [false, true]);
     let told = all[0].to_json();
     let why = "the app was still loading after 10 s (http://localhost:3000/never) at mobile";
     assert_eq!(told[field::NOT_RECORDED], why);
@@ -708,7 +718,7 @@ fn a_state_that_was_not_reached_is_not_kept_and_the_others_are() {
         }
     })
     .unwrap();
-    assert_eq!(recorded(&root), file, "the comparison of before stays");
+    assert!(!recorded(&root).contains(CART), "that of before goes too");
     let told = all[0].to_json();
     let why = &told[field::COMPARED_STATES][0][field::NOT_RECORDED];
     assert_eq!(*why, WITHOUT_DEFAULT);
@@ -884,7 +894,7 @@ fn a_page_that_lacks_the_text_of_the_drawing_is_told() {
         .is_none());
 }
 
-/// Also when the default state fails too, and there is nothing new to keep.
+/// When the default state fails too there is nothing to keep, and nothing of before stays.
 #[test]
 fn a_state_that_is_lost_with_the_default_one_loses_its_share() {
     let root = project("verify-lost-both");
@@ -893,8 +903,7 @@ fn a_state_that_is_lost_with_the_default_one_loses_its_share() {
     run(&root, &request, draw).unwrap();
     run(&root, &request, |job| failure(job, "HTTP 500")).unwrap();
     let row = tracking::overview(&root).unwrap().rows.remove(1);
-    assert_eq!(row.not_compared, [EMPTY, ERROR]);
-    assert!(row.check.unwrap().differs > 0.0, "the default one stays");
+    assert!(row.check.is_none() && row.not_compared.is_empty());
 }
 
 /// The share of a state on one page says nothing of another page.

@@ -961,8 +961,9 @@ fn compare(
 }
 
 /// Keep the comparison, unless the design of the screen is another one by now: nothing of the run
-/// counts then. The states are kept with the default one, beside those of earlier runs; without it
-/// the comparison of before, if there is one, stays, but for the states that were not reached now.
+/// counts then. The states are kept with the default one, beside those of earlier runs. Without it
+/// the comparison of before goes too, when it was of the same page: the app was tried there again
+/// and not seen, and the old numbers beside the mark would look like those of now.
 fn record(root: &Project, plan: &Plan, one: &mut Compared) {
     let (mut states, mut lost) = (Vec::new(), Vec::new());
     for state in &one.in_states {
@@ -976,7 +977,7 @@ fn record(root: &Project, plan: &Plan, one: &mut Compared) {
     let default = one.outcome.as_ref().ok().zip(one.route.as_ref());
     let Some((shots, route)) = default.filter(|(shots, _)| unfinished(shots).is_none()) else {
         let route = one.route.as_deref().unwrap_or_default();
-        if let Err(err) = tracking::lose_states(root, &plan.id, &plan.stamp, route, &lost) {
+        if let Err(err) = tracking::lose_check(root, &plan.id, &plan.stamp, route) {
             one.outcome = Err(err.message().to_string());
         }
         return;

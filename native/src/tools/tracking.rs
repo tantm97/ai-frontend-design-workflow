@@ -348,39 +348,28 @@ pub fn routes(root: &Project) -> Result<BTreeMap<String, String>, DfwError> {
         .collect())
 }
 
-/// Take the shares of the states `lost` out of the comparison of the screen `id` with the design
-/// `stamp` names and the page `route`: they were tried again there and not reached, and there is no
-/// comparison to keep.
-pub fn lose_states(
-    root: &Project,
-    id: &str,
-    stamp: &Stamp,
-    route: &str,
-    lost: &[String],
-) -> Result<(), DfwError> {
-    let is_lost = |name: &str| lost.iter().any(|lost| lost == name);
-    let holds =
-        |check: &Check| check.route == route && check.states.iter().any(|(name, _)| is_lost(name));
-    if !last_check(root, id, stamp)?.is_some_and(|check| holds(&check)) {
+/// Take the comparison of the screen `id` with the design `stamp` names and the page `route` away:
+/// the app was tried again there and not seen, and there is no comparison to keep.
+pub fn lose_check(root: &Project, id: &str, stamp: &Stamp, route: &str) -> Result<(), DfwError> {
+    let holds = |entry: Option<&Value>| {
+        let check = check_with(entry, stamp);
+        check.is_some_and(|check| check.route == route)
+    };
+    // Without one nothing is written, and no lock is taken.
+    if !holds(read(root)?.get(id)) {
         return Ok(());
     }
     let _held = hold(root)?;
     let mut tracked = read(root)?;
-    let Some(before) = check_with(tracked.get(id), stamp).filter(holds) else {
+    if !holds(tracked.get(id)) {
         return Ok(());
-    };
-    let entry = tracked.get_mut(id);
-    let Some(check) = entry.and_then(|entry| entry.get_mut(field::CHECK)) else {
-        return Ok(());
-    };
-    if let Some(check) = check.as_object_mut() {
-        check.shift_remove(field::STATES);
-        check.shift_remove(field::STATES_AT);
     }
-    let (mut states, mut at) = (before.states, before.states_at);
-    states.retain(|(name, _)| !is_lost(name));
-    at.retain(|(name, _)| !is_lost(name));
-    add_states(check, &states, &at);
+    if let Some(entry) = tracked.get_mut(id).and_then(Value::as_object_mut) {
+        entry.shift_remove(field::CHECK);
+        if entry.is_empty() {
+            tracked.remove(id);
+        }
+    }
     write(root, &tracked)
 }
 
