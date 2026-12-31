@@ -55,6 +55,9 @@ pub mod field {
     pub const STATES: &str = "states";
     /// When a state was compared that was not in the last run; only when there is one.
     pub const STATES_AT: &str = "statesAt";
+    /// When the app was last tried again and its page not seen or not recorded: the shares are then
+    /// those of an earlier run. Only until the next comparison.
+    pub const NOT_SEEN_AT: &str = "notSeenAt";
     /// Printed only: the screen, and whether its design has changed since the mark.
     pub const ID: &str = "id";
     pub const STALE: &str = "stale";
@@ -142,6 +145,8 @@ pub struct Check {
     pub states: Vec<(String, f64)>,
     /// The states that were compared before `at`, each with its time.
     pub states_at: Vec<(String, String)>,
+    /// The last try after `at`, when it did not see or record the page.
+    pub not_seen_at: Option<String>,
     /// The design of the screen is another one than when it was compared.
     pub stale: bool,
 }
@@ -195,6 +200,9 @@ impl Row {
                 // Those of another design are in `statesNotCompared`.
                 let at = if check.stale { &[] } else { &check.states_at[..] };
                 add_states(&mut one, &check.states, at);
+                if let Some(at) = &check.not_seen_at {
+                    one[field::NOT_SEEN_AT] = json!(at);
+                }
                 one
             }),
         });
@@ -224,10 +232,8 @@ fn add_states(check: &mut Value, states: &[(String, f64)], at: &[(String, String
 
 /// The comparison `block` of the file; `stale` is not in it.
 fn check_of(block: &Value) -> Check {
-    let text = |key: &str| {
-        let text = block.get(key).and_then(Value::as_str);
-        text.unwrap_or_default().to_string()
-    };
+    let given = |key: &str| Some(block.get(key)?.as_str()?.to_string());
+    let text = |key: &str| given(key).unwrap_or_default();
     let of_states = |key: &str| {
         let all = block.get(key).and_then(Value::as_object);
         all.into_iter().flatten()
@@ -246,6 +252,7 @@ fn check_of(block: &Value) -> Check {
         states_at: of_states(field::STATES_AT)
             .filter_map(|(name, at)| Some((name.clone(), at.as_str()?.to_string())))
             .collect(),
+        not_seen_at: given(field::NOT_SEEN_AT),
         stale: false,
     }
 }
@@ -348,39 +355,24 @@ pub fn routes(root: &Project) -> Result<BTreeMap<String, String>, DfwError> {
         .collect())
 }
 
-/// Take the shares of the states `lost` out of the comparison of the screen `id` with the design
-/// `stamp` names and the page `route`: they were tried again there and not reached, and there is no
-/// comparison to keep.
-pub fn lose_states(
-    root: &Project,
-    id: &str,
-    stamp: &Stamp,
-    route: &str,
-    lost: &[String],
-) -> Result<(), DfwError> {
-    let is_lost = |name: &str| lost.iter().any(|lost| lost == name);
+/// Say in the comparison of the screen `id` with the design `stamp` names and the page `route` that
+/// the app was tried again there and not seen, or not recorded: its shares stay, those of the states
+/// too, and are told as of an earlier run until the next comparison takes their place.
+pub fn note_not_seen(root: &Project, id: &str, stamp: &Stamp, route: &str) -> Result<(), DfwError> {
     let holds =
-        |check: &Check| check.route == route && check.states.iter().any(|(name, _)| is_lost(name));
-    if !last_check(root, id, stamp)?.is_some_and(|check| holds(&check)) {
+        |entry: Option<&Value>| check_with(entry, stamp).is_some_and(|check| check.route == route);
+    // Without one nothing is written, and no lock is taken.
+    if !holds(read(root)?.get(id)) {
         return Ok(());
     }
     let _held = hold(root)?;
     let mut tracked = read(root)?;
-    let Some(before) = check_with(tracked.get(id), stamp).filter(holds) else {
+    if !holds(tracked.get(id)) {
         return Ok(());
-    };
-    let entry = tracked.get_mut(id);
-    let Some(check) = entry.and_then(|entry| entry.get_mut(field::CHECK)) else {
-        return Ok(());
-    };
-    if let Some(check) = check.as_object_mut() {
-        check.shift_remove(field::STATES);
-        check.shift_remove(field::STATES_AT);
     }
-    let (mut states, mut at) = (before.states, before.states_at);
-    states.retain(|(name, _)| !is_lost(name));
-    at.retain(|(name, _)| !is_lost(name));
-    add_states(check, &states, &at);
+    if let Some(entry) = tracked.get_mut(id) {
+        entry[field::CHECK][field::NOT_SEEN_AT] = now_iso().into();
+    }
     write(root, &tracked)
 }
 
@@ -962,6 +954,10 @@ fn checked_shape(places: &Places, check: &Value, at: &str) -> Result<(), DfwErro
         if !check.get(key).is_some_and(is_plain_text) {
             return Err(must_be(places, &format!("{at}.{key}"), "a text"));
         }
+    }
+    if !check.get(field::NOT_SEEN_AT).is_none_or(is_plain_text) {
+        let at = format!("{at}.{}", field::NOT_SEEN_AT);
+        return Err(must_be(places, &at, "a text"));
     }
     let is_share = |share: Option<&Value>| {
         let share = share.and_then(Value::as_f64);

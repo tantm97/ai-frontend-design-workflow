@@ -64,6 +64,10 @@
                 "type": "object",
                 "description": "The states that were compared in an earlier run than at, with the same design, each with its time; only when there are any",
                 "additionalProperties": { "type": "string" }
+              },
+              "notSeenAt": {
+                "type": "string",
+                "description": "When dfw verify last tried this page again and did not see or record it: every share here is of an earlier run. Only until the next comparison. dfw 0.14.1 and before does not know it and shows the shares without a word"
               }
             }
           }

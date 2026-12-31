@@ -147,6 +147,24 @@ fn recorded(root: &Path) -> String {
     fs::read_to_string(root.join(rel::TRACKING)).unwrap_or_default()
 }
 
+/// The record without the note that the page of the screen `id` was not seen since; it must be there.
+fn before_the_note(root: &Path, id: &str) -> String {
+    let mut doc: Value = serde_json::from_str(&recorded(root)).unwrap();
+    let check = &mut doc[tracking::field::SCREENS][id][tracking::field::CHECK];
+    let note = check
+        .as_object_mut()
+        .unwrap()
+        .shift_remove(tracking::field::NOT_SEEN_AT);
+    assert!(note.is_some_and(|at| at.is_string()), "{doc}");
+    crate::core::util::to_json_pretty(&doc) + "\n"
+}
+
+/// When the page of the second screen was last tried and not seen.
+fn not_seen_at(root: &Project) -> Option<String> {
+    let row = tracking::overview(root).unwrap().rows.remove(1);
+    row.check.unwrap().not_seen_at
+}
+
 #[test]
 fn every_breakpoint_is_compared_and_the_largest_share_is_kept() {
     let root = project("verify-all");
@@ -217,6 +235,11 @@ fn a_page_that_was_not_seen_records_nothing_and_stops_no_other() {
         ..ask(&[CART])
     };
     run(&root, &request, draw).unwrap();
+    let mark = tracking::Edit::Mark {
+        progress: Some(tracking::Progress::Verified),
+        route: None,
+    };
+    tracking::edit(&root, &[CART.to_string()], &mark).unwrap();
     let before = recorded(&root);
     assert!(before.contains(r#""/cart""#), "{before}");
     for part in ["s3cret", "top", "localhost"] {
@@ -233,7 +256,12 @@ fn a_page_that_was_not_seen_records_nothing_and_stops_no_other() {
     let why = all[0].outcome.as_ref().unwrap_err();
     let want = "the app: cannot open http://localhost:3000/cart: refused (mobile, desktop)";
     assert_eq!(why, want);
-    assert_eq!(recorded(&root), before, "the check it had stays");
+    // The numbers, the mark and the links stay; nothing but the time of the try is added.
+    assert_eq!(before_the_note(&root, CART), before);
+    let row = tracking::overview(&root).unwrap().rows.remove(1);
+    assert!(row.is_checked(), "{row:?}");
+    let told = row.to_json()[tracking::field::CHECK].clone();
+    assert!(told[tracking::field::NOT_SEEN_AT].is_string(), "{told}");
     // The design alone, at one breakpoint, is enough; the other screen is recorded.
     let all = run(&root, &ask(&[CART, SCREEN]), |job| {
         let design = job.url.ends_with(&screen_page(CART));
@@ -542,7 +570,7 @@ fn a_page_that_was_still_loading_is_not_recorded() {
     };
     let open = vec!["http://localhost:3000/never".to_string()];
     let all = with(&[SCREEN], Busy::Loading { open, after: AFTER });
-    assert_eq!(recorded(&root), before, "the check it had stays");
+    assert_eq!(before_the_note(&root, SCREEN), before, "its numbers stay");
     let told = all[0].to_json();
     let why = "the app was still loading after 10 s (http://localhost:3000/never) at mobile";
     assert_eq!(told[field::NOT_RECORDED], why);
@@ -556,6 +584,7 @@ fn a_page_that_was_still_loading_is_not_recorded() {
     let all = with(&[SCREEN, CART], Busy::Changing { after: AFTER });
     let now = recorded(&root);
     assert!(now != before && now.contains("0.25") && now.contains(CART));
+    assert!(!now.contains(tracking::field::NOT_SEEN_AT), "{now}");
     let told = all[0].to_json();
     assert!(told.get(field::NOT_RECORDED).is_none());
     let note = &told[field::BREAKPOINTS][0][field::STILL_BUSY];
@@ -708,7 +737,7 @@ fn a_state_that_was_not_reached_is_not_kept_and_the_others_are() {
         }
     })
     .unwrap();
-    assert_eq!(recorded(&root), file, "the comparison of before stays");
+    assert_eq!(before_the_note(&root, CART), file, "its numbers stay");
     let told = all[0].to_json();
     let why = &told[field::COMPARED_STATES][0][field::NOT_RECORDED];
     assert_eq!(*why, WITHOUT_DEFAULT);
@@ -884,17 +913,46 @@ fn a_page_that_lacks_the_text_of_the_drawing_is_told() {
         .is_none());
 }
 
-/// Also when the default state fails too, and there is nothing new to keep.
+/// An app that is not there says nothing of its states: their shares stay with the default one, and
+/// the note is for all of them.
 #[test]
-fn a_state_that_is_lost_with_the_default_one_loses_its_share() {
+fn a_state_that_is_lost_with_the_default_one_keeps_its_share() {
     let root = project("verify-lost-both");
     set_cart(&root, key::STATES, json!([EMPTY, ERROR]));
     let request = with_ways(CART, vec![way(ERROR, None)]);
     run(&root, &request, draw).unwrap();
     run(&root, &request, |job| failure(job, "HTTP 500")).unwrap();
     let row = tracking::overview(&root).unwrap().rows.remove(1);
-    assert_eq!(row.not_compared, [EMPTY, ERROR]);
-    assert!(row.check.unwrap().differs > 0.0, "the default one stays");
+    assert_eq!(row.not_compared, [EMPTY]);
+    let check = row.check.unwrap();
+    assert_eq!(check.states, [(ERROR.to_string(), 0.5)]);
+    assert!(check.differs > 0.0 && check.not_seen_at.is_some());
+}
+
+/// The note is for the page and the drawing that were tried, and goes with the next comparison.
+#[test]
+fn numbers_are_told_as_old_until_the_page_is_compared_again() {
+    let root = project("verify-note");
+    let fails = |request: &Request| {
+        run(&root, request, |job| failure(job, "HTTP 500")).unwrap();
+    };
+    fails(&ask(&[CART]));
+    assert_eq!(recorded(&root), "", "nothing to tell anything of");
+    run(&root, &ask(&[CART]), draw).unwrap();
+    assert_eq!(not_seen_at(&root), None);
+    let elsewhere = Request {
+        route: Some(OTHER.into()),
+        ..ask(&[CART])
+    };
+    fails(&elsewhere);
+    assert_eq!(not_seen_at(&root), None, "another page");
+    fails(&ask(&[CART]));
+    assert!(not_seen_at(&root).is_some());
+    run(&root, &ask(&[CART]), draw).unwrap();
+    assert_eq!(not_seen_at(&root), None, "compared again");
+    set_cart(&root, key::TITLE, "Another");
+    fails(&ask(&[CART]));
+    assert_eq!(not_seen_at(&root), None, "of another drawing");
 }
 
 /// The share of a state on one page says nothing of another page.

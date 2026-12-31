@@ -120,6 +120,10 @@
               "description": "The states that were compared in an earlier run than at, each with its time; only when there are any, and not when stale",
               "additionalProperties": { "type": "string" }
             },
+            "notSeenAt": {
+              "type": "string",
+              "description": "When the page was last tried again and not seen or not recorded: the shares are of an earlier run (at), not of the app as it is. Only when that is so"
+            },
             "stale": { "type": "boolean", "description": "The design of the screen has changed since it was compared" }
           }
         }
