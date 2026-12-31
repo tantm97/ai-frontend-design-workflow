@@ -1,6 +1,7 @@
 use crate::core::fixture::rel;
 use std::cell::RefCell;
 use std::fs;
+use std::time::Duration;
 
 use super::*;
 use crate::browser::visit::{Answer, Reply, Target};

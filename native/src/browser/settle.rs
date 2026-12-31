@@ -15,6 +15,9 @@ use super::cdp::{key, lock, method, Incoming, ListenerGuard, Page};
 use super::visit::Held;
 use crate::core::error::DfwError;
 
+/// How long the page of an app may go on loading before it is shot all the same: a dev server
+/// builds a page when it is asked for the first time.
+pub const APP_SETTLES: Duration = Duration::from_secs(10);
 /// How long nothing may happen. It bridges a short timer in the app, and is what the wait costs a
 /// page that is complete with its load event.
 const QUIET: Duration = Duration::from_millis(600);

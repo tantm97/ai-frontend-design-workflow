@@ -291,6 +291,18 @@ describe('verify', { skip: skipReason() }, () => {
       );
       assert.doesNotMatch(hangs.stdout, /secret/);
       assert.ok(!(FILE in hangs.files), 'a share of an unfinished page is not kept');
+      const shoot = (page) => {
+        const args = ['shoot', '--url', '@app', '--bp', 'mobile'];
+        const setup = approved(route('/items'), serve, () => (args[2] = app + page));
+        return runWith(nativeBinary(), [], args, { state, setup });
+      };
+      const [seen, unfinished] = [shoot('/late'), shoot('/hangs')];
+      assert.match(seen.stdout, /^ok {3}\S+\n$/, seen.stderr);
+      assert.match(
+        unfinished.stdout,
+        /^ok {3}\S+ \(the page was still loading after 10 s \(.*\/never\), so the image may show an unfinished page\)\n$/,
+      );
+      assert.doesNotMatch(unfinished.stdout, /secret/);
 
       for (const [page, why] of [
         ['/gone', /answered 404/],

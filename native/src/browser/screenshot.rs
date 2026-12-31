@@ -202,6 +202,9 @@ fn shoot(renderer: &Renderer, job: &Job, seen: &mut ShotResult) -> Result<(), Df
         if !steps.is_empty() {
             page.evaluate(TO_THE_TOP, None)?;
         }
+        if job.settles.is_some() && page.evaluate(LOAD_ALL, None)? == Value::Bool(true) {
+            seen.busy = settle();
+        }
         shows()?;
         fonts_ready(&page, 3000)?;
         page.wait_for_timeout(60);
@@ -253,6 +256,22 @@ fn capture(page: &Page, job: &Job) -> Result<(), DfwError> {
 
 /// A step brings its element into view; a design is drawn from its top.
 const TO_THE_TOP: &str = "() => scrollTo({ top: 0, left: 0, behavior: 'instant' })";
+
+/// Ask now for the images and frames the page keeps for later (`loading="lazy"`): nobody scrolls to
+/// them, and the picture shows the whole page. Whether there were any that had not come.
+const LOAD_ALL: &str = r#"() => {
+  let any = false;
+  const ask = (root) => {
+    for (const el of root.querySelectorAll('*')) {
+      if (el.shadowRoot) ask(el.shadowRoot);
+      if (el.loading !== 'lazy' || !el.getClientRects().length || (el.localName === 'img' && el.complete)) continue;
+      el.loading = 'eager';
+      any = true;
+    }
+  };
+  ask(document);
+  return any;
+}"#;
 
 /// The text nodes a page shows, those of open shadow roots too.
 const TEXTS: &str = r"() => {
@@ -467,6 +486,9 @@ mod tests {
                 "/animates" => format!(
                     "let i = 0; setInterval(() => (document.body.dataset.at = i++), 50);{LATE}"
                 ),
+                "/lazy" => {
+                    "document.body.innerHTML = '<p style=\"height:5000px\"></p><img loading=\"lazy\" src=\"/late.svg\" width=\"320\" height=\"200\">';".to_string()
+                }
                 _ => String::new(),
             };
             if path == "/events-later" {
@@ -538,6 +560,11 @@ mod tests {
             "leads-on",
             "sprite",
         ];
+        // An image far below, which the page keeps for whoever scrolls there.
+        let (results, _) = shoot(&["lazy"], Some(LIMIT));
+        let image = decode_rgba(&results[0].out).unwrap();
+        let below = (image.w * (image.h - 100) + image.w / 2) as usize * 4;
+        assert_eq!(image.rgba[below..below + 3], GREEN, "the image is there");
         let (results, _) = shoot(&quiet, Some(LIMIT));
         for (name, result) in quiet.iter().zip(&results) {
             loaded(name, result);

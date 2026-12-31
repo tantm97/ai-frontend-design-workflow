@@ -66,7 +66,7 @@ Design workspace
   dfw inspector setup [--write] [--json]        Source mapping for review: code-inspector-plugin (dev-only); --write applies the printed change
   dfw shoot [--screen <id>|--page <id>] [--variant <id>] [--bp <ids>] [--state <s>|--states] [--theme <t>|--themes] [--system]
         [--selector <css>] [--viewport]
-                                                Screenshots in one browser run (your Chrome/Edge, headless); --url <u> --out <file> for any URL; --selector: one element; --viewport: the visible part only, not the whole page
+                                                Screenshots in one browser run (your Chrome/Edge, headless); --url <u> --out <file> for any URL (waits until the page is quiet, 10 s at most, and says so when it is not); --selector: one element; --viewport: the visible part only, not the whole page
   dfw diff <a.png|dirA> <b.png|dirB> [--out] [--threshold 0.1] [--json]   Pixel diff (pixelmatch): % changed + a diff image (red = changed)
   dfw verify --screens <id>[,...]|--app <name> --url <address> [--route <path>] [--session <file>]
              [--steps <file>] [--json]

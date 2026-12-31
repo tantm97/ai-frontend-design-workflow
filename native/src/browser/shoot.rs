@@ -8,6 +8,7 @@ use std::path::Path;
 use serde_json::{json, Value};
 
 use super::screenshot::Job;
+use super::settle::APP_SETTLES;
 use crate::core::config::{load_config, studio_breakpoints, Breakpoint};
 use crate::core::error::DfwError;
 use crate::core::js;
@@ -193,7 +194,8 @@ pub fn url_jobs(
             // A file the user named with --out is theirs to place; the default is in the project.
             inside: opts.out.is_none().then(|| root.to_path_buf()),
             stays: false,
-            settles: None,
+            // The page of an app goes on loading after its load event.
+            settles: Some(APP_SETTLES),
             visit: Default::default(),
             reads: false,
         });
@@ -436,6 +438,7 @@ mod tests {
         const APP_URL: &str = "http://localhost:3000/";
         let default = url_jobs(&root, APP_URL, &one, &ShootOptions::default()).unwrap();
         assert_eq!(default[0].inside.as_deref(), Some(root.as_path()));
+        assert!(default[0].settles.is_some(), "an app goes on loading");
         let named = ShootOptions {
             out: Some("shot.png".into()),
             ..ShootOptions::default()
