@@ -160,16 +160,9 @@ test('texts: R9 names generate-image, shape is planning only, the reviewer says 
 
   const readme = read('README.md');
   assert.doesNotMatch(readme, /Two calls remain/);
-  for (const host of [
-    'api/roll',
-    'api/commands',
-    'api/version',
-    'api/chosen',
-    'api.openai.com',
-    'fonts.googleapis.com',
-    'api.impeccable.style',
-  ])
+  for (const host of ['api/commands', 'api/version', 'api/chosen', 'api.openai.com', 'fonts.googleapis.com', 'api.impeccable.style'])
     assert.ok(readme.includes(host), `README lists ${host}`);
+  assert.doesNotMatch(readme, /api\/roll|worlds\/cards/, 'concept-seed reads its ideas from disk');
   assert.match(readme, /"Observed" means seen at runtime.*"read" means/);
   assert.match(readme, /impeccable\.allowUnverifiedEngine true --global/);
   assert.doesNotMatch(readme, /\]\(\.?\/?docs\//, 'README has no links into docs/');
