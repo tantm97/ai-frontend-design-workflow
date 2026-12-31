@@ -76,15 +76,16 @@ function withHome(home, use) {
       ...extra,
       PATH: `${first}${path.dirname(onPath)}:${fakebin}:/usr/bin:/bin`,
     };
-    const runWith = (more, ...args) => {
-      const r = spawnSync(nativeBinary(), args, { cwd: root, env: { ...env, ...more }, input: '{}', encoding: 'utf8', timeout: 60_000 });
+    const runFrom = (bin, more, ...args) => {
+      const r = spawnSync(bin, args, { cwd: root, env: { ...env, ...more }, input: '{}', encoding: 'utf8', timeout: 60_000 });
       if (r.error) throw r.error;
       const [stdout, stderr] = [r.stdout, r.stderr].map((t) => t.split(home).join('<home>'));
       return { status: r.status, stdout, stderr };
     };
+    const runWith = (more, ...args) => runFrom(nativeBinary(), more, ...args);
     const run = (...args) => runWith({}, ...args);
     const dfw = (...args) => run(...args).stdout;
-    return use({ home, root, onPath, dfw, run, runWith, row: () => dfw('doctor').match(/^.*dfw on PATH - (.*)$/m)?.[1] });
+    return use({ home, root, onPath, dfw, run, runWith, runFrom, row: () => dfw('doctor').match(/^.*dfw on PATH - (.*)$/m)?.[1] });
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
@@ -181,6 +182,47 @@ describe('the dfw on PATH against the hooks', { skip: skipReason() || posix }, (
       assert.match(r.stdout, /marketplace add https:\/\/\*\*\*@host\/a\.git/);
       assert.doesNotMatch(r.stdout + r.stderr, /SECRET/);
     });
+  });
+
+  test('install: older programs go when the new one runs from its folder, not one the shell runs', () => {
+    const args = ['install', '--host', 'claude', '--no-runtime'];
+    withHome({ market: MARKET, bins: ['0.1.0', '0.2.0', '9.0.0'], link: '0.2.0' }, (h) => {
+      const bins = path.join(h.home, 'dfw-home/bin');
+      const left = () => fs.readdirSync(bins).sort();
+      // A program outside dfw's folder removes nothing.
+      const outside = h.run(...args);
+      assert.equal(outside.status, 0, outside.stderr);
+      assert.deepEqual(left(), ['0.1.0', '0.2.0', '9.0.0']);
+      const own = path.join(bins, VERSION, 'dfw');
+      fs.mkdirSync(path.dirname(own));
+      fs.copyFileSync(nativeBinary(), own);
+      fs.chmodSync(own, 0o755);
+      const failed = h.runFrom(own, { FAKE_FAIL: 'plugin install dfw' }, ...args);
+      assert.notEqual(failed.status, 0, failed.stdout);
+      assert.deepEqual(left(), ['0.1.0', '0.2.0', VERSION, '9.0.0'].sort());
+      const inside = h.runFrom(own, {}, ...args);
+      assert.equal(inside.status, 0, inside.stderr);
+      assert.deepEqual(left(), ['0.2.0', VERSION, '9.0.0'].sort());
+      assert.match(inside.stdout, /Removed the older dfw programs: 0\.1\.0 /);
+      assert.ok(inside.stdout.includes(`Kept the older dfw 0.2.0: ${FILE} runs it.`), inside.stdout);
+    });
+  });
+
+  test('doctor names a plugin that is older than the program its hooks run', () => {
+    withHome({ plugin: '0.1.0', bins: [VERSION], link: VERSION }, (h) => {
+      const doctor = h.dfw('doctor');
+      assert.match(
+        doctor,
+        new RegExp(`WARN.* dfw plugin - the dfw plugin of claude is 0\\.1\\.0, its hooks run ${VERSION}: .*dfw install`),
+      );
+      assert.equal(h.row(), undefined);
+    });
+    // The command updates this plugin, not a second one for the user.
+    for (const scope of ['project', 'local'])
+      withHome({ plugin: '0.1.0', bins: [VERSION], market: MARKET, scope }, (h) =>
+        assert.match(h.dfw('doctor'), new RegExp(`dfw plugin - .* To mend it: dfw install --host claude --scope ${scope}\\n`)),
+      );
+    withHome({ link: VERSION }, (h) => assert.doesNotMatch(h.dfw('doctor'), /dfw plugin - /));
   });
 
   /** Copilot with `plugins` from dfw-marketplace, which comes from `repo`, pinned to `ref`. */
