@@ -276,8 +276,7 @@ fn wait_up(port: u16, path: &str) {
 /// A start that is killed (kill -9, a time limit) while it waits for its server leaves a server
 /// that `stop` ends. Before, stop said "stopped" and the server ran on.
 ///
-/// The server can answer before its record is written (Windows, a busy machine), so the start is
-/// killed as soon as both are there; one killed between them leaves a server that no record names.
+/// The record names the server before it answers, whoever of the two wrote it.
 #[test]
 fn a_server_whose_start_was_killed_can_be_stopped() {
     std::thread::scope(|scope| {
@@ -289,10 +288,6 @@ fn a_server_whose_start_was_killed_can_be_stopped() {
                 // The start looks every 120 ms: at the first answer it still waits.
                 wait_up(port, route);
                 let record = root.join(rel::join(rel::DFW, record));
-                let end = Instant::now() + Duration::from_secs(30);
-                while !record.exists() && Instant::now() < end {
-                    std::thread::sleep(Duration::from_millis(1));
-                }
                 start.kill().unwrap();
                 start.wait().unwrap();
                 assert!(record.exists(), "{server}: no record of the server");
@@ -303,6 +298,58 @@ fn a_server_whose_start_was_killed_can_be_stopped() {
             });
         }
     });
+}
+
+/// The start was killed right after it had started its server: its record names no process yet. The
+/// server puts itself in, so `stop` ends it; after a `stop` it does not run.
+#[test]
+fn a_server_puts_itself_into_the_record_of_a_start_that_was_killed() {
+    for (server, route, record) in SERVERS {
+        let root = TestDir::new("start-killed-early");
+        fs::create_dir_all(root.join(rel::DFW)).unwrap();
+        let record = root.join(rel::join(rel::DFW, record));
+        let port = free_port();
+        let serve = || {
+            let mut cmd = home::command(DFW, &root, &root.join(".home"), &root.join(".home/dfw"));
+            let process = if server == command::STUDIO {
+                command::STUDIO_SERVER
+            } else {
+                command::REVIEW_SERVER
+            };
+            cmd.args([process, "--root", &root.display().to_string()]);
+            if server == command::REVIEW {
+                cmd.args(["--url", "http://localhost:9", "--no-shots"]);
+            }
+            cmd.args(["--port", &port.to_string(), "--claims-record"])
+                .env("DFW_TELEMETRY", "off")
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null());
+            home::start(&mut cmd)
+        };
+        let left = serde_json::json!({ "pid": null, "port": port });
+        fs::write(&record, left.to_string()).unwrap();
+        let mut running = serve();
+        wait_up(port, route);
+        let (code, stdout, stderr) = cli(&root, &[server, sub::STOP]);
+        wait_gone(port, route);
+        let ended = running.try_wait().unwrap().is_some();
+        // Cleanup: the server that was not found.
+        let _ = running.kill();
+        let _ = running.wait();
+        assert!(ended, "{server}: stop reached it: {code} {stdout}{stderr}");
+        assert!(!record.exists(), "{server}: the record is gone");
+        // Stopped before it came to that.
+        let mut late = serve();
+        let end = Instant::now() + Duration::from_secs(30);
+        while late.try_wait().unwrap().is_none() && Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let ended = late.try_wait().unwrap().is_some();
+        let _ = late.kill();
+        let _ = late.wait();
+        assert!(ended, "{server}: it ran without a record");
+    }
 }
 
 /// `stop` ends a recorded server that does not answer (it starts, or it hangs) when its command

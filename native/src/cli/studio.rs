@@ -372,9 +372,13 @@ fn stop_server(root: &Project, file: &Path, kind: &Kind) -> Result<(), DfwError>
     }))
 }
 
+/// The flag that tells a server its record is there ([`claim`]). One that is run by hand has none.
+const CLAIMS: &str = "claims-record";
+
 /// Start a server and give its first answer; `None` when it did not answer for this project: it is
-/// ended then. The record (`entry` and the pid) is written before the wait, so that `stop` reaches
-/// the server also when this command is killed meanwhile.
+/// ended then. The record (`entry`) is written before the server starts, without its process, which
+/// the server puts in ([`claim`]): so `stop` reaches the server also when this command is killed at
+/// any moment.
 fn start_server(
     root: &Project,
     file: &Path,
@@ -383,11 +387,14 @@ fn start_server(
     log: &Path,
     mut entry: Value,
 ) -> Result<Option<(Value, String)>, DfwError> {
-    let pid = json!(spawn_server(args, log)?);
-    entry[record::PID] = pid;
-    if let Err(err) = write_json_inside(root, file, &entry) {
-        kill_recorded(&entry);
-        return Err(err);
+    write_json_inside(root, file, &entry)?;
+    let args = [args, &[format!("--{CLAIMS}")]].concat();
+    match spawn_server(&args, log) {
+        Ok(pid) => entry[record::PID] = json!(pid),
+        Err(err) => {
+            fs::remove_file(file)?;
+            return Err(err);
+        }
     }
     let port = port_of(&entry).unwrap_or_default();
     let body = wait_for(port, kind.route)
@@ -398,6 +405,24 @@ fn start_server(
         fs::remove_file(file)?;
     }
     Ok(body.map(|body| (entry, body)))
+}
+
+/// For a server that was started with [`CLAIMS`], before it listens: put its process into the
+/// record at `file`.
+///
+/// # Errors
+/// When the record is gone or is another server's: this one was stopped before it ran, and nothing
+/// would find it.
+fn claim(root: &Project, file: &Path, port: u16) -> Result<(), DfwError> {
+    let mut info = read_json(file, Some(Value::Null))?;
+    if port_of(&info) != Some(port) || Pid::of(info.get(record::PID)).is_some() {
+        return Err(DfwError::new(format!(
+            "{} does not name this server, so it was stopped before it ran.",
+            file.display()
+        )));
+    }
+    info[record::PID] = json!(std::process::id());
+    write_json_inside(root, file, &info)
 }
 
 /// The port a record names.
@@ -587,7 +612,7 @@ fn root_flag(a: &Args) -> PathBuf {
     )
 }
 
-/// `dfw __studio-server --root <dir> --port <n>` (spawned by `dfw studio start`).
+/// `dfw __studio-server --root <dir> --port <n> [--claims-record]` (spawned by `dfw studio start`).
 fn studio_server(ctx: &Ctx) -> Result<i32, DfwError> {
     let a = &ctx.args;
     let port = a
@@ -596,11 +621,15 @@ fn studio_server(ctx: &Ctx) -> Result<i32, DfwError> {
         .map(|p| p.trim().parse::<u16>())
         .transpose()
         .map_err(|_| DfwError::new("--port is not a port number."))?;
-    server::serve(&project::at(root_flag(a))?, port)
+    let root = project::at(root_flag(a))?;
+    if let Some(port) = port.filter(|_| a.truthy(CLAIMS)) {
+        claim(&root, &dfw_paths(&root).studio, port)?;
+    }
+    server::serve(&root, port)
 }
 
-/// `dfw __review-server --root <dir> --url <app> --port <n> [--shortcut <combo>] [--no-shots]`
-/// (spawned by `dfw review start`).
+/// `dfw __review-server --root <dir> --url <app> --port <n> [--shortcut <combo>] [--no-shots]
+/// [--claims-record]` (spawned by `dfw review start`).
 fn review_server(ctx: &Ctx) -> Result<i32, DfwError> {
     let a = &ctx.args;
     let root = project::at(root_flag(a))?;
@@ -610,6 +639,9 @@ fn review_server(ctx: &Ctx) -> Result<i32, DfwError> {
         .and_then(|p| p.trim().parse::<u16>().ok())
         .filter(|p| *p > 0)
         .unwrap_or(4700);
+    if a.truthy(CLAIMS) {
+        claim(&root, &dfw_paths(&root).dfw.join(file::REVIEW), port)?;
+    }
     let opts = LiveOptions {
         root: root.clone(),
         target: target.clone(),
