@@ -165,6 +165,9 @@ fn check_path_dfw(report: &mut Report, root: &Path) {
     if plugins.is_empty() {
         return;
     }
+    if let Some(line) = plugins.iter().find_map(Hooks::behind) {
+        report.add("dfw plugin", false, &line);
+    }
     if let Some(line) = relative_first() {
         report.add(LABEL, false, &line);
         return;

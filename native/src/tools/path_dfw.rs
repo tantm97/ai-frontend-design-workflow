@@ -12,6 +12,8 @@ use serde_json::Value;
 
 use super::binary::{binary_path, installer};
 use super::install::leave_pin;
+pub use super::older::is_later;
+use super::older::{in_bins, is_version, named_versions, numbers, small_text};
 use crate::core::copilot;
 use crate::core::host::{id, Host};
 use crate::core::js;
@@ -28,9 +30,6 @@ use crate::core::word::command;
 const SCRIPT_MARK: &str = "# dfw: written by install.sh, replaced by the next install";
 /// How long a `dfw` that files say nothing about has to give its version.
 const PATIENCE: Duration = Duration::from_secs(5);
-
-/// The script is a few lines; anything longer is not it.
-const SCRIPT_LIMIT: u64 = 4096;
 
 /// What the `dfw` on `PATH` is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -127,11 +126,7 @@ fn runs(version: String, bins: &Path) -> String {
 
 /// The kind and version of a `dfw` that dfw put there; `bins` holds the binaries by version.
 fn known(file: &Path, bins: &Path) -> Option<(Kind, Option<String>)> {
-    let real = canonicalize(file).ok()?;
-    let in_bins = canonicalize(bins)
-        .ok()
-        .and_then(|bins| version_folder(real.strip_prefix(bins).ok()?));
-    if let Some(version) = in_bins {
+    if let Some(version) = in_bins(file, bins) {
         let kind = if file.is_symlink() {
             Kind::Link
         } else {
@@ -139,41 +134,14 @@ fn known(file: &Path, bins: &Path) -> Option<(Kind, Option<String>)> {
         };
         return Some((kind, Some(version)));
     }
-    if fs::metadata(&real).ok()?.len() > SCRIPT_LIMIT {
-        return None;
-    }
-    let text = fs::read_to_string(&real).ok()?;
-    if text.lines().nth(1) == Some(SCRIPT_MARK) {
+    let real = canonicalize(file).ok()?;
+    if let Some(text) = small_text(&real).filter(|t| t.lines().nth(1) == Some(SCRIPT_MARK)) {
         // exec '<dfw home>/bin/<version>/dfw.exe' "$@", in Git Bash's form of the path.
-        let target = text.lines().nth(2)?.split('\'').nth(1)?;
-        return Some((Kind::Installed, version_folder(Path::new(target))));
+        return Some((Kind::Installed, named_versions(&text).pop()));
     }
     let root = real.parent()?.parent()?;
     let version = manifest_version(root)?;
     Some((Kind::Installed, Some(runs(version, bins))))
-}
-
-/// `<version>` of `.../<version>/dfw`.
-fn version_folder(binary: &Path) -> Option<String> {
-    is_version(binary.parent()?.file_name()?.to_str()?)
-}
-
-/// The text when it is `1.2.3`.
-fn is_version(text: &str) -> Option<String> {
-    numbers(text).map(|_| text.to_string())
-}
-
-/// Whether `version` is a later one than `than`; not when one of them is no `1.2.3`.
-pub fn is_later(version: &str, than: &str) -> bool {
-    matches!((numbers(version), numbers(than)), (Some(a), Some(b)) if a > b)
-}
-
-fn numbers(version: &str) -> Option<[u64; 3]> {
-    let parts: Vec<u64> = version
-        .split('.')
-        .map(|p| p.parse().ok())
-        .collect::<Option<_>>()?;
-    parts.try_into().ok()
 }
 
 /// What a finding of [`PathDfw::differs_from`] is called in doctor and in the session's context.
@@ -201,6 +169,8 @@ struct Plugin {
 /// An installed dfw plugin and the version its hooks run.
 pub struct Hooks {
     plugin: Plugin,
+    /// The version of the plugin itself. Its program can be gone: then the newest one runs.
+    own: String,
     pub version: String,
 }
 
@@ -209,18 +179,24 @@ pub struct Hooks {
 pub fn hooks_of(root: &Path) -> Vec<Hooks> {
     let bins = global_dir().join(names::BIN);
     let copilot = copilot::installed();
-    let copilot = Plugin {
+    // Turned off, none of its hooks run.
+    let copilot = (copilot.on != Some(false)).then(|| Plugin {
         host: id::COPILOT,
         dir: copilot.dir,
         market: copilot.market,
         scope: scope::USER.into(),
-    };
+    });
     claude_plugins(&claude_dir(), root)
         .into_iter()
-        .chain([copilot])
+        .chain(copilot)
         .filter_map(|plugin| {
-            let version = runs(manifest_version(&plugin.dir)?, &bins);
-            Some(Hooks { plugin, version })
+            let own = manifest_version(&plugin.dir)?;
+            let version = runs(own.clone(), &bins);
+            Some(Hooks {
+                plugin,
+                own,
+                version,
+            })
         })
         .collect()
 }
@@ -231,6 +207,23 @@ fn install() -> String {
 }
 
 impl Hooks {
+    /// One line when the plugin is older than the program its hooks run: an install removes the
+    /// program of its version.
+    pub fn behind(&self) -> Option<String> {
+        let Self {
+            plugin,
+            own,
+            version,
+        } = self;
+        is_later(version, own).then(|| {
+            format!(
+                "the {PLUGIN} plugin of {} is {own}, its hooks run {version}: its skills may not know what this program does. To mend it: {}",
+                plugin.host,
+                self.update()
+            )
+        })
+    }
+
     /// What brings this plugin to the newest version.
     pub fn update(&self) -> String {
         let Plugin {
@@ -250,7 +243,11 @@ impl Hooks {
         };
         source
             .and_then(|source| leave_pin(host, &source, scope))
-            .unwrap_or_else(install)
+            .unwrap_or_else(|| match scope.as_str() {
+                scope::USER => install(),
+                // Without it the user would get a second dfw, and this one stays as it is.
+                _ => format!("{} --host {host} --scope {scope}", install()),
+            })
     }
 }
 
@@ -471,6 +468,33 @@ mod tests {
             std::os::unix::fs::symlink(&old, &link).unwrap();
             assert_eq!(version(&link).kind, Kind::Link);
             assert_eq!(version(&link).version.as_deref(), Some(OLD));
+            // What an install must not take from the shell: the link, not the plugin's launcher.
+            let shell = tmp.join("shell");
+            fs::create_dir_all(&shell).unwrap();
+            let mine = shell.join(PLUGIN);
+            std::os::unix::fs::symlink(&old, &mine).unwrap();
+            const WRAPPER: &str = "wrapper";
+            let wrapper = tmp.join(WRAPPER).join(PLUGIN);
+            fs::create_dir_all(wrapper.parent().unwrap()).unwrap();
+            fs::write(
+                &wrapper,
+                "#!/bin/sh\nexec ~/.config/dfw/bin/0.6.9/dfw \"$@\"\n",
+            )
+            .unwrap();
+            let dirs = [
+                own.parent().unwrap().to_path_buf(),
+                PathBuf::from("rel"),
+                shell,
+                tmp.join(WRAPPER),
+            ];
+            let found: Vec<_> = crate::tools::older::programs_in(dirs.into_iter(), &bins)
+                .into_iter()
+                .map(|by| (by.version, by.file))
+                .collect();
+            assert_eq!(
+                found,
+                [(OLD.to_string(), mine), (NINTH.to_string(), wrapper)]
+            );
         }
         fs::remove_dir_all(&tmp).unwrap();
     }

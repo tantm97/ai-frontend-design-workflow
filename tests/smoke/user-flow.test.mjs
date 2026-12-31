@@ -367,8 +367,22 @@ describe('user flow smoke (install.sh, launchers, hook command lines, Studio)', 
   });
 
   test('install.sh installs the release binary and hands over to dfw install with the host CLIs', () => {
+    const older = path.join(ENV.DFW_HOME, 'bin', '0.6.0');
+    fs.mkdirSync(older, { recursive: true });
+    fs.writeFileSync(path.join(older, `dfw${EXE}`), 'old');
+    // Cursor's config names this one by its version.
+    const served = path.join(ENV.DFW_HOME, 'bin', '0.6.1', `dfw${EXE}`);
+    fs.mkdirSync(path.dirname(served), { recursive: true });
+    fs.writeFileSync(served, 'old');
+    const cursor = path.join(ROOT, 'home', '.cursor', 'mcp.json');
+    fs.mkdirSync(path.dirname(cursor), { recursive: true });
+    fs.writeFileSync(cursor, JSON.stringify({ mcpServers: { dfw: { command: served, args: ['mcp'] } } }));
     const r = installSh(ENV, ROOT);
     assert.equal(r.code, 0, `${r.stdout}\n${r.stderr}`);
+    assert.match(r.stdout, /Removed the older dfw programs: 0\.6\.0 /);
+    assert.match(r.stdout, /Kept the older dfw 0\.6\.1: .*mcp\.json runs it\. To let it go: dfw mcp install cursor/);
+    assert.ok(fs.existsSync(served), 'the program of the MCP server stays');
+    assert.equal(fs.existsSync(older), false, 'the older program is gone');
     const dest = path.join(ENV.DFW_HOME, 'bin', VERSION, `dfw${EXE}`);
     assert.ok(fs.existsSync(dest), `${dest} exists`);
     assert.match(r.stdout, /Claude Code/);

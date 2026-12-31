@@ -17,7 +17,8 @@ use source::{Asked, Plan};
 use stays::Registration;
 pub use way::leave_pin;
 
-use super::binary::{self, remove_node_binaries, RELEASE_REPO};
+use super::binary::RELEASE_REPO;
+use super::older;
 use crate::browser::a11y::{axe_status, install_axe, AxeStatus};
 use crate::browser::download::install_browser;
 use crate::browser::launch::{browser_status, BrowserStatus};
@@ -959,9 +960,8 @@ pub fn install(opts: &InstallOptions) -> Result<(), DfwError> {
             out(&warn(&format!("  skipped: {why}")));
         }
     }
-    let removed = remove_node_binaries();
-    if !removed.is_empty() {
-        step(&binary::message::removed_node_binaries(&removed));
+    for line in older::message::older(&older::remove_older()) {
+        step(&line);
     }
     step("Doctor");
     let d = run.run(&me, &["doctor"], true)?;
