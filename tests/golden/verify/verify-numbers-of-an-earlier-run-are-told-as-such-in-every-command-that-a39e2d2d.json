@@ -1,0 +1,45 @@
+{
+  "test": "verify > numbers of an earlier run are told as such in every command that prints them",
+  "results": [
+    {
+      "code": 0,
+      "stdout": "dfw: product=\"Fixture\" mode=design phase=verify\ndesign: v1 approved (locked), approved v1\ngates: G1=open DS=open G2=approved G4=open\ncomments: 0 active, 0 awaiting user verification, 0 resolved\nstudio: not running\ncanvas: studio\nstack: not set\nnext: compare the app with the approved design and mark each screen that matches (\"dfw screen mark <id> --status verified\"; \"dfw status --screens\" lists them); when accepted: \"dfw approve G4 --note ...\", then \"dfw phase done\"\nscreens: 1 (0 in-progress, 0 implemented, 1 verified; 0 with a changed design)\n  items  verified at v1  compared at v1: 2.00% different, from an earlier run (2026-01-07): the last try (2026-01-09) did not see or record the page\nA small share is no proof that a screen looks right: look at the images (dfw verify).\n",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\n  \"schema\": 1,\n  \"phase\": \"verify\",\n  \"mode\": \"design\",\n  \"active\": true,\n  \"gates\": {\n    \"G1\": \"open\",\n    \"DS\": \"open\",\n    \"G2\": \"approved\",\n    \"G4\": \"open\"\n  },\n  \"design\": {\n    \"version\": 1,\n    \"status\": \"approved\",\n    \"locked\": true,\n    \"approved\": \"v1\",\n    \"open\": []\n  },\n  \"next\": \"compare the app with the approved design and mark each screen that matches (\\\"dfw screen mark <id> --status verified\\\"; \\\"dfw status --screens\\\" lists them); when accepted: \\\"dfw approve G4 --note ...\\\", then \\\"dfw phase done\\\"\",\n  \"root\": \"<root>\",\n  \"state\": {\n    \"schema\": 2,\n    \"product\": \"Fixture\",\n    \"mode\": \"design\",\n    \"phase\": \"verify\",\n    \"active\": true,\n    \"createdAt\": \"2026-01-02T03:04:05.678Z\",\n    \"updatedAt\": \"2026-01-02T03:04:05.678Z\",\n    \"design\": {\n      \"version\": 1,\n      \"status\": \"approved\",\n      \"locked\": true,\n      \"approved\": [\n        {\n          \"version\": \"v1\",\n          \"hash\": \"848145278592ee3be027ac2bfd34f81e61c1696e1f86238f5269f4ea01bcad3f\",\n          \"at\": \"2026-01-02T03:04:05.678Z\"\n        }\n      ]\n    },\n    \"gates\": {\n      \"G1\": null,\n      \"DS\": null,\n      \"G2\": {\n        \"approvedAt\": \"2026-01-02T03:04:05.678Z\",\n        \"note\": \"ok\",\n        \"version\": \"v1\",\n        \"hash\": \"848145278592ee3be027ac2bfd34f81e61c1696e1f86238f5269f4ea01bcad3f\"\n      },\n      \"G4\": null\n    },\n    \"waived\": {},\n    \"history\": [\n      {\n        \"at\": \"2026-01-02T03:04:05.678Z\",\n        \"event\": \"init\",\n        \"mode\": \"design\"\n      }\n    ]\n  },\n  \"approved\": {\n    \"version\": \"v1\",\n    \"hash\": \"848145278592ee3be027ac2bfd34f81e61c1696e1f86238f5269f4ea01bcad3f\",\n    \"at\": \"2026-01-02T03:04:05.678Z\"\n  },\n  \"comments\": {\n    \"active\": 0,\n    \"fixed\": 0,\n    \"resolved\": 0\n  },\n  \"studio\": null,\n  \"stack\": null,\n  \"canvas\": \"studio\",\n  \"screens\": [\n    {\n      \"id\": \"items\",\n      \"status\": \"verified\",\n      \"version\": \"v1\",\n      \"at\": \"2026-01-02T03:04:05.678Z\",\n      \"stale\": false,\n      \"route\": null,\n      \"links\": {\n        \"requirements\": [],\n        \"tickets\": [],\n        \"changes\": []\n      },\n      \"check\": {\n        \"version\": \"v1\",\n        \"at\": \"2026-01-07T10:00:00.000Z\",\n        \"route\": \"/items\",\n        \"differs\": 0.02,\n        \"stale\": false,\n        \"notSeenAt\": \"2026-01-09T10:00:00.000Z\"\n      }\n    }\n  ],\n  \"screensNotInDesign\": []\n}\n",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "  items  verified at v1  tickets: T-1; compared at v1: 2.00% different, from an earlier run (2026-01-07): the last try (2026-01-09) did not see or record the page\n",
+      "stderr": "",
+      "files": {
+        "design/tracking.json": "{\n  \"schema\": 1,\n  \"screens\": {\n    \"items\": {\n      \"implementation\": {\n        \"status\": \"verified\",\n        \"at\": \"2026-01-02T03:04:05.678Z\",\n        \"version\": \"v1\",\n        \"designHash\": \"91fcfc609b953be7d2523b4fc236f61b0183af413ba6a0502a8a08b17aa56534\",\n        \"ownHash\": \"ec4619bb1e2d53e4924da02c42ebf8e526c7af14161f6a6c3655b2027509eaff\"\n      },\n      \"check\": {\n        \"version\": \"v1\",\n        \"at\": \"2026-01-07T10:00:00.000Z\",\n        \"designHash\": \"91fcfc609b953be7d2523b4fc236f61b0183af413ba6a0502a8a08b17aa56534\",\n        \"route\": \"/items\",\n        \"differs\": 0.02,\n        \"notSeenAt\": \"2026-01-09T10:00:00.000Z\"\n      },\n      \"links\": {\n        \"tickets\": [\n          \"T-1\"\n        ]\n      }\n    }\n  }\n}\n"
+      }
+    },
+    {
+      "code": 0,
+      "stdout": "{\n  \"screens\": [\n    {\n      \"id\": \"items\",\n      \"status\": \"verified\",\n      \"version\": \"v1\",\n      \"at\": \"2026-01-02T03:04:05.678Z\",\n      \"stale\": false,\n      \"route\": null,\n      \"links\": {\n        \"requirements\": [],\n        \"tickets\": [\n          \"T-1\"\n        ],\n        \"changes\": []\n      },\n      \"check\": {\n        \"version\": \"v1\",\n        \"at\": \"2026-01-07T10:00:00.000Z\",\n        \"route\": \"/items\",\n        \"differs\": 0.02,\n        \"stale\": false,\n        \"notSeenAt\": \"2026-01-09T10:00:00.000Z\"\n      }\n    }\n  ]\n}\n",
+      "stderr": "",
+      "files": {
+        "design/tracking.json": "{\n  \"schema\": 1,\n  \"screens\": {\n    \"items\": {\n      \"implementation\": {\n        \"status\": \"verified\",\n        \"at\": \"2026-01-02T03:04:05.678Z\",\n        \"version\": \"v1\",\n        \"designHash\": \"91fcfc609b953be7d2523b4fc236f61b0183af413ba6a0502a8a08b17aa56534\",\n        \"ownHash\": \"ec4619bb1e2d53e4924da02c42ebf8e526c7af14161f6a6c3655b2027509eaff\"\n      },\n      \"check\": {\n        \"version\": \"v1\",\n        \"at\": \"2026-01-07T10:00:00.000Z\",\n        \"designHash\": \"91fcfc609b953be7d2523b4fc236f61b0183af413ba6a0502a8a08b17aa56534\",\n        \"route\": \"/items\",\n        \"differs\": 0.02,\n        \"notSeenAt\": \"2026-01-09T10:00:00.000Z\"\n      },\n      \"links\": {\n        \"tickets\": [\n          \"T-1\"\n        ]\n      }\n    }\n  }\n}\n"
+      }
+    },
+    {
+      "code": 0,
+      "stdout": "  items  verified at v1  compared at v1: 2.00% different, from an earlier run (2026-01-07): the last try (2026-01-09) did not see or record the page\n",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\n  \"screens\": [\n    {\n      \"id\": \"items\",\n      \"status\": \"verified\",\n      \"version\": \"v1\",\n      \"at\": \"2026-01-02T03:04:05.678Z\",\n      \"stale\": false,\n      \"route\": null,\n      \"links\": {\n        \"requirements\": [],\n        \"tickets\": [],\n        \"changes\": []\n      },\n      \"check\": {\n        \"version\": \"v1\",\n        \"at\": \"2026-01-07T10:00:00.000Z\",\n        \"route\": \"/items\",\n        \"differs\": 0.02,\n        \"stale\": false,\n        \"notSeenAt\": \"2026-01-09T10:00:00.000Z\"\n      }\n    }\n  ]\n}\n",
+      "stderr": "",
+      "files": {}
+    }
+  ]
+}

@@ -146,22 +146,35 @@ pub fn percent(share: f64) -> String {
     format!("{:.2}%", share * 100.0)
 }
 
+/// The day of a time.
+fn day(at: &str) -> String {
+    at.chars().take(10).collect()
+}
+
 /// States with the day of their shares: `error (2026-01-07), empty (2026-01-08)`.
 pub fn with_days(states: &[(String, String)]) -> String {
-    let states = states.iter().map(|(state, at)| {
-        let day: String = at.chars().take(10).collect();
-        format!("{state} ({day})")
-    });
+    let states = states
+        .iter()
+        .map(|(state, at)| format!("{state} ({})", day(at)));
     states.collect::<Vec<_>>().join(", ")
 }
 
-/// The last comparison in words: `compared at v1: 2.13% different`.
+/// The last comparison in words: `compared at v1: 2.13% different`, and that it is of an earlier
+/// run when the page was not seen since.
 fn comparison(check: &Check) -> String {
     let stale = if check.stale {
         ", before its design changed"
     } else {
         ""
     };
+    let not_seen = check.not_seen_at.as_ref();
+    let not_seen = not_seen.map_or(String::new(), |tried| {
+        format!(
+            ", from an earlier run ({}): the last try ({}) did not see or record the page",
+            day(&check.at),
+            day(tried)
+        )
+    });
     let share = percent(check.differs);
     let older = with_days(&check.states_at);
     // Of another design they are told as not compared.
@@ -171,7 +184,7 @@ fn comparison(check: &Check) -> String {
         format!("; states from an earlier run: {older}")
     };
     format!(
-        "compared at {}: {share} different{stale}{older}",
+        "compared at {}: {share} different{stale}{not_seen}{older}",
         check.version
     )
 }
@@ -262,6 +275,7 @@ mod tests {
             differs: 0.5,
             states: vec![("empty".into(), 0.5), (ERROR.into(), 0.5)],
             states_at: vec![(ERROR.into(), "2026-01-07T10:00:00.000Z".into())],
+            not_seen_at: None,
             stale: false,
         };
         let told = comparison(&check);
@@ -276,5 +290,10 @@ mod tests {
         check.stale = false;
         check.states_at.clear();
         assert_eq!(comparison(&check), "compared at v1: 50.00% different");
+        check.not_seen_at = Some("2026-01-10T10:00:00.000Z".into());
+        assert_eq!(
+            comparison(&check),
+            "compared at v1: 50.00% different, from an earlier run (2026-01-09): the last try (2026-01-10) did not see or record the page"
+        );
     }
 }

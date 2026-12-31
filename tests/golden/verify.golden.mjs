@@ -149,6 +149,34 @@ describe('verify', { skip: skipReason() }, () => {
     assert.deepEqual(JSON.parse(none.native.files[FILE]).screens, {});
   });
 
+  test('numbers of an earlier run are told as such in every command that prints them', () => {
+    const mark = ['screen', 'mark', 'items', '--status', 'verified'];
+    const tried = (root) => {
+      const file = path.join(root, FILE);
+      const doc = JSON.parse(fs.readFileSync(file, 'utf8'));
+      const { version, designHash } = doc.screens.items.implementation;
+      const [at, notSeenAt] = ['2026-01-07T10:00:00.000Z', '2026-01-09T10:00:00.000Z'];
+      doc.screens.items.check = { version, at, designHash, route: '/items', differs: 0.02, notSeenAt };
+      fs.writeFileSync(file, JSON.stringify(doc, null, 2));
+    };
+    const words =
+      /compared at v1: 2\.00% different, from an earlier run \(2026-01-07\): the last try \(2026-01-09\) did not see or record the page/;
+    const link = ['screen', 'link', 'items', '--ticket', 'T-1'];
+    const schema = JSON.parse(fs.readFileSync(path.join(REPO, 'core/schemas/status.schema.json'), 'utf8'));
+    const setup = approved(route('/items'), mark, tried);
+    for (const args of [['status', '--screens'], link, mark]) {
+      const [text, json] = [args, [...args, '--json']].map((all) => run(all, { state, setup }));
+      for (const r of [text, json]) {
+        assertSame(r, { stderr: true });
+        assert.equal(r.native.code, 0, r.native.stderr);
+      }
+      assert.match(text.native.stdout, words);
+      const printed = JSON.parse(json.native.stdout);
+      assert.equal(printed.screens[0].check.notSeenAt, '2026-01-09T10:00:00.000Z');
+      if (args[0] === 'status') assert.deepEqual(schemaProblems(schema, printed), []);
+    }
+  });
+
   test('what a verified screen does not say by itself: states nobody compared, and what has changed', () => {
     const states = manifest((doc) => (doc.screens[0].states = ['empty', 'error']));
     const mark = ['screen', 'mark', 'items', '--status', 'verified'];

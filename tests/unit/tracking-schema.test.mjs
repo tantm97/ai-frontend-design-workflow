@@ -43,6 +43,7 @@ test('tracking schema: a comparison has all its facts, and a share is no percent
   const problems = (/** @type {object} */ change) =>
     schemaProblems(schema, { schema: 1, screens: { cart: { check: { ...check, ...change } } } });
   assert.deepEqual(problems({}), []);
-  for (const wrong of [{ route: undefined }, { differs: '0.5' }, { differs: 50 }])
+  assert.deepEqual(problems({ notSeenAt: '2026-01-02T00:00:00.000Z' }), []);
+  for (const wrong of [{ route: undefined }, { differs: '0.5' }, { differs: 50 }, { notSeenAt: 1 }])
     assert.equal(problems(wrong).length, 1, JSON.stringify(wrong));
 });

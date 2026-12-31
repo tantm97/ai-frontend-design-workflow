@@ -585,6 +585,7 @@ fn a_comparison_of_another_shape_is_refused_and_stays() {
         (field::AT, Value::Null),
         (field::DESIGN_HASH, json!([])),
         (field::ROUTE, json!("/\u{202e}")),
+        (field::NOT_SEEN_AT, json!(1)),
     ] {
         let mut bad = good.clone();
         bad[key] = value;
