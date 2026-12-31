@@ -10,13 +10,12 @@ use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Duration;
 
 use serde_json::{json, Value};
 
 use crate::browser::pixeldiff::{decode_rgba, diff_images, Pair, THRESHOLD};
 use crate::browser::screenshot::{Job, ShotResult, ENDED_AT};
-use crate::browser::settle::Busy;
+use crate::browser::settle::{Busy, APP_SETTLES};
 use crate::browser::shoot::{query, shoot_breakpoints};
 use crate::browser::visit::{origin_and_host, Given, Session, Step, Visit};
 use crate::core::config::Breakpoint;
@@ -765,9 +764,6 @@ fn image(plan: &Plan, view: &View, at: &Breakpoint, what: &str) -> PathBuf {
     plan.folder.join(format!("{}{state}-{what}.png", at.id))
 }
 
-/// How long a page of the app may go on loading before it is shot all the same: a dev server
-/// builds a page when it is asked for the first time.
-const APP_SETTLES: Duration = Duration::from_secs(10);
 /// How a reason names the page of the app.
 const APP_PAGE: &str = "the app";
 

@@ -97,10 +97,14 @@ fn shoot(ctx: &Ctx) -> Result<i32, DfwError> {
                 .as_ref()
                 .map(|e| format!(" ({e})"))
                 .unwrap_or_default();
+            let busy = r.busy.as_ref().filter(|_| r.ok).map(|busy| {
+                format!(" (the page was {busy}, so the image may show an unfinished page)")
+            });
             format!(
-                "{} {}{error}",
+                "{} {}{error}{}",
                 if r.ok { "ok  " } else { "FAIL" },
-                relative(&root, &r.out)
+                relative(&root, &r.out),
+                busy.unwrap_or_default()
             )
         })
         .collect();

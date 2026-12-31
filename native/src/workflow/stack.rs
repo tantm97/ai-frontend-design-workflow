@@ -1,14 +1,14 @@
 //! Detect the technology stack of an existing project, which the handoff names.
 
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::{json, Map, Value};
 
 use crate::core::error::DfwError;
 use crate::core::js;
-use crate::core::util::{iso_from_millis, read_json};
+use crate::core::util::{glob_to_regex, iso_from_millis, read_json};
 
 /// The keys of `.dfw/stack.json`: what [`detect_stack`] finds, and what `dfw stack` adds.
 pub mod field {
@@ -283,6 +283,27 @@ fn pub_members(pubspec: &str) -> Vec<String> {
         .collect()
 }
 
+/// The folders a member of a pub workspace names: `apps/shop`, or with a pattern `apps/*`. A part
+/// of a pattern stands for one level, `**` too, and nothing goes through a link.
+fn member_folders(root: &Path, member: &str) -> Vec<PathBuf> {
+    let named = |folder: PathBuf, part: &str| match glob_to_regex(part) {
+        Ok(pattern) if part.contains(['*', '?']) => {
+            let entries = fs::read_dir(folder).into_iter().flatten().flatten();
+            entries
+                .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
+                .filter(|entry| pattern.is_match(&entry.file_name().to_string_lossy()))
+                .map(|entry| entry.path())
+                .collect()
+        }
+        _ => vec![folder.join(part)],
+    };
+    let parts = member.split('/').filter(|part| !part.is_empty());
+    parts.fold(vec![root.to_path_buf()], |folders, part| {
+        let next = folders.into_iter().flat_map(|folder| named(folder, part));
+        next.collect()
+    })
+}
+
 /// Whether the pubspec in `root`, or one of a member of its pub workspace, is Flutter's. One that
 /// cannot be read says nothing about Flutter.
 fn has_flutter(root: &Path) -> bool {
@@ -291,7 +312,8 @@ fn has_flutter(root: &Path) -> bool {
     is_flutter(&own)
         || pub_members(&own)
             .iter()
-            .any(|member| is_flutter(&read(&root.join(member))))
+            .flat_map(|member| member_folders(root, member))
+            .any(|folder| is_flutter(&read(&folder)))
 }
 
 /// Every listed package the project depends on, as `{ name, package, version }`.
@@ -529,6 +551,10 @@ mod tests {
                 true,
             ),
             ("workspace: [tool, 'apps/shop']\ndev_dependencies:\n", true),
+            ("workspace:\n  - apps/*\n", true),
+            ("workspace: ['*/s?op/']\n", true),
+            ("workspace:\n  - apps/**\n", true),
+            ("workspace:\n  - tools/*\n  - apps/x*\n  - '*'\n", false),
             ("workspace:\n- tool\ndependencies:\n  - apps/shop\n", false),
             ("# workspace: [apps/shop]\n", false),
         ] {

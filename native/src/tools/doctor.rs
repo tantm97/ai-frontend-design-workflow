@@ -94,10 +94,10 @@ pub fn doctor_checks(root: &Project) -> Result<Vec<Check>, DfwError> {
     check_plugins(&mut report, &claude)?;
     check_engines(&mut report)?;
     check_browser_tools(&mut report);
-    check_duplicate_installs(&mut report, &claude, &session)?;
+    check_duplicate_installs(&mut report, &claude, &session);
     check_project(&mut report, root)?;
     for host in HOSTS.iter().filter(|h| h.status != Status::Internal) {
-        check_host(&mut report, host, &claude, &session)?;
+        check_host(&mut report, host, &claude, &session);
     }
     report.add(
         "global config dir",
@@ -276,20 +276,25 @@ fn check_browser_tools(report: &mut Report) {
 }
 
 /// Duplicate installs of the same upstream skills from other marketplaces load twice.
-fn check_duplicate_installs(
-    report: &mut Report,
-    state: &State,
-    session: &Path,
-) -> Result<(), DfwError> {
+fn check_duplicate_installs(report: &mut Report, state: &State, session: &Path) {
+    const CHECK: &str = "duplicate install check";
     let claude = claude_dir();
-    let installed = read_json(&installed_plugins_file(&claude), Some(Value::Null))?;
+    let Ok(installed) = read_json(&installed_plugins_file(&claude), Some(Value::Null)) else {
+        // The problem is the host's row ([`claude_plugin_state`]).
+        report.add(
+            CHECK,
+            true,
+            "skipped (installed_plugins.json cannot be read)",
+        );
+        return;
+    };
     let Some(plugins) = installed.get(installed::PLUGINS).filter(|p| js::truthy(p)) else {
         report.add(
-            "duplicate install check",
+            CHECK,
             true,
             "skipped (no installed_plugins.json; plugins may be loaded with --plugin-dir)",
         );
-        return Ok(());
+        return;
     };
     let mut own = own_marketplaces(&claude_installs(&claude, PLUGIN), Reach::Here(session));
     if own.is_empty() {
@@ -321,7 +326,6 @@ fn check_duplicate_installs(
         found.is_empty(),
         &found.join("; "),
     );
-    Ok(())
 }
 
 /// The project's mode and phase, and whether the approved design is as its lock says.
@@ -421,22 +425,20 @@ fn hooks_state(market: &str, session: &Path, problems: &[Why]) -> (bool, String)
 }
 
 /// Whether Claude Code has the dfw plugin and runs its hooks in a session in `session`.
-fn claude_plugin_state(
-    h: &Host,
-    state: &State,
-    session: &Path,
-) -> Result<(bool, String), DfwError> {
+fn claude_plugin_state(h: &Host, state: &State, session: &Path) -> (bool, String) {
     let claude = claude_dir();
-    // A broken file is an error here; the lookups read it loosely.
-    read_json(&installed_plugins_file(&claude), Some(json!({})))?;
-    Ok(match &state.market {
+    // The lookups read it loosely: with a broken file they find nothing.
+    if let Err(why) = read_json(&installed_plugins_file(&claude), Some(json!({}))) {
+        return (false, format!("not known: {}", why.message()));
+    }
+    match &state.market {
         Some(market) => hooks_state(market, session, &state.problems),
         None => {
             let others = claude_installs(&claude, PLUGIN);
             let others = others.into_iter().map(|i| (i.market, i.owner));
             (false, missing(h, others.collect()))
         }
-    })
+    }
 }
 
 /// The same for Copilot; also says when the installed folder still has the two-folder layout.
@@ -465,12 +467,7 @@ fn copilot_state(h: &Host, session: &Path) -> (bool, String) {
 
 /// One host: its CLI and whether the dfw plugin is installed in it, or its MCP setup when
 /// its plugin is still planned.
-fn check_host(
-    report: &mut Report,
-    h: &Host,
-    claude: &State,
-    session: &Path,
-) -> Result<(), DfwError> {
+fn check_host(report: &mut Report, h: &Host, claude: &State, session: &Path) {
     let name = format!("host {}", h.name);
     let cli = h.cli.unwrap_or_default();
     if h.status != Status::Supported {
@@ -480,7 +477,7 @@ fn check_host(
             format!("plugin planned; use \"dfw mcp install {}\"", h.id)
         };
         report.add(&name, true, &detail);
-        return Ok(());
+        return;
     }
     let (found, printed, _) = version_of(cli);
     if !found {
@@ -492,10 +489,10 @@ fn check_host(
                 h.id
             ),
         );
-        return Ok(());
+        return;
     }
     let (plugin, state) = if h.id == host::id::CLAUDE {
-        claude_plugin_state(h, claude, session)?
+        claude_plugin_state(h, claude, session)
     } else {
         copilot_state(h, session)
     };
@@ -507,5 +504,4 @@ fn check_host(
             printed.trim().split('\n').next().unwrap_or_default()
         ),
     );
-    Ok(())
 }
