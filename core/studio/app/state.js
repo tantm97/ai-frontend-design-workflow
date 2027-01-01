@@ -3,7 +3,7 @@
 // settings, the server API, the toast, and messages to the frames.
 import { pageModel as modelOf, screenById as findScreen } from './model.js';
 import { LIVE_BUDGET } from './schedule.js';
-import { MODE, LISTENER } from '#studio/shared/enums.js';
+import { MODE, LISTENER, PRESENTER } from '#studio/shared/enums.js';
 import { TEXT } from '#studio/shared/text.js';
 
 /**
@@ -93,7 +93,7 @@ export const S = {
 };
 
 export const ALL = '__all';
-export const PKEY = '__present';
+export const PKEY = PRESENTER;
 /**
  * Presenter state: a pseudo-frame shown full-window.
  * @type {Record<string, any>}

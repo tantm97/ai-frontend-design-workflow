@@ -9,12 +9,12 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const STUDIO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'core/studio');
-const SKIP = new Set(['overlay.js', 'live.js']);
+const SKIP = new Set(['overlay.js', 'live.js', 'quiet.js']);
 
 /** The Studio's browser modules (app/, overlay/, live/, shared/, app.js), relative paths. */
 function modules() {
   const out = ['app.js'];
-  for (const dir of ['app', 'overlay', 'live', 'shared'])
+  for (const dir of ['app', 'overlay', 'live', 'quiet', 'shared'])
     for (const f of fs.readdirSync(path.join(STUDIO, dir))) if (f.endsWith('.js') && !SKIP.has(f)) out.push(`${dir}/${f}`);
   return out;
 }

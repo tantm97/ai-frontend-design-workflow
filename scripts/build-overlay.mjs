@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Bundles the scripts injected into pages (javascript.md J2): core/studio/overlay/ -> core/studio/overlay.js
 // (every design frame and the live-review proxy) and core/studio/live/ -> core/studio/live.js (the
-// live-review UI). Each stays ONE classic script (an IIFE, no import, no export), so the Studio, the
+// live-review UI) and core/studio/quiet/ -> core/studio/quiet.js (frames with sound or film). Each stays ONE classic script (an IIFE, no import, no export), so the Studio, the
 // review proxy and the binary serve it as before.
 //   node scripts/build-overlay.mjs           write the bundles, print what changed
 //   node scripts/build-overlay.mjs --check   exit 1 when a committed bundle differs from its sources
@@ -15,6 +15,7 @@ const STUDIO = path.join(ROOT, 'core', 'studio');
 const BUNDLES = [
   { entry: 'overlay/main.js', out: 'overlay.js' },
   { entry: 'live/main.js', out: 'live.js' },
+  { entry: 'quiet/main.js', out: 'quiet.js' },
 ];
 const check = process.argv.includes('--check');
 

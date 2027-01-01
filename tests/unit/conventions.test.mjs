@@ -11,7 +11,7 @@ import { execFileSync } from 'node:child_process';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const ROOTS = ['core/studio', 'scripts', 'tests'];
-const SKIP = new Set(['core/studio/overlay.js', 'core/studio/live.js']);
+const SKIP = new Set(['core/studio/overlay.js', 'core/studio/live.js', 'core/studio/quiet.js']);
 
 /** Every .js / .mjs / .html file under the roots, as repo-relative paths. */
 function files() {

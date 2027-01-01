@@ -19,12 +19,13 @@ use crate::core::js::regex::with_js_classes;
 use crate::core::paths::{
     dfw_paths, file, in_design, project_paths, resolve_inside, to_posix, Project,
 };
-use crate::core::util::{get_path, list_files, read_json};
+use crate::core::util::{design_files, get_path, list_files, read_json};
 use crate::design::compose::{attr, compose_html, load_components, ComposeOptions};
 use crate::design::edit::load_token_names;
 use crate::design::html::{escape_html, Token, Tokenizer};
 use crate::design::lint::designed_states;
 use crate::design::manifest::key;
+use crate::design::media::{can_play, moves};
 use crate::design::system_page::render_system_page;
 use crate::design::tokens::relative_path;
 use crate::studio::paths;
@@ -37,6 +38,9 @@ static TOKEN_DECL: LazyLock<Option<regex::Regex>> =
 pub use super::paths::DESIGN_BASE;
 /// The script every design frame gets.
 pub const OVERLAY_TAG: &str = r#"<script src="/__dfw/overlay.js" data-dfw-overlay></script>"#;
+/// The script that keeps sound and film still in the canvas. Before every script of the page, and
+/// only in one that can make a sound.
+pub const QUIET_TAG: &str = r#"<script src="/__dfw/static/quiet.js" data-dfw-overlay></script>"#;
 /// The style that marks the stand-in of a missing component or icon, for a frame that has one.
 const MISSING_CSS: &str = include_str!("missing.css");
 
@@ -96,7 +100,17 @@ pub fn mime(ext: &str) -> Option<&'static str> {
         ".webp" => "image/webp",
         ".avif" => "image/avif",
         ".gif" => "image/gif",
+        ".apng" => "image/apng",
         ".ico" => "image/x-icon",
+        // What every browser of today plays. A .mov stays out: only some of them do.
+        ".mp3" => "audio/mpeg",
+        ".m4a" => "audio/mp4",
+        ".aac" => "audio/aac",
+        ".ogg" | ".oga" | ".opus" => "audio/ogg",
+        ".wav" => "audio/wav",
+        ".mp4" | ".m4v" => "video/mp4",
+        ".webm" => "video/webm",
+        ".vtt" => "text/vtt; charset=utf-8",
         ".woff" => "font/woff",
         ".woff2" => "font/woff2",
         ".ttf" => "font/ttf",
@@ -334,6 +348,14 @@ pub fn components(root: &Project) -> Result<Value, DfwError> {
     Ok(Value::Array(list))
 }
 
+/// `/__dfw/api/moving`: where the Studio serves the pictures of the design that move.
+pub fn moving_pictures(root: &Project) -> Result<Value, DfwError> {
+    let design = project_paths(root).design;
+    let files = design_files(&design)?;
+    let moving = files.iter().filter(|file| moves(&design.join(file)));
+    Ok(moving.map(|file| format!("{DESIGN_BASE}{file}")).collect())
+}
+
 /// Compose `<dfw-use>`/`<dfw-icon>`/`<dfw-head>`, link the component CSS when instances need it,
 /// and inject the overlay before the last `</body>`.
 pub fn prepare_html(root: &Project, html: &str) -> Result<String, DfwError> {
@@ -357,6 +379,9 @@ pub fn prepare_html(root: &Project, html: &str) -> Result<String, DfwError> {
             None => link + &out,
         };
     }
+    if can_play(&out) {
+        out.insert_str(head_start(&out), QUIET_TAG);
+    }
     let tail = if has_missing(&out) {
         format!("<style data-dfw-missing>{MISSING_CSS}</style>{OVERLAY_TAG}")
     } else {
@@ -366,6 +391,28 @@ pub fn prepare_html(root: &Project, html: &str) -> Result<String, DfwError> {
         Some(i) => format!("{}{tail}</body>{}", &out[..i], &out[i + 7..]),
         None => out + &tail,
     })
+}
+
+/// Where the head of a page begins: after `<head>`, else after `<html>`, else after the doctype,
+/// before which a script would change how the browser lays out the page.
+fn head_start(html: &str) -> usize {
+    let mut start = find_ci(html, "<!doctype", false)
+        .filter(|at| html[..*at].trim().is_empty())
+        .and_then(|at| Some(at + html[at..].find('>')? + 1))
+        .unwrap_or(0);
+    for token in Tokenizer::new(html) {
+        let Token::Open(tag) = token else {
+            continue;
+        };
+        if tag.is(html, "head") {
+            return tag.range.end;
+        }
+        if !tag.is(html, "html") {
+            break;
+        }
+        start = tag.range.end;
+    }
+    start
 }
 
 /// First (or last) position of an ASCII `needle` in `hay`, ignoring ASCII case.
@@ -672,6 +719,8 @@ mod tests {
         assert_eq!(extname("a.b/c"), "");
         assert_eq!(mime(".woff2"), Some("font/woff2"));
         assert_eq!(mime(".txt"), None);
+        // Only some browsers play it.
+        assert_eq!(mime(".mov"), None);
     }
 
     /// two screenshot runs in the same second get two folders
@@ -715,6 +764,42 @@ mod tests {
             format!("<p>x</p>{OVERLAY_TAG}")
         );
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// The script that keeps a page quiet comes before the page's own, and never before the doctype.
+    #[test]
+    fn a_page_that_can_play_is_kept_quiet_from_its_start() {
+        const DOCTYPE: &str = "<!DOCTYPE html>";
+        const FILM: &str = "<video src=\"a.mp4\"></video>";
+        let dir = crate::core::util::test_dir("studio-quiet");
+        assert_eq!(
+            QUIET_TAG,
+            format!(
+                "<script src=\"{}quiet.js\" data-dfw-overlay></script>",
+                paths::STATIC
+            )
+        );
+        for (before, after) in [
+            (
+                format!("{DOCTYPE}<html lang=\"en\"><!-- <head> --><head>"),
+                format!("<title>a</title></head><body>{FILM}"),
+            ),
+            (format!("\n{DOCTYPE}<html>"), FILM.to_string()),
+            (
+                DOCTYPE.to_string(),
+                "<script>new Audio('a.mp3')</script>".into(),
+            ),
+            (
+                String::new(),
+                "<b onclick=\"new Audio('a.mp3').play()\">a</b>".into(),
+            ),
+        ] {
+            let html = prepare_html(&dir, &format!("{before}{after}")).unwrap();
+            let want = format!("{before}{QUIET_TAG}{after}");
+            assert!(html.starts_with(&want), "{html}");
+        }
+        let still = prepare_html(&dir, "<p>an audio tour</p>").unwrap();
+        assert!(!still.contains(QUIET_TAG));
     }
 
     #[test]

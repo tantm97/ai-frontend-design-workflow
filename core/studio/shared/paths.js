@@ -12,6 +12,8 @@ export const PATH = Object.freeze({
   STATE: '/__dfw/api/state',
   TOKENS: '/__dfw/api/tokens',
   COMPONENTS: '/__dfw/api/components',
+  /** The addresses of the design's moving pictures (GET). */
+  MOVING: '/__dfw/api/moving',
   COMMENTS: '/__dfw/api/comments',
   /** Hand every draft comment to the agent (POST). */
   COMMENTS_SEND: '/__dfw/api/comments/send',

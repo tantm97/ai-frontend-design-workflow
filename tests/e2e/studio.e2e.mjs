@@ -16,6 +16,7 @@ import { createRequire } from 'node:module';
 import { setTimeout as delay } from 'node:timers/promises';
 import { STEPS as STEP_ZOOMS } from '../../core/studio/app/geometry.js';
 import { dragBench, runDragSteps } from './studio-drag.mjs';
+import { runMediaSteps } from './studio-media.mjs';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const DFW = process.env.DFW_BIN
@@ -996,6 +997,11 @@ try {
 
   // Drags by an edge and sideways swipes, at several zooms (studio-drag.mjs).
   await runDragSteps(await dragBench(page, tmp));
+
+  // Sound, film and moving pictures in the canvas and the presenter (studio-media.mjs).
+  await runMediaSteps(page, tmp, async (name) => {
+    if (shotsDir) await page.screenshot({ path: path.join(shotsDir, `studio-${name}.png`) });
+  });
 
   // The link the agent gives (`dfw studio start` prints it) opens the Design System page, not the
   // page the Studio would open by itself; an unknown page id is ignored.

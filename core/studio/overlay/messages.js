@@ -10,6 +10,7 @@ import { shiftHover } from './events.js';
 import { layoutKey, placeHandles } from './layout.js';
 import { verifyLayout } from './verify.js';
 import { softReload } from './update.js';
+import { placeMarks } from './media.js';
 import { MSG } from '#studio/shared/protocol.js';
 import { MODE } from '#studio/shared/enums.js';
 import { TEXT } from '#studio/shared/text.js';
@@ -46,6 +47,7 @@ const ON = {
   },
   [MSG.ZOOM]: (d) => {
     st.zoom = d.z > 0 ? d.z : 1;
+    placeMarks();
     placeHandles();
   },
   [MSG.LAYOUT]: (d) => {

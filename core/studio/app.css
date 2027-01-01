@@ -255,6 +255,8 @@ body[data-mode="hand"] .world iframe, body.space .world iframe, body.panning .wo
    animations in it included. */
 .frame-body { position: absolute; inset: 0; overflow: hidden; contain: strict; }
 .frame.off .frame-body { content-visibility: hidden; }
+/* Behind the presenter no frame is seen, so none works. */
+body.presenting .frame-body { content-visibility: hidden; }
 .frame iframe { border: 0; display: block; width: 100%; height: 100%; background: var(--frame-bg); }
 /* A ring of box-shadow, not outline: an outline on a frame made Chrome exceed its tile memory while
    the canvas moved, so parts of the window flashed blank (Retina, tall frames). */

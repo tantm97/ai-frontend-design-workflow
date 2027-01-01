@@ -58,6 +58,10 @@ export function closePresent() {
   P.open = false;
   P.loaded = false;
   P.pinRects = [];
+  // Its page goes: what plays in it would be heard on.
+  S.byWin.delete(P.iframe?.contentWindow);
+  P.iframe?.remove();
+  P.iframe = null;
   $('#present').hidden = true;
   document.body.classList.remove('presenting');
   if (document.fullscreenElement) document.exitFullscreen().catch(() => {});

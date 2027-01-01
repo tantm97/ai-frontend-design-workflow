@@ -124,6 +124,7 @@
     /** Presenter only: click through the prototype. */
     PRESENT: "present"
   });
+  var PRESENTER = "__present";
   var STATUS = Object.freeze({
     OPEN: "open",
     ACKNOWLEDGED: "acknowledged",
@@ -719,6 +720,8 @@
     goToMaster: "Go to master",
     inside: "inside",
     emptyValue: "(empty)",
+    /** The marks on what plays or moves in a frame (overlay/media.js). */
+    media: Object.freeze({ sound: "Sound", film: "Film", moving: "Moving picture" }),
     /** Short labels: field names, menu rows, buttons. */
     label: Object.freeze({
       designSystem: "Design System",
@@ -1366,6 +1369,155 @@
     );
   }
 
+  // core/studio/shared/paths.js
+  var PATH = Object.freeze({
+    /** The Design System page shown in its own frame. */
+    SYSTEM_PAGE: "/__dfw/system.html",
+    /** Server-Sent Events: `design`, `presence`, `comments`. */
+    EVENTS: "/__dfw/events",
+    MANIFEST: "/__dfw/api/manifest",
+    STATE: "/__dfw/api/state",
+    TOKENS: "/__dfw/api/tokens",
+    COMPONENTS: "/__dfw/api/components",
+    /** The addresses of the design's moving pictures (GET). */
+    MOVING: "/__dfw/api/moving",
+    COMMENTS: "/__dfw/api/comments",
+    /** Hand every draft comment to the agent (POST). */
+    COMMENTS_SEND: "/__dfw/api/comments/send",
+    /** Whether a `dfw comments wait` listens for this project (GET). */
+    LISTENING: "/__dfw/api/listening",
+    SESSIONS: "/__dfw/api/sessions",
+    SHOOT: "/__dfw/api/shoot",
+    EDIT: "/__dfw/api/edit",
+    UNDO: "/__dfw/api/undo"
+  });
+  var METHOD = Object.freeze({ GET: "GET", POST: "POST", PATCH: "PATCH" });
+
+  // core/studio/overlay/media.js
+  var capture2 = { capture: true };
+  var SCRIPTED = /\bnew\s+(?:Audio|(?:webkit)?AudioContext)\b|\bspeechSynthesis\b/;
+  var CAN_MOVE = /\.(gif|a?png|webp|avif|svg)$/i;
+  var GAP = 6;
+  var layer = null;
+  var marks = [];
+  var moving = null;
+  var pathOf = (src) => {
+    try {
+      const url = new URL(src, location.href);
+      return url.origin === location.origin ? decodeURIComponent(url.pathname) : "";
+    } catch {
+      return "";
+    }
+  };
+  async function movingPictures() {
+    try {
+      const res = await fetch(PATH.MOVING, { cache: "no-store" });
+      return new Set(
+        /** @type {string[]} */
+        res.ok ? await res.json() : []
+      );
+    } catch {
+      return /* @__PURE__ */ new Set();
+    }
+  }
+  async function found() {
+    const out = [];
+    const seen = (el) => el.getClientRects().length > 0;
+    let hidden = [...document.scripts].some((s) => !s.src && SCRIPTED.test(s.textContent || ""));
+    for (const el of document.querySelectorAll("audio, video")) {
+      if (el.nodeName === "VIDEO" && seen(el)) out.push({ el, text: TEXT.media.film });
+      else if (seen(el)) out.push({ el, text: TEXT.media.sound });
+      else hidden = true;
+    }
+    if (hidden) out.push({ el: null, text: TEXT.media.sound });
+    const pictures = [...document.images].filter((i) => seen(i) && CAN_MOVE.test(pathOf(i.currentSrc || i.src)));
+    if (!pictures.length) return out;
+    const names = await (moving || (moving = movingPictures()));
+    for (const el of pictures) if (names.has(pathOf(el.currentSrc || el.src))) out.push({ el, text: TEXT.media.moving });
+    return out;
+  }
+  var firstFrames = /* @__PURE__ */ new Map();
+  var sheet = new CSSStyleSheet();
+  var STILL = "data-dfw-still";
+  function firstFrame(img) {
+    const r = img.getBoundingClientRect();
+    const sharp = img.naturalWidth > 1e3 ? 1 : 2;
+    const size = document.createElement("canvas");
+    size.width = (img.naturalWidth || r.width) * sharp;
+    size.height = (img.naturalHeight || r.height) * sharp;
+    size.getContext("2d")?.drawImage(img, 0, 0, size.width, size.height);
+    return `image-set(url("${size.toDataURL()}") ${sharp}x)`;
+  }
+  function hold(pictures) {
+    for (const svg of document.querySelectorAll("svg")) {
+      if (!svg.ownerSVGElement && svg.querySelector("animate, animateTransform, animateMotion, set")) svg.pauseAnimations();
+    }
+    for (
+      const img of
+      /** @type {HTMLImageElement[]} */
+      pictures
+    ) {
+      const src = img.currentSrc || img.src;
+      if (!img.complete) {
+        img.addEventListener("load", markMedia, { once: true });
+        continue;
+      }
+      try {
+        if (!firstFrames.has(src)) firstFrames.set(src, firstFrame(img));
+      } catch {
+        continue;
+      }
+      img.setAttribute(STILL, String([...firstFrames.keys()].indexOf(src)));
+    }
+    sheet.replaceSync([...firstFrames.values()].map((url, i) => `img[${STILL}="${i}"]{content:${url}!important}`).join("\n"));
+    if (firstFrames.size && !document.adoptedStyleSheets.includes(sheet)) document.adoptedStyleSheets.push(sheet);
+  }
+  function placeMarks() {
+    const scale = Math.min(1 / st.zoom, 2.5);
+    for (const { el, mark: mark2 } of marks) {
+      const r = el ? el.getBoundingClientRect() : null;
+      const at = r ? [r.left + GAP, r.top + GAP] : [GAP, GAP];
+      mark2.style.maxWidth = r ? `${Math.max(14, (r.width - GAP) / scale)}px` : "";
+      mark2.style.transform = `translate(${at[0]}px, ${at[1]}px) scale(${scale})`;
+    }
+  }
+  async function mark() {
+    const list = await found();
+    hold(list.filter((m) => m.text === TEXT.media.moving).flatMap((m) => m.el || []));
+    layer?.remove();
+    layer = null;
+    marks = [];
+    if (!list.length) return;
+    layer = document.createElement("div");
+    layer.setAttribute("data-dfw-ui", "");
+    layer.style.cssText = "position:fixed;inset:0;overflow:hidden;pointer-events:none;z-index:2147483645;";
+    for (const { el, text } of list) {
+      const m = document.createElement("div");
+      m.setAttribute("data-dfw-ui", "");
+      m.dataset.dfwMedia = text;
+      m.style.cssText = "position:fixed;left:0;top:0;transform-origin:0 0;padding:1px 6px;border-radius:4px;background:rgba(20,20,20,.82);color:#fff;font:600 11px/16px system-ui,sans-serif;letter-spacing:0;text-transform:none;white-space:nowrap;box-sizing:border-box;overflow:hidden;text-overflow:ellipsis;";
+      m.textContent = text;
+      layer.append(m);
+      marks.push({ el, mark: m });
+    }
+    document.documentElement.append(layer);
+    placeMarks();
+  }
+  var soon;
+  function markMedia() {
+    if (window.name === PRESENTER) return;
+    clearTimeout(soon);
+    soon = setTimeout(mark, 120);
+  }
+  function onAct(e) {
+    if (e.isTrusted && st.mode === MODE.PRESENT) window.__dfwQuiet?.acted();
+  }
+  function listenMedia() {
+    for (const type of ["pointerdown", "keydown"]) document.addEventListener(type, onAct, capture2);
+    addEventListener("scroll", () => marks.length && placeMarks(), true);
+    for (const type of ["load", "resize"]) addEventListener(type, markMedia);
+  }
+
   // core/studio/overlay/verify.js
   function rulesOf(rules, pick2, out = []) {
     for (
@@ -1387,12 +1539,12 @@
       /** @type {HTMLElement | null} */
       document.querySelector(`[data-dfw-id="${CSS.escape(d.id)}"]`)
     );
-    const sheet = (
+    const sheet2 = (
       /** @type {HTMLStyleElement | null} */
       document.querySelector("style[data-dfw-layout]")?.sheet
     );
-    if (!el || !sheet || !knownProp(d.prop)) return;
-    const own = rulesOf(sheet.cssRules, (r) => r.style.getPropertyValue(d.prop) && el.matches(r.selectorText));
+    if (!el || !sheet2 || !knownProp(d.prop)) return;
+    const own = rulesOf(sheet2.cssRules, (r) => r.style.getPropertyValue(d.prop) && el.matches(r.selectorText));
     if (!own.length) return;
     const read = () => (d.prop === LAYOUT_PROP.GRID_COLUMN ? ["gridColumnStart", "gridColumnEnd"] : [styleProp[d.prop]]).map((k) => getComputedStyle(el)[k]).join(" / ");
     const prev = el.style.getPropertyValue(d.prop);
@@ -1402,7 +1554,7 @@
     const ideal = read();
     el.style.setProperty(d.prop, prev, prevPrio);
     if (now === ideal) return;
-    const by = conflictFor(el, d.prop, sheet);
+    const by = conflictFor(el, d.prop, sheet2);
     post(MSG.LAYOUT_CONFLICT, { id: d.id, prop: d.prop, selector: by });
     post(MSG.TOAST, {
       message: TEXT.layoutConflict(d.id, d.prop, by)
@@ -1556,6 +1708,7 @@
   // core/studio/overlay/update.js
   var ready = (soft) => {
     reportSize();
+    markMedia();
     post(MSG.READY, { href: location.pathname + location.search, title: document.title, soft: soft === true });
   };
   function swapSheets(files) {
@@ -1638,6 +1791,7 @@
     },
     [MSG.ZOOM]: (d) => {
       st.zoom = d.z > 0 ? d.z : 1;
+      placeMarks();
       placeHandles();
     },
     [MSG.LAYOUT]: (d) => {
@@ -1721,6 +1875,7 @@
     }
     listenInput();
     listenStudio();
+    listenMedia();
     if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", ready);
     else ready();
     addEventListener("load", reportSize);
