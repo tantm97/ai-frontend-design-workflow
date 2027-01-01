@@ -223,7 +223,7 @@ function placeRises(/** @type {Rise[]} */ rises, /** @type {number} */ space) {
 
 /** The width a label needs at its largest, within the limits. */
 const labelWidth = (/** @type {string[]} */ labels) =>
-  labels.length ? Math.min(M.LABEL_MAX, Math.max(M.LABEL_MIN, (labelText(labels).length * 0.56 + 0.6) * M.FONT)) : 0;
+  labels.length ? Math.min(M.LABEL_MAX, Math.max(M.LABEL_MIN, (labelText(labels).length * 0.57 + 1) * M.FONT)) : 0;
 
 /**
  * Where the texts of lit lines stand in full, at the font size `em` (world pixels): at their own place,

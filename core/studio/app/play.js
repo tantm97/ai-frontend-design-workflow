@@ -181,6 +181,8 @@ function renderPlay() {
   $('span', button).textContent = auto ? TEXT.playPause : TEXT.playAuto;
   const list = $('#play-path');
   const last = path.length - 1;
+  // The places of a screen arrive after it: the step that has the focus is drawn again.
+  refocus ||= !!document.activeElement?.matches('#play-path [aria-current]');
   list.innerHTML = path
     .map((s, i) =>
       i === last
