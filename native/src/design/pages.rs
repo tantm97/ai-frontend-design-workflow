@@ -619,9 +619,10 @@ mod tests {
         let root = test_dir("pages-flows");
         let lib = load_components(&root).unwrap();
         let ScreenFlows { flows, broken } = screen_flows(&root, &lib, &m, &files).unwrap();
+        let first = "Open drill";
         assert_eq!(
             Value::Array(flows.clone()),
-            json!([{ "from": LIST, "to": DETAIL, "label": "Open drill", "labels": ["Open drill", "Again"] }, { "from": DETAIL, "to": LIST, "label": "Back to list" }])
+            json!([{ "from": LIST, "to": DETAIL, "label": first, "labels": [first, "Again"] }, { "from": DETAIL, "to": LIST, "label": "Back to list" }])
         );
         // The link to an archived screen or to an exploration is not broken: the screen exists.
         assert_eq!(
@@ -641,12 +642,13 @@ mod tests {
         assert_eq!(shown(&m), Some(json!([LIST, DETAIL])));
         // A public screen without a link comes last; a broken link alone makes the page too.
         let screens = m[key::SCREENS].as_array_mut().unwrap();
-        screens.insert(0, json!({ "id": "alone", "variants": [] }));
-        assert_eq!(shown(&m), Some(json!([LIST, DETAIL, "alone"])));
+        let alone = "alone";
+        screens.insert(0, json!({ "id": alone, "variants": [] }));
+        assert_eq!(shown(&m), Some(json!([LIST, DETAIL, alone])));
         m[key::FLOWS] = json!([]);
         assert_eq!(shown(&m), None);
         m[field::BROKEN_LINKS] = Value::Array(broken);
-        assert_eq!(shown(&m), Some(json!(["alone", LIST, DETAIL])));
+        assert_eq!(shown(&m), Some(json!([alone, LIST, DETAIL])));
     }
 
     /// A design built as the docs ask: every link on an instance or inside a master.

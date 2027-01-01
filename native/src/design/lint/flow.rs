@@ -134,6 +134,7 @@ mod tests {
     use super::*;
     use crate::core::fixture::rel;
     use crate::core::fixture::HTML_FILE;
+    use crate::core::paths::file;
     use crate::core::project;
     use crate::core::util::test_dir;
     use serde_json::json;
