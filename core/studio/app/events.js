@@ -14,6 +14,7 @@ import { closeComposer, loadComments, openComposer, setTab } from './comments.js
 import { pinsFor, renderPins } from './pins.js';
 import { handleKey } from './keys.js';
 import { renderToolbar } from './toolbar.js';
+import { reloadPreviews } from './ideas.js';
 import { frameHeight } from './geometry.js';
 import { MSG, SSE } from '#studio/shared/protocol.js';
 import { events, server } from './api.js';
@@ -222,6 +223,7 @@ async function onDesign(/** @type {MessageEvent} */ e) {
     liveFrames().filter((f) => !screenOnly || (f.file && files.includes(f.file))),
     files,
   );
+  reloadPreviews(screenOnly ? files : null);
   if (P.open && (!screenOnly || (P.file && files.includes(P.file)))) loadPresent();
 }
 

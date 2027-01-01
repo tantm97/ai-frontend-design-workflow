@@ -10,6 +10,7 @@ mod edit;
 #[cfg(test)]
 mod help_check;
 mod hook;
+mod idea;
 mod over_mcp;
 mod penpot;
 mod screen;
@@ -148,6 +149,7 @@ pub fn commands() -> Vec<(&'static str, Handler)> {
     all.extend(comments::commands());
     all.extend(design::commands());
     all.extend(screen::commands());
+    all.extend(idea::commands());
     all.extend(studio::commands());
     all.extend(browser::commands());
     all.extend(penpot::commands());
@@ -254,6 +256,10 @@ fn strict_form(args: &Args) -> Option<(&'static [&'static str], usize)> {
         }
         (command::SCREEN, Some(sub::LINK | sub::UNLINK)) => (&tracking::FLAGS_OF_LINK, 2),
         (command::SCREEN, Some(sub::MARK)) => (&tracking::FLAGS_OF_MARK, 2),
+        (command::IDEA, Some(sub::ADD)) => (&idea::FLAGS_OF_ADD, 2),
+        (command::IDEA, Some(sub::LIST)) | (command::IDEA, None) => (&["json", "root"], 1),
+        (command::IDEA, Some(sub::CHOOSE)) => (&idea::FLAGS_OF_DECISION, 2),
+        (command::IDEA, Some(_)) => (&idea::FLAGS_OF_DECISION, usize::MAX - 1),
         (command::INIT, _) if args.get(flag_key::FROM).is_some() => {
             (&["from", "mode", "product", "canvas", "root"], 0)
         }
@@ -391,6 +397,7 @@ mod tests {
             DOCTOR,
             SETUP,
             SCREEN,
+            IDEA,
             VERIFY,
         ] {
             assert!(
@@ -401,7 +408,7 @@ mod tests {
         // Besides those: `__debug` (hidden; see cli/debug.rs) and `telemetry`.
         assert!(unique.contains(DEBUG) && !include_str!("help.txt").contains(DEBUG));
         assert!(unique.contains(TELEMETRY));
-        assert_eq!(names.len(), 49, "a command missing from the list above");
+        assert_eq!(names.len(), 50, "a command missing from the list above");
         for name in INTERNAL.iter().chain([MCP, INSTALL, UNINSTALL].iter()) {
             assert!(unique.contains(name));
         }

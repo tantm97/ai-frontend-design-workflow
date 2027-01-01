@@ -33,6 +33,7 @@ use crate::core::util::{
 };
 use crate::design::compose::{build_system, load_components};
 use crate::design::dsaudit::audit_design_system;
+use crate::design::ideas::undecided;
 use crate::design::inventory::DS_GATE_RULES;
 use crate::design::manifest::key as manifest_key;
 use crate::design::screen_files::{Design, Opening};
@@ -239,6 +240,15 @@ fn init(ctx: &Ctx) -> Result<i32, DfwError> {
         summarize(Some(&state))?
     ));
     Ok(0)
+}
+
+/// The review canvas, and the screens whose ideas wait for the user there. A design.json that is
+/// not JSON is `dfw lint`'s finding.
+fn canvas_lines(root: &Project, canvas: &str) -> Vec<String> {
+    let manifest = read_json(&project_paths(root).manifest, Some(Value::Null));
+    let mut lines = vec![format!("{CANVAS_LINE}{canvas}")];
+    lines.extend(undecided(&manifest.unwrap_or_default()));
+    lines
 }
 
 /// The start of the line of `dfw init` and `dfw status` that names the review canvas.
@@ -536,7 +546,7 @@ fn status(ctx: &Ctx) -> Result<i32, DfwError> {
             let yes = if is_listening(&root) { "yes" } else { "no" };
             lines.push(format!("listening: {yes}"));
         }
-        lines.push(format!("{CANVAS_LINE}{}", canvas.name()));
+        lines.extend(canvas_lines(&root, canvas.name()));
         lines.push(format!(
             "stack: {}",
             framework_name(&stack).unwrap_or("not set")
@@ -592,7 +602,7 @@ fn next_step(
     let step = match state.get(field::PHASE).and_then(Value::as_str)? {
         "discovery" => return Some(format!("finish discovery ({}), then \"dfw phase direction\"", places.doc(doc::PRODUCT))),
         "direction" if g1 => "\"dfw phase system\"",
-        "direction" => "present directions; record the choice with \"dfw approve G1 --note ...\"",
+        "direction" => "present the ideas, then the looks of the chosen one (\"dfw idea\", \"dfw system options\"); record the choice with \"dfw approve G1 --note ...\"",
         "system" if ds => "\"dfw phase concepts\"",
         "system" if components > 0 => return Some(format!("review the Design System page in the studio: write its link in your reply (\"dfw studio start\" prints it) and start \"{WAIT_COMMAND}\" in the background; when the user approves: \"dfw approve DS --note ...\"")),
         "system" => return Some(format!("build the design system: \"dfw system init --style <id>\", list the components the product needs in {}, then design each master", places.design(in_design::INVENTORY))),

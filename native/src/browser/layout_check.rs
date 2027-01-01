@@ -32,7 +32,7 @@ use crate::design::compose::{
     build_composed, build_system, compose_html, load_components, ComposeOptions,
 };
 use crate::design::layout_cache::{Covered, Snapshot, SystemPage};
-use crate::design::manifest::{self, key};
+use crate::design::manifest::{self, key, Screen, Variant};
 use crate::design::system_page::render_system_page;
 use crate::design::tokens::relative_path;
 
@@ -368,7 +368,7 @@ fn screen_jobs(
         if opts.states {
             states.extend(states_of(s, manifest).into_iter().map(Some));
         }
-        for v in list(s, key::VARIANTS) {
+        for v in Screen(s).counted_variants().map(Variant::value) {
             let job =
                 |bp: &Breakpoint, state: Option<String>, stress: bool, reflow: bool| RenderJob {
                     screen: id.clone(),

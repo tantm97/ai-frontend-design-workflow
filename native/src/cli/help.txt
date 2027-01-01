@@ -35,6 +35,15 @@ Design system (built before any screen)
   dfw blueprint [list|<screen>] [--json]        Screen blueprints (goal, layout, above-the-fold, data range, feedback) to agree before building
   dfw screen add <id> --page <page> [--after <screen>] [--from <screen>[,...]] [--title <t>] [--route <r>] [--json]
                                                 Add a screen to a page next to its siblings: manifest entry + skeleton framed like its nearest sibling (refused while frozen); prints the --from files to link from
+  dfw idea add <id> --name <name> --sentence <what it is> --special <what is unlike others> --cost <effort, learning, screen size> --fits <for whom>
+           [--kind familiar|different|bold] [--recommended] [--screen <screen>] [--json]
+                                                An idea: how the screen works, not its colours. Entry in design/design.json + skeleton design/screens/<screen>/<id>.html (default screen: _directions);
+                                                on a variant that exists: makes it an idea and keeps its file; on an idea: changes only the texts given
+  dfw idea list [--json]                        The ideas and where each stands (open, chosen, set aside)
+  dfw idea choose <id> [--note <the user's words>] [--json]   The user's choice, recorded as a decision (approves nothing); the other ideas of the screen are set aside
+  dfw idea drop <id>... [--note <the user's words>] [--json]   Set ideas aside: still on the Explorations page, in no check; locked with the version at G2, or deleted by --prune. open <id>... brings them back
+  dfw idea open <id>... [--note <why>] [--json]
+                                                (every id may be <screen>/<id>)
   dfw screen link|unlink <id>[,...] [--requirement <r>[,...]] [--ticket <t>[,...]] [--change <c>[,...]] [--json]
                                                 Say which requirements, tickets and changes a screen belongs to (design/tracking.json; also while the design is locked)
   dfw screen mark <id>[,...] --status in-progress|implemented|verified|none [--route <path>] [--json]

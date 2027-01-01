@@ -48,6 +48,8 @@
   --pin-fixed: #a16207;
   --pin-resolved: #15803d;
   --pin-other: #78716c;
+  --idea-fill: #0069c2; /* the button that answers, and the chosen idea: white text reads on it in both themes */
+  --idea-fill-hover: #00569f;
   /* The presenter is dark in both themes. */
   --present-bg: #0f0f10;
   --present-bar: #18181a;
@@ -147,7 +149,7 @@ kbd { border: 1px solid var(--line-strong); border-radius: 3px; padding: 0 3px; 
 .shoot-go { margin-left: auto; height: 26px; padding: 0 12px; border: 0; border-radius: 6px; background: var(--accent); color: var(--on-fill); font-weight: 600; cursor: pointer; }
 .shoot-go:disabled { opacity: .5; cursor: default; }
 .ms-list .ms-all { border-bottom: 1px solid var(--line); border-radius: 5px 5px 0 0; margin-bottom: 2px; font-weight: 600; }
-.select { display: flex; align-items: center; gap: 4px; color: var(--ink-3); }
+.select { display: flex; align-items: center; gap: 4px; margin-left: 6px; color: var(--ink-3); }
 .select select { height: 24px; border: 1px solid var(--line); border-radius: 4px; background: var(--panel); padding: 0 4px; }
 .right { display: flex; align-items: center; gap: 4px; padding: 0 8px; }
 .zoom { display: flex; align-items: center; }
@@ -405,3 +407,96 @@ body[data-mode="hand"] .world iframe, body.space .world iframe, body.panning .wo
 .sheet-card dd { margin: 0; }
 .toast { position: fixed; z-index: 40; left: 50%; bottom: 20px; transform: translateX(-50%); background: var(--toast-bg); color: var(--on-fill); padding: 8px 12px; border-radius: 6px; font-size: var(--ui-text-md); box-shadow: 0 4px 16px rgb(0 0 0 / 0.25); max-width: 560px; }
 @media (prefers-reduced-motion: reduce) { .frame.flash { animation: none; } }
+
+/* Ideas side by side: covers the panes and the canvas, below the top bar. Reading text, so larger than the chrome. */
+.ideas { position: fixed; inset: 44px 0 0; z-index: 4; overflow: auto; padding: 28px 32px 40px; background: var(--canvas); font-size: 14px; line-height: 1.5; }
+.ideas:focus { outline: none; }
+body.comparing:not(.presenting) .hud { display: none; }
+.ideas-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 24px; max-width: 1680px; margin: 0 auto 20px; }
+.ideas-head h1 { margin: 0; font-size: 24px; line-height: 1.25; letter-spacing: -0.01em; text-wrap: balance; }
+.ideas-head p { margin: 6px 0 0; max-width: 68ch; color: var(--ink-2); }
+.ideas .ghost, .ideas .primary { height: 34px; padding: 0 14px; border-radius: 6px; font-size: 13px; white-space: nowrap; }
+.ideas .primary { background: var(--idea-fill); }
+.ideas .primary:hover { background: var(--idea-fill-hover); }
+.ideas .ghost:hover { background: var(--hover); }
+.ideas :focus-visible { outline-offset: 2px; }
+.idea-new { height: 22px; padding: 0 8px; border: 0; border-radius: 11px; background: var(--idea-fill); color: var(--on-fill); font-weight: 600; white-space: nowrap; flex-shrink: 0; }
+.idea-new:hover { background: var(--idea-fill-hover); }
+.idea-new[hidden] { display: none; }
+.idea-screen { max-width: 1680px; margin: 0 auto 32px; }
+.idea-screen > h2 { margin: 0 0 12px; font-size: 18px; }
+.idea-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(360px, 100%), 1fr)); gap: 20px; }
+.idea, .idea-other { min-width: 0; display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line-strong); border-radius: 10px; overflow: hidden; }
+.idea.chosen, .idea.sent { border-color: var(--idea-fill); box-shadow: 0 0 0 1px var(--idea-fill); }
+/* One idea left: its preview beside its text, or the preview would fill the window. */
+@media (min-width: 900px) {
+  .idea:only-child { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); grid-template-rows: 1fr auto auto; }
+  .idea:only-child .idea-shots { grid-row: 1 / -1; border-bottom: 0; }
+  .idea:only-child > :not(.idea-shots) { grid-column: 2; }
+}
+.idea-shots { display: flex; align-items: flex-start; gap: 10px; padding: 12px; background: var(--panel-2); border-bottom: 1px solid var(--line); cursor: pointer; }
+.idea-frame { position: relative; flex: 1 1 0; min-width: 0; overflow: hidden; border-radius: 3px; background: var(--frame-bg); box-shadow: 0 0 0 1px rgb(0 0 0 / 0.12); }
+.idea-frame iframe { position: absolute; left: 0; top: 0; border: 0; transform: scale(var(--scale, 0.1)); transform-origin: 0 0; pointer-events: none; background: var(--frame-bg); }
+.idea-text { flex: 1; padding: 16px 18px 0; }
+.idea-marks { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 4px; color: var(--ink-2); font-size: 13px; }
+.idea-marks:empty { display: none; }
+.idea-mark { padding: 0 8px; border: 1px solid var(--line-strong); border-radius: 10px; color: var(--ink-2); font-weight: 600; }
+.idea-mark.rec, .idea-mark.on { border-color: transparent; background: var(--idea-fill); color: var(--on-fill); }
+.ideas h3 { margin: 0; font-size: 19px; line-height: 1.3; }
+.idea-sentence { margin: 4px 0 0; font-size: 15px; }
+.idea dl { margin: 14px 0 0; display: grid; gap: 10px; }
+.idea dt { font-weight: 600; }
+.idea dd { margin: 0; color: var(--ink-2); max-width: 65ch; }
+.idea-sent { margin: 0; padding: 12px 18px 0; font-weight: 600; }
+.idea-sent:empty { padding: 0; }
+.idea.sent [data-choose] { display: none; }
+.idea-actions { display: flex; flex-wrap: wrap; gap: 8px; padding: 16px 18px 18px; }
+.idea-form { padding: 14px 18px 18px; }
+.idea-form label { display: grid; gap: 6px; font-weight: 600; }
+.idea-form textarea { width: 100%; padding: 8px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--panel); font-size: 14px; font-weight: 400; line-height: 1.5; resize: vertical; }
+.idea-form .idea-actions { padding: 10px 0 0; }
+.idea-other { margin-top: 20px; flex-flow: row wrap; align-items: center; border-style: dashed; }
+.idea-other .idea-text { padding-bottom: 16px; }
+.idea-other h3 { font-size: 15px; }
+.idea-other p { margin: 2px 0 0; color: var(--ink-2); }
+.idea-other .idea-sent:not(:empty) { flex-basis: 100%; order: 1; padding: 0 18px 16px; color: var(--ink); }
+.idea-other .idea-form { flex-basis: 100%; padding-top: 0; }
+.idea-aside { margin-top: 20px; }
+.idea-aside summary { padding: 6px 0; font-size: 15px; font-weight: 600; cursor: pointer; }
+.idea-aside .idea-list { margin-top: 10px; }
+.p-btn.p-choose { border-color: var(--idea-fill); background: var(--idea-fill); color: var(--on-fill); font-weight: 600; }
+.p-btn.p-choose:hover { background: var(--idea-fill-hover); }
+
+/* Not wide enough for the whole top bar: the switches come first, the rest scrolls. */
+@media (max-width: 1180px) {
+  .topbar { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .tools { overflow-x: auto; scrollbar-width: none; }
+  .tools > * { flex-shrink: 0; }
+  .tools .select, .tools .idea-new { order: -1; }
+  .select select { max-width: 130px; }
+}
+
+/* A small window (ideas.js NARROW): the overview is one column, with the top bar down to what it needs. */
+@media (max-width: 600px) {
+  body.comparing .topbar { grid-template-columns: auto minmax(0, 1fr); }
+  body.comparing .topbar :is(.seg, .sep, .ms, .chip, .right), body.comparing .brand :is(strong, #meta) { display: none; }
+  body.comparing .tools .select { flex: 0 1 auto; min-width: 0; }
+  body.comparing .select select { width: 100%; max-width: none; min-width: 0; height: 30px; }
+  body.comparing .layout { grid-template-columns: minmax(0, 1fr); }
+  body.comparing :is(.left, .right-panel) { display: none; }
+  .idea-other { flex-direction: column; align-items: stretch; }
+  .ideas { padding: 20px 14px 32px; }
+  .ideas-head { flex-wrap: wrap; gap: 12px; }
+  .ideas .ghost, .ideas .primary { height: 44px; }
+  .idea-shots { justify-content: center; }
+  .idea-frame { flex: 0 1 62%; max-height: 300px; }
+  .idea-frame[data-i="0"]:not(:only-child) { display: none; }
+  /* Present, opened from the overview by "Try it". */
+  body.comparing .p-bar { height: auto; display: flex; flex-wrap: wrap; gap: 6px; padding: 6px 8px; }
+  body.comparing .p-bar :is(.p-nav, #p-pins, #p-comment, #p-shoot, #p-open) { display: none; }
+  body.comparing .p-title { flex: 1; }
+  body.comparing .p-group:has(#p-close) { order: 1; }
+  body.comparing .p-group:has(#p-bp) { order: 2; flex-basis: 100%; }
+  body.comparing .p-sel { flex: 1; min-width: 0; }
+  body.comparing .p-sel select { width: 100%; }
+}

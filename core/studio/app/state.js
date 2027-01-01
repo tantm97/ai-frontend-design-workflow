@@ -69,6 +69,8 @@ export const S = {
   activeStates: store.get('states3', null), // null = all
   fullHeight: store.get('full2', true), // frames grow to their content height by default; the toggle crops to the viewport
   theme: store.get('theme', ''),
+  ideas: {}, // screen id -> the one idea the canvas shows of it (the Idea switch); none = all
+  compare: false, // the overview of the ideas is open
   frames: new Map(), // key -> frame
   byWin: new Map(), // contentWindow -> frame
   liveBudget: LIVE_BUDGET, // most frame documents alive at once (the e2e test lowers it)
@@ -151,6 +153,7 @@ export const viewContext = () => ({
   activeStates: S.activeStates,
   fullHeight: S.fullHeight,
   theme: S.theme,
+  ideas: S.ideas,
 });
 export const pageModel = (/** @type {any} */ page) => modelOf(viewContext(), page);
 export const screenById = (/** @type {string} */ id) => findScreen(S.manifest, id);
@@ -192,9 +195,12 @@ export const ui = {
   /** @type {(...args: any[]) => any} */ openPresent: notWired('openPresent'), // present.js
   /** @type {(...args: any[]) => any} */ placePop: notWired('placePop'), // pins.js
   /** @type {(...args: any[]) => any} */ renderComments: notWired('renderComments'), // comments.js
+  /** @type {(...args: any[]) => any} */ renderIdeas: notWired('renderIdeas'), // ideas.js
   /** @type {(...args: any[]) => any} */ renderInspector: notWired('renderInspector'), // inspector.js
   /** @type {(...args: any[]) => any} */ renderLayers: notWired('renderLayers'), // layers.js
   /** @type {(...args: any[]) => any} */ setTab: notWired('setTab'), // comments.js
+  /** @type {(...args: any[]) => any} */ showIdea: notWired('showIdea'), // ideas.js
+  /** @type {(...args: any[]) => any} */ startChoice: notWired('startChoice'), // ideas.js
   /** @type {(...args: any[]) => any} */ zoomToFit: notWired('zoomToFit'), // canvas.js
   /** @type {(...args: any[]) => any} */ zoomToSection: notWired('zoomToSection'), // canvas.js
 };

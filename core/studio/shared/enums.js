@@ -37,6 +37,15 @@ export const TAB = Object.freeze({ INSPECT: 'inspect', COMMENTS: 'comments' });
 /** The kind of a row on a canvas page (design.json `pages[].sections[].kind`). */
 export const SECTION_KIND = Object.freeze({ BREAKPOINT: 'breakpoint', VARIANTS: 'variants', STATES: 'states', CUSTOM: 'custom' });
 
+/** Where an idea stands (design.json `variants[].idea.status`); none while nothing is decided. */
+export const IDEA_STATUS = Object.freeze({ CHOSEN: 'chosen', SET_ASIDE: 'set-aside' });
+
+/** What a comment sent from the overview of the ideas asks for (`target.idea`): this idea, or something else. */
+export const IDEA_ASK = Object.freeze({ CHOOSE: 'choose', OTHER: 'other' });
+
+/** The Idea switch: the overview, every idea on the canvas, or one idea as `<screen>/<idea>`. */
+export const IDEA_VIEW = Object.freeze({ COMPARE: 'compare', CANVAS: 'canvas' });
+
 /** The buttons of the inspector (`data-act`). */
 export const UI_ACTION = Object.freeze({
   MASTER: 'master',

@@ -41,6 +41,7 @@
               "description": "Component master the comment is about (Penpot edits on the dfw components page): change design/system/components/<name>.html, which affects every screen using it",
               "properties": { "name": { "type": "string" }, "variant": { "type": ["string", "null"] }, "size": { "type": ["string", "null"] } }
             },
+            "idea": { "enum": ["choose", "other"], "description": "The user's answer in the Studio's overview of the ideas: \"choose\" takes the idea of this comment's variant, \"other\" asks for a combination or for new ones" },
             "layer": { "type": "string", "description": "Exported layer path inside the component master (Penpot bridge)" },
             "inspPath": { "type": "string", "description": "Raw data-insp-path value (file:line:col:tag) the source was parsed from" },
             "tag": { "type": "string" },

@@ -335,12 +335,23 @@ test('texts: a refusal and an exception have a next step', () => {
   assert.match(line(skill, '| discovery |'), /exit check/);
 
   const direction = read('references/phase-direction.md');
-  assert.match(line(direction, '6. While it runs'), /one exception to "design system before screens"/);
-  assert.match(line(skill, '- **Design system before screens.**'), /`references\/phase-direction\.md` step 6/);
-  const present = line(direction, '9. Present each direction');
+  assert.match(line(direction, '7. **Draw each idea'), /one exception to "design system before screens"/);
+  assert.match(line(skill, '- **Design system before screens.**'), /`references\/phase-direction\.md` step 7/);
+  const present = line(direction, '8. **Present the ideas**');
   assert.match(present, /director's briefs/);
+  inOrder(line(direction, '- **One:** `dfw idea choose'), ['recorded as a decision', 'in no check', '`--prune` deletes them', 'not G1']);
+  inOrder(line(direction, '- **Other ones, or none of them:**'), ['dfw idea drop', 'step 3', 'dfw idea open']);
+  // The idea comes first, its themes after it, and G1 is the user's word on both.
+  inOrder(direction, [
+    'dfw idea add',
+    'dfw idea choose',
+    'dfw system options',
+    'dfw system choose',
+    'in their own words in chat',
+    'dfw approve G1',
+  ]);
   const redirect = line(direction, '- **The user rejects them all:**');
-  inOrder(redirect, ['dfw decide --level 1 --topic direction', 'step 3', 'dfw system options <new ids>', 'not `dfw system init`', 'no G1']);
+  inOrder(redirect, ['dfw decide --level 1 --topic direction', 'step 9', 'dfw system options <new ids>', 'not `dfw system init`', 'no G1']);
 
   // A stack the user names limits the design; recording it moves nothing.
   const named = line(skill, '- **Never choose the frontend stack silently.**');

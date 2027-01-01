@@ -35,7 +35,7 @@ use crate::design::compose::{
     build_composed, build_system, components_css_source, load_components, Library,
 };
 use crate::design::dsaudit::audit_design_system;
-use crate::design::manifest::key as manifest_key;
+use crate::design::manifest::{key as manifest_key, Manifest};
 
 use self::source_map::SourceMap;
 use crate::core::level::Level;
@@ -714,10 +714,18 @@ fn tool_targets(
     let mut expanded = Vec::new();
     for t in external {
         if t == root.places.folder() {
+            // A design.json that is not JSON is dfw lint's finding.
+            let manifest =
+                read_json(&project_paths(root).manifest, Some(Value::Null)).unwrap_or_default();
+            let aside = Manifest(&manifest)
+                .set_aside_files()
+                .into_iter()
+                .map(|f| root.design(f))
+                .collect::<Vec<_>>();
             // The shared head part is no page: every composed screen holds it.
             let ui = list_design_ui(root)?
                 .into_iter()
-                .filter(|f| f != &root.design(in_design::HEAD));
+                .filter(|f| f != &root.design(in_design::HEAD) && !aside.contains(f));
             expanded.extend(ui);
         } else {
             expanded.push(t);

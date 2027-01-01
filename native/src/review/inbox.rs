@@ -18,7 +18,7 @@ use crate::core::paths::{dfw_paths, file, rel};
 use crate::core::process::{is_alive, Pid};
 use crate::core::util::{now_iso, read_json};
 use crate::design::pages::page;
-use crate::review::status::{self, by, field, listening, Status};
+use crate::review::status::{self, by, field, idea_ask, listening, Status};
 
 use super::comments::{all_comments, locked, try_locked, write_reviews, Held};
 
@@ -225,11 +225,37 @@ pub fn format_for_claude(comments: &[Value], background: Option<&str>) -> String
         ""
     };
     format!(
-        "{} new Studio comment(s) from the user:\n{}{live}\nApply them now (references/phase-review.md > \"Applying comments\"): \"dfw comments ack <id>\", fix (prefer design-system fixes when the comment is about a component or token), check, then \"dfw comments fixed <id> --message \\\"<what changed>\\\"\". If a comment conflicts with an approved decision or is ambiguous, reply with \"dfw comments reply <id> --message ...\" and ask the user (they answer in the Studio).\n{}",
+        "{} new Studio comment(s) from the user:\n{}{live}{}\nApply them now (references/phase-review.md > \"Applying comments\"): \"dfw comments ack <id>\", fix (prefer design-system fixes when the comment is about a component or token), check, then \"dfw comments fixed <id> --message \\\"<what changed>\\\"\". If a comment conflicts with an approved decision or is ambiguous, reply with \"dfw comments reply <id> --message ...\" and ask the user (they answer in the Studio).\n{}",
         comments.len(),
         lines.join("\n"),
+        about_ideas(comments),
         re_arm(background)
     )
+}
+
+/// What to do with the answers about ideas (the Studio's "Choose this one"): a choice is recorded
+/// and drawn on, and G1 is still asked in the chat.
+fn about_ideas(comments: &[Value]) -> String {
+    let mut out = String::new();
+    for c in comments {
+        let id = js::to_string(c.get(field::ID));
+        let ask = c.get(field::TARGET).and_then(|t| t.get(field::IDEA));
+        match ask.and_then(Value::as_str) {
+            Some(idea_ask::CHOOSE) => {
+                let of = |k: &str| js::to_string(c.get(k));
+                out.push_str(&format!(
+                    "\n{id} is the user's choice of an idea: \"dfw idea choose {}/{} --note \\\"<the user's words>\\\"\", then draw what comes next on it (direction phase: looks with \"dfw system options\"). It approves nothing: G1 is asked in the chat.",
+                    of(field::SCREEN),
+                    of(field::VARIANT)
+                ));
+            }
+            Some(idea_ask::OTHER) => out.push_str(&format!(
+                "\n{id} asks for something else than the ideas as they are: combine or draw new ones with \"dfw idea add\", and set aside what the user does not want with \"dfw idea drop\"."
+            )),
+            _ => {}
+        }
+    }
+    out
 }
 
 /// Timings of [`wait_for_comments`], in milliseconds.
@@ -621,6 +647,17 @@ mod tests {
 
     /// A comment on the Design System page is placed as "design system", and the host's words
     /// for a background command end the text.
+    #[test]
+    fn an_answer_about_ideas_says_what_to_run_and_that_it_approves_nothing() {
+        let of = |id: &str, ask: &str| json!({ "id": id, "status": Status::Open.as_str(), "screen": "_directions", "variant": "shelf", "target": { "selector": "body", "idea": ask }, "comment": "I choose it" });
+        let text = format_for_claude(&[of("fb_001", idea_ask::CHOOSE)], None);
+        assert!(text.contains("dfw idea choose _directions/shelf --note"));
+        assert!(text.contains("It approves nothing: G1 is asked in the chat."));
+        let text = format_for_claude(&[of("fb_002", idea_ask::OTHER)], None);
+        assert!(text.contains("fb_002 asks for something else") && !text.contains("idea choose"));
+        assert!(!format_for_claude(&[of("fb_003", "x")], None).contains("dfw idea"));
+    }
+
     #[test]
     fn design_system_comments_say_design_system() {
         let comments = [

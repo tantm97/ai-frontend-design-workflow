@@ -611,6 +611,49 @@ struct Skeleton<'a> {
     frame: &'a Frame,
 }
 
+/// The head of an idea's file on an exploration, in the place of the template's.
+const SKETCH_RULES: &str = "<!--
+  dfw idea skeleton: one idea, drawn as a screen people can try on desktop and phone.
+  - Make the main interaction work; a little script is fine. Real content.
+  - Style it here, with colours, type, space and radii by tokens only (var(--...)), so that a theme changes its look and nothing else.
+  - No component masters yet: they are designed for the chosen idea only.
+  - Every meaningful element gets a stable, unique data-dfw-id (\"area.element\", lowercase).
+-->";
+
+/// The first file of the idea `id` named `title`: the skeleton of a screen that no other screen
+/// frames.
+pub(super) fn idea_skeleton(
+    root: &Project,
+    manifest: &Value,
+    screen: &str,
+    id: &str,
+    title: &str,
+) -> Result<String, DfwError> {
+    let template = crate::assets::template_text(&root.places, TEMPLATE)?;
+    // On an exploration there is no design system yet: the rules of the template do not hold.
+    let template = match (
+        screen.starts_with('_'),
+        template.find("<!--"),
+        template.find("-->"),
+    ) {
+        (true, Some(from), Some(to)) => {
+            format!("{}{SKETCH_RULES}{}", &template[..from], &template[to + 3..])
+        }
+        _ => template,
+    };
+    let frame = own_words(new_frame(None, &load_components(root)?, None), title);
+    Ok(skeleton(
+        &template,
+        id,
+        &Skeleton {
+            title,
+            product: manifest.get(key::PRODUCT).and_then(Value::as_str),
+            lang: manifest.get(key::LANG).and_then(Value::as_str),
+            frame: &frame,
+        },
+    ))
+}
+
 /// The screen template with the new screen's title, language and frame, by byte splices of the
 /// parts found with the tokenizer; every other byte as in the template. The template's frame
 /// (its first `<dfw-use>` in the body) is replaced by [`Skeleton::frame`], and its style (the

@@ -202,7 +202,7 @@ fn pages_line(places: &Places, screen: Screen) -> String {
     if let Some(v) = variants.find(|v| approved.is_some() && id_of(*v).as_ref() == approved) {
         return format!("{}, the approved one", shown(v));
     }
-    let all: Vec<String> = screen.variants().map(shown).collect();
+    let all: Vec<String> = screen.counted_variants().map(shown).collect();
     if all.len() < 2 {
         return all.first().cloned().unwrap_or(NOT_THERE.to_string());
     }

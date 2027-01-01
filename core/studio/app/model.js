@@ -4,18 +4,19 @@
 // tests/unit/studio-app-model.test.mjs imports them in Node.
 import { PATH } from '#studio/shared/paths.js';
 import { TEXT } from '#studio/shared/text.js';
-import { STATUS, COMMENT_FILTER, SECTION_KIND, SYSTEM_SCREEN, PIN_FILTER } from '#studio/shared/enums.js';
+import { STATUS, COMMENT_FILTER, SECTION_KIND, SYSTEM_SCREEN, PIN_FILTER, IDEA_STATUS } from '#studio/shared/enums.js';
 
 /**
  * @typedef {{ id: string, label?: string, short?: string, width: number, height: number }} Breakpoint
- * @typedef {{ id: string, label?: string, file: string, recommended?: boolean }} Variant
- * @typedef {{ id: string, title?: string, description?: string, variants?: Variant[], states?: string[] }} Screen
+ * @typedef {{ kind?: string, sentence?: string, special?: string, cost?: string, fits?: string, status?: string }} Idea
+ * @typedef {{ id: string, label?: string, file: string, recommended?: boolean, idea?: Idea }} Variant
+ * @typedef {{ id: string, title?: string, description?: string, variants?: Variant[], states?: string[], archived?: boolean }} Screen
  * @typedef {{ breakpoints: Breakpoint[], screens?: Screen[], states?: string[], flows?: { from: string, to: string, label?: string }[], themes?: string[], designFolder?: string }} Manifest
  * @typedef {{ title?: string, items?: string[] }} NoteGroup
  * @typedef {{ id: string, title: string, description?: string, system?: boolean, flow?: boolean, screens?: string[],
  *   notes?: NoteGroup[], sections?: { kind?: string, title?: string, breakpoint?: string, screens?: string[], states?: string[], notes?: NoteGroup[] }[] }} StudioPage
- * @typedef {{ manifest: Manifest, activeBps: string[] | null, activeStates: string[] | null, fullHeight: boolean, theme: string }} ViewContext
- *   What the toolbar shows: shown breakpoints and states (null = all), full height, theme.
+ * @typedef {{ manifest: Manifest, activeBps: string[] | null, activeStates: string[] | null, fullHeight: boolean, theme: string, ideas?: Record<string, string> }} ViewContext
+ *   What the toolbar shows: shown breakpoints and states (null = all), full height, theme, the one idea shown of a screen.
  * @typedef {{ key: string, system?: boolean, screen: Screen | null, variant?: Variant, bp: Breakpoint | null, state?: string | null,
  *   file?: string, title: string, src: string, w: number, h: number, auto: boolean }} FrameSpec
  * @typedef {{ title?: string | null, sub?: string | null, notes?: NoteGroup[] | null, frames: FrameSpec[] }} RowModel
@@ -34,8 +35,28 @@ export const bpShort = (/** @type {Breakpoint | null} */ bp) =>
         .charAt(0)
         .toUpperCase()
     : '';
-/** The recommended variant of a screen, else its first. */
-export const primaryVariant = (/** @type {Screen} */ s) => (s.variants || []).find((v) => v.recommended) || (s.variants || [])[0];
+/** The ideas of a screen: the variants that say how it works (design.json `variants[].idea`). */
+export const ideasOf = (/** @type {Screen | null | undefined} */ s) =>
+  (s?.variants || []).filter((v) => !!v.idea && typeof v.idea === 'object');
+export const isChosen = (/** @type {Variant} */ v) => v.idea?.status === IDEA_STATUS.CHOSEN;
+export const isSetAside = (/** @type {Variant} */ v) => v.idea?.status === IDEA_STATUS.SET_ASIDE;
+/** Is there something to choose? Two open ideas or more, and none chosen. */
+export function isUndecided(/** @type {Screen} */ s) {
+  const ideas = ideasOf(s);
+  return !ideas.some(isChosen) && ideas.filter((v) => !isSetAside(v)).length > 1;
+}
+/** The chosen idea of a screen, else its recommended variant, else its first; one set aside only when nothing else is left. */
+export function primaryVariant(/** @type {Screen} */ s) {
+  const all = s.variants || [];
+  const left = all.filter((v) => !isSetAside(v));
+  return left.find(isChosen) || left.find((v) => v.recommended) || left[0] || all[0];
+}
+/** The variant of a screen in the main rows: the idea picked in the toolbar, else [primaryVariant]. */
+const mainVariant = (/** @type {ViewContext} */ ctx, /** @type {Screen} */ s) =>
+  ideasOf(s).find((v) => v.id === ctx.ideas?.[s.id]) || primaryVariant(s);
+/** The variants beside the main one: none when one idea was picked. */
+const otherVariants = (/** @type {ViewContext} */ ctx, /** @type {Screen} */ s) =>
+  ideasOf(s).some((v) => v.id === ctx.ideas?.[s.id]) ? [] : (s.variants || []).filter((v) => v !== primaryVariant(s));
 export const bpShown = (/** @type {ViewContext} */ ctx, /** @type {string} */ id) => !ctx.activeBps || ctx.activeBps.includes(id);
 export const activeBps = (/** @type {ViewContext} */ ctx) => ctx.manifest.breakpoints.filter((b) => bpShown(ctx, b.id));
 /** States of a screen: its own list, else the manifest's. */
@@ -73,6 +94,22 @@ export function frameSrc(file, state, theme) {
   return `/design/${file}${qs ? `?${qs}` : ''}`;
 }
 
+/** The word for a decided idea ("Chosen", "Not chosen"), else ''. */
+export const ideaMark = (/** @type {Variant} */ v) => (isChosen(v) ? TEXT.ideaChosen : isSetAside(v) ? TEXT.ideaNotChosen : '');
+
+/** The screens with ideas among `ids` (null: every screen that is not archived). */
+export const ideaScreens = (/** @type {Manifest} */ manifest, /** @type {string[] | null | undefined} */ ids) =>
+  (manifest.screens || []).filter((s) => ideasOf(s).length && !s.archived && (!ids || ids.includes(s.id)));
+
+/**
+ * The newest comment a user sent from the overview of the ideas for one screen (`target.idea`) that is still
+ * with the agent: a later answer replaces an earlier one.
+ * @param {any[]} comments
+ * @param {string} screen
+ */
+export const ideaAnswer = (comments, screen) =>
+  comments.filter((c) => c.target?.idea && c.screen === screen && ACTIVE.includes(c.status)).at(-1) || null;
+
 /**
  * @param {ViewContext} ctx
  * @param {Screen} s
@@ -90,7 +127,7 @@ export function makeSpec(ctx, s, v, bp, state) {
     bp,
     state: state || null,
     file: v.file,
-    title: [bpShort(bp), s.title || s.id, multi ? v.label || v.id : null, state].filter(Boolean).join(' · '),
+    title: [bpShort(bp), s.title || s.id, multi ? v.label || v.id : null, ideaMark(v), state].filter(Boolean).join(' · '),
     src: frameSrc(v.file, state, ctx.theme),
     w: bp.width,
     h: bp.height,
@@ -155,7 +192,7 @@ export function pageModel(ctx, page) {
   const rows = [];
   if (page.flow && primary) {
     // Rows of 4 at the first shown breakpoint, in link order (sources before targets).
-    const specs = screens.map((s) => makeSpec(ctx, s, primaryVariant(s), primary, null));
+    const specs = screens.map((s) => makeSpec(ctx, s, mainVariant(ctx, s), primary, null));
     for (let i = 0; i < specs.length; i += 4)
       rows.push({
         title: i ? null : TEXT.flowRow(`${primary.label || primary.id} ${primary.width}`),
@@ -175,12 +212,12 @@ export function pageModel(ctx, page) {
       const frames = [];
       for (const { s, v } of list) {
         if (kind === SECTION_KIND.VARIANTS) {
-          const vs = v ? [v] : (s.variants || []).filter((x) => x !== primaryVariant(s));
+          const vs = v ? [v] : otherVariants(ctx, s);
           for (const x of vs) frames.push(makeSpec(ctx, s, x, bp, null));
         } else if (kind === SECTION_KIND.STATES) {
-          const sv = v || primaryVariant(s);
+          const sv = v || mainVariant(ctx, s);
           for (const st of designedOf(sv, shownStates(ctx, sec.states || statesOf(m, s)))) frames.push(makeSpec(ctx, s, sv, bp, st));
-        } else frames.push(makeSpec(ctx, s, v || primaryVariant(s), bp, null));
+        } else frames.push(makeSpec(ctx, s, v || mainVariant(ctx, s), bp, null));
       }
       const defTitle =
         { breakpoint: `${bp.label || bp.id} ${bp.width}`, variants: TEXT.label.variants, states: TEXT.label.states }[kind] || '';
@@ -196,17 +233,20 @@ export function pageModel(ctx, page) {
       rows.push({
         title: `${bp.label || bp.id} ${bp.width}`,
         sub: `${bp.width} × ${bp.height}`,
-        frames: screens.map((s) => makeSpec(ctx, s, primaryVariant(s), bp, null)),
+        frames: screens.map((s) => makeSpec(ctx, s, mainVariant(ctx, s), bp, null)),
       });
     }
-    const alt = screens.flatMap((s) =>
-      (s.variants || []).filter((v) => v !== primaryVariant(s)).map((v) => makeSpec(ctx, s, v, primary, null)),
-    );
+    const alt = screens.flatMap((s) => otherVariants(ctx, s).map((v) => makeSpec(ctx, s, v, primary, null)));
+    const at = `${primary.label || primary.id} ${primary.width}`;
     if (alt.length)
-      rows.push({ title: TEXT.label.variants, sub: TEXT.variantsSub(`${primary.label || primary.id} ${primary.width}`), frames: alt });
+      rows.push(
+        alt.every((f) => f.variant?.idea)
+          ? { title: TEXT.ideasRow, sub: TEXT.ideasSub(at), frames: alt }
+          : { title: TEXT.label.variants, sub: TEXT.variantsSub(at), frames: alt },
+      );
     if (allStates(m).length) {
       const st = screens.flatMap((s) =>
-        designedOf(primaryVariant(s), shownStates(ctx, statesOf(m, s))).map((x) => makeSpec(ctx, s, primaryVariant(s), primary, x)),
+        designedOf(mainVariant(ctx, s), shownStates(ctx, statesOf(m, s))).map((x) => makeSpec(ctx, s, mainVariant(ctx, s), primary, x)),
       );
       const names = [...new Set(st.map((f) => f.state))];
       if (st.length)

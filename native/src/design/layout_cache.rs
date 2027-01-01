@@ -141,7 +141,7 @@ impl Inputs {
         let mut screens = Vec::new();
         for screen in Manifest(&manifest).screens() {
             let files: Vec<(String, bool, Option<String>)> = screen
-                .variants()
+                .counted_variants()
                 .filter_map(|v| v.file())
                 .map(|f| {
                     let abs = design_file(p, f);

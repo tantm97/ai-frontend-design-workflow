@@ -26,8 +26,9 @@ use crate::core::paths::{
 use crate::core::util::{design_files, read_json, write_json_inside};
 use crate::design::compose::load_components;
 use crate::design::html::decode_entities;
+use crate::design::ideas::undecided;
 use crate::design::links::{links_of, Target};
-use crate::design::manifest::{items, key, Manifest};
+use crate::design::manifest::{idea, items, key, Manifest};
 use crate::review::comments::all_comments;
 use crate::review::status::{self, field as comment};
 use crate::workflow::committed::{commit_command, listed, not_in_last_commit};
@@ -119,7 +120,8 @@ fn entries(design: &Path, manifest: &Value, found: &mut NotChosen) -> Vec<Entry>
                 continue;
             };
             let loses = match screen.is_private() {
-                true => true,
+                // The drawing of the chosen idea is no leftover.
+                true => !variant.has_status(idea::CHOSEN),
                 false => marked && variant.value().get(key::ID) != approved,
             };
             let chosen = archived || !loses;
@@ -583,6 +585,7 @@ impl NotChosen {
                 self.open.join(", ")
             ));
         }
+        lines.extend(undecided(&self.manifest));
         lines
     }
 }
@@ -632,6 +635,23 @@ mod tests {
 
     fn plain(_: &str) -> String {
         "<p>x</p>".into()
+    }
+
+    /// The chosen idea of the direction phase stays; ideas nobody chose between are named.
+    #[test]
+    fn the_chosen_idea_of_an_exploration_stays() {
+        let root = project("prune-idea", None, plain);
+        let p = project_paths(&root);
+        let mut m = read_json(&p.manifest, None).unwrap();
+        m[key::SCREENS][2][key::VARIANTS][0][key::IDEA] = json!({ (idea::STATUS): idea::CHOSEN });
+        for variant in m[key::SCREENS][1][key::VARIANTS].as_array_mut().unwrap() {
+            variant[key::IDEA] = json!({});
+        }
+        write_json(&p.manifest, &m).unwrap();
+        let found = not_chosen(&root).unwrap();
+        assert!(found.files.is_empty());
+        let lines = found.lines(false);
+        assert_eq!(lines.last().unwrap(), "list: 3 ideas, none chosen yet");
     }
 
     #[test]

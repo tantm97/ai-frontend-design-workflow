@@ -23,6 +23,7 @@ Use this whenever the user asks for a screen while screens already exist (during
 
 ## 3. Reuse before adding
 
+- **One drawing is the rule.** The design already says how things work here: no round of ideas, unless the user asks for it or the screen does something no other screen does (then `references/phase-concepts.md` step 5).
 - **Compose from the system.** Run `dfw system list`; build it from existing masters and the sibling's page variant. A missing piece is a new master or variant first (`references/phase-concepts.md` step 3), never styles in the screen.
 - **A new navigation destination** (the screen gets its own entry in the menu) is a change to the `app-shell` master first, so every screen shows it; then set `current` on the new screen.
 

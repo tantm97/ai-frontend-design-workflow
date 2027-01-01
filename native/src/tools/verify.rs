@@ -720,8 +720,10 @@ fn approved_file(places: &Places, id: &str, screen: Screen) -> Result<String, Df
         Some(chosen) => variants
             .iter()
             .find(|variant| variant.value().get(key::ID) == Some(chosen)),
-        None if variants.len() == 1 => variants.first(),
-        None => None,
+        None => {
+            let mut left = variants.iter().filter(|v| !v.is_set_aside());
+            left.next().filter(|_| left.next().is_none())
+        }
     };
     let file = found.and_then(|variant| variant.file());
     file.filter(|file| !file.is_empty())

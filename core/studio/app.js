@@ -11,6 +11,7 @@ import { initComments, closeComposer, commentActions, renderComments, setTab } f
 import { initPresent, layoutPresent, closePresent, flash, loadPresent, openPresent } from './app/present.js';
 import { initKeys, setMode } from './app/keys.js';
 import { initToolbar } from './app/toolbar.js';
+import { initIdeas, renderIdeas, showIdea, startChoice } from './app/ideas.js';
 import { initShoot } from './app/shoot.js';
 import { initEvents, loadAll } from './app/events.js';
 import { closePop, placePop } from './app/pins.js';
@@ -27,9 +28,12 @@ Object.assign(ui, {
   openPresent,
   placePop,
   renderComments,
+  renderIdeas,
   renderInspector,
   renderLayers,
   setTab,
+  showIdea,
+  startChoice,
   zoomToFit,
   zoomToSection,
 });
@@ -40,6 +44,7 @@ initPresent();
 initCanvas();
 initKeys();
 initToolbar();
+initIdeas();
 initShoot();
 initComments();
 addEventListener('resize', () => {
