@@ -25,6 +25,8 @@ use crate::core::fixture::{
 use crate::core::fixture::{APP_MODULE, DESIGN_PAGE};
 use crate::core::fixture::{CHIP_MASTER, HTML_FILE_B, OUTSIDE_PAGE};
 use crate::core::paths::file;
+#[cfg(unix)]
+use crate::core::test_dir::program;
 use crate::core::util::test_dir;
 #[cfg(unix)]
 use field::STATUS;
@@ -52,9 +54,9 @@ fn write(root: &Path, rel: &str, text: &str) -> PathBuf {
 /// An executable stand-in for a tool.
 #[cfg(unix)]
 fn script(root: &Path, rel: &str, body: &str) -> PathBuf {
-    use std::os::unix::fs::PermissionsExt;
-    let file = write(root, rel, &format!("#!/bin/sh\n{body}\n"));
-    fs::set_permissions(&file, fs::Permissions::from_mode(0o755)).unwrap();
+    let file = root.join(rel);
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    program(&file, &format!("#!/bin/sh\n{body}\n"));
     file
 }
 

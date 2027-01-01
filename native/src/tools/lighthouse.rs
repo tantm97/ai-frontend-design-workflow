@@ -211,6 +211,8 @@ pub fn lighthouse_report(stdout: Option<&str>, url: &str, error_detail: &str) ->
 mod tests {
     use super::*;
     use crate::core::level::result::{DETAIL, FINDINGS, STATUS};
+    #[cfg(unix)]
+    use crate::core::test_dir::program;
 
     /// The app Lighthouse is run against.
     const URL: &str = "http://localhost:3000";
@@ -341,21 +343,18 @@ mod tests {
     #[test]
     #[cfg(unix)]
     fn lighthouse_runs_with_the_npx_next_to_node() {
-        use std::os::unix::fs::PermissionsExt;
         let dir = crate::core::util::test_dir("lighthouse-npx");
         let node = dir.join("node");
         let report = r#"{"categories":{"seo":{"title":"SEO","score":1,"auditRefs":[]}}}"#;
-        std::fs::write(
+        program(
             &node,
-            format!(
+            &format!(
                 "#!/bin/sh\ncase \"$1\" in */npx) ;; *) echo \"not npx: $1\" >&2; exit 1 ;; esac\n[ \"$CHROME_PATH\" = /x/chrome ] || exit 2\necho '{report}'\n"
             ),
-        )
-        .unwrap();
+        );
         let npx = dir.join("npx");
         let chrome = Path::new("/x/chrome");
         std::fs::write(&npx, "// npx-cli.js\n").unwrap();
-        std::fs::set_permissions(&node, std::fs::Permissions::from_mode(0o755)).unwrap();
         let r = lighthouse_with(&node, chrome, URL, 5000);
         assert_eq!(
             (&r[STATUS], &r[DETAIL]),

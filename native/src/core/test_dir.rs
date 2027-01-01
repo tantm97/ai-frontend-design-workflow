@@ -12,6 +12,28 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::core::paths::{Places, Project};
+#[cfg(unix)]
+use crate::core::process::{command, Spawn};
+
+/// Write a program a test then runs. Another process writes it: were the file open for writing in
+/// this one while another thread starts a program, that child would hold it open until it runs its
+/// own, and Linux refuses to run a file somebody has open for writing (ETXTBSY, "Text file busy").
+#[cfg(unix)]
+pub fn program(file: &Path, text: &str) {
+    use std::io::Write;
+    use std::process::Stdio;
+    let script = ["-c", "cat > \"$1\" && chmod 755 \"$1\"", "sh"];
+    let plan = Spawn::direct("/bin/sh", script.map(String::from).to_vec());
+    let write = || -> std::io::Result<bool> {
+        let mut child = command(&plan).arg(file).stdin(Stdio::piped()).spawn()?;
+        if let Some(mut stdin) = child.stdin.take() {
+            stdin.write_all(text.as_bytes())?;
+        }
+        Ok(child.wait()?.success())
+    };
+    let wrote = write();
+    assert!(matches!(wrote, Ok(true)), "{}: {wrote:?}", file.display());
+}
 
 /// The start of every test folder's name.
 pub const PREFIX: &str = "dfw-native-";
@@ -81,5 +103,40 @@ impl AsRef<Path> for TestDir {
 impl AsRef<OsStr> for TestDir {
     fn as_ref(&self) -> &OsStr {
         self.project.as_os_str()
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use std::sync::atomic::AtomicBool;
+
+    /// Programs are written and run while other threads start programs all the time. Linux ends this
+    /// with "Text file busy" when the test process itself writes them.
+    #[test]
+    fn a_program_runs_however_many_others_are_started() {
+        use std::process::Command;
+        let dir = TestDir::new("program");
+        let done = AtomicBool::new(false);
+        std::thread::scope(|scope| {
+            for _ in 0..4 {
+                scope.spawn(|| {
+                    while !done.load(Ordering::Relaxed) {
+                        let _ = Command::new("/usr/bin/true").status();
+                    }
+                });
+            }
+            let ran: Vec<_> = (0..40)
+                .map(|i| {
+                    let file = dir.join(format!("p{i}"));
+                    program(&file, "#!/bin/sh\nexit 7\n");
+                    Command::new(&file).status().map(|s| s.code())
+                })
+                .collect();
+            done.store(true, Ordering::Relaxed);
+            for one in ran {
+                assert!(matches!(one, Ok(Some(7))), "{one:?}");
+            }
+        });
     }
 }

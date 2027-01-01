@@ -859,9 +859,9 @@ mod tests {
     //! Runtime.evaluate, like a dev server that stalls or a page stuck in a loop. No Chrome needed.
     use super::*;
     use crate::browser::cdp::{ShotOptions, METHOD};
+    use crate::core::test_dir::program;
     use crate::core::util::test_dir;
     use std::net::{TcpListener, TcpStream};
-    use std::os::unix::fs::PermissionsExt;
     use tungstenite::Message;
 
     const FAKE: &str = r#"#!/bin/sh
@@ -971,8 +971,7 @@ exec sleep 300
     fn fake(mode: &str) -> Fake {
         let dir = test_dir("cdp");
         let exe = dir.join("fake-browser.sh");
-        fs::write(&exe, FAKE).unwrap();
-        fs::set_permissions(&exe, fs::Permissions::from_mode(0o755)).unwrap();
+        program(&exe, FAKE);
         let tmp = dir.join("tmp");
         fs::create_dir(&tmp).unwrap();
         let pid_file = dir.join("pid");
@@ -1192,12 +1191,10 @@ exec sleep 300
     fn a_browser_that_never_prints_its_url_times_out_and_is_killed() {
         let f = fake("ok");
         let exe = f.tmp.parent().unwrap().join("silent.sh");
-        fs::write(
+        program(
             &exe,
             "#!/bin/sh\necho $$ > \"$DFW_FAKE_BROWSER_PID\"\necho starting >&2\nexec sleep 300\n",
-        )
-        .unwrap();
-        fs::set_permissions(&exe, fs::Permissions::from_mode(0o755)).unwrap();
+        );
         let err = launch_with(&LaunchOptions {
             browser: Some(exe.clone()),
             timeout_ms: Some(300),
