@@ -330,6 +330,16 @@ export function isAnswered(/** @type {any} */ c) {
   return ACTIVE.includes(c?.status) && !isDraft(c) && last?.by === BY_AGENT && !last.status;
 }
 
+/** All the agent wrote since the person's last word, in an answered comment; else ''. */
+export function agentSays(/** @type {any} */ c) {
+  if (!isAnswered(c)) return '';
+  const before = c.thread.findLastIndex((/** @type {any} */ t) => t.by !== BY_AGENT || t.status);
+  return c.thread
+    .slice(before + 1)
+    .map((/** @type {any} */ t) => t.message)
+    .join('\n\n');
+}
+
 /** Is the next move the agent's? */
 export const waitsForAgent = (/** @type {any} */ c) => ACTIVE.includes(c?.status) && !isAnswered(c);
 

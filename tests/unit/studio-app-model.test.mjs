@@ -10,6 +10,7 @@ import {
   esc,
   frameCount,
   frameSrc,
+  agentSays,
   ideaAnswer,
   ideaScreens,
   ideasOf,
@@ -124,6 +125,17 @@ test('studio-app-model: the newest answer about the ideas of a screen counts whi
   assert.equal(ideaAnswer(comments, '_d').id, '2');
   assert.equal(ideaAnswer(comments, 'home'), null);
   assert.equal(ideaAnswer([answer('1', 'a'), answer('2', 'b', 'resolved')], '_d').id, '1');
+});
+
+test('studio-app-model: all the agent wrote since the person spoke is its answer', () => {
+  const by = (who, message, status) => ({ by: who, message, status });
+  const c = (...thread) => ({ status: 'acknowledged', thread });
+  assert.equal(
+    agentSays(c(by('claude', 'old'), by('user', 'hm'), by('claude', 'Two blues.'), by('claude', 'Which one?'))),
+    'Two blues.\n\nWhich one?',
+  );
+  assert.equal(agentSays(c(by('claude', 'On it', 'acknowledged'), by('claude', 'Which one?'))), 'Which one?');
+  assert.equal(agentSays(c(by('claude', 'Which one?'), by('user', 'The first'))), '');
 });
 
 test('studio-app-model: a state the variant does not design gets no frame (it would repeat the default)', () => {

@@ -1,7 +1,19 @@
 // @ts-check
 // Comments: the list in the right panel, the composer (click an element, write, save), status
 // actions (resolve, reopen, dismiss) and live status updates from the agent.
-import { ACTIVE, canReply, commentLabel, esc, inFilter, isAnswered, isDraft, partOf, shownStatus, targetName } from './model.js';
+import {
+  ACTIVE,
+  canReply,
+  commentLabel,
+  esc,
+  ideaAnswer,
+  inFilter,
+  isAnswered,
+  isDraft,
+  partOf,
+  shownStatus,
+  targetName,
+} from './model.js';
 import { listenerHtml, listenerState } from '#studio/shared/listener.js';
 import { $, $$, ALL, P, PKEY, S, post, postAll, toast, ui } from './state.js';
 import { renderPages, selectFrame, setPage } from './frames.js';
@@ -108,13 +120,23 @@ function askReason(container, done, placeholder = TEXT.reasonPlaceholder) {
   ta.focus();
 }
 
+/** Change a comment; false when that was refused. */
 async function patch(/** @type {string} */ id, /** @type {Record<string, any>} */ body) {
   try {
     await server.patchComment(id, body);
-    await loadComments();
   } catch (e) {
     toast(e.message);
+    return false;
   }
+  await loadComments().catch((e) => toast(e.message));
+  return true;
+}
+
+/** A reply to the agent, from outside the list: it is sent at once. False when it was not saved. */
+export async function sendReply(/** @type {string} */ id, /** @type {string} */ message) {
+  if (!(await patch(id, { message }))) return false;
+  toast(sentText(1));
+  return true;
 }
 
 /** Show the frame and element a comment is about. */
@@ -300,6 +322,10 @@ async function refreshListener() {
   renderSendBar();
 }
 
+/** Is the comment an answer about ideas that the open overview shows? */
+const inOverview = (/** @type {any} */ c) =>
+  S.compare && ideaAnswer(S.comments, c.screen)?.id === c.id && !!$(`#ideas-body [data-screen="${CSS.escape(c.screen)}"]`);
+
 /** Fetch the comments; announce what the agent changed since the last fetch. */
 export async function loadComments() {
   const prev = new Map(S.comments.map((c) => [c.id, c]));
@@ -312,7 +338,8 @@ export async function loadComments() {
       const was = prev.get(c.id);
       if (!was) continue;
       const n = c.id.replace('fb_', '');
-      if (isAnswered(c) && (!isAnswered(was) || was.thread.length !== c.thread.length)) toast(TEXT.agentAnswered(n));
+      if (isAnswered(c) && (!isAnswered(was) || was.thread.length !== c.thread.length))
+        toast(inOverview(c) ? TEXT.ideaAnswered : TEXT.agentAnswered(n));
       else if (was.status === c.status) continue;
       else if (c.status === STATUS.ACKNOWLEDGED) toast(TEXT.agentWorking(n));
       else if (c.status === STATUS.FIXED) toast(TEXT.agentFixed(n));

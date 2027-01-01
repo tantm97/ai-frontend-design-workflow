@@ -4,6 +4,7 @@
 // is a comment that goes to the agent at once; the Studio changes nothing in the design and
 // approves nothing.
 import {
+  agentSays,
   bpShown,
   commentLabel,
   esc,
@@ -20,7 +21,7 @@ import {
 } from './model.js';
 import { $, $$, P, S, currentPage, screenById, viewContext, ui } from './state.js';
 import { rebuildKeepCam, setPage } from './frames.js';
-import { sendComment } from './comments.js';
+import { sendComment, sendReply } from './comments.js';
 import { IDEA_ASK, IDEA_VIEW, KEY } from '#studio/shared/enums.js';
 import { TEXT } from '#studio/shared/text.js';
 
@@ -30,8 +31,13 @@ const NARROW = 600;
 const quiet = new Set();
 /** The ideas the user had before them, as `<screen>/<idea>`: the mark beside the switch counts the others. */
 const seen = new Set();
-/** The form that is open: the idea it chooses (or '' for "something else") of a screen, and its text. */
-let form = /** @type {{ screen: string, idea: string, text: string } | null} */ (null);
+/**
+ * A form on a card: the idea it chooses (or '' for "something else") of a screen, or the comment whose
+ * answer by the agent it replies to, and its text.
+ * @typedef {{ screen: string, idea: string, text: string, reply?: string }} Form
+ */
+/** The form that is open. */
+let form = /** @type {Form | null} */ (null);
 /** What the overview shows now, to leave it alone (and its previews loaded) while nothing changed. */
 let shown = '';
 
@@ -150,6 +156,11 @@ function previewBps() {
   return all.length > 1 ? [all[0], all[all.length - 1]] : all;
 }
 
+/** What became of what the user sent, and the words of the agent with the way to reply; renderAnswer fills them. */
+const ANSWER =
+  `<p class="idea-sent" role="status"></p><div class="idea-answer"><h4>${TEXT.ideaAgentSays}</h4><p class="idea-says" role="status"></p>` +
+  `<button type="button" class="ghost" data-reply>${TEXT.replyButton}</button></div>`;
+
 /** One idea: preview, what the user chooses by, and the two buttons. */
 function cardHtml(/** @type {import('./model.js').Screen} */ s, /** @type {import('./model.js').Variant} */ v) {
   const idea = v.idea || {};
@@ -185,8 +196,7 @@ function cardHtml(/** @type {import('./model.js').Screen} */ s, /** @type {impor
     `<div class="idea-shots" aria-hidden="true" data-try>${frames}</div>` +
     `<div class="idea-text"><p class="idea-marks">${marks}</p><h3>${esc(name)}</h3>` +
     `${idea.sentence ? `<p class="idea-sentence">${esc(idea.sentence)}</p>` : ''}<dl>${facts}</dl></div>` +
-    `<p class="idea-sent" role="status"></p>` +
-    `<div class="idea-actions">${choose}<button type="button" class="ghost" data-try aria-label="${esc(TEXT.ideaTryHint(name))}">${TEXT.ideaTry}</button></div></li>`
+    `${ANSWER}<div class="idea-actions">${choose}<button type="button" class="ghost" data-try aria-label="${esc(TEXT.ideaTryHint(name))}">${TEXT.ideaTry}</button></div></li>`
   );
 }
 
@@ -199,7 +209,7 @@ function screenHtml(/** @type {import('./model.js').Screen} */ s, /** @type {boo
   return (
     `<section class="idea-screen" data-screen="${esc(s.id)}">${titled ? `<h2>${esc(s.title || s.id)}</h2>` : ''}${list(ideas.filter((v) => !isSetAside(v)))}` +
     `<div class="idea-other" data-screen="${esc(s.id)}" data-idea=""><div class="idea-text"><h3>${otherTitle}</h3><p>${TEXT.ideaOtherLead}</p></div>` +
-    `<p class="idea-sent" role="status"></p><div class="idea-actions"><button type="button" class="ghost" data-choose>${TEXT.ideaOtherButton}</button></div></div>` +
+    `${ANSWER}<div class="idea-actions"><button type="button" class="ghost" data-choose>${TEXT.ideaOtherButton}</button></div></div>` +
     `${aside.length ? `<details class="idea-aside"><summary>${TEXT.ideasNotChosen(aside.length)}</summary>${list(aside)}</details>` : ''}</section>`
   );
 }
@@ -221,10 +231,10 @@ function renderCompare(/** @type {import('./model.js').Screen[]} */ screens, /**
     shown = html;
     const restore = keepPlace();
     $('#ideas-body').innerHTML = html;
+    screens.forEach(renderAnswer);
     restore();
     for (const el of $$('.idea-frame', $('#ideas-body'))) sizes.observe(el);
-  }
-  for (const s of screens) renderAnswer(s);
+  } else screens.forEach(renderAnswer);
   // The keys scroll it from now on (not behind Present, which closes onto it).
   if (opens && !P.open) $('#ideas').focus({ preventScroll: true });
 }
@@ -242,7 +252,9 @@ function keepPlace() {
   const at = { screen: box?.dataset.screen || '', idea: box?.dataset.idea || '' };
   const list = /** @type {HTMLElement | null} */ (el?.closest('.idea-screen') || null)?.dataset.screen;
   const text = el instanceof HTMLTextAreaElement ? [el.selectionStart, el.selectionEnd] : null;
-  const which = ['[data-choose]', 'button[data-try]', '[type="submit"]', '.idea-form .ghost', 'summary'].find((css) => el?.matches(css));
+  const which = ['[data-reply]', '[data-choose]', 'button[data-try]', '[type="submit"]', '.idea-form .ghost', 'summary'].find((css) =>
+    el?.matches(css),
+  );
   return () => {
     for (const s of $$('.idea-screen', body)) {
       const aside = $('.idea-aside', s);
@@ -281,7 +293,17 @@ function renderAnswer(/** @type {import('./model.js').Screen} */ s) {
     const text = mine ? (chose ? TEXT.ideaSent : TEXT.ideaAsked)(commentLabel(answer)) : '';
     // Written on a change only: it is a live region.
     if ($('.idea-sent', el).textContent !== text) $('.idea-sent', el).textContent = text;
+    const says = mine ? agentSays(answer) : '';
+    if ($('.idea-says', el).textContent !== says) $('.idea-says', el).textContent = says;
+    $('[data-reply]', el).dataset.reply = says ? answer.id : '';
     el.classList.toggle('sent', mine);
+    el.classList.toggle('answered', !!says);
+    // An answer on an idea that is folded away would not be seen.
+    const fold = says ? el.closest('details') : null;
+    if (fold && fold.dataset.opened !== says) {
+      fold.open = true;
+      fold.dataset.opened = says;
+    }
   }
 }
 
@@ -290,21 +312,22 @@ function renderAnswer(/** @type {import('./model.js').Screen} */ s) {
 const boxOf = (/** @type {{ screen: string, idea: string }} */ at) =>
   $$('[data-idea]', $('#ideas-body')).find((el) => el.dataset.screen === at.screen && el.dataset.idea === at.idea);
 
-/** The form of an answer in the place of the buttons of its card. */
-function openForm(/** @type {{ screen: string, idea: string, text: string }} */ at, focus = true) {
+/** The form of an answer in the place of the buttons of its card; a reply is below the words of the agent, and the buttons stay. */
+function openForm(/** @type {Form} */ at, focus = true) {
   closeForm(false);
   const box = boxOf(at);
   if (!box) return;
   form = at;
+  const label = at.reply ? TEXT.ideaReplyLabel : at.idea ? TEXT.ideaNoteLabel : TEXT.ideaOtherLabel;
   const el = document.createElement('form');
-  el.className = 'idea-form';
+  el.className = `idea-form${at.reply ? ' reply' : ''}`;
   el.innerHTML =
-    `<label>${at.idea ? TEXT.ideaNoteLabel : TEXT.ideaOtherLabel}<textarea></textarea></label>` +
+    `<label>${label}<textarea></textarea></label>` +
     `<div class="idea-actions"><button type="submit" class="primary">${TEXT.ideaSend}</button><button type="button" class="ghost">${TEXT.label.cancel}</button></div>`;
   const text = $('textarea', el);
   text.rows = 3;
-  text.required = !at.idea;
-  text.placeholder = at.idea ? '' : TEXT.ideaOtherPlaceholder;
+  text.required = !at.idea || !!at.reply;
+  text.placeholder = at.idea || at.reply ? '' : TEXT.ideaOtherPlaceholder;
   text.value = at.text;
   text.oninput = () => (at.text = text.value);
   text.onkeydown = (/** @type {KeyboardEvent} */ e) => {
@@ -317,8 +340,11 @@ function openForm(/** @type {{ screen: string, idea: string, text: string }} */ 
     e.preventDefault();
     send(at);
   };
-  $('.idea-actions', box).hidden = true;
-  box.append(el);
+  if (at.reply) $('.idea-answer', box).after(el);
+  else {
+    $$('.idea-actions', box).at(-1).hidden = true;
+    box.append(el);
+  }
   if (!focus) return;
   box.scrollIntoView({ block: 'nearest' });
   text.focus({ preventScroll: true });
@@ -333,30 +359,32 @@ function closeForm(focus = true) {
   $('.idea-actions', box).hidden = false;
   // The button to choose is gone from the idea that was just chosen.
   if (focus)
-    $$('.idea-actions button', box)
+    $$(at.reply ? '[data-reply], .idea-actions button' : '.idea-actions button', box)
       .find((b) => b.offsetParent)
       ?.focus();
 }
 
-/** Tell the agent: a comment on the idea (or on the screen), sent at once. */
-async function send(/** @type {{ screen: string, idea: string, text: string }} */ at) {
+/** Tell the agent: a comment on the idea (or on the screen), or a reply in the one there is, sent at once. */
+async function send(/** @type {Form} */ at) {
   const v = ideasOf(screenById(at.screen)).find((x) => x.id === at.idea);
   const note = at.text.trim();
   const button = $('.idea-form [type="submit"]', $('#ideas-body'));
   button.disabled = true;
-  const sent = await sendComment({
-    screen: at.screen,
-    variant: v?.id || null,
-    file: v?.file || null,
-    theme: S.theme || null,
-    target: {
-      selector: 'body',
-      whole: true,
-      label: v ? v.label || v.id : TEXT.ideasChosenTitle,
-      idea: v ? IDEA_ASK.CHOOSE : IDEA_ASK.OTHER,
-    },
-    comment: v ? TEXT.ideaChoice(v.label || v.id, note) : TEXT.ideaOther(note),
-  });
+  const sent = at.reply
+    ? !!note && (await sendReply(at.reply, note))
+    : await sendComment({
+        screen: at.screen,
+        variant: v?.id || null,
+        file: v?.file || null,
+        theme: S.theme || null,
+        target: {
+          selector: 'body',
+          whole: true,
+          label: v ? v.label || v.id : TEXT.ideasChosenTitle,
+          idea: v ? IDEA_ASK.CHOOSE : IDEA_ASK.OTHER,
+        },
+        comment: v ? TEXT.ideaChoice(v.label || v.id, note) : TEXT.ideaOther(note),
+      });
   button.disabled = false;
   if (sent && form === at) closeForm();
 }
@@ -400,11 +428,12 @@ export function initIdeas() {
     closeCompare();
   };
   $('#ideas-body').onclick = (/** @type {MouseEvent} */ e) => {
-    const on = /** @type {HTMLElement} */ (e.target).closest('[data-try], [data-choose]');
+    const on = /** @type {HTMLElement | null} */ (/** @type {HTMLElement} */ (e.target).closest('[data-try], [data-choose], [data-reply]'));
     const box = /** @type {HTMLElement | null} */ (on?.closest('[data-idea]'));
     if (!on || !box) return;
     const { screen = '', idea = '' } = box.dataset;
     if (on.hasAttribute('data-try')) tryIdea(screen, idea);
-    else openForm({ screen, idea, text: '' });
+    // Words begun in another form are not lost.
+    else openForm({ screen, idea, text: form?.text || '', reply: on.dataset.reply });
   };
 }

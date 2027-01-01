@@ -1223,7 +1223,7 @@ try {
       }, older[0]);
     const above = sys.locator('details.ds-dev').first();
     const was = await sys.locator('#c-button').evaluate((el) => el.getBoundingClientRect().top);
-    await above.evaluate((d) => /** @type {any} */ ((d).open = !(/** @type {any} */ (d).open)));
+    await above.evaluate((d) => /** @type {any} */ (d.open = !(/** @type {any} */ (d).open)));
     for (let i = 0; i < 30 && (await pinGap()) > 2; i++) await ds.waitForTimeout(100);
     assert.notEqual(await sys.locator('#c-button').evaluate((el) => el.getBoundingClientRect().top), was, 'the part moved');
     assert.ok((await pinGap()) <= 2, 'and its pin with it');
@@ -1293,6 +1293,23 @@ try {
     assert.match(heard, /I choose the idea "The shelf"\. calmer, please/);
     assert.match(heard, /dfw idea choose _directions\/shelf/);
     assert.equal(JSON.parse(inIdeas('idea', 'list', '--json')).ideas[0].status, 'open', 'the Studio decides nothing');
+    // The agent asks back: its words are on the card in full, with the way to reply, and every idea can be chosen.
+    const question = `${'Calmer can mean two things here. '.repeat(8)}\nFewer pictures, or softer colours?`;
+    const chosen = JSON.parse(inIdeas('comments', '--json')).at(-1).id;
+    inIdeas('comments', 'reply', chosen, '--message', question);
+    const shelf = ip.locator('[data-idea="shelf"]');
+    await shelf.locator('.idea-says', { hasText: 'softer colours?' }).waitFor();
+    assert.equal(await shelf.locator('.idea-says').textContent(), question);
+    assert.match(await shelf.locator('.idea-sent').textContent(), /your turn/);
+    assert.equal(await ip.locator('.idea [data-choose]:visible').count(), 3, 'every idea can still be chosen');
+    await shelf.locator('[data-reply]').click();
+    assert.equal(await ip.locator('.idea [data-choose]:visible').count(), 3, 'while a reply is written too');
+    if (shotsDir) await ip.screenshot({ path: path.join(shotsDir, 'studio-14-ideas-answer.png'), fullPage: true });
+    await ip.keyboard.type('fewer pictures');
+    await ip.keyboard.press('ControlOrMeta+Enter');
+    await shelf.locator('.idea-answer').waitFor({ state: 'hidden' });
+    assert.match(inIdeas('comments', 'wait', '--timeout', '20'), new RegExp(`${chosen} [^]*follow-up by user: "fewer pictures"`));
+    assert.equal(JSON.parse(inIdeas('comments', '--json')).length, 1, 'the reply is in the same comment');
     inIdeas('idea', 'choose', 'shelf', '--note', 'calmer, please');
     await ip.waitForSelector('.idea.chosen[data-idea="shelf"]');
     assert.equal(await ip.$$eval('.idea-aside .idea', (cards) => cards.length), 2, 'the others stay to be seen');

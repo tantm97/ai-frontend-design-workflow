@@ -449,7 +449,7 @@ body.comparing:not(.presenting) .hud { display: none; }
 .idea.chosen, .idea.sent { border-color: var(--idea-fill); box-shadow: 0 0 0 1px var(--idea-fill); }
 /* One idea left: its preview beside its text, or the preview would fill the window. */
 @media (min-width: 900px) {
-  .idea:only-child { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); grid-template-rows: 1fr auto auto; }
+  .idea:only-child { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); grid-template-rows: 1fr repeat(4, auto); }
   .idea:only-child .idea-shots { grid-row: 1 / -1; border-bottom: 0; }
   .idea:only-child > :not(.idea-shots) { grid-column: 2; }
 }
@@ -468,7 +468,11 @@ body.comparing:not(.presenting) .hud { display: none; }
 .idea dd { margin: 0; color: var(--ink-2); max-width: 65ch; }
 .idea-sent { margin: 0; padding: 12px 18px 0; font-weight: 600; }
 .idea-sent:empty { padding: 0; }
-.idea.sent [data-choose] { display: none; }
+.idea.sent:not(.answered) [data-choose] { display: none; }
+.idea-answer { margin: 8px 18px 0; padding: 12px 14px; border-left: 3px solid var(--idea-fill); background: var(--panel-2); }
+.idea-answer h4 { margin: 0; font-size: 13px; }
+.idea-answer .idea-says { margin: 4px 0 10px; color: var(--ink); max-width: 65ch; font-size: 15px; white-space: pre-wrap; overflow-wrap: anywhere; }
+:not(.answered) > .idea-answer, .idea-answer:has(+ .reply) [data-reply] { display: none; }
 .idea-actions { display: flex; flex-wrap: wrap; gap: 8px; padding: 16px 18px 18px; }
 .idea-form { padding: 14px 18px 18px; }
 .idea-form label { display: grid; gap: 6px; font-weight: 600; }
@@ -480,6 +484,8 @@ body.comparing:not(.presenting) .hud { display: none; }
 .idea-other p { margin: 2px 0 0; color: var(--ink-2); }
 .idea-other .idea-sent:not(:empty) { flex-basis: 100%; order: 1; padding: 0 18px 16px; color: var(--ink); }
 .idea-other .idea-form { flex-basis: 100%; padding-top: 0; }
+.idea-other :is(.idea-answer, .reply) { order: 1; }
+.idea-other .idea-answer { flex: 1 1 100%; margin: 0 18px 16px; }
 .idea-aside { margin-top: 20px; }
 .idea-aside summary { padding: 6px 0; font-size: 15px; font-weight: 600; cursor: pointer; }
 .idea-aside .idea-list { margin-top: 10px; }
