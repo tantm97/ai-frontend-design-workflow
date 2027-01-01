@@ -6,6 +6,7 @@ import { $, S, frameByKey, post, viewport, world, ui } from './state.js';
 import { clearSelection, liveFrames, markSection, noteCameraMove, pageBounds, scheduleLoads } from './frames.js';
 import { updateHud } from './hud.js';
 import { MODE } from '#studio/shared/enums.js';
+import { placeLitLabels } from './flow.js';
 import { MSG } from '#studio/shared/protocol.js';
 import { TEXT } from '#studio/shared/text.js';
 
@@ -83,6 +84,7 @@ function zoomStyles(/** @type {number} */ z) {
   if (z === styledZ) return;
   styledZ = z;
   world.style.setProperty('--iz', String(1 / z));
+  placeLitLabels();
   world.classList.toggle('tiny', z < TINY_Z);
   world.classList.toggle('far', z < SHADOW_MIN_Z);
   for (const f of liveFrames()) if (f.loaded) post(f, { type: MSG.ZOOM, z });
@@ -119,6 +121,10 @@ export function zoomToRect(rect, opts = {}) {
   applyCam();
 }
 
+/** The smallest zoom the Flow page opens at. */
+const MAP_MIN_Z = 0.07;
+
+/** Show the whole page; `initial`: as it opens, at a zoom where something can be read. */
 export function zoomToFit({ initial = false } = {}) {
   const b = pageBounds();
   if (!b) return;
@@ -132,6 +138,15 @@ export function zoomToFit({ initial = false } = {}) {
   }
   // Leave room for titles above the first row.
   zoomToRect([b[0], b[1] - 60, b[2], b[3] + 60], { max: 1 });
+  const map = S.sections.find((/** @type {any} */ s) => s.map);
+  if (initial && map) {
+    // The Flow page opens as a whole, or from its start at a zoom where the names can still be read.
+    if (S.cam.z < MAP_MIN_Z) {
+      S.cam = { z: MAP_MIN_Z, x: 32 - b[0] * MAP_MIN_Z, y: 32 - b[1] * MAP_MIN_Z };
+      applyCam();
+    }
+    return;
+  }
   if (initial && S.cam.z < 0.2) {
     // Too small to read: like opening a design file, start at the top-left of
     // the first section with its header and first row filling the height.

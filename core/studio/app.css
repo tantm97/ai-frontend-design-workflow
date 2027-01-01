@@ -158,7 +158,7 @@ kbd { border: 1px solid var(--line-strong); border-radius: 3px; padding: 0 3px; 
 #zoom-label { min-width: 46px; font-variant-numeric: tabular-nums; }
 
 /* Layout */
-.layout { display: grid; grid-template-columns: 240px 1fr 296px; height: calc(100% - 44px); }
+.layout { display: grid; grid-template-columns: 240px minmax(0, 1fr) 296px; grid-template-rows: auto minmax(0, 1fr); height: calc(100% - 44px); }
 .left, .right-panel { background: var(--panel); min-height: 0; display: flex; flex-direction: column; position: relative; z-index: 4; }
 .left { border-right: 1px solid var(--line); }
 .right-panel { border-left: 1px solid var(--line); }
@@ -176,10 +176,6 @@ kbd { border: 1px solid var(--line-strong); border-radius: 3px; padding: 0 3px; 
 .present-btn { margin-left: 2px; color: var(--ink-2); }
 
 /* Page sections on the canvas: typeset like a design file (world units, scale with zoom). */
-svg.flow { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; z-index: 1; }
-svg.flow path { fill: none; stroke: var(--accent); stroke-width: 4; opacity: 0.85; }
-svg.flow marker path { fill: var(--accent); stroke: none; }
-svg.flow text { fill: var(--accent); font: 600 22px var(--font); text-anchor: middle; paint-order: stroke; stroke: var(--canvas); stroke-width: 8px; }
 .psec { position: absolute; background: var(--sec-bg); border-radius: 2px; }
 .psec-label { position: absolute; left: 0; bottom: 100%; padding-bottom: calc(6px * var(--iz)); font-size: calc(12px * var(--iz)); font-weight: 600; color: var(--frame-title); white-space: nowrap; }
 .psec-head { position: absolute; max-width: 1600px; color: var(--sec-ink); }
@@ -492,6 +488,88 @@ body.comparing:not(.presenting) .hud { display: none; }
 .p-btn.p-choose { border-color: var(--idea-fill); background: var(--idea-fill); color: var(--on-fill); font-weight: 600; }
 .p-btn.p-choose:hover { background: var(--idea-fill-hover); }
 
+/* The Flow page (flow.js). Lines and labels keep their size on the screen (--iz) up to what flow-layout.js
+   keeps free for them: 92 world pixels for a label, 220 for a name, times --flow-k on narrow screens. */
+.left, .right-panel { grid-row: 1 / -1; }
+.flow-bar { grid-column: 2; grid-row: 1; min-width: 0; display: flex; align-items: center; gap: 8px 16px; flex-wrap: wrap; padding: 8px 12px; background: var(--panel); border-bottom: 1px solid var(--line); font-size: var(--ui-text-md); }
+.viewport { grid-column: 2; grid-row: 2; }
+.right-panel { grid-column: 3; }
+.flow-plays { display: flex; gap: 6px; }
+.flow-play { height: 30px; display: inline-flex; align-items: center; gap: 6px; padding: 0 14px 0 10px; border: 1px solid transparent; border-radius: 6px; background: var(--idea-fill); color: var(--on-fill); font-weight: 600; white-space: nowrap; }
+.flow-play:hover { background: var(--idea-fill-hover); }
+.flow-play svg { width: 14px; height: 14px; }
+.flow-play.quiet { border-color: var(--line-strong); background: var(--panel); color: var(--ink); }
+.flow-play.quiet:hover { background: var(--hover); }
+.flow-shared { min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; color: var(--ink-2); }
+.flow-shared > span { white-space: nowrap; }
+.flow-shared ul { display: flex; flex-wrap: wrap; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.flow-shared button { height: 24px; padding: 0 8px; border: 0; border-radius: 5px; background: var(--panel-2); color: var(--ink); white-space: nowrap; }
+.flow-shared button:hover { background: var(--accent-soft); }
+.flow-broken { position: relative; margin-left: auto; color: var(--ink-2); }
+.flow-broken summary { height: 24px; line-height: 24px; padding: 0 8px; border-radius: 5px; background: var(--warn-soft); color: var(--warn); font-weight: 600; white-space: nowrap; cursor: pointer; }
+.flow-broken ul { position: absolute; z-index: 5; right: 0; top: calc(100% + 6px); width: max-content; max-width: min(460px, 80vw); max-height: 50vh; overflow: auto; margin: 0; padding: 10px 14px; list-style: none; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 6px 20px rgb(0 0 0 / 0.15); line-height: 1.6; }
+.flow-broken li + li { margin-top: 6px; }
+.flow-broken li button { padding: 0; border: 0; background: none; color: var(--accent); font-weight: 600; }
+.flow-broken code { color: var(--ink); overflow-wrap: anywhere; }
+
+svg.flow { position: absolute; overflow: visible; pointer-events: none; --flow-line: min(calc(1.5px * var(--iz)), calc(12px * var(--flow-k))); }
+.flow path { fill: none; }
+.flow .line { stroke: var(--ink-3); stroke-width: var(--flow-line); marker-end: url(#flow-arrow); }
+.flow .back .line { stroke-width: calc(var(--flow-line) * 0.75); stroke-dasharray: calc(var(--flow-line) * 4) calc(var(--flow-line) * 2.5); }
+.flow .hit { stroke: transparent; stroke-width: calc(40px * var(--flow-k)); pointer-events: stroke; }
+#flow-arrow path { fill: var(--ink-3); }
+#flow-arrow-on path { fill: var(--accent); }
+.flow .on .line { stroke: var(--accent); stroke-width: calc(var(--flow-line) * 1.6); marker-end: url(#flow-arrow-on); }
+.flow .back.on .line { stroke-width: calc(var(--flow-line) * 1.2); }
+.lighting .way:not(.on) { opacity: 0.25; }
+.flow-label { position: absolute; display: flex; align-items: center; pointer-events: none; }
+.flow-label.end { justify-content: flex-end; }
+.flow-label span { max-width: 100%; padding: 0 0.3em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: var(--sec-bg); color: var(--sec-ink-2); font-size: min(calc(11px * var(--iz)), calc(92px * var(--flow-k))); line-height: 1.35; pointer-events: auto; cursor: default; }
+.lighting .flow-label:not(.on) span { color: color-mix(in srgb, var(--sec-ink-2) 40%, var(--sec-bg)); }
+/* The text of a lit line stands in full above the frames (.flow-lit). */
+.flow-label.on span { visibility: hidden; }
+.flow-lit { position: absolute; display: flex; align-items: center; padding: 0 0.4em; border-radius: 0.25em; background: var(--sec-bg); color: var(--accent); font-weight: 600; white-space: nowrap; pointer-events: none; }
+.flow-heading { position: absolute; margin: 0; color: var(--sec-ink); font-weight: 600; font-size: min(calc(13px * var(--iz)), calc(140px * var(--flow-k))); line-height: 1.3; white-space: nowrap; }
+.frame.crop .frame-title { padding-bottom: min(calc(5px * var(--iz)), calc(25px * var(--flow-k))); font-size: min(calc(12px * var(--iz)), calc(125px * var(--flow-k))); font-weight: 600; color: var(--sec-ink); }
+/* The link of the name takes room only when it shows. */
+.frame.crop .frame-title:not(:hover) a:not(:focus) { position: absolute; }
+.frame.crop.selected .frame-title, .frame.crop .frame-title:hover { color: var(--accent); }
+.frame.crop .frame-title[data-note]::after { content: attr(data-note); display: block; font-size: 0.65em; font-weight: 400; color: var(--sec-ink-2); }
+.frame.crop .frame-title[data-step]::before { content: attr(data-step) " · "; color: var(--accent); }
+/* The screen goes on below: it fades into the page, its ring with it. */
+.frame.crop.cut::after { content: ""; position: absolute; inset: auto calc(-2px * var(--iz)) calc(-2px * var(--iz)); height: 22%; background: linear-gradient(transparent, var(--sec-bg) 92%); pointer-events: none; }
+.frame.lit { box-shadow: 0 0 0 calc(1.5px * var(--iz)) var(--accent); }
+.world.tiny .frame.crop .frame-title { display: block; }
+
+/* Play: the path through the prototype, below the presenter's bar. */
+.play-bar { flex: none; display: flex; align-items: center; gap: 6px; min-height: 46px; padding: 8px 10px; background: var(--present-bar); border-bottom: 1px solid var(--present-bar-line); font-size: var(--ui-text-md); }
+.play-bar .p-btn:disabled { opacity: 0.45; cursor: default; }
+.play-bar .p-btn svg { width: 13px; height: 13px; margin-right: 6px; }
+#play-auto .stop, #play-auto[aria-pressed="true"] .go { display: none; }
+#play-auto[aria-pressed="true"] .stop { display: inline; }
+#play-auto[aria-pressed="true"] { border-color: var(--present-accent); }
+.playing .p-nav { display: none; }
+.playing .p-bar { grid-template-columns: minmax(0, 1fr) auto auto; }
+.play-path { flex: 1; min-width: 0; display: flex; align-items: center; margin: 0; padding: 0 6px; list-style: none; overflow-x: auto; scrollbar-width: none; white-space: nowrap; }
+.play-path li { display: flex; align-items: center; color: var(--present-muted); }
+.play-path li + li::before { content: "›"; margin: 0 2px; color: var(--present-label); }
+.play-path b { padding: 0 6px; font-weight: 600; }
+.play-path li[aria-current] { color: var(--present-ink-strong); }
+.play-path button { height: 28px; padding: 0 6px; border: 0; border-radius: 5px; background: none; color: var(--present-control-ink); }
+.play-path button:hover { background: var(--present-nav-hover); color: var(--present-ink-strong); }
+.play-path li[aria-current]:focus:not(:focus-visible) { outline: none; }
+.play-now { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.play-places { position: relative; }
+.play-places summary { list-style: none; cursor: pointer; }
+.play-places summary::-webkit-details-marker { display: none; }
+.play-places.none summary { opacity: 0.6; pointer-events: none; }
+.play-places ul { position: absolute; z-index: 2; right: 0; top: calc(100% + 6px); width: 300px; max-width: 90vw; max-height: 60vh; overflow: auto; margin: 0; padding: 4px; list-style: none; background: var(--present-bar); border: 1px solid var(--present-control-line); border-radius: 8px; box-shadow: 0 12px 36px rgb(0 0 0 / 0.5); }
+.play-places li button { width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 8px; padding: 7px 10px; border: 0; border-radius: 5px; background: none; color: var(--present-ink); text-align: left; }
+.play-places li button:hover { background: var(--present-control-hover); }
+.play-places b { font-weight: 600; }
+.play-places span { grid-row: 2; color: var(--present-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.play-places i { grid-area: 1 / 2; color: var(--present-label); font-style: normal; }
+
 /* Not wide enough for the whole top bar: the switches come first, the rest scrolls. */
 @media (max-width: 1180px) {
   .topbar { grid-template-columns: auto minmax(0, 1fr) auto; }
@@ -510,6 +588,11 @@ body.comparing:not(.presenting) .hud { display: none; }
   body.comparing .layout { grid-template-columns: minmax(0, 1fr); }
   body.comparing :is(.left, .right-panel) { display: none; }
   .idea-other { flex-direction: column; align-items: stretch; }
+  body.comparing :is(.flow-bar, .viewport) { grid-column: 1; }
+  .flow-shared { order: 1; flex-basis: 100%; }
+  .play-bar { flex-wrap: wrap; }
+  .play-path { order: 1; flex-basis: 100%; }
+  #play-auto { margin-left: auto; }
   .ideas { padding: 20px 14px 32px; }
   .ideas-head { flex-wrap: wrap; gap: 12px; }
   .ideas .ghost, .ideas .primary { height: 44px; }

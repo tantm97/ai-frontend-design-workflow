@@ -10,6 +10,7 @@ import {
   inFilter,
   isAnswered,
   isDraft,
+  pageOfScreen,
   partOf,
   shownStatus,
   targetName,
@@ -143,7 +144,7 @@ export async function sendReply(/** @type {string} */ id, /** @type {string} */ 
 function focusComment(/** @type {any} */ c) {
   S.selectedComment = c.id;
   renderComments();
-  const page = c.screen === SYSTEM_SCREEN ? S.pages.find((p) => p.system) : S.pages.find((p) => p.screens.includes(c.screen));
+  const page = c.screen === SYSTEM_SCREEN ? S.pages.find((p) => p.system) : pageOfScreen(S.pages, c.screen);
   if (!page) return toast(TEXT.screenNotOnPage);
   if (P.open) ui.closePresent();
   if (S.page !== ALL && page.id !== S.page) setPage(page.id);
@@ -160,7 +161,7 @@ function focusComment(/** @type {any} */ c) {
   zoomToRect([f.x, f.y, f.w, f.h], { max: 1 });
   ui.flash(f);
   // An element without an id of its own carries the id of the one around it: its selector finds it.
-  const sel = { dfwId: c.target?.exact ? null : c.target?.dfwId, selector: c.target?.selector };
+  const sel = { dfwId: c.target?.exact ? null : c.target?.dfwId, selector: c.target?.selector, scroll: !!f.crop };
   if (f.loaded) post(f, { type: MSG.SELECT_ID, ...sel });
   else f.pendingSelect = sel;
 }

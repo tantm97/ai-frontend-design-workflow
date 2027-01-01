@@ -3,12 +3,15 @@
 // the page as written (javascript.md J2), one per feature under app/. Frames are real-size iframes
 // inside one transformed "world" element; pan/zoom only change that transform.
 import { S, toast, ui, view, viewport } from './app/state.js';
-import { initCanvas, applyCam, zoomToFit, zoomToSection } from './app/canvas.js';
+import { initCanvas, applyCam, zoomToFit, zoomToSection, zoomToSelection } from './app/canvas.js';
 import { updateHud } from './app/hud.js';
 import { initLayers, renderLayers } from './app/layers.js';
 import { initInspector, renderInspector } from './app/inspector.js';
 import { initComments, closeComposer, commentActions, renderComments, setTab } from './app/comments.js';
 import { initPresent, layoutPresent, closePresent, flash, loadPresent, openPresent } from './app/present.js';
+import { endPlay, initPlay, playFrom, playLoads } from './app/play.js';
+import { selectFrame } from './app/frames.js';
+import { initFlow } from './app/flow.js';
 import { initKeys, setMode } from './app/keys.js';
 import { initToolbar } from './app/toolbar.js';
 import { initIdeas, renderIdeas, showIdea, startChoice } from './app/ideas.js';
@@ -23,24 +26,31 @@ Object.assign(ui, {
   closePop,
   closePresent,
   commentActions,
+  endPlay,
   flash,
   loadPresent,
   openPresent,
   placePop,
+  playFrom,
+  playLoads,
   renderComments,
   renderIdeas,
   renderInspector,
   renderLayers,
+  selectFrame,
   setTab,
   showIdea,
   startChoice,
   zoomToFit,
   zoomToSection,
+  zoomToSelection,
 });
 
 initLayers();
 initInspector();
 initPresent();
+initPlay();
+initFlow();
 initCanvas();
 initKeys();
 initToolbar();

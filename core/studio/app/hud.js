@@ -1,7 +1,7 @@
 // @ts-check
 // HUD: the screen-space chrome drawn over the frames (hover and selection boxes, pins, the agent's
 // boxes and cursor), and agent presence (what the agent is editing or just changed).
-import { frameToScreen } from './geometry.js';
+import { frameToScreen, insideFrame } from './geometry.js';
 import { $, $$, P, S, frameByKey, hud, viewportRect, visibleFrame, ui } from './state.js';
 import { MODE, AGENT_PHASE } from '#studio/shared/enums.js';
 import { TEXT } from '#studio/shared/text.js';
@@ -92,7 +92,8 @@ export function updateHud() {
   } else sb.hidden = true;
   for (const b of $$('#pins button')) {
     const f = frameByKey(b.dataset.key);
-    b.hidden = !visibleFrame(f);
+    // A frame of the Flow page shows the top of its screen: the pin of what is not seen there would stand at its edge.
+    b.hidden = !visibleFrame(f) || (f.crop && b.hasAttribute('data-away'));
     if (b.hidden) continue;
     const r = toScreen(f, pinRect.get(b) || [0, 0, 0, 0]);
     b.style.left = `${r[0] + r[2]}px`;
@@ -133,7 +134,9 @@ function drawAgent() {
     const f = frameByKey(key);
     if (!visibleFrame(f)) continue;
     a.items.forEach((/** @type {any} */ it, /** @type {number} */ i) => {
-      const r = toScreen(f, it.rect);
+      const at = f.crop ? insideFrame(it.rect, f) : it.rect;
+      if (!at) return;
+      const r = toScreen(f, at);
       const more = i === 0 && a.count > a.items.length ? ` +${a.count - a.items.length}` : '';
       boxes.push({
         r,

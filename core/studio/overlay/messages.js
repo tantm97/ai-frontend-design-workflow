@@ -10,6 +10,7 @@ import { shiftHover } from './events.js';
 import { layoutKey, placeHandles } from './layout.js';
 import { verifyLayout } from './verify.js';
 import { softReload } from './update.js';
+import { markPlaces, sendPlaces, showPlace } from './places.js';
 import { MSG, PAGE_EVENT } from '#studio/shared/protocol.js';
 import { MODE } from '#studio/shared/enums.js';
 import { TEXT } from '#studio/shared/text.js';
@@ -84,6 +85,10 @@ const ON = {
     placeHandles();
   },
   [MSG.SOFT_RELOAD]: softReload,
+  [MSG.PLACES]: sendPlaces,
+  [MSG.MARK]: markPlaces,
+  [MSG.SHOW_PLACE]: showPlace,
+  [MSG.TO_TOP]: () => scrollTo(0, 0),
   [MSG.PRESENCE]: (d) => {
     const el = placeOf(d);
     post(

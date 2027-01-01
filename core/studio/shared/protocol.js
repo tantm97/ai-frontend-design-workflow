@@ -40,6 +40,12 @@ export const MSG = Object.freeze({
   SOFT_RELOAD: 'dfw:soft-reload',
   /** to frame: start editing the selected text. */
   EDIT: 'dfw:edit',
+  /** to frame: mark places that lead on by their index, and the one a walk takes next `{ on, next }`. */
+  MARK: 'dfw:mark',
+  /** to frame: scroll to the place with this index, when it is out of view `{ i }`. */
+  SHOW_PLACE: 'dfw:show-place',
+  /** to frame: scroll back to the top. */
+  TO_TOP: 'dfw:to-top',
   // both ways
   /**
    * to frame: move the selection `{ dir, leave, tab }`; with `leave`, nothing is selected when there is no way on.
@@ -50,6 +56,8 @@ export const MSG = Object.freeze({
   LAYERS: 'dfw:layers',
   /** to frame: where the agent is about to edit `{ dfwId | component, fallback }`; to studio: its box `{ rect, label }`. */
   PRESENCE: 'dfw:presence',
+  /** to frame: send the places that lead on; to studio: `{ places: [{ goto | href, label }] }` in the order of the page. */
+  PLACES: 'dfw:places',
   // to studio
   /** to studio: the overlay is ready (after a load or a soft reload). */
   READY: 'dfw:ready',
@@ -77,6 +85,8 @@ export const MSG = Object.freeze({
   REVEAL: 'dfw:reveal',
   /** to studio: a prototype link `{ to }`. */
   GOTO: 'dfw:goto',
+  /** to studio: somebody clicks or types in the presented page. */
+  TOUCHED: 'dfw:touched',
   /** to studio: edited text to save `{ id, text }`. */
   EDIT_TEXT: 'dfw:edit-text',
   /** to studio: a drag/resize result to save. */

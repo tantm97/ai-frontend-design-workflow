@@ -2,7 +2,7 @@
 // Selection and the reports to the Studio: what is selected (with its inspector rows), where the
 // selection and the comment pins are, and the document height (frames grow to their content).
 import { post, st, ui } from './state.js';
-import { boxOf, info, isWhole, meantBy, spotOf } from './target.js';
+import { boxOf, info, isWhole, meantBy, seenOf, spotOf } from './target.js';
 import { pathTo } from './layers.js';
 import { inspect } from './tokens.js';
 import { MSG } from '#studio/shared/protocol.js';
@@ -83,7 +83,9 @@ export function reportPins() {
   const out = [];
   for (const p of st.pins) {
     const el = meantBy(p);
-    if (el && el.getClientRects().length) out.push({ id: p.id, rect: spotOf(shownOf(el)) });
+    if (!el || !el.getClientRects().length) continue;
+    const shown = shownOf(el);
+    out.push({ id: p.id, rect: spotOf(shown), away: !seenOf(shown) });
   }
   post(MSG.PIN_RECTS, { pins: out });
 }

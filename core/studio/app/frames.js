@@ -1,9 +1,10 @@
 // @ts-check
 // Frames and pages: builds the canvas of the current page (sections, row gutters, frames), places
-// them, draws the Flow arrows, loads frames lazily, the page list, page and frame selection, and
+// them (the Flow page by its map, flow.js), loads frames lazily, the page list, page and frame selection, and
 // frame reloads (in place when that is safe, studio-ui.md U8).
 import { designFolder, esc, frameCount as countOf, notesHtml, waitsForAgent } from './model.js';
-import { L, boundsOf, flowArrows, layoutSections } from './geometry.js';
+import { L, boundsOf, layoutSections } from './geometry.js';
+import { drawFlow, flowMap, renderFlowBar } from './flow.js';
 import { $, $$, ALL, P, S, currentPage, pageModel, post, postAll, store, viewContext, viewport, world, ui } from './state.js';
 import { updateHud } from './hud.js';
 import { mergeFiles, planFrameWork } from './schedule.js';
@@ -13,7 +14,7 @@ import { TEXT } from '#studio/shared/text.js';
 
 /**
  * The canvas of each recently shown page, kept (hidden) so that going back to it shows its loaded
- * frames at once. Each has a decorations layer (sections, gutters, Flow arrows), rebuilt on every
+ * frames at once. Each has a decorations layer (sections, gutters, the lines of the Flow page), rebuilt on every
  * show, and a frames layer whose iframes are never moved (a moved iframe reloads).
  * @type {Map<string, { el: HTMLElement, deco: HTMLElement, box: HTMLElement, frames: Map<string, any> }>}
  */
@@ -134,6 +135,7 @@ export function buildPage() {
       for (const spec of r.frames) row.frames.push(addFrame(spec, page.id, canvas, before));
       sec.rows.push(row);
     }
+    sec.map = model.flow ? flowMap(sec.rows[0].frames) : null;
     S.sections.push(sec);
   }
   // Frames no longer on the page go (the kept ones were taken out of `before`).
@@ -149,6 +151,7 @@ export function buildPage() {
   for (const el of $$('#empty [data-below]')) el.textContent = `${designFolder(S.manifest)}/${el.dataset.below}`;
   $('#empty').hidden = S.frames.size > 0;
   renderPages();
+  renderFlowBar();
   ui.renderIdeas();
   ui.renderLayers();
   ui.renderInspector();
@@ -174,6 +177,7 @@ function addFrame(spec, pageId, canvas, before) {
     const h = old.auto && spec.auto && old.loaded ? old.h : spec.h;
     Object.assign(old, spec, { key, page: pageId, h });
     if (!spec.auto) old.sizeStop = false;
+    old.el.classList.toggle('crop', !!spec.crop);
     const title = $('.frame-title', old.el);
     title.firstChild.textContent = spec.title;
     $('a', title).href = spec.src;
@@ -191,7 +195,7 @@ function addFrame(spec, pageId, canvas, before) {
   /** @type {Record<string, any>} */
   const f = { ...spec, key, page: pageId, x: 0, y: 0, loaded: false, sizeCount: 0 };
   const el = document.createElement('div');
-  el.className = 'frame';
+  el.className = spec.crop ? 'frame crop' : 'frame';
   el.dataset.key = f.key;
   const open = `<a href="${esc(f.src)}" target="_blank" rel="noopener" title="${TEXT.openInNewTab}">↗</a>`;
   // The document sits in its own box: off screen, the browser skips its rendering (content-visibility).
@@ -220,7 +224,7 @@ export function positionFrames() {
     headH: sec.headH,
     headW: sec.head.offsetWidth,
     gutter: sec.gutter,
-    flow: !!sec.model.flow,
+    map: sec.map,
     rows: sec.rows.map((/** @type {any} */ r) => ({ gutH: r.gutH, frames: r.frames })),
   }));
   layoutSections(sizes).forEach((place, i) => {
@@ -241,7 +245,8 @@ export function positionFrames() {
     sec.el.style.cssText = `left:${x}px;top:${y}px;width:${w}px;height:${h}px`;
     S.secBounds.set(sec.id, place.bounds);
   });
-  drawFlow();
+  const canvas = canvases.get(S.page);
+  if (canvas) drawFlow(canvas.deco, canvas.box);
 }
 
 let rafPlace = 0;
@@ -253,38 +258,6 @@ export function schedulePositions() {
     positionFrames();
     updateHud();
   });
-}
-
-/** Arrows between the frames of the Flow page (world coordinates, so they pan and zoom with the canvas). */
-export function drawFlow() {
-  const deco = canvases.get(S.page)?.deco;
-  deco?.querySelector('svg.flow')?.remove();
-  if (!S.sections.some((/** @type {any} */ s) => s.model.flow)) return;
-  const byScreen = new Map();
-  for (const f of S.frames.values()) if (f.screen && !byScreen.has(f.screen.id)) byScreen.set(f.screen.id, f);
-  const b = pageBounds();
-  if (!b) return;
-  const ns = 'http://www.w3.org/2000/svg';
-  const svg = document.createElementNS(ns, 'svg');
-  svg.setAttribute('class', 'flow');
-  svg.setAttribute('width', String(b[0] + b[2]));
-  svg.setAttribute('height', String(b[1] + b[3]));
-  svg.innerHTML =
-    '<defs><marker id="flow-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z"/></marker></defs>';
-  for (const a of flowArrows(S.manifest.flows || [], byScreen)) {
-    const path = document.createElementNS(ns, 'path');
-    path.setAttribute('d', a.d);
-    path.setAttribute('marker-end', 'url(#flow-arrow)');
-    svg.append(path);
-    if (a.label) {
-      const t = document.createElementNS(ns, 'text');
-      t.setAttribute('x', String(a.lx));
-      t.setAttribute('y', String(a.ly));
-      t.textContent = a.label;
-      svg.append(t);
-    }
-  }
-  deco?.prepend(svg);
 }
 
 /** The camera must be still this long before frames load (a fast wheel loads nothing on the way). */
@@ -486,6 +459,8 @@ export function selectFrame(key, { keepSel = false } = {}) {
     S.sel = null;
   }
   for (const f of S.frames.values()) f.el.classList.toggle('selected', f.key === key);
+  S.walk = null;
+  renderFlowBar();
   const f = S.frames.get(key);
   if (f?.loaded && (!S.layers || S.layers.key !== key)) post(f, { type: MSG.LAYERS });
   ui.renderLayers();
@@ -498,6 +473,8 @@ export function clearSelection() {
   S.sel = null;
   S.selKey = null;
   for (const f of S.frames.values()) f.el.classList.remove('selected');
+  S.walk = null;
+  renderFlowBar();
   ui.renderLayers();
   ui.renderInspector();
   updateHud();

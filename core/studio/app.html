@@ -67,6 +67,7 @@
       </section>
     </nav>
 
+    <div id="flow-bar" class="flow-bar" role="group" aria-label="Flow" hidden></div>
     <main id="viewport" class="viewport" tabindex="-1" aria-label="Canvas">
       <div id="world" class="world"></div>
       <div id="hud" class="hud" aria-hidden="true">
@@ -135,6 +136,8 @@
         <dt><kbd>I</kbd></dt><dd>Interact tool: click through the prototype on the canvas</dd>
         <dt><kbd>P</kbd> / double-click frame title</dt><dd>Present the selected frame full-window</dd>
         <dt><kbd>←</kbd> <kbd>→</kbd> (Present)</dt><dd>Previous / next frame of the page</dd>
+        <dt><kbd>Shift</kbd><kbd>P</kbd> (Flow)</dt><dd>Play from the selected screen, else from the start</dd>
+        <dt><kbd>←</kbd> <kbd>→</kbd> (Play)</dt><dd>One step back / to the marked next screen</dd>
         <dt><kbd>F</kbd></dt><dd>Browser fullscreen</dd>
         <dt><kbd>Esc</kbd></dt><dd>Cancel; select the parent, at the top nothing</dd>
         <dt>Scroll, middle-drag</dt><dd>Pan</dd>
@@ -185,6 +188,14 @@
         <a id="p-open" class="p-btn" href="#" target="_blank" rel="noopener" title="Open in a new tab" aria-label="Open in a new tab">↗</a>
         <button type="button" id="p-close" class="p-btn" title="Close (Esc)" aria-label="Close preview">✕</button>
       </div>
+    </div>
+    <div id="play-bar" class="play-bar" role="group" aria-label="Play" hidden>
+      <button type="button" id="play-back" class="p-btn" title="Back (←)">Back</button>
+      <button type="button" id="play-restart" class="p-btn" title="Back to the first screen">Restart</button>
+      <ol id="play-path" class="play-path" aria-label="Path so far"></ol>
+      <span id="play-now" class="play-now" aria-live="polite"></span>
+      <button type="button" id="play-auto" class="p-btn" aria-pressed="false" title="Mark the next place, wait two seconds, go on"><svg viewBox="0 0 16 16" aria-hidden="true"><path class="go" d="M4.5 3v10l8-5z" fill="currentColor"/><path class="stop" d="M4.5 3.5h2.5v9H4.5zM9 3.5h2.5v9H9z" fill="currentColor"/></svg><span></span></button>
+      <details id="play-places" class="play-places"><summary class="p-btn" title="Where you can go from here (→ takes the marked one)"></summary><ul></ul></details>
     </div>
     <div id="p-stage" class="p-stage"><div id="p-wrap" class="p-wrap"></div></div>
   </div>

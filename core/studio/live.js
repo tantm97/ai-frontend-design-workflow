@@ -163,8 +163,7 @@
     /** The product name when design.json names none. */
     defaultProduct: "Design Studio",
     // Canvas rows; `at` is a breakpoint name and width ("Desktop 1440")
-    flowRow: (at) => `Flow at ${at}`,
-    linkCount: (n) => `${n} link(s)`,
+    flowAt: (at) => `Shown at ${at}.`,
     atBreakpoint: (at) => `at ${at}`,
     variantsSub: (at) => `Alternatives at ${at}`,
     statesRow: (names) => `States (${names})`,
@@ -185,6 +184,29 @@
     linkNotAScreen: (to) => `Link target is not a screen in design.json: ${to}`,
     screenNotShown: (name) => `${name} is not shown with the current breakpoints.`,
     noFullscreen: "Fullscreen is not available here.",
+    // Flow page
+    flowGroup: "On its own: no link from the screens above",
+    flowAlone: "Without links",
+    /** What stands before the shared links: the screens that have them. */
+    flowShared: (n, of) => n >= of ? "From every screen" : `From ${n} of ${of} screens`,
+    flowSharedHint: (label, screen) => `${label ? `“${label}” leads` : "Leads"} to ${screen}. Not drawn from each screen.`,
+    /** Under the name of a screen no line leads to. */
+    flowFromMenu: "from the menu",
+    flowBroken: (n) => `${n} broken link${plural(n)}`,
+    flowBrokenLink: (label) => label ? `“${label}” leads to` : "leads to",
+    flowNoScreen: "no such screen",
+    flowLine: (from, to, labels) => [`${from} → ${to}`, ...labels].join("\n"),
+    // Play
+    play: "Play",
+    playHint: (name) => `Click through the design from ${name}`,
+    playFromHere: "Play from here",
+    playHere: "You are here",
+    playPlaces: (n) => `Go to (${n})`,
+    playNoPlaces: "No link leads on",
+    playSeen: "seen",
+    playAuto: "Walk by itself",
+    playPause: "Pause",
+    playEnd: "The walk ends here: no link leads to a screen it has not seen.",
     // Screenshots
     shootCount: (n) => `${n} frame${plural(n)} · shown breakpoints/states`,
     allScreens: "All screens",
@@ -367,6 +389,12 @@
     SOFT_RELOAD: "dfw:soft-reload",
     /** to frame: start editing the selected text. */
     EDIT: "dfw:edit",
+    /** to frame: mark places that lead on by their index, and the one a walk takes next `{ on, next }`. */
+    MARK: "dfw:mark",
+    /** to frame: scroll to the place with this index, when it is out of view `{ i }`. */
+    SHOW_PLACE: "dfw:show-place",
+    /** to frame: scroll back to the top. */
+    TO_TOP: "dfw:to-top",
     // both ways
     /**
      * to frame: move the selection `{ dir, leave, tab }`; with `leave`, nothing is selected when there is no way on.
@@ -377,6 +405,8 @@
     LAYERS: "dfw:layers",
     /** to frame: where the agent is about to edit `{ dfwId | component, fallback }`; to studio: its box `{ rect, label }`. */
     PRESENCE: "dfw:presence",
+    /** to frame: send the places that lead on; to studio: `{ places: [{ goto | href, label }] }` in the order of the page. */
+    PLACES: "dfw:places",
     // to studio
     /** to studio: the overlay is ready (after a load or a soft reload). */
     READY: "dfw:ready",
@@ -404,6 +434,8 @@
     REVEAL: "dfw:reveal",
     /** to studio: a prototype link `{ to }`. */
     GOTO: "dfw:goto",
+    /** to studio: somebody clicks or types in the presented page. */
+    TOUCHED: "dfw:touched",
     /** to studio: edited text to save `{ id, text }`. */
     EDIT_TEXT: "dfw:edit-text",
     /** to studio: a drag/resize result to save. */

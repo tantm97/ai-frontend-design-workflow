@@ -12,7 +12,7 @@ use serde_json::{json, Map, Value};
 use crate::browser::screenshot::{screenshot, Job, CONCURRENCY};
 use crate::core::js;
 use crate::design::links::variant_files;
-use crate::design::pages::{screen_flows, studio_pages};
+use crate::design::pages::{field, screen_flows, studio_pages, ScreenFlows};
 
 use crate::core::error::DfwError;
 use crate::core::js::regex::with_js_classes;
@@ -168,13 +168,18 @@ pub fn manifest(root: &Project, config: &Value) -> Result<Value, DfwError> {
         }
         let files = variant_files(&p.design, &Value::Object(out.clone()))?;
         mark_designed_states(root, &mut out, &files)?;
-        let flows = screen_flows(
+        let ScreenFlows { flows, broken } = screen_flows(
             root,
             &load_components(root)?,
             &Value::Object(out.clone()),
             &files,
         )?;
         out.insert(key::FLOWS.into(), Value::Array(flows));
+        // Computed like the flows: a value written in design.json is not shown.
+        out.shift_remove(field::BROKEN_LINKS);
+        if !broken.is_empty() {
+            out.insert(field::BROKEN_LINKS.into(), Value::Array(broken));
+        }
         let pages = studio_pages(&Value::Object(out.clone()));
         out.insert(key::STUDIO_PAGES.into(), Value::Array(pages));
         name_folder(root, &mut out);

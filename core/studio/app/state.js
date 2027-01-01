@@ -78,6 +78,7 @@ export const S = {
   selKey: null, // selected frame
   sel: null, // selected element payload {key, ...}
   hover: null,
+  walk: null, // ids of the screens the last walk went through, lit on the Flow page
   layers: null, // {key, tree, parents}
   layerOpen: new Map(),
   filter: 'active',
@@ -112,6 +113,7 @@ export const P = {
   state: null,
   file: null,
   system: false,
+  play: false, // opened by Play on the Flow page: the path, the places that lead on (play.js)
   pinRects: [],
 };
 
@@ -190,17 +192,22 @@ export const ui = {
   /** @type {(...args: any[]) => any} */ closePop: notWired('closePop'), // pins.js
   /** @type {(...args: any[]) => any} */ closePresent: notWired('closePresent'), // present.js
   /** @type {(...args: any[]) => any} */ commentActions: notWired('commentActions'), // comments.js
+  /** @type {(...args: any[]) => any} */ endPlay: notWired('endPlay'), // play.js
   /** @type {(...args: any[]) => any} */ flash: notWired('flash'), // present.js
   /** @type {(...args: any[]) => any} */ loadPresent: notWired('loadPresent'), // present.js
   /** @type {(...args: any[]) => any} */ openPresent: notWired('openPresent'), // present.js
   /** @type {(...args: any[]) => any} */ placePop: notWired('placePop'), // pins.js
+  /** @type {(...args: any[]) => any} */ playFrom: notWired('playFrom'), // play.js
+  /** @type {(...args: any[]) => any} */ playLoads: notWired('playLoads'), // play.js
   /** @type {(...args: any[]) => any} */ renderComments: notWired('renderComments'), // comments.js
   /** @type {(...args: any[]) => any} */ renderIdeas: notWired('renderIdeas'), // ideas.js
   /** @type {(...args: any[]) => any} */ renderInspector: notWired('renderInspector'), // inspector.js
   /** @type {(...args: any[]) => any} */ renderLayers: notWired('renderLayers'), // layers.js
+  /** @type {(...args: any[]) => any} */ selectFrame: notWired('selectFrame'), // frames.js
   /** @type {(...args: any[]) => any} */ setTab: notWired('setTab'), // comments.js
   /** @type {(...args: any[]) => any} */ showIdea: notWired('showIdea'), // ideas.js
   /** @type {(...args: any[]) => any} */ startChoice: notWired('startChoice'), // ideas.js
   /** @type {(...args: any[]) => any} */ zoomToFit: notWired('zoomToFit'), // canvas.js
   /** @type {(...args: any[]) => any} */ zoomToSection: notWired('zoomToSection'), // canvas.js
+  /** @type {(...args: any[]) => any} */ zoomToSelection: notWired('zoomToSelection'), // canvas.js
 };

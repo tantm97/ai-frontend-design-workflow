@@ -50,6 +50,7 @@ export function renderPins() {
       b.dataset.key = f.key;
       b.dataset.id = c.id;
       pinRect.set(b, p.rect);
+      b.toggleAttribute('data-away', !!p.away);
       b.style.background = own(STATUS_COLOR, shownStatus(c)) || 'var(--pin-other)';
       b.onclick = (e) => {
         e.stopPropagation();
