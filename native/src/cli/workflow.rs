@@ -33,6 +33,7 @@ use crate::core::util::{
 };
 use crate::design::compose::{build_system, load_components};
 use crate::design::dsaudit::audit_design_system;
+use crate::design::ideas::undecided;
 use crate::design::inventory::DS_GATE_RULES;
 use crate::design::manifest::key as manifest_key;
 use crate::design::screen_files::{Design, Opening};
@@ -239,6 +240,15 @@ fn init(ctx: &Ctx) -> Result<i32, DfwError> {
         summarize(Some(&state))?
     ));
     Ok(0)
+}
+
+/// The review canvas, and the screens whose ideas wait for the user there. A design.json that is
+/// not JSON is `dfw lint`'s finding.
+fn canvas_lines(root: &Project, canvas: &str) -> Vec<String> {
+    let manifest = read_json(&project_paths(root).manifest, Some(Value::Null));
+    let mut lines = vec![format!("{CANVAS_LINE}{canvas}")];
+    lines.extend(undecided(&manifest.unwrap_or_default()));
+    lines
 }
 
 /// The start of the line of `dfw init` and `dfw status` that names the review canvas.
@@ -536,7 +546,7 @@ fn status(ctx: &Ctx) -> Result<i32, DfwError> {
             let yes = if is_listening(&root) { "yes" } else { "no" };
             lines.push(format!("listening: {yes}"));
         }
-        lines.push(format!("{CANVAS_LINE}{}", canvas.name()));
+        lines.extend(canvas_lines(&root, canvas.name()));
         lines.push(format!(
             "stack: {}",
             framework_name(&stack).unwrap_or("not set")

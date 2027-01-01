@@ -274,6 +274,21 @@ describe('design commands', { skip: skipReason() }, () => {
     assert.match(chosen.stdout, /Idea chosen for _directions: "The letter" \(letter\)\. Not chosen: "The shelf" \(shelf\), "The window"/);
     same(['idea', 'drop', 'shelf', 'letter'], { setup: three });
     same(['idea', 'open', 'window'], { setup: three });
+    // The refusal for a plain variant prints a command that works, also on a screen people build.
+    const plain = (root) => {
+      write(
+        root,
+        'design/design.json',
+        JSON.stringify({ schema: 1, screens: [{ id: 'home', variants: [{ id: 'b', label: 'B', file: 'screens/home/b.html' }] }] }),
+      );
+      write(root, 'design/screens/home/b.html', '<p>x</p>');
+    };
+    const refusal = run(['idea', 'choose', 'b'], { setup: plain });
+    assertSame(refusal, { stderr: true });
+    const printed = refusal.native.stderr.match(/"dfw (idea add [^"]+)"/)[1].split(' ');
+    const ran = same(printed, { setup: plain });
+    assert.equal(ran.code, 0);
+    assert.match(ran.files['design/design.json'], /"idea": \{/);
     for (const argv of [
       ['idea', 'add', 'room', '--name', 'The Room'],
       ['idea', 'add', 'Shelf', ...texts],

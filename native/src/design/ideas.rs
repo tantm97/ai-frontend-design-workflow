@@ -3,7 +3,7 @@
 //! An idea is a variant that says how the screen works, for whom and at what cost
 //! ([`key::IDEA`]); its look is a theme, which comes afterwards (`design::system`). The user
 //! chooses between ideas; what was not chosen keeps its file and its place on the canvas, and is
-//! in no check and no approval ([`Variant::is_set_aside`]). Nothing here approves anything.
+//! in no check ([`Variant::is_set_aside`]). Nothing here approves anything.
 //!
 //! Read, checks and writes run under the project's edit lock, and the file is made before the
 //! manifest names it, as in `design::screen_add`.
@@ -21,7 +21,7 @@ use crate::core::state::refuse_locked_file;
 use crate::core::util::{read_json, write_atomic_inside, write_json_inside};
 use crate::design::edit::edit_lock;
 use crate::design::html::{attr_value, Token, Tokenizer};
-use crate::design::manifest::{idea, key, Manifest, Screen, Variant};
+use crate::design::manifest::{file_name_of, idea, key, Manifest, Screen, Variant};
 use crate::design::screen_add::idea_skeleton;
 
 /// The screen of the direction phase, made with its first idea.
@@ -164,8 +164,15 @@ fn variants_mut(m: &mut Value, at: usize) -> &mut Vec<Value> {
 }
 
 /// Add an idea, make a variant that is there one, or change the texts of an idea.
+/// Its id may name the screen, as everywhere else: `<screen>/<id>`.
 pub fn add_idea(root: &Project, new: &NewIdea) -> Result<Added, DfwError> {
-    let Some(id) = SafeName::matching(&IDEA_ID, &new.id) else {
+    let (screen, id) = match (&new.screen, new.id.rsplit_once('/')) {
+        (Some(screen), _) => (screen.as_str(), new.id.as_str()),
+        (None, Some((screen, id))) => (screen, id),
+        (None, None) => (DIRECTIONS, new.id.as_str()),
+    };
+    file_name_of(&root.places, id)?;
+    let Some(id) = SafeName::matching(&IDEA_ID, id) else {
         return Err(DfwError::new(format!(
             "The id {:?} of an idea is not valid: use lowercase letters, digits and dashes (for example shelf).",
             new.id
@@ -180,13 +187,12 @@ pub fn add_idea(root: &Project, new: &NewIdea) -> Result<Added, DfwError> {
         }
     }
     let p = project_paths(root);
-    let screen = new.screen.as_deref().unwrap_or(DIRECTIONS);
     let _held = edit_lock(root)?;
     let mut m = manifest(root)?;
     let known = Manifest(&m).screens().position(|s| s.id_text() == screen);
     if known.is_none() && screen != DIRECTIONS {
         return Err(DfwError::new(format!(
-            "No screen \"{screen}\" in {}. Add it first (\"dfw screen add\"), or leave --screen out for the direction phase.",
+            "No screen \"{screen}\" in {}. Add it first (\"dfw screen add\"), or name no screen for the direction phase.",
             root.design(in_design::MANIFEST)
         )));
     }
@@ -238,7 +244,7 @@ pub fn add_idea(root: &Project, new: &NewIdea) -> Result<Added, DfwError> {
     }
     let skeleton = !path.exists();
     if skeleton {
-        let text = idea_skeleton(root, &m, id.as_str(), &name_of(Variant(&entry)))?;
+        let text = idea_skeleton(root, &m, screen, id.as_str(), &name_of(Variant(&entry)))?;
         write_atomic_inside(root, &path, text)?;
     }
     if !m.get(key::SCREENS).is_some_and(Value::is_array) {
@@ -277,7 +283,7 @@ pub fn add_idea(root: &Project, new: &NewIdea) -> Result<Added, DfwError> {
 /// Where the idea `wanted` (`<id>` or `<screen>/<id>`) is: the indexes of its screen and variant.
 fn find(root: &Project, m: &Value, wanted: &str) -> Result<(usize, usize), DfwError> {
     let mut found = Vec::new();
-    let mut plain = false;
+    let mut plain = None;
     for (i, screen) in Manifest(m).screens().enumerate() {
         for (j, v) in screen.variants().enumerate() {
             let id = id_of(v);
@@ -287,20 +293,20 @@ fn find(root: &Project, m: &Value, wanted: &str) -> Result<(usize, usize), DfwEr
             if v.idea().is_some() {
                 found.push((i, j, format!("{}/{id}", screen.id_text())));
             } else {
-                plain = true;
+                plain = Some(format!("{}/{id}", screen.id_text()));
             }
         }
     }
-    match found.as_slice() {
-        [(i, j, _)] => Ok((*i, *j)),
-        [] if plain => Err(DfwError::new(format!(
-            "\"{wanted}\" is a variant and no idea yet: say what it is with \"dfw idea add {wanted} --sentence ... --special ... --cost ... --fits ...\" (its file stays)."
+    match (found.as_slice(), plain) {
+        ([(i, j, _)], _) => Ok((*i, *j)),
+        ([], Some(variant)) => Err(DfwError::new(format!(
+            "\"{wanted}\" is a variant and no idea yet: say what it is with \"dfw idea add {variant} --sentence ... --special ... --cost ... --fits ...\" (its file stays)."
         ))),
-        [] => Err(DfwError::new(format!(
+        ([], None) => Err(DfwError::new(format!(
             "No idea \"{wanted}\" in {} (\"dfw idea list\").",
             root.design(in_design::MANIFEST)
         ))),
-        several => {
+        (several, _) => {
             let names: Vec<&str> = several.iter().map(|(_, _, name)| name.as_str()).collect();
             Err(DfwError::new(format!(
                 "More than one idea is called \"{wanted}\": {}.",
@@ -403,6 +409,24 @@ fn mark_approved_variant(screen: &mut Value) {
     } else if let (true, Some(screen)) = (of_open_idea, screen.as_object_mut()) {
         screen.shift_remove(key::APPROVED_VARIANT);
     }
+}
+
+/// A line per screen people build whose ideas wait for the user: `home: 3 ideas, none chosen yet`.
+pub fn undecided(manifest: &Value) -> Vec<String> {
+    Manifest(manifest)
+        .screens()
+        .filter(|s| !s.is_private() && !js::truthy(s.value().get(key::ARCHIVED)))
+        .filter(|s| js::truthy_value(s.value().get(key::APPROVED_VARIANT)).is_none())
+        .filter_map(|s| {
+            let open = s
+                .variants()
+                .filter(|v| v.idea().is_some() && !v.is_set_aside());
+            let (all, chosen) = open.fold((0, false), |(n, chosen), v| {
+                (n + 1, chosen || v.has_status(idea::CHOSEN))
+            });
+            (all > 1 && !chosen).then(|| format!("{}: {all} ideas, none chosen yet", s.id_text()))
+        })
+        .collect()
 }
 
 /// The elements of a page in order, each component with its master and variant: two ideas with the
@@ -546,10 +570,17 @@ mod tests {
         };
         assert!(refused(&bare).contains("--sentence, --special, --cost, --fits"));
         assert!(!refused(&bare).contains("--name"), "its label is its name");
-        for id in ["", "Shelf", "../x", "a b"] {
+        let long = "a".repeat(300);
+        for id in ["", "Shelf", "../x", "a b", "con", "aux", &long] {
             let mut bad = new(SHELF);
             bad.id = id.into();
-            assert!(refused(&bad).contains("not valid"), "{id}");
+            let said = refused(&bad);
+            assert!(
+                said.contains("not valid")
+                    || said.contains("No screen")
+                    || said.contains("cannot be the name"),
+                "{id}: {said}"
+            );
         }
         let mut kind = new(SHELF);
         kind.texts.push((idea::KIND, "wild".into()));

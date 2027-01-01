@@ -302,7 +302,7 @@ fn check_ideas(design: &Path, screen: Screen, out: &mut Found) -> Result<(), Dfw
             .filter(|key| text(about, key).is_empty())
             .collect();
         if !missing.is_empty() {
-            out.add(Level::Warn, "idea-incomplete", format!("Idea \"{sid}/{}\" does not say its {}. The user chooses by it: \"dfw idea add {} --{} <text>\".", id(v.value()), missing.join(", "), id(v.value()), missing[0]));
+            out.add(Level::Warn, "idea-incomplete", format!("Idea \"{sid}/{}\" does not say its {}. The user chooses by it: \"dfw idea add {sid}/{} --{} <text>\".", id(v.value()), missing.join(", "), id(v.value()), missing[0]));
         }
         let kind = text(about, idea::KIND);
         if !kind.is_empty() && !idea::KINDS.contains(&kind.as_str()) {
@@ -319,7 +319,7 @@ fn check_ideas(design: &Path, screen: Screen, out: &mut Found) -> Result<(), Dfw
     }
     let chosen = ideas.iter().filter(|(v, _)| v.has_status(idea::CHOSEN));
     if chosen.count() > 1 {
-        out.add(Level::Error, "idea-chosen", format!("Screen \"{sid}\" has more than one chosen idea. Ask the user, then \"dfw idea choose <id>\"."));
+        out.add(Level::Error, "idea-chosen", format!("Screen \"{sid}\" has more than one chosen idea. Ask the user, then \"dfw idea choose {sid}/<id>\"."));
     }
     let open: Vec<Variant> = ideas
         .iter()
@@ -330,7 +330,7 @@ fn check_ideas(design: &Path, screen: Screen, out: &mut Found) -> Result<(), Dfw
         .iter()
         .filter(|v| js::truthy(v.value().get(key::RECOMMENDED)));
     if open.len() > 1 && recommended.count() != 1 {
-        out.add(Level::Warn, "idea-recommended", format!("Screen \"{sid}\" has {} open ideas: recommend exactly one (\"dfw idea add <id> --recommended\").", open.len()));
+        out.add(Level::Warn, "idea-recommended", format!("Screen \"{sid}\" has {} open ideas: recommend exactly one (\"dfw idea add {sid}/<id> --recommended\").", open.len()));
     }
     let mut seen: Vec<(String, Vec<String>)> = Vec::new();
     for v in open {

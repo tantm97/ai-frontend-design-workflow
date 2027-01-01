@@ -126,7 +126,7 @@ pub mod idea {
     pub const STATUS: &str = "status";
     /// The user chose it.
     pub const CHOSEN: &str = "chosen";
-    /// The user did not choose it: it stays to be seen, and no check and no approval counts it.
+    /// The user did not choose it: it stays to be seen, and no check counts it.
     pub const SET_ASIDE: &str = "set-aside";
     pub const STATUSES: [&str; 2] = [CHOSEN, SET_ASIDE];
 }
