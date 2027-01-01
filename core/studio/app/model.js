@@ -10,15 +10,17 @@ import { STATUS, COMMENT_FILTER, SECTION_KIND, SYSTEM_SCREEN, PIN_FILTER, IDEA_S
  * @typedef {{ id: string, label?: string, short?: string, width: number, height: number }} Breakpoint
  * @typedef {{ kind?: string, sentence?: string, special?: string, cost?: string, fits?: string, status?: string }} Idea
  * @typedef {{ id: string, label?: string, file: string, recommended?: boolean, idea?: Idea }} Variant
- * @typedef {{ id: string, title?: string, description?: string, variants?: Variant[], states?: string[], archived?: boolean }} Screen
- * @typedef {{ breakpoints: Breakpoint[], screens?: Screen[], states?: string[], flows?: { from: string, to: string, label?: string }[], themes?: string[], designFolder?: string }} Manifest
+ * @typedef {{ id: string, title?: string, description?: string, variants?: Variant[], states?: string[], archived?: boolean, entry?: boolean }} Screen
+ * @typedef {{ breakpoints: Breakpoint[], screens?: Screen[], states?: string[], flows?: import('./flow-graph.js').Flow[],
+ *   brokenLinks?: { from: string, to: string, label?: string }[], themes?: string[], designFolder?: string }} Manifest
  * @typedef {{ title?: string, items?: string[] }} NoteGroup
  * @typedef {{ id: string, title: string, description?: string, system?: boolean, flow?: boolean, screens?: string[],
  *   notes?: NoteGroup[], sections?: { kind?: string, title?: string, breakpoint?: string, screens?: string[], states?: string[], notes?: NoteGroup[] }[] }} StudioPage
  * @typedef {{ manifest: Manifest, activeBps: string[] | null, activeStates: string[] | null, fullHeight: boolean, theme: string, ideas?: Record<string, string> }} ViewContext
  *   What the toolbar shows: shown breakpoints and states (null = all), full height, theme, the one idea shown of a screen.
  * @typedef {{ key: string, system?: boolean, screen: Screen | null, variant?: Variant, bp: Breakpoint | null, state?: string | null,
- *   file?: string, title: string, src: string, w: number, h: number, auto: boolean }} FrameSpec
+ *   file?: string, title: string, src: string, w: number, h: number, auto: boolean, crop?: boolean }} FrameSpec
+ *   `auto`: the frame grows to its content; `crop`: it shows the top of the screen and fades out below
  * @typedef {{ title?: string | null, sub?: string | null, notes?: NoteGroup[] | null, frames: FrameSpec[] }} RowModel
  * @typedef {{ id: string, title: string, description: string, rows: RowModel[], flow?: boolean }} PageModel
  */
@@ -71,6 +73,11 @@ export const shownStates = (/** @type {ViewContext} */ ctx, /** @type {string[]}
  */
 export const designedOf = (/** @type {Variant & { designedStates?: string[] }} */ v, /** @type {string[]} */ list) =>
   Array.isArray(v?.designedStates) ? list.filter((x) => v.designedStates?.includes(x)) : list;
+/** The page that shows a screen: one where it is whole, else the Flow page (a window of its top). */
+export const pageOfScreen = (/** @type {StudioPage[]} */ pages, /** @type {string} */ id) => {
+  const on = pages.filter((p) => (p.screens || []).includes(id));
+  return on.find((p) => !p.flow) || on[0];
+};
 /** Every state named by the manifest or a screen, once. */
 export const allStates = (/** @type {Manifest} */ manifest) => [
   ...new Set([...(manifest.states || []), ...(manifest.screens || []).flatMap((s) => s.states || [])]),
@@ -191,15 +198,21 @@ export function pageModel(ctx, page) {
   /** @type {RowModel[]} */
   const rows = [];
   if (page.flow && primary) {
-    // Rows of 4 at the first shown breakpoint, in link order (sources before targets).
-    const specs = screens.map((s) => makeSpec(ctx, s, mainVariant(ctx, s), primary, null));
-    for (let i = 0; i < specs.length; i += 4)
-      rows.push({
-        title: i ? null : TEXT.flowRow(`${primary.label || primary.id} ${primary.width}`),
-        sub: i ? null : TEXT.linkCount((m.flows || []).length),
-        frames: specs.slice(i, i + 4),
-      });
-    return { id: page.id, title: page.title, description: page.description || '', rows, flow: true };
+    // One map at the first shown breakpoint (flow-layout.js places it): every screen is a window of its top.
+    const frames = screens.map((s) => ({
+      ...makeSpec(ctx, s, mainVariant(ctx, s), primary, null),
+      title: s.title || s.id,
+      auto: false,
+      crop: true,
+    }));
+    const at = TEXT.flowAt(`${primary.label || primary.id} ${primary.width}`);
+    return {
+      id: page.id,
+      title: page.title,
+      description: [page.description, at].filter(Boolean).join(' '),
+      rows: [{ frames }],
+      flow: true,
+    };
   }
   if (page.sections && page.sections.length) {
     for (const sec of page.sections) {

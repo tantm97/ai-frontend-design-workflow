@@ -18,6 +18,7 @@ import {
   layoutScope,
   own,
   pageModel,
+  pageOfScreen,
   pinsOf,
   primaryVariant,
   shotName,
@@ -140,11 +141,23 @@ test('studio-app-model: the toolbar choices filter breakpoints and states', () =
   assert.deepEqual(keys(m.rows[2]), ['home::a::mobile::error']);
 });
 
-test('studio-app-model: the Flow page lays screens out in rows of 4 at the first breakpoint', () => {
-  const m = pageModel(ctx(), { ...page, id: 'flow', title: 'Flow', flow: true });
+test('studio-app-model: the Flow page is one window per screen, all of one size', () => {
+  const flow = { ...page, id: 'flow', title: 'Flow', flow: true };
+  const m = pageModel(ctx(), flow);
   assert.equal(m.flow, true);
-  assert.deepEqual(titles(m), ['Flow at Desktop 1440']);
-  assert.equal(m.rows[0].sub, '1 link(s)');
+  assert.match(m.description, /Shown at Desktop 1440\./);
+  const frames = m.rows.flatMap((r) => r.frames);
+  assert.deepEqual(
+    frames.map((f) => [f.key, f.title, f.h, f.auto, f.crop]),
+    [
+      ['home::a::desktop', 'Home', 900, false, true],
+      ['detail::a::desktop', 'Detail', 900, false, true],
+    ],
+  );
+  // A comment or a link opens a screen where it is whole, on the Flow page only when no other page has it.
+  assert.equal(pageOfScreen([flow, page], 'home').id, 'screens');
+  assert.equal(pageOfScreen([flow], 'home').id, 'flow');
+  assert.equal(pageOfScreen([flow, page], 'none'), undefined);
 });
 
 test('studio-app-model: declared sections, refs and page notes', () => {

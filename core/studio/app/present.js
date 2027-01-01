@@ -1,7 +1,7 @@
 // @ts-check
 // Present mode: one frame full-window as a clickable prototype (links and data-dfw-goto navigate),
 // with breakpoint, state and theme pickers, pins and comments.
-import { esc, frameSrc, ideaMark, ideasOf, isChosen, primaryVariant, statesOf } from './model.js';
+import { esc, frameSrc, ideaMark, ideasOf, isChosen, pageOfScreen, primaryVariant, statesOf } from './model.js';
 import { $, ALL, P, PKEY, S, post, screenById, store, toast, ui } from './state.js';
 import { selectFrame, setPage } from './frames.js';
 import { zoomToRect } from './canvas.js';
@@ -21,7 +21,7 @@ function screenForHref(href) {
 }
 
 /** The screen and variant a link (href) or a data-dfw-goto ("screen" or "screen/variant") points at. */
-function resolveGoto(/** @type {{ href?: string, goto?: string }} */ d) {
+export function resolveGoto(/** @type {{ href?: string, goto?: string }} */ d) {
   if (d.href) return screenForHref(d.href);
   const [sid, vid] = String(d.goto || '').split('/');
   const s = screenById(sid);
@@ -55,6 +55,7 @@ export function closePresent() {
   if (!P.open) return;
   closeComposer();
   closePop();
+  ui.endPlay();
   P.open = false;
   P.loaded = false;
   P.pinRects = [];
@@ -74,6 +75,7 @@ export function presentSrc() {
 
 /** (Re)load the presenter's iframe. */
 export function loadPresent() {
+  ui.playLoads();
   P.loaded = false;
   P.pinRects = [];
   const old = P.iframe;
@@ -246,7 +248,7 @@ export function handleGoto(f, d) {
   };
   let target = pick();
   if (!target && S.page !== ALL) {
-    const page = S.pages.find((p) => p.screens.includes(t.s.id));
+    const page = pageOfScreen(S.pages, t.s.id);
     if (page) {
       setPage(page.id);
       target = pick();

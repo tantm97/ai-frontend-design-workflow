@@ -61,9 +61,11 @@ export function updateHud() {
   } else sb.hidden = true;
   for (const b of $$('#pins button')) {
     const f = frameByKey(b.dataset.key);
-    b.hidden = !visibleFrame(f);
+    const at = pinRect.get(b) || [0, 0, 0, 0];
+    // A frame of the Flow page shows the top of its screen: a pin below it would stand in a lane.
+    b.hidden = !visibleFrame(f) || (f.crop && at[1] > f.h);
     if (b.hidden) continue;
-    const r = toScreen(f, pinRect.get(b) || [0, 0, 0, 0]);
+    const r = toScreen(f, at);
     b.style.left = `${r[0] + r[2]}px`;
     b.style.top = `${r[1]}px`;
   }

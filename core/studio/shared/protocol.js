@@ -38,6 +38,8 @@ export const MSG = Object.freeze({
   SOFT_RELOAD: 'dfw:soft-reload',
   /** to frame: start editing the selected text. */
   EDIT: 'dfw:edit',
+  /** to frame: mark places that lead on by their index, and the one a walk takes next `{ on, next }`. */
+  MARK: 'dfw:mark',
   /** to frame: move the selection `{ dir }`. */
   NAV: 'dfw:nav',
   // both ways
@@ -45,6 +47,8 @@ export const MSG = Object.freeze({
   LAYERS: 'dfw:layers',
   /** to frame: where the agent is about to edit `{ dfwId | component, fallback }`; to studio: its box `{ rect, label }`. */
   PRESENCE: 'dfw:presence',
+  /** to frame: send the places that lead on; to studio: `{ places: [{ goto | href, label }] }` in the order of the page. */
+  PLACES: 'dfw:places',
   // to studio
   /** to studio: the overlay is ready (after a load or a soft reload). */
   READY: 'dfw:ready',

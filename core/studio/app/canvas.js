@@ -102,11 +102,24 @@ export function zoomToRect(rect, opts = {}) {
   applyCam();
 }
 
+/** The smallest zoom the Flow page opens at. */
+const MAP_MIN_Z = 0.07;
+
+/** Show the whole page; `initial`: as it opens, at a zoom where something can be read. */
 export function zoomToFit({ initial = false } = {}) {
   const b = pageBounds();
   if (!b) return;
   // Leave room for titles above the first row.
   zoomToRect([b[0], b[1] - 60, b[2], b[3] + 60], { max: 1 });
+  const map = S.sections.find((/** @type {any} */ s) => s.map);
+  if (initial && map) {
+    // The Flow page opens as a whole, or from its start at a zoom where the names can still be read.
+    if (S.cam.z < MAP_MIN_Z) {
+      S.cam = { z: MAP_MIN_Z, x: 32 - b[0] * MAP_MIN_Z, y: 32 - b[1] * MAP_MIN_Z };
+      applyCam();
+    }
+    return;
+  }
   if (initial && S.cam.z < 0.2) {
     // Too small to read: like opening a design file, start at the top-left of
     // the first section with its header and first row filling the height.

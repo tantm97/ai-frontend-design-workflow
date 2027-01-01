@@ -100,8 +100,7 @@ export const TEXT = Object.freeze({
   /** The product name when design.json names none. */
   defaultProduct: 'Design Studio',
   // Canvas rows; `at` is a breakpoint name and width ("Desktop 1440")
-  flowRow: (/** @type {string} */ at) => `Flow at ${at}`,
-  linkCount: (/** @type {number} */ n) => `${n} link(s)`,
+  flowAt: (/** @type {string} */ at) => `Shown at ${at}.`,
   atBreakpoint: (/** @type {string} */ at) => `at ${at}`,
   variantsSub: (/** @type {string} */ at) => `Alternatives at ${at}`,
   statesRow: (/** @type {string} */ names) => `States (${names})`,
@@ -123,6 +122,29 @@ export const TEXT = Object.freeze({
   linkNotAScreen: (/** @type {string} */ to) => `Link target is not a screen in design.json: ${to}`,
   screenNotShown: (/** @type {string} */ name) => `${name} is not shown with the current breakpoints.`,
   noFullscreen: 'Fullscreen is not available here.',
+  // Flow page
+  flowGroup: 'On its own: no link from the screens above',
+  flowAlone: 'Without links',
+  /** What stands before the shared links: the screens that have them. */
+  flowShared: (/** @type {number} */ n, /** @type {number} */ of) => (n >= of ? 'From every screen' : `From ${n} of ${of} screens`),
+  flowSharedHint: (/** @type {string} */ label, /** @type {string} */ screen) =>
+    `“${label}” leads to ${screen}. Not drawn from each screen.`,
+  flowBroken: (/** @type {number} */ n) => `${n} broken link${plural(n)}`,
+  flowBrokenLink: (/** @type {string} */ label) => (label ? `“${label}” leads to` : 'leads to'),
+  flowNoScreen: 'no such screen',
+  flowLine: (/** @type {string} */ from, /** @type {string} */ to, /** @type {string[]} */ labels) =>
+    [`${from} → ${to}`, ...labels].join('\n'),
+  // Play
+  play: 'Play',
+  playHint: (/** @type {string} */ name) => `Click through the design from ${name}`,
+  playFromHere: 'Play from here',
+  playHere: 'You are here',
+  playPlaces: (/** @type {number} */ n) => `Go to (${n})`,
+  playNoPlaces: 'No link leads on',
+  playSeen: 'seen',
+  playAuto: 'Walk by itself',
+  playPause: 'Pause',
+  playEnd: 'The walk ends here: no link leads to a screen it has not seen.',
   // Screenshots
   shootCount: (/** @type {number} */ n) => `${n} frame${plural(n)} · shown breakpoints/states`,
   allScreens: 'All screens',

@@ -9,7 +9,6 @@ import {
   ZMIN,
   boundsOf,
   fitRect,
-  flowArrows,
   frameHeight,
   frameToScreen,
   layoutSections,
@@ -25,7 +24,6 @@ test('studio-app-geometry: sections stack, rows stack, frames go left to right a
       headH: 100,
       headW: 500,
       gutter: 300,
-      flow: false,
       rows: [
         {
           gutH: 50,
@@ -41,7 +39,14 @@ test('studio-app-geometry: sections stack, rows stack, frames go left to right a
       headH: 80,
       headW: 200,
       gutter: 0,
-      flow: true,
+      map: {
+        frames: [
+          { x: 7, y: 200 },
+          { x: 507, y: 90 },
+        ],
+        w: 900,
+        h: 400,
+      },
       rows: [
         {
           gutH: 0,
@@ -66,7 +71,13 @@ test('studio-app-geometry: sections stack, rows stack, frames go left to right a
   const h = y0 + 1200 + L.ROW_GAP + 600 + L.PAD;
   assert.deepEqual(a.bounds, [0, 0, w, h]);
   assert.equal(b.bounds[1], h + L.SEC_GAP, 'sections stack with a gap');
-  assert.equal(b.rows[0].frames[1].x, L.PAD + 100 + L.FLOW_GAP, 'Flow frames are further apart');
+  const top = h + L.SEC_GAP + L.PAD + 80 + L.HEAD_GAP;
+  const places = [
+    { x: L.PAD + 7, y: top + 200 },
+    { x: L.PAD + 507, y: top + 90 },
+  ];
+  assert.deepEqual(b.rows[0].frames, places, 'the frames of a map stand where it puts them');
+  assert.deepEqual(b.bounds.slice(2), [900 + L.PAD * 2, top + 400 + L.PAD - b.bounds[1]], 'its section holds the whole map');
 });
 
 test('studio-app-geometry: bounds of rectangles', () => {
@@ -78,31 +89,6 @@ test('studio-app-geometry: bounds of rectangles', () => {
     ]),
     [0, 0, 30, 35],
   );
-});
-
-test('studio-app-geometry: a Flow arrow per link; a link back runs in its own lane', () => {
-  const byScreen = new Map([
-    ['a', { x: 0, y: 0, w: 100, h: 100 }],
-    ['b', { x: 500, y: 0, w: 100, h: 100 }],
-  ]);
-  const [one] = flowArrows(
-    [
-      { from: 'a', to: 'b', label: 'Go' },
-      { from: 'a', to: 'x' },
-    ],
-    byScreen,
-  );
-  assert.equal(one.d, 'M100 50 C300 50 300 50 500 50');
-  assert.deepEqual([one.label, one.lx, one.ly], ['Go', 300, 36]);
-  const both = flowArrows(
-    [
-      { from: 'a', to: 'b' },
-      { from: 'b', to: 'a' },
-    ],
-    byScreen,
-  );
-  assert.equal(both[0].d, 'M100 -10 C300 -10 300 -10 500 -10', 'forward link above');
-  assert.equal(both[1].d, 'M500 110 C300 110 300 110 100 110', 'back link below');
 });
 
 test('studio-app-geometry: zooming keeps the point under the pointer and stays in bounds', () => {

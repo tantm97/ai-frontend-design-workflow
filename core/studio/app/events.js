@@ -13,6 +13,7 @@ import { edit, layoutOp, layoutScopeOf } from './edits.js';
 import { closeComposer, loadComments, openComposer, setTab } from './comments.js';
 import { pinsFor, renderPins } from './pins.js';
 import { handleKey } from './keys.js';
+import { askPlaces, onPlaces } from './play.js';
 import { renderToolbar } from './toolbar.js';
 import { reloadPreviews } from './ideas.js';
 import { frameHeight } from './geometry.js';
@@ -29,6 +30,7 @@ function onReady(/** @type {any} */ f) {
     post(P, { type: MSG.TOKENS, vars: S.tokens });
     post(P, { type: MSG.PINS, pins: pinsFor(P) });
     renderPresentBar();
+    askPlaces();
     return;
   }
   clearTimeout(f.softTimer);
@@ -63,6 +65,7 @@ function onReady(/** @type {any} */ f) {
  * @param {{ h?: number }} d
  */
 function onSize(f, d) {
+  if (f.crop) return void f.el.classList.toggle('cut', Number(d.h) > f.h + 1);
   if (!f.auto || !d.h || f.sizeStop) return;
   const h = frameHeight(d.h, f.system ? 900 : f.bp.height);
   if (Math.abs(h - f.h) <= 1) return;
@@ -167,6 +170,7 @@ const ON = {
   },
   [MSG.KEY]: (f, d) => handleKey(d),
   [MSG.GOTO]: handleGoto,
+  [MSG.PLACES]: (f, d) => f.present && onPlaces(d.places || []),
   [MSG.EDIT_TEXT]: (f, d) => edit(f, { op: EDIT_OP.TEXT, id: d.id, value: d.text }),
   [MSG.LAYOUT_OP]: layoutOp,
   [MSG.TOAST]: (f, d) => toast(d.message),

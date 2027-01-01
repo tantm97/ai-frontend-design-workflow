@@ -2,7 +2,7 @@
 // Keyboard: the shortcuts of the canvas and the presenter (also forwarded by the frames' overlay),
 // the tools (select, hand, comment, interact) and Space-to-pan. Shortcuts never fire in a field
 // (studio-ui.md U7).
-import { $, $$, P, S, post, postAll } from './state.js';
+import { $, $$, P, S, currentPage, post, postAll } from './state.js';
 import { clearSelection } from './frames.js';
 import { zoomCenter, zoomStep, zoomToFit, zoomToSelection } from './canvas.js';
 import { updateHud } from './hud.js';
@@ -13,6 +13,7 @@ import { closeComposer, saveComment } from './comments.js';
 import { closePop, cyclePins } from './pins.js';
 import { closeCompare } from './ideas.js';
 import { closePresent, openPresent, presentStep, setPresentMode, toggleFullscreen, togglePresentPins } from './present.js';
+import { closePlaces, playFrom, playKey } from './play.js';
 import { MSG } from '#studio/shared/protocol.js';
 import { MODE, PHASE, KEY } from '#studio/shared/enums.js';
 
@@ -43,8 +44,10 @@ function presentKey(/** @type {KeyInput} */ d, /** @type {boolean} */ mod) {
     if (!$('#composer').hidden) return closeComposer();
     if (S.pop) return closePop();
     if (P.mode === MODE.COMMENT) return setPresentMode(MODE.PRESENT);
+    if (closePlaces()) return;
     return closePresent();
   }
+  if (P.play && (key === KEY.LEFT || key === KEY.RIGHT)) return playKey(key);
   if (key === KEY.LEFT) return presentStep(-1);
   if (key === KEY.RIGHT) return presentStep(1);
   if (key === 'C' && d.shift) return togglePresentPins();
@@ -65,7 +68,7 @@ function escape() {
     renderInspector();
     return updateHud();
   }
-  if (S.selKey) return clearSelection();
+  if (S.selKey || S.walk) return clearSelection();
   if (S.mode !== MODE.SELECT) setMode(MODE.SELECT);
 }
 
@@ -115,7 +118,7 @@ export function handleKey(/** @type {KeyInput} */ d) {
       return setMode(MODE.INTERACT);
     case 'p':
     case 'P':
-      return openPresent();
+      return d.shift && currentPage()?.flow ? playFrom(S.frames.get(S.selKey)?.screen?.id) : openPresent();
     case 'f':
     case 'F':
       return toggleFullscreen();

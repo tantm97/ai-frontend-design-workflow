@@ -1,6 +1,6 @@
 // @ts-check
-// Pure geometry of the Studio canvas: where page sections, rows and frames sit in world units, the
-// Flow arrows between frames, and the camera maths (zoom at a point, fit a rectangle, zoom steps).
+// Pure geometry of the Studio canvas: where page sections, rows and frames sit in world units (the
+// Flow page has its own map, flow-layout.js), and the camera maths (zoom at a point, fit a rectangle, zoom steps).
 // Functions of values only (javascript.md J3), tested in tests/unit/studio-app-geometry.test.mjs.
 
 /** @typedef {[number, number, number, number]} Rect x, y, width, height */
@@ -8,7 +8,6 @@
 
 /** Canvas layout constants, in world pixels. */
 export const L = {
-  FLOW_GAP: 480,
   PAD: 96,
   HEAD_GAP: 72,
   ROW_GAP: 240,
@@ -25,12 +24,14 @@ export const ZMAX = 8;
 export const STEPS = [0.02, 0.05, 0.1, 0.15, 0.25, 0.33, 0.5, 0.75, 1, 1.5, 2, 3, 4, 8];
 
 /**
- * @typedef {{ headH: number, headW: number, gutter: number, flow: boolean, rows: { gutH: number, frames: { w: number, h: number }[] }[] }} SectionSize
+ * @typedef {{ headH: number, headW: number, gutter: number, map?: { frames: { x: number, y: number }[], w: number, h: number } | null,
+ *   rows: { gutH: number, frames: { w: number, h: number }[] }[] }} SectionSize
  * @typedef {{ head: { x: number, y: number }, rows: { gut: { x: number, y: number, w: number }, frames: { x: number, y: number }[] }[], bounds: Rect }} SectionPlace
  */
 
 /**
  * Place page sections top to bottom: a header, then rows of frames left to right after the row gutter.
+ * A section with a `map` has one row, whose frames stand where the map puts them.
  * @param {SectionSize[]} sections measured sizes (header, gutters) and frame sizes
  * @returns {SectionPlace[]}
  */
@@ -42,11 +43,18 @@ export function layoutSections(sections) {
     const head = { x: x0 + L.PAD, y };
     y += sec.headH + L.HEAD_GAP;
     let maxW = sec.headW;
-    const gap = sec.flow ? L.FLOW_GAP : L.FRAME_GAP;
+    const gap = L.FRAME_GAP;
+    const map = sec.map;
     const rows = sec.rows.map((r, i) => {
       if (i) y += L.ROW_GAP;
       const fx0 = x0 + L.PAD + (sec.gutter ? sec.gutter + L.GUTTER_GAP : 0);
       const gut = { x: x0 + L.PAD, y, w: sec.gutter };
+      if (map) {
+        const top = y;
+        maxW = Math.max(maxW, map.w);
+        y += map.h;
+        return { gut, frames: map.frames.map((f) => ({ x: fx0 + f.x, y: top + f.y })) };
+      }
       let x = fx0;
       let h = r.gutH;
       const frames = r.frames.map((f) => {
@@ -80,36 +88,6 @@ export function boundsOf(rects) {
   const x1 = Math.max(...rects.map((r) => r[0] + r[2]));
   const y1 = Math.max(...rects.map((r) => r[1] + r[3]));
   return [x0, y0, x1 - x0, y1 - y0];
-}
-
-/**
- * Arrows of the Flow page: one cubic path per link between the frames of two screens. A link back
- * along the same pair runs below the forward one instead of on top of it.
- * @param {{ from: string, to: string, label?: string }[]} flows
- * @param {Map<string, { x: number, y: number, w: number, h: number }>} byScreen first frame of each screen
- * @returns {{ d: string, label?: string, lx: number, ly: number }[]}
- */
-export function flowArrows(flows, byScreen) {
-  const out = [];
-  for (const e of flows) {
-    const a = byScreen.get(e.from);
-    const z = byScreen.get(e.to);
-    if (!a || !z) continue;
-    const forward = z.x > a.x || (z.x === a.x && z.y > a.y);
-    const lane = flows.some((x) => x.from === e.to && x.to === e.from) ? (forward ? -60 : 60) : 0;
-    const x1 = forward ? a.x + a.w : a.x;
-    const y1 = a.y + Math.min(a.h, 600) / 2 + lane;
-    const x2 = forward ? z.x : z.x + z.w;
-    const y2 = z.y + Math.min(z.h, 600) / 2 + lane;
-    const bend = Math.max(120, Math.abs(x2 - x1) / 2) * (forward ? 1 : -1);
-    out.push({
-      d: `M${x1} ${y1} C${x1 + bend} ${y1} ${x2 - bend} ${y2} ${x2} ${y2}`,
-      label: e.label,
-      lx: (x1 + x2) / 2,
-      ly: (y1 + y2) / 2 - 14,
-    });
-  }
-  return out;
 }
 
 /**

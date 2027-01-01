@@ -429,6 +429,8 @@
     SOFT_RELOAD: "dfw:soft-reload",
     /** to frame: start editing the selected text. */
     EDIT: "dfw:edit",
+    /** to frame: mark places that lead on by their index, and the one a walk takes next `{ on, next }`. */
+    MARK: "dfw:mark",
     /** to frame: move the selection `{ dir }`. */
     NAV: "dfw:nav",
     // both ways
@@ -436,6 +438,8 @@
     LAYERS: "dfw:layers",
     /** to frame: where the agent is about to edit `{ dfwId | component, fallback }`; to studio: its box `{ rect, label }`. */
     PRESENCE: "dfw:presence",
+    /** to frame: send the places that lead on; to studio: `{ places: [{ goto | href, label }] }` in the order of the page. */
+    PLACES: "dfw:places",
     // to studio
     /** to studio: the overlay is ready (after a load or a soft reload). */
     READY: "dfw:ready",
@@ -626,8 +630,7 @@
     /** The product name when design.json names none. */
     defaultProduct: "Design Studio",
     // Canvas rows; `at` is a breakpoint name and width ("Desktop 1440")
-    flowRow: (at) => `Flow at ${at}`,
-    linkCount: (n) => `${n} link(s)`,
+    flowAt: (at) => `Shown at ${at}.`,
     atBreakpoint: (at) => `at ${at}`,
     variantsSub: (at) => `Alternatives at ${at}`,
     statesRow: (names) => `States (${names})`,
@@ -648,6 +651,27 @@
     linkNotAScreen: (to) => `Link target is not a screen in design.json: ${to}`,
     screenNotShown: (name) => `${name} is not shown with the current breakpoints.`,
     noFullscreen: "Fullscreen is not available here.",
+    // Flow page
+    flowGroup: "On its own: no link from the screens above",
+    flowAlone: "Without links",
+    /** What stands before the shared links: the screens that have them. */
+    flowShared: (n, of) => n >= of ? "From every screen" : `From ${n} of ${of} screens`,
+    flowSharedHint: (label, screen) => `“${label}” leads to ${screen}. Not drawn from each screen.`,
+    flowBroken: (n) => `${n} broken link${plural(n)}`,
+    flowBrokenLink: (label) => label ? `“${label}” leads to` : "leads to",
+    flowNoScreen: "no such screen",
+    flowLine: (from, to, labels) => [`${from} → ${to}`, ...labels].join("\n"),
+    // Play
+    play: "Play",
+    playHint: (name) => `Click through the design from ${name}`,
+    playFromHere: "Play from here",
+    playHere: "You are here",
+    playPlaces: (n) => `Go to (${n})`,
+    playNoPlaces: "No link leads on",
+    playSeen: "seen",
+    playAuto: "Walk by itself",
+    playPause: "Pause",
+    playEnd: "The walk ends here: no link leads to a screen it has not seen.",
     // Screenshots
     shootCount: (n) => `${n} frame${plural(n)} · shown breakpoints/states`,
     allScreens: "All screens",
@@ -1617,6 +1641,53 @@
     }
   }
 
+  // core/studio/overlay/places.js
+  var MARK = "data-dfw-place";
+  var LABEL_MAX = 60;
+  var places = [];
+  var listening = false;
+  function leadsTo(el) {
+    const goto = el.getAttribute("data-dfw-goto");
+    if (goto !== null) return goto.trim() ? { goto } : null;
+    const href = el.getAttribute("href") || "";
+    if (el.closest("[data-dfw-goto]") || !href || href.startsWith("#") || /^(javascript|mailto|tel):/i.test(href)) return null;
+    const url = new URL(href, location.href);
+    return url.origin === location.origin ? { href: url.pathname + url.search } : null;
+  }
+  var labelOf2 = (el) => (el.innerText || el.getAttribute("aria-label") || el.title || el.querySelector("img")?.alt || "").replace(/\s+/g, " ").trim().slice(0, LABEL_MAX);
+  function sendPlaces() {
+    const found = (
+      /** @type {HTMLElement[]} */
+      [...document.querySelectorAll("[data-dfw-goto], a[href]")].filter((el) => el.checkVisibility?.({ visibilityProperty: true }) ?? el.getClientRects().length > 0).flatMap((el) => {
+        const to = leadsTo(el);
+        return to ? [{ el, place: { ...to, label: labelOf2(el) } }] : [];
+      })
+    );
+    places = found.map((f) => f.el);
+    post(MSG.PLACES, { places: found.map((f) => f.place) });
+    if (listening) return;
+    listening = true;
+    document.addEventListener("click", () => setTimeout(sendPlaces, 250), { capture: true });
+  }
+  var STYLE = `[${MARK}]{outline:2px dashed #0d99ff!important;outline-offset:0!important}
+[${MARK}=next]{outline:3px solid #0d99ff!important;outline-offset:2px!important;animation:dfw-place 1.2s ease-in-out infinite}
+@keyframes dfw-place{50%{outline-color:#0d99ff66}}
+@media(prefers-reduced-motion:reduce){[${MARK}=next]{animation:none}}`;
+  function markPlaces({ on, next }) {
+    for (const el2 of document.querySelectorAll(`[${MARK}]`)) el2.removeAttribute(MARK);
+    for (const i of on) places[i]?.setAttribute(MARK, i === next ? "next" : "");
+    if (!document.getElementById("dfw-places")) {
+      const style = document.createElement("style");
+      style.id = "dfw-places";
+      style.setAttribute("data-dfw-ui", "");
+      style.textContent = STYLE;
+      document.head.append(style);
+    }
+    const el = next === null ? null : places[next];
+    const r = el?.getBoundingClientRect();
+    if (r && (r.top < 0 || r.bottom > innerHeight)) el?.scrollIntoView({ block: "center" });
+  }
+
   // core/studio/overlay/messages.js
   var interactive2 = () => st.mode === MODE.SELECT || st.mode === MODE.COMMENT;
   function find(d) {
@@ -1678,6 +1749,8 @@
       placeHandles();
     },
     [MSG.SOFT_RELOAD]: softReload,
+    [MSG.PLACES]: sendPlaces,
+    [MSG.MARK]: markPlaces,
     [MSG.PRESENCE]: (d) => {
       const el = (
         /** @type {HTMLElement | null} */

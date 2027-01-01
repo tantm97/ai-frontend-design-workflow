@@ -1,7 +1,7 @@
 // @ts-check
 // Comments: the list in the right panel, the composer (click an element, write, save), status
 // actions (resolve, reopen, dismiss) and live status updates from the agent.
-import { ACTIVE, canReply, commentLabel, esc, inFilter, isDraft } from './model.js';
+import { ACTIVE, canReply, commentLabel, esc, inFilter, isDraft, pageOfScreen } from './model.js';
 import { listenerHtml, listenerState } from '#studio/shared/listener.js';
 import { $, $$, ALL, P, PKEY, S, post, postAll, toast, ui } from './state.js';
 import { renderPages, selectFrame, setPage } from './frames.js';
@@ -120,7 +120,7 @@ async function patch(/** @type {string} */ id, /** @type {Record<string, any>} *
 function focusComment(/** @type {any} */ c) {
   S.selectedComment = c.id;
   renderComments();
-  const page = c.screen === SYSTEM_SCREEN ? S.pages.find((p) => p.system) : S.pages.find((p) => p.screens.includes(c.screen));
+  const page = c.screen === SYSTEM_SCREEN ? S.pages.find((p) => p.system) : pageOfScreen(S.pages, c.screen);
   if (!page) return toast(TEXT.screenNotOnPage);
   if (P.open) ui.closePresent();
   if (S.page !== ALL && page.id !== S.page) setPage(page.id);
