@@ -385,6 +385,8 @@
     ZOOM: "dfw:zoom",
     /** to frame: the part of a tall frame that is on screen, in its own pixels `{ top, height }`. */
     VIEW: "dfw:view",
+    /** to frame: whether the page moves `{ on }`; else it rests once it has arrived. */
+    MOTION: "dfw:motion",
     /** to frame: select the layer at index `{ i }`. */
     LAYER_SELECT: "dfw:layer-select",
     /** to frame: select an element `{ dfwId, selector, keep }`; `keep`: the one selected now while it is there, and nothing when it is gone. */

@@ -4,6 +4,7 @@
 // inside one transformed "world" element; pan/zoom only change that transform.
 import { S, toast, ui, view, viewport } from './app/state.js';
 import { initCanvas, applyCam, zoomToFit, zoomToSection, zoomToSelection } from './app/canvas.js';
+import { initMotion } from './app/motion.js';
 import { updateHud } from './app/hud.js';
 import { initLayers, renderLayers } from './app/layers.js';
 import { initInspector, renderInspector } from './app/inspector.js';
@@ -52,6 +53,7 @@ initPresent();
 initPlay();
 initFlow();
 initCanvas();
+initMotion();
 initKeys();
 initToolbar();
 initIdeas();

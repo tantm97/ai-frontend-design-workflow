@@ -686,6 +686,13 @@
     };
   }
 
+  // core/studio/overlay/clock.js
+  var own = globalThis.window?.__dfwQuiet?.own ?? globalThis;
+  var setTimeout2 = (work, ms) => own.setTimeout(work, ms);
+  var clearTimeout = (id) => own.clearTimeout(id);
+  var requestAnimationFrame = (work) => own.requestAnimationFrame(work);
+  var cancelAnimationFrame = (id) => own.cancelAnimationFrame(id);
+
   // core/studio/overlay/fields.js
   var EDITABLE_FIELD = 'input, textarea, select, [contenteditable]:not([contenteditable="false"])';
   var isTypingTarget = (t) => !!t && (t.isContentEditable === true || typeof t.closest === "function" && !!t.closest(EDITABLE_FIELD));
@@ -749,12 +756,12 @@
     const meta = st.layerNode.get(cur);
     const sibs = meta.parent ? st.layerNode.get(meta.parent).node.children : [...st.layerNode.values()].filter((x) => !x.parent).map((x) => x.node);
     const idx = sibs.findIndex((n) => st.layerEls[n.i] === cur);
-    let next = null;
-    if (dir === NAV_DIR.UP) next = cur !== selected ? cur : meta.parent;
-    else if (dir === NAV_DIR.DOWN) next = meta.node.children[0] ? st.layerEls[meta.node.children[0].i] : null;
-    else if (dir === NAV_DIR.LEFT) next = sibs[idx - 1] ? st.layerEls[sibs[idx - 1].i] : null;
-    else if (dir === NAV_DIR.RIGHT) next = sibs[idx + 1] ? st.layerEls[sibs[idx + 1].i] : null;
-    return next;
+    let next2 = null;
+    if (dir === NAV_DIR.UP) next2 = cur !== selected ? cur : meta.parent;
+    else if (dir === NAV_DIR.DOWN) next2 = meta.node.children[0] ? st.layerEls[meta.node.children[0].i] : null;
+    else if (dir === NAV_DIR.LEFT) next2 = sibs[idx - 1] ? st.layerEls[sibs[idx - 1].i] : null;
+    else if (dir === NAV_DIR.RIGHT) next2 = sibs[idx + 1] ? st.layerEls[sibs[idx + 1].i] : null;
+    return next2;
   }
 
   // core/studio/overlay/tokens.js
@@ -890,6 +897,8 @@
     ZOOM: "dfw:zoom",
     /** to frame: the part of a tall frame that is on screen, in its own pixels `{ top, height }`. */
     VIEW: "dfw:view",
+    /** to frame: whether the page moves `{ on }`; else it rests once it has arrived. */
+    MOTION: "dfw:motion",
     /** to frame: select the layer at index `{ i }`. */
     LAYER_SELECT: "dfw:layer-select",
     /** to frame: select an element `{ dfwId, selector, keep }`; `keep`: the one selected now while it is there, and nothing when it is gone. */
@@ -999,8 +1008,8 @@
     };
   }
   function unfold(el) {
-    const own = el.closest("summary")?.parentElement;
-    for (let d = el.closest("details"); d; d = d.parentElement?.closest("details") || null) if (d !== own) d.open = true;
+    const own2 = el.closest("summary")?.parentElement;
+    for (let d = el.closest("details"); d; d = d.parentElement?.closest("details") || null) if (d !== own2) d.open = true;
   }
   function shownOf(el) {
     let shown = el;
@@ -1358,9 +1367,9 @@
         label: TEXT.movedInto(t.ref.dataset.dfwId)
       });
     } else if (commit && t) {
-      const next = t.position === DROP.BEFORE ? t.ref : t.ref.nextSibling;
-      if (next !== g.el && !(t.position === DROP.BEFORE && g.el.nextElementSibling === t.ref) && !(t.position === DROP.AFTER && t.ref.nextElementSibling === g.el)) {
-        t.ref.parentElement.insertBefore(g.el, next);
+      const next2 = t.position === DROP.BEFORE ? t.ref : t.ref.nextSibling;
+      if (next2 !== g.el && !(t.position === DROP.BEFORE && g.el.nextElementSibling === t.ref) && !(t.position === DROP.AFTER && t.ref.nextElementSibling === g.el)) {
+        t.ref.parentElement.insertBefore(g.el, next2);
         post(MSG.LAYOUT_OP, {
           op: EDIT_OP.MOVE,
           id: g.el.dataset.dfwId,
@@ -1926,12 +1935,12 @@
     }
   }
   var textAt = (src) => new Promise((done) => {
-    const asked = new XMLHttpRequest();
-    asked.timeout = 2e3;
-    asked.onloadend = () => done(asked.status === 200 || asked.status === 0 ? asked.responseText || "" : "");
+    const asked2 = new XMLHttpRequest();
+    asked2.timeout = 2e3;
+    asked2.onloadend = () => done(asked2.status === 200 || asked2.status === 0 ? asked2.responseText || "" : "");
     try {
-      asked.open(METHOD.GET, src);
-      asked.send();
+      asked2.open(METHOD.GET, src);
+      asked2.send();
     } catch {
       done("");
     }
@@ -1970,6 +1979,26 @@
     if (svg.getCurrentTime() === 0) moves.forEach(leave);
   }
 
+  // core/studio/shared/page.js
+  function presented() {
+    try {
+      for (let w = (
+        /** @type {Window} */
+        window
+      ); ; w = w.parent) {
+        if (w.name === PRESENTER) return true;
+        if (w === w.parent) return false;
+      }
+    } catch {
+      return false;
+    }
+  }
+  function roots() {
+    const all = [document];
+    for (const root of all) for (const el of root.querySelectorAll("*")) if (el.shadowRoot) all.push(el.shadowRoot);
+    return all;
+  }
+
   // core/studio/overlay/media.js
   var capture2 = { capture: true };
   var SCRIPTED = /\bnew\s+(?:Audio|(?:webkit)?AudioContext)\b|\bspeechSynthesis\b/;
@@ -1999,9 +2028,7 @@
   }
   var MEDIA = "img, svg, audio, video";
   function everything(name) {
-    const roots = [document];
-    for (const root of roots) for (const el of root.querySelectorAll("*")) if (el.shadowRoot) roots.push(el.shadowRoot);
-    return roots.flatMap((root) => (
+    return roots().flatMap((root) => (
       /** @type {any[]} */
       [...root.querySelectorAll(name)]
     ));
@@ -2143,7 +2170,7 @@
   function markMedia() {
     if (window.name === PRESENTER) return;
     clearTimeout(soon);
-    soon = setTimeout(mark, 120);
+    soon = setTimeout2(mark, 120);
   }
   function onChange(changes) {
     const ours = (n) => n.nodeType !== 1 || /** @type {Element} */
@@ -2180,6 +2207,80 @@
     });
   }
 
+  // core/studio/overlay/motion.js
+  var ARRIVAL_MS = 2e3;
+  var RESIZE_MS = 600;
+  var LOAD_MS = 6e3;
+  var LOOK_MS = 1e3;
+  var LONG_MS = 1e4;
+  var asked = false;
+  var free = Infinity;
+  var paused = /* @__PURE__ */ new Set();
+  var next;
+  function isEndless(a) {
+    if (a.playState !== "running" || a.timeline !== document.timeline) return false;
+    const end = Number(a.effect?.getComputedTiming().endTime ?? 0);
+    return end - Number(a.currentTime ?? 0) > LONG_MS;
+  }
+  function stand() {
+    for (const a of paused) if (a.playState !== "paused") paused.delete(a);
+    for (const root of roots())
+      for (const a of root.getAnimations()) {
+        if (!isEndless(a)) continue;
+        a.pause();
+        paused.add(a);
+      }
+  }
+  function go() {
+    for (const a of paused) if (a.playState === "paused") a.play();
+    paused.clear();
+  }
+  function settle() {
+    clearTimeout(next);
+    const left = free - performance.now();
+    const moves = asked || left > 0;
+    window.__dfwQuiet?.hold?.(!moves);
+    if (moves) go();
+    else stand();
+    for (let i = 0; i < window.frames.length; i++) {
+      try {
+        window.frames[i].__dfwMotion?.ask(moves);
+      } catch {
+      }
+    }
+    if (asked) return;
+    if (!moves) next = setTimeout2(settle, LOOK_MS);
+    else if (left < Infinity) next = setTimeout2(settle, left);
+  }
+  function letMove(ms) {
+    if (free === Infinity) return;
+    free = Math.max(free, performance.now() + ms);
+    settle();
+  }
+  var arrived = () => {
+    if (free !== Infinity) return;
+    free = performance.now() + ARRIVAL_MS;
+    try {
+      asked || (asked = Boolean(window.parent.__dfwMotion?.asked()));
+    } catch {
+    }
+    settle();
+  };
+  var updated = () => letMove(ARRIVAL_MS);
+  function ask(on) {
+    if (asked === on) return;
+    asked = on;
+    settle();
+  }
+  function listenMotion() {
+    if (presented()) return;
+    window.__dfwMotion = { ask, asked: () => asked };
+    addEventListener("resize", () => letMove(RESIZE_MS));
+    if (document.readyState === "complete") return arrived();
+    addEventListener("load", arrived);
+    setTimeout2(arrived, LOAD_MS);
+  }
+
   // core/studio/overlay/verify.js
   function rulesOf(rules2, pick, out = []) {
     for (
@@ -2206,13 +2307,13 @@
       document.querySelector("style[data-dfw-layout]")?.sheet
     );
     if (!el || !sheet2 || !knownProp(d.prop)) return;
-    const own = rulesOf(sheet2.cssRules, (r) => r.style.getPropertyValue(d.prop) && el.matches(r.selectorText));
-    if (!own.length) return;
+    const own2 = rulesOf(sheet2.cssRules, (r) => r.style.getPropertyValue(d.prop) && el.matches(r.selectorText));
+    if (!own2.length) return;
     const read = () => (d.prop === LAYOUT_PROP.GRID_COLUMN ? ["gridColumnStart", "gridColumnEnd"] : [styleProp[d.prop]]).map((k) => getComputedStyle(el)[k]).join(" / ");
     const prev = el.style.getPropertyValue(d.prop);
     const prevPrio = el.style.getPropertyPriority(d.prop);
     const now = read();
-    el.style.setProperty(d.prop, own.at(-1).style.getPropertyValue(d.prop), "important");
+    el.style.setProperty(d.prop, own2.at(-1).style.getPropertyValue(d.prop), "important");
     const ideal = read();
     el.style.setProperty(d.prop, prev, prevPrio);
     if (now === ideal) return;
@@ -2277,11 +2378,11 @@
     ) {
       const p = sheetPath(link.getAttribute("href"));
       if (!files.some((f) => p.endsWith(`/${f}`))) continue;
-      const next = (
+      const next2 = (
         /** @type {HTMLLinkElement} */
         link.cloneNode()
       );
-      next.setAttribute("href", `${p}?v=${Date.now()}`);
+      next2.setAttribute("href", `${p}?v=${Date.now()}`);
       const done = () => {
         link.remove();
         document.dispatchEvent(new CustomEvent(PAGE_EVENT.PATCHED));
@@ -2289,9 +2390,9 @@
         reportSelection();
         if (st.pins.length) reportPins();
       };
-      next.addEventListener("load", done);
-      next.addEventListener("error", done);
-      link.after(next);
+      next2.addEventListener("load", done);
+      next2.addEventListener("error", done);
+      link.after(next2);
     }
   }
   async function softReload(d) {
@@ -2314,6 +2415,7 @@
       st.tokenCache = null;
       if (st.selected && !st.selected.isConnected) st.selected = null;
       ready(true);
+      updated();
       const els = (
         /** @type {HTMLElement[]} */
         [...changed].filter(
@@ -2373,9 +2475,9 @@
 [${MARK}=next]{outline:3px solid #0d99ff!important;outline-offset:2px!important;animation:dfw-place 1.2s ease-in-out infinite}
 @keyframes dfw-place{50%{outline-color:#0d99ff66}}
 @media(prefers-reduced-motion:reduce){[${MARK}=next]{animation:none}}`;
-  function markPlaces({ on, next }) {
+  function markPlaces({ on, next: next2 }) {
     for (const el of document.querySelectorAll(`[${MARK}]`)) el.removeAttribute(MARK);
-    for (const i of on) places[i]?.setAttribute(MARK, i === next ? "next" : "");
+    for (const i of on) places[i]?.setAttribute(MARK, i === next2 ? "next" : "");
     if (!document.getElementById("dfw-places")) {
       const style = document.createElement("style");
       style.id = "dfw-places";
@@ -2417,6 +2519,7 @@
       document.documentElement.style.cursor = st.mode === MODE.COMMENT ? "crosshair" : "";
       placeHandles();
     },
+    [MSG.MOTION]: (d) => ask(!!d.on),
     [MSG.ZOOM]: (d) => {
       st.zoom = d.z > 0 ? d.z : 1;
       placeMarks();
@@ -2479,8 +2582,8 @@
     },
     [MSG.NAV]: (d) => {
       if (!st.selected?.isConnected) return select(null);
-      const next = navLayer(d.dir);
-      if (next) select(next, { scroll: true });
+      const next2 = navLayer(d.dir);
+      if (next2) select(next2, { scroll: true });
       else if (d.leave) select(null);
       else if (d.tab) post(MSG.NAV, { dir: d.dir });
     }
@@ -2510,6 +2613,7 @@
     listenInput();
     listenStudio();
     listenMedia();
+    listenMotion();
     if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", ready);
     else ready();
     addEventListener("load", reportSize);
@@ -2523,7 +2627,7 @@
       let t;
       new ResizeObserver(() => {
         clearTimeout(t);
-        t = setTimeout(moved, 100);
+        t = setTimeout2(moved, 100);
       }).observe(document.documentElement);
     }
   }

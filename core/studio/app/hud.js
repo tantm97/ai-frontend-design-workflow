@@ -3,6 +3,7 @@
 // boxes and cursor), and agent presence (what the agent is editing or just changed).
 import { frameToScreen, insideFrame } from './geometry.js';
 import { $, $$, P, S, frameByKey, hud, viewportRect, visibleFrame, ui } from './state.js';
+import { updateMotion } from './motion.js';
 import { MODE, AGENT_PHASE } from '#studio/shared/enums.js';
 import { TEXT } from '#studio/shared/text.js';
 
@@ -100,6 +101,7 @@ export function updateHud() {
     b.style.top = `${r[1]}px`;
   }
   drawAgent();
+  updateMotion();
   ui.placePop();
 }
 

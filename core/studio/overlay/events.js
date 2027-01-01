@@ -2,6 +2,7 @@
 // Input in the frame: hover, click and double-click select (or comment), drags and handles edit the
 // layout, wheel and keys go to the Studio so the canvas pans and zooms over frames, and in the
 // interact and present tools links navigate the prototype.
+import { cancelAnimationFrame, requestAnimationFrame } from './clock.js';
 import { post, st } from './state.js';
 import { isTypingTarget } from './fields.js';
 import { boxOf, isTool, isUi, labelOf, meaningsAt, pickAt, rectOf, seenFirst, stackAt, wholePage } from './target.js';

@@ -65,6 +65,21 @@
     TAB: "Tab"
   });
 
+  // core/studio/shared/page.js
+  function presented() {
+    try {
+      for (let w = (
+        /** @type {Window} */
+        window
+      ); ; w = w.parent) {
+        if (w.name === PRESENTER) return true;
+        if (w === w.parent) return false;
+      }
+    } catch {
+      return false;
+    }
+  }
+
   // core/studio/shared/paths.js
   var PATH = Object.freeze({
     /** The files of the design, its pages among them. */
@@ -93,6 +108,210 @@
 
   // core/studio/shared/press.js
   var pressed = (el) => el.controls && (navigator.userActivation?.isActive ?? el.matches(":focus"));
+
+  // core/studio/quiet/figures.js
+  var LOST = "data-dfw-lost";
+  var COPY_MS = 500;
+  var DRAWS = [
+    "clear",
+    "drawArrays",
+    "drawElements",
+    "drawArraysInstanced",
+    "drawElementsInstanced",
+    "drawRangeElements",
+    "blitFramebuffer"
+  ];
+  var figures = /* @__PURE__ */ new WeakMap();
+  var sheet = new CSSStyleSheet();
+  var count = 0;
+  function drawn(context) {
+    const { canvas } = context;
+    if (!(canvas instanceof HTMLCanvasElement) || context.isContextLost()) return;
+    let figure = figures.get(canvas);
+    if (!figure) {
+      figure = { picture: document.createElement("canvas"), at: -COPY_MS, url: "", n: ++count };
+      figures.set(canvas, figure);
+      canvas.addEventListener("webglcontextlost", () => standIn(canvas));
+      canvas.addEventListener("webglcontextrestored", () => canvas.removeAttribute(LOST));
+    }
+    const now = performance.now();
+    if (now - figure.at < COPY_MS) return;
+    figure.at = now;
+    const { picture } = figure;
+    queueMicrotask(() => {
+      if (context.isContextLost() || !canvas.width || !canvas.height) return;
+      [picture.width, picture.height] = [canvas.width, canvas.height];
+      picture.getContext("2d")?.drawImage(canvas, 0, 0);
+    });
+  }
+  function standIn(canvas) {
+    const figure = figures.get(canvas);
+    figure?.picture.toBlob((blob) => {
+      if (!blob) return;
+      if (figure.url) URL.revokeObjectURL(figure.url);
+      figure.url = URL.createObjectURL(blob);
+      const root = (
+        /** @type {Document | ShadowRoot} */
+        canvas.getRootNode()
+      );
+      if (!root.adoptedStyleSheets?.includes(sheet)) root.adoptedStyleSheets?.push(sheet);
+      sheet.insertRule(
+        `canvas[${LOST}="${figure.n}"]{background:url("${figure.url}") 0 0/100% 100% no-repeat!important;object-position:-99999px 0!important}`,
+        sheet.cssRules.length
+      );
+      canvas.setAttribute(LOST, String(figure.n));
+    });
+  }
+  function watch(type) {
+    for (const name of DRAWS) {
+      const draw2 = type && Object.getOwnPropertyDescriptor(type.prototype, name);
+      if (!draw2) continue;
+      Object.defineProperty(type.prototype, name, {
+        ...draw2,
+        value(...args) {
+          draw2.value.apply(this, args);
+          drawn(this);
+        }
+      });
+    }
+  }
+  function keepFigures() {
+    watch(window.WebGLRenderingContext);
+    watch(window.WebGL2RenderingContext);
+  }
+
+  // core/studio/quiet/hold.js
+  var EVERY_MS = 1e3;
+  var SHORT_MS = 250;
+  var FRAMES = 4;
+  var TIMERS = 20;
+  var FIRST_ID = 2 ** 30;
+  var own = {
+    requestAnimationFrame: window.requestAnimationFrame?.bind(window),
+    cancelAnimationFrame: window.cancelAnimationFrame?.bind(window),
+    setTimeout: window.setTimeout.bind(window),
+    clearTimeout: window.clearTimeout.bind(window),
+    setInterval: window.setInterval.bind(window),
+    clearInterval: window.clearInterval.bind(window)
+  };
+  var holding = false;
+  var lastId = FIRST_ID;
+  function run(work) {
+    try {
+      work();
+    } catch (e) {
+      reportError(e);
+    }
+  }
+  function turns(most, again) {
+    let left = most;
+    let asked = false;
+    let ticks = false;
+    const tick = () => {
+      ticks = asked;
+      if (!asked) left = most;
+      else {
+        asked = false;
+        own.setTimeout(tick, EVERY_MS);
+        again();
+      }
+    };
+    return {
+      /** Whether the one who asks may go now. */
+      take() {
+        asked = true;
+        if (!ticks) {
+          ticks = true;
+          own.setTimeout(tick, EVERY_MS);
+        }
+        if (!left) return false;
+        left--;
+        return true;
+      }
+    };
+  }
+  var frames = /* @__PURE__ */ new Map();
+  var drawing = 0;
+  var draw = () => {
+    if (frames.size) drawing || (drawing = own.requestAnimationFrame(onFrame));
+  };
+  var frameTurns = turns(FRAMES, draw);
+  function onFrame(now) {
+    drawing = 0;
+    for (const id of [...frames.keys()]) {
+      const callback = frames.get(id);
+      frames.delete(id);
+      if (callback) run(() => callback(now));
+    }
+  }
+  function requestFrame(callback) {
+    if (typeof callback !== "function") return own.requestAnimationFrame(callback);
+    frames.set(++lastId, callback);
+    if (!drawing && (!holding || frameTurns.take())) draw();
+    return lastId;
+  }
+  var timers = /* @__PURE__ */ new Map();
+  var due = /* @__PURE__ */ new Set();
+  var start = (t) => {
+    t.timer = /** @type {any} */
+    (t.repeats ? own.setInterval : own.setTimeout)(() => onTime(t), t.delay);
+  };
+  function onTime(t) {
+    if (holding && (!timerTurns.take() || due.size)) {
+      if (t.repeats) own.clearInterval(t.timer);
+      due.add(t);
+      return;
+    }
+    if (!t.repeats) timers.delete(t.id);
+    t.work();
+  }
+  function runDue() {
+    for (const t of [...due]) {
+      if (!due.delete(t)) continue;
+      if (t.repeats) start(t);
+      else timers.delete(t.id);
+      run(t.work);
+    }
+  }
+  var timerTurns = turns(TIMERS, runDue);
+  var setter = (repeats) => function(work, delay, ...args) {
+    if (typeof work !== "function" || Number(delay) >= SHORT_MS) return (repeats ? own.setInterval : own.setTimeout)(work, delay, ...args);
+    const t = { id: ++lastId, work: () => work.apply(window, args), delay, repeats, timer: 0 };
+    timers.set(t.id, t);
+    start(t);
+    return t.id;
+  };
+  function clear(id) {
+    const t = timers.get(Number(id));
+    if (!t) return own.clearTimeout(id);
+    own.clearTimeout(t.timer);
+    timers.delete(t.id);
+    due.delete(t);
+  }
+  function holdLoops() {
+    const cancelFrame = (id) => void frames.delete(Number(id));
+    Object.assign(window, {
+      requestAnimationFrame: requestFrame,
+      cancelAnimationFrame: cancelFrame,
+      webkitRequestAnimationFrame: requestFrame,
+      webkitCancelAnimationFrame: cancelFrame,
+      setTimeout: setter(false),
+      setInterval: setter(true),
+      clearTimeout: clear,
+      clearInterval: clear
+    });
+    return {
+      own,
+      /** Whether the loops of the page are held from now on. */
+      hold(on) {
+        if (holding === on) return;
+        holding = on;
+        if (on) return;
+        draw();
+        runDue();
+      }
+    };
+  }
 
   // core/studio/quiet/main.js
   var AUTOPLAY = "autoplay";
@@ -133,10 +352,10 @@
     );
     for (const el of [top, ...top.querySelectorAll("*")]) {
       if (!mayStart(el) && el.hasAttribute(AUTOPLAY)) el.removeAttribute(AUTOPLAY);
-      if (el.shadowRoot) watch(el.shadowRoot);
+      if (el.shadowRoot) watch2(el.shadowRoot);
     }
   }
-  function watch(root) {
+  function watch2(root) {
     if (known.has(root)) return;
     known.add(root);
     new MutationObserver((changes) => {
@@ -157,11 +376,11 @@
     media.play = function() {
       return mayStart(this) ? play.call(this) : refused();
     };
-    const own = Object.getOwnPropertyDescriptor(media, AUTOPLAY);
+    const own2 = Object.getOwnPropertyDescriptor(media, AUTOPLAY);
     Object.defineProperty(media, AUTOPLAY, {
-      ...own,
+      ...own2,
       set(on) {
-        own?.set?.call(this, on && mayStart(this));
+        own2?.set?.call(this, on && mayStart(this));
       }
     });
     for (const name of ["muted", "volume"]) {
@@ -199,10 +418,10 @@
     };
     element.attachShadow = function(init) {
       const root = attachShadow.call(this, init);
-      watch(root);
+      watch2(root);
       return root;
     };
-    watch(document);
+    watch2(document);
   }
   var waiting = /* @__PURE__ */ new Set();
   var quiet = (Base) => class extends Base {
@@ -249,7 +468,10 @@
   if (!ownTab() && !window.__dfwQuiet) {
     quietElements();
     quietContexts();
+    const inCanvas = !presented();
+    if (inCanvas) keepFigures();
     window.__dfwQuiet = {
+      ...inCanvas ? holdLoops() : {},
       acted() {
         if (loud() || !presents) return;
         acted = true;

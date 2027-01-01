@@ -4,11 +4,15 @@
 // the page at once, and none of them is the one the person listens to. In the presenter the page
 // plays as in a browser that has not met the person yet: a film without sound may start by itself,
 // everything else waits for a click in the page (the click that opened the presenter is none).
-// Opened in a tab of its own, a page is left to the browser.
+// Opened in a tab of its own, a page is left to the browser. In the canvas it also lets the loops of
+// the page be held while its frame rests (hold.js).
 // Bundled into core/studio/quiet.js (one classic script) by scripts/build-overlay.mjs.
 import { PRESENTER } from '#studio/shared/enums.js';
+import { presented } from '#studio/shared/page.js';
 import { PATH } from '#studio/shared/paths.js';
 import { pressed } from '#studio/shared/press.js';
+import { keepFigures } from './figures.js';
+import { holdLoops } from './hold.js';
 
 const AUTOPLAY = 'autoplay';
 const presents = window.name === PRESENTER;
@@ -184,7 +188,10 @@ function ownTab() {
 if (!ownTab() && !window.__dfwQuiet) {
   quietElements();
   quietContexts();
+  const inCanvas = !presented();
+  if (inCanvas) keepFigures();
   window.__dfwQuiet = {
+    ...(inCanvas ? holdLoops() : {}),
     acted() {
       if (loud() || !presents) return;
       acted = true;
