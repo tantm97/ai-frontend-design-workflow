@@ -99,7 +99,7 @@
       group.hidden = !title && items.every((li) => li.hidden);
       any ||= !group.hidden;
     }
-    $('.ds-nav__none', nav).hidden = any;
+    $('.ds-nav__none', nav).textContent = any ? '' : 'Nothing has this name.';
   }
   find.addEventListener('input', search);
   find.addEventListener('keydown', (e) => {
@@ -126,20 +126,46 @@
     const a = e.target.closest?.('a[href^="#"]');
     if (a && !a.closest('.ds-live')) unfold(a.hash.slice(1));
   });
-  // On paper everything is open.
+  // On paper everything is open, its pictures too: they come once the page itself is there.
+  const loadRest = () => {
+    for (const img of $$('.ds-assets img[loading]')) img.loading = 'eager';
+  };
+  addEventListener('load', () => setTimeout(loadRest, 1000));
   let folded = [];
   addEventListener('beforeprint', () => {
     folded = $$('details.ds-dev:not([open])');
     for (const d of folded) d.open = true;
+    loadRest();
   });
   addEventListener('afterprint', () => {
     for (const d of folded) d.open = false;
   });
 
+  /* ------------------------------------------------------------------ assets */
+
+  /** Say so in the place of a picture that cannot be shown. */
+  function lost(img, is) {
+    const old = $('.ds-lost', img.parentElement);
+    if (!is) old?.remove();
+    if (!is || old) return;
+    const p = Object.assign(document.createElement('span'), { className: 'ds-lost', textContent: 'This file cannot be shown' });
+    p.setAttribute('data-dfw-ui', '');
+    img.before(p);
+  }
+  const ofAssets = (e) => e.target instanceof Element && e.target.matches('.ds-assets img');
+  for (const type of ['load', 'error']) document.addEventListener(type, (e) => ofAssets(e) && lost(e.target, type === 'error'), true);
+  /** The ones that failed before this script ran. */
+  const findLost = () => {
+    for (const img of $$('.ds-assets img')) if (img.complete && !img.naturalWidth) img.decode().catch(() => lost(img, true));
+  };
+  findLost();
+
   /* ------------------------------------------------------------------ examples */
 
   const NOTES = {
     out: ['Cut off here.', 'This example is wider than its frame. Size it by what holds it, or declare a whole screen.'],
+    layer: ['Cut off here.', 'A part laid over this example is wider than its frame. Give it a greatest width of 100%.'],
+    tall: ['Cut off here.', 'A part of this example lies above or below its frame.'],
     scroll: ['Wider than this window.', 'Scroll the example sideways to see the rest.'],
     empty: ['Nothing to see in this state.', 'The component shows nothing by itself, like a closed panel. Write an example of it open.'],
   };
@@ -170,7 +196,22 @@
     );
   }
 
-  /** How far the parts of an example reach out of its frame, and whether it shows anything. */
+  /** A part this near to the frame (a tooltip, a menu) belongs to the example; one further off is hidden there. */
+  const NEAR = 200;
+
+  /** Whether the part `el` that sticks out is laid over an example that itself fits (a tooltip, a dialog). */
+  const isLaid = (el, stage) => {
+    let laid = null;
+    for (let a = el; a && a !== stage; a = a.parentElement) if (/absolute|fixed/.test(getComputedStyle(a).position)) laid = a;
+    if (!laid || laid.parentElement === stage) return !!laid;
+    const [box, holder] = [stage.getBoundingClientRect(), laid.parentElement.getBoundingClientRect()];
+    return holder.left >= box.left - 1 && holder.right <= box.right + 1;
+  };
+
+  /**
+   * How far the parts of an example reach out of its frame, and whether it shows anything. A part
+   * wholly beside the frame is not in the example (a closed drawer, a text for screen readers).
+   */
   function reach(stage) {
     const box = stage.getBoundingClientRect();
     const clips = new Map();
@@ -188,7 +229,7 @@
       clips.set(el, r);
       return r;
     };
-    const res = { shows: false, left: 0, side: 0, top: 0, bottom: 0, part: null };
+    const res = { shows: false, left: 0, side: 0, top: 0, bottom: 0, beside: false, part: null };
     for (const el of stage.querySelectorAll('*')) {
       if (el.closest('svg') && el.tagName !== 'svg') continue;
       if (!el.checkVisibility({ visibilityProperty: true })) continue;
@@ -200,15 +241,63 @@
       if (r.right - r.left <= 1 || r.bottom - r.top <= 1) continue;
       const cs = getComputedStyle(el);
       if (Number(cs.opacity) === 0 || !paints(el, cs)) continue;
-      res.shows = true;
+      const beside = Math.max(box.left - r.right, r.left - box.right);
+      const above = Math.max(box.top - r.bottom, r.top - box.bottom);
+      if (beside > -1) {
+        res.beside ||= beside < NEAR && above < -1;
+        continue;
+      }
+      if (above > NEAR) continue;
+      if (above < -1) res.shows = true;
       if (el.closest('[aria-hidden="true"]')) continue;
+      res.top = Math.max(res.top, box.top - r.top);
+      res.bottom = Math.max(res.bottom, r.bottom - box.bottom);
+      if (above > -1) continue;
       const side = Math.max(box.left - r.left, r.right - box.right);
       if (side > res.side) Object.assign(res, { side, part: el });
       res.left = Math.max(res.left, box.left - r.left);
-      res.top = Math.max(res.top, box.top - r.top);
-      res.bottom = Math.max(res.bottom, r.bottom - box.bottom);
     }
     return res;
+  }
+
+  /**
+   * Give an example the room its parts need, where that helps: a frame over the whole width, more
+   * ground at the left for what hangs over its trigger, and above and below. Room that brings
+   * nothing into the frame (it moves along, as a closed sheet at the lower edge) is taken back.
+   */
+  function settle(figure, stage) {
+    const pad = (side, more) => (stage.style[side] = `${Math.ceil(parseFloat(getComputedStyle(stage)[side]) + more)}px`);
+    /** The example in a frame as wide as it can be, or not, with this much more ground at the left. */
+    const lay = (wide, left) => {
+      figure.style.flexBasis = wide ? '100%' : '';
+      stage.style.padding = '';
+      if (left) pad('paddingLeft', left + 24);
+      return reach(stage);
+    };
+    let r = lay(false, 0);
+    if (r.side > 1 || r.beside) {
+      const left = r.left > 1 && isLaid(r.part, stage) ? r.left : 0;
+      const own = r;
+      r = lay(true, 0);
+      const fits = () => r.side <= 1 && !r.beside;
+      if (!fits() && left) r = lay(false, left);
+      if (!fits() && left) r = lay(true, left);
+      // It does not fit: as wide as it can be when that shows more of it.
+      if (!fits()) r = lay(true, 0);
+      if (!fits() && r.side >= own.side - 1 && r.beside === own.beside) r = lay(false, 0);
+    }
+    for (let i = 0; i < 3 && (r.top > 1 || r.bottom > 1); i++) {
+      const before = [stage.style.paddingTop, stage.style.paddingBottom];
+      if (r.top > 1) pad('paddingTop', r.top + 24);
+      if (r.bottom > 1) pad('paddingBottom', r.bottom + 24);
+      const grown = reach(stage);
+      if (grown.top + grown.bottom > (r.top + r.bottom) / 2) {
+        [stage.style.paddingTop, stage.style.paddingBottom] = before;
+        break;
+      }
+      r = grown;
+    }
+    return r;
   }
 
   /** Look at every example; the layout check of dfw reads the result. */
@@ -217,26 +306,27 @@
     for (const stage of $$('.ds-stage')) {
       const figure = stage.parentElement;
       const card = figure.closest('.ds-comp');
-      const fact = { component: card.id.slice(2), name: figure.dataset.dsName, out: 0, part: '', empty: false };
+      const fact = { component: card.id.slice(2), name: figure.dataset.dsName, out: 0, part: '', layer: false, empty: false };
       out.push(fact);
       const screen = stage.classList.contains('ds-stage--screen');
-      if (!screen) {
-        stage.scrollLeft = 0;
-        stage.style.minHeight = '';
-      }
-      const r = reach(stage);
+      if (!screen) stage.scrollLeft = 0;
+      const r = screen ? reach(stage) : settle(figure, stage);
       fact.empty = !r.shows;
       const scrolls = /auto|scroll/.test(getComputedStyle(stage).overflowX) && stage.scrollWidth > stage.clientWidth + 1;
+      let kind = null;
       if (!screen) {
-        // A menu that opens below its control gets the room; only what nobody can reach is cut off.
-        if (r.bottom > 1) stage.style.minHeight = `${Math.ceil(stage.offsetHeight + r.bottom + 24)}px`;
-        fact.out = Math.round(Math.max(scrolls ? r.left : r.side, r.top));
+        // Only what nobody can reach at the sides is an error.
+        fact.out = Math.round(scrolls ? r.left : r.side);
         const at = r.part?.closest('[data-dfw-component]');
         fact.part = at ? at.dataset.dfwComponent + (at.dataset.dfwVariant ? `/${at.dataset.dfwVariant}` : '') : '';
+        fact.layer = fact.out > 1 && isLaid(r.part, stage);
+        if (scrolls) kind = 'scroll';
+        else if (fact.out > 1) kind = fact.layer ? 'layer' : 'out';
+        else if (r.top > 1 || r.bottom > 1) kind = 'tall';
       }
       if (scrolls) stage.tabIndex = 0;
       else stage.removeAttribute('tabindex');
-      note(figure, fact.empty ? 'empty' : scrolls && !screen ? 'scroll' : fact.out > 1 ? 'out' : null);
+      note(figure, fact.empty ? 'empty' : kind);
     }
     return out;
   }
@@ -256,6 +346,7 @@
   // The Studio changed the page in place.
   document.addEventListener('dfw:patched', () => {
     search();
+    findLost();
     lookSoon();
   });
 

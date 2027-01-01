@@ -121,6 +121,8 @@ pub struct Example {
     pub out: f64,
     /// The component instance that does.
     pub part: String,
+    /// That part is laid over the example (a tooltip, a dialog), not of its flow.
+    pub layer: bool,
     pub empty: bool,
 }
 
@@ -752,6 +754,35 @@ fn more_instances(more: usize) -> String {
     }
 }
 
+/// What the examples of the Design System page say: one that sticks out of its frame, and those
+/// that show nothing.
+fn of_examples(examples: &[Example]) -> Vec<(Level, &'static str, String)> {
+    let n = js::number;
+    let mut out = Vec::new();
+    for e in examples.iter().filter(|e| e.out > 1.0) {
+        let advice = if e.layer {
+            "This part is laid over the example: give it a greatest width, width: min(560px, 100%), or open it to the side that has room.".to_string()
+        } else {
+            format!("Size the component by what holds it: width: 100% or max-width: 100%, no 100vw and no negative margin. Is it a whole screen? Say so on the master, <dfw-component {FULLSCREEN}=\"<variant>\">, and the page draws it as a scaled screen.")
+        };
+        let part = if e.part.is_empty() {
+            String::new()
+        } else {
+            format!(" (\"{}\")", e.part)
+        };
+        out.push((Level::Error, rule::EXAMPLE_OVERFLOW, format!("the example \"{}\" of \"{}\" sticks out of its frame by {}px{part}, so a part of it is cut off. {advice}", e.name, e.component, n(e.out))));
+    }
+    let empty: Vec<String> = examples
+        .iter()
+        .filter(|e| e.empty)
+        .map(|e| format!("\"{}\" of \"{}\"", e.name, e.component))
+        .collect();
+    if !empty.is_empty() {
+        out.push((Level::Warn, rule::EXAMPLE_EMPTY, format!("{} example(s) show nothing: {}. Write each with its content and open (a panel, a dialog), in <dfw-examples> of the master.", empty.len(), empty.join(", "))));
+    }
+    out
+}
+
 /// Apply the thresholds to what each render measured.
 // Over 120 lines: the per-render rules, then the two cross-screen comparisons, in the order they
 // are reported, each next to its message text.
@@ -801,13 +832,8 @@ fn findings_of(places: &Places, results: &[(RenderJob, Result<Measure, String>)]
         for (o, more) in spill_by_master(&mm.spill).into_iter().take(3) {
             add(Level::Warn.as_str(), rule::OVERFLOW, format!("\"{}\" sticks out of \"{}\" by {}px{}. Let the parts shrink with the box: minmax(0, 1fr) grid tracks, min-width: 0 on flex and grid items, wrapping text.", o.part, o.el, n(o.px), more_instances(more)));
         }
-        for e in mm.examples.iter().filter(|e| e.out > 1.0) {
-            let part = if e.part.is_empty() { String::new() } else { format!(" (\"{}\")", e.part) };
-            add(Level::Error.as_str(), rule::EXAMPLE_OVERFLOW, format!("the example \"{}\" of \"{}\" sticks out of its frame by {}px{part}, so a part of it is cut off. Size the component by what holds it: width: 100% or max-width: 100%, no 100vw and no negative margin. Is it a whole screen? Say so on the master, <dfw-component {FULLSCREEN}=\"<variant>\">, and the page draws it as a scaled screen.", e.name, e.component, n(e.out)));
-        }
-        let empty: Vec<String> = mm.examples.iter().filter(|e| e.empty).map(|e| format!("\"{}\" of \"{}\"", e.name, e.component)).collect();
-        if !empty.is_empty() {
-            add(Level::Warn.as_str(), rule::EXAMPLE_EMPTY, format!("{} example(s) show nothing: {}. Write each with its content and open (a panel, a dialog), in <dfw-examples> of the master.", empty.len(), empty.join(", ")));
+        for (level, rule, message) in of_examples(&mm.examples) {
+            add(level.as_str(), rule, message);
         }
         if !mm.small.is_empty() {
             // `new Map(small.map((x) => [x.el, x]))`: the place of the first, the sizes of the last.

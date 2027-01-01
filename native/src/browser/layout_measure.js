@@ -137,6 +137,12 @@ function measure(opts) {
   const background = (pic, other) => {
     const holder = PICTURE.test(pic.el.tagName) && pic.el.closest('[data-dfw-component]');
     if (!holder || !holder.contains(other.el)) return false;
+    // It is meant as a ground when it is laid out of the flow, alone or in a wrapper, or when all of
+    // the other lies on it. Two things of the flow that were pushed together are an overlap.
+    let laid = false;
+    for (let a = pic.el; a !== holder && !a.contains(other.el); a = a.parentElement) laid ||= outOfFlow(a);
+    const [g, o] = [pic.el.getBoundingClientRect(), other.el.getBoundingClientRect()];
+    if (!laid && (o.left < g.left - 1 || o.top < g.top - 1 || o.right > g.right + 1 || o.bottom > g.bottom + 1)) return false;
     const all = document.createElement('style');
     all.textContent = '* { pointer-events: auto !important }';
     document.head.append(all);
