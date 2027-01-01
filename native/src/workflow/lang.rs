@@ -1,6 +1,7 @@
-//! The communication language. Policy (user decision): ask on the first /dfw run of every session;
-//! offer the last-used language as the default; English if skipped. Technical artifacts are always
-//! English regardless of this setting.
+//! The communication language. Policy (user decision): on the first /dfw run of a session the
+//! agent takes the language the user writes in, saves it here and says so; it asks only when their
+//! words show none, with the last-used language as the default and English if skipped. Technical
+//! artifacts are always English regardless of this setting.
 
 use std::fs;
 use std::path::{Path, PathBuf};

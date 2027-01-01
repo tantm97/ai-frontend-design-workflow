@@ -396,3 +396,23 @@ test('texts: the Flutter guide has each part a web design needs a translation fo
   assert.match(page, /need Flutter 3\.47/);
   assert.match(page, /`MediaQuery\.reduceMotionOf` \(iOS; Flutter 3\.50/);
 });
+
+test('texts: the language is taken from what the user writes, said once and asked only when unclear', () => {
+  const s = line(section(read('SKILL.md'), '0. Every invocation, in order'), '1. **Language');
+  inOrder(s, [
+    'dfw lang status',
+    'the language the user writes in and do not ask',
+    '`dfw lang set <code> --session <id>`',
+    'say in one line',
+    'name another one',
+    'Only when their words do not show one',
+    'ask once',
+  ]);
+});
+
+test('texts: a project in another folder is named with --root', () => {
+  inOrder(line(section(read('SKILL.md'), '0. Every invocation, in order'), '2. **State.'), [
+    'not the folder you stand in',
+    '`--root <path of the project>`',
+  ]);
+});

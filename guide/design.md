@@ -10,7 +10,7 @@ Open Claude Code or GitHub Copilot CLI in a project and ask, for example:
 
 When the requirements are already in a document, name it (`dfw init --from docs/prd.md`): it stays the one source, dfw copies and changes nothing of it, and you are asked only for what it does not say. When the document moves, tell dfw with `dfw config set requirements.file <path>`; `null` instead of the path takes it away again.
 
-dfw asks your communication language once per session (artifacts stay in English), detects whether the project is new or existing, and walks the phases. Modes: `new`, `existing`, `refine`, `quick`, `review`, `skills`.
+dfw speaks the language you write in and says so once per session (name another one at any time; artifacts stay in English), detects whether the project is new or existing, and walks the phases. Modes: `new`, `existing`, `refine`, `quick`, `review`, `skills`.
 
 ## Design system, pages and screens
 

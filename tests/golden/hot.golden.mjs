@@ -1709,7 +1709,7 @@ describe('hot: hooks', { skip: skipReason() }, () => {
         host[1] === 'copilot' ? JSON.parse(r.stdout).additionalContext : JSON.parse(r.stdout).hookSpecificOutput.additionalContext;
       assert.equal(
         context,
-        'dfw: product="Fixture" mode=design phase=discovery\ndesign: v1 draft\ngates: G1=open DS=open G2=open G4=open\nreview comments: 3 open, 1 awaiting user verification\nSession id for "dfw lang": s-1.\nThis project uses the dfw design-first workflow. Before working on its UI, invoke the dfw skill (it asks the communication language once per session and enforces approval gates).',
+        'dfw: product="Fixture" mode=design phase=discovery\ndesign: v1 draft\ngates: G1=open DS=open G2=open G4=open\nreview comments: 3 open, 1 awaiting user verification\nSession id for "dfw lang": s-1.\nThis project uses the dfw design-first workflow. Before working on its UI, invoke the dfw skill (it sets the communication language once per session and enforces approval gates).',
       );
       for (const state of [FROZEN, STATES.reviewOnly, st({ product: '' })]) same(args, ss(payload(), { state }));
       for (const state of [null, STATES.paused]) assert.equal(same(args, ss(payload(), { state })).stdout, '');

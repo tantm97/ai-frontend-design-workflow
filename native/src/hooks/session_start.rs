@@ -70,7 +70,7 @@ pub fn session_start(input: &HookInput, host: &Host) -> Result<Option<HookResult
             "Session id for \"dfw lang\": {}.",
             session_id.as_deref().unwrap_or("unknown")
         ),
-        "This project uses the dfw design-first workflow. Before working on its UI, invoke the dfw skill (it asks the communication language once per session and enforces approval gates).".to_string(),
+        "This project uses the dfw design-first workflow. Before working on its UI, invoke the dfw skill (it sets the communication language once per session and enforces approval gates).".to_string(),
     ]);
     Ok(Some(HookResult::Context(lines.join("\n"))))
 }
