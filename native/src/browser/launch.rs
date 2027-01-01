@@ -275,7 +275,7 @@ fn no_browser_error(libc: Libc) -> DfwError {
 
 /* ---------------------------------------------------------------- launch */
 
-const BROWSER_ARGS: [&str; 24] = [
+const BROWSER_ARGS: [&str; 25] = [
     "--no-first-run",
     "--no-default-browser-check",
     "--disable-extensions",
@@ -298,6 +298,9 @@ const BROWSER_ARGS: [&str; 24] = [
     "--use-mock-keychain",
     "--password-store=basic",
     "--mute-audio",
+    // An animated GIF, PNG, WebP or SVG file shows its first frame, also as a background: what is
+    // pictured must not depend on the moment (Blink's `ImageAnimationPolicy::kNoAnimation`).
+    "--blink-settings=imageAnimationPolicy=2",
     "--hide-scrollbars",
     "--force-color-profile=srgb",
     "--allow-file-access-from-files",
