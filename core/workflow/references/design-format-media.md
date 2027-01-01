@@ -45,12 +45,12 @@ A `.mov` is not served: save it as MP4. The limits are hints, no gate: git keeps
 - **A poster** on every film, as wide and as high as the film. It is what the canvas, the pictures and the checks show.
 - **Captions, or the text beside it:** a film with speech has a `<track>`, a sound with speech a transcript on the page or a link to it. A film that only decorates gets `aria-hidden="true"`.
 - **For people who want less motion,** a still version. A picture: `<picture><source media="(prefers-reduced-motion: reduce)" srcset="../../assets/media/wave-still.png"><img src="../../assets/media/wave.gif" alt="…"></picture>`. A film: start it by script, and only when `matchMedia('(prefers-reduced-motion: no-preference)').matches`; the poster stays otherwise. CSS movement: inside `@media (prefers-reduced-motion: no-preference)`.
-- **A sound from a script:** write its whole path in `new Audio("../../assets/media/chime.mp3")` or in a `data-` attribute, never in pieces put together, so dfw knows which file the screen uses. Make an `AudioContext` inside the click handler.
+- **A sound from a script:** write its whole path in `new Audio("../../assets/media/chime.mp3")` or in a `data-` attribute, never in pieces put together, so dfw knows which file the screen uses (in a `data-` attribute it counts as one only with a folder in it). Make an `AudioContext` inside the click handler.
 
 ## What dfw does with it
 
-- **Nothing plays in the canvas.** Films show their poster, animated pictures their first frame; a small mark says Sound, Film or Moving picture. Tell the user to open **Present** (P) to hear and see it.
-- **In Present** a muted film may start by itself; sound waits for a click in the page, as in a browser. `play()` is refused before that: handle it, and show the button as not started.
-- **Checks and pictures** (`dfw check`, `dfw shoot`, the comparison) show a film at its poster or first frame, a sound not started, and the first frame of a moving picture. So the still state must look finished.
+- **Nothing plays in the canvas.** Films show their poster, animated pictures their first frame, SVG drawings the end of their movement; a small mark says Sound, Film or Moving picture, or shows a sign for it. Tell the user to open **Present** (P) to hear and see it.
+- **In Present** a page inside the page (`<iframe>`) stays silent, so put the player into the screen itself. A muted film may start by itself; sound waits for a click in the page, as in a browser. `play()` is refused before that: handle it, and show the button as not started.
+- **Checks and pictures** (`dfw check`, `dfw shoot`, the comparison) show a film at its poster or first frame, a sound not started, the first frame of an animated picture, and the end of the movement of an SVG drawing. So the still state must look finished.
 - `dfw lint` warns about a file that is not there, a large one, a film without a poster and sound that starts by itself. The approval covers the files, and the handoff lists them with size and length.
 - It does not listen: whether captions match, a sound is too loud or a loop disturbs is for you and the user to judge in Present. Say so when you show the screen.
