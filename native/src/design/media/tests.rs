@@ -69,3 +69,16 @@ fn sizes_and_lengths_are_written_as_people_read_them() {
     assert_eq!(length(5.6), "0:06");
     assert_eq!(length(3750.0), "1:02:30");
 }
+
+/// A WAV file that was written as a stream says it is as long as can be.
+#[test]
+fn a_sound_is_no_longer_than_its_file() {
+    let dir = crate::core::util::test_dir("media-stream");
+    let mut whole = std::fs::read(fixture("tone.wav")).unwrap();
+    let data = whole.windows(4).position(|w| w == b"data").unwrap();
+    whole[data + 4..data + 8].fill(0xFF);
+    let file = dir.join("stream.wav");
+    std::fs::write(&file, &whole).unwrap();
+    let seconds = media(&file).unwrap().seconds.unwrap();
+    assert!((1.9..2.3).contains(&seconds), "{seconds}");
+}

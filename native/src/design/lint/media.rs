@@ -36,6 +36,8 @@ struct Found<'a> {
     /// The screen's file, and its text as it is written.
     rel: &'a str,
     text: &'a str,
+    /// The folder relative names start from: that of the page, or the one `<base>` names.
+    from: String,
     out: Vec<Value>,
     seen: Vec<String>,
 }
@@ -55,10 +57,7 @@ impl Found<'_> {
         if elsewhere || written.contains("{{") || written.contains("${") {
             return;
         }
-        let Some(page) = self.root.places.below(self.rel) else {
-            return;
-        };
-        let Some(file) = place(folder_of(page), written) else {
+        let Some(file) = place(&self.from, written) else {
             return;
         };
         if self.seen.contains(&file) {
@@ -88,9 +87,20 @@ impl Found<'_> {
         self.add(rule::MEDIA_SIZE, written, format!("{shown} is a {kind} of {is}, above {at_most}: git keeps every version of it for good, and everybody who opens the screen loads it. {way}."));
     }
 
+    /// Names after `<base href>` start from its folder; one on another server is none of ours.
+    fn base(&mut self, href: &str) {
+        let folder = href.rfind('/').map_or("", |end| &href[..=end]);
+        if let Some(from) = place(&self.from, &format!("{folder}.")) {
+            self.from = from;
+        }
+    }
+
     fn tag(&mut self, html: &str, tag: &Tag) {
         let value = |name: &str| tag.attr(html, name).map(|a| attr_value(html, a));
         let is = |name: &str| tag.is(html, name);
+        if is("base") {
+            self.base(&value("href").unwrap_or_default());
+        }
         let (film, sound) = (is("video"), is("audio"));
         if LOADS.iter().any(|name| is(name)) {
             for name in ["src", "poster"] {
@@ -102,7 +112,9 @@ impl Found<'_> {
         for a in &tag.attrs {
             let name = &html[a.name.clone()];
             let written = attr_value(html, a);
-            if name.starts_with("data-") && plays(&written).is_some() {
+            // Without a folder it can as well be the name of a file, for a person to read.
+            let is_address = name.starts_with("data-") && written.contains('/');
+            if is_address && plays(&written).is_some() {
                 self.file(&written, true);
             }
         }
@@ -122,11 +134,17 @@ pub(super) fn lint_media(root: &Project, rel: &str, text: &str, composed: &str) 
         root,
         rel,
         text,
+        from: folder_of(root.places.below(rel).unwrap_or_default()).to_string(),
         out: Vec::new(),
         seen: Vec::new(),
     };
+    // What a `<template>` holds is none of the page yet: a script can still change every name in it.
+    let mut held = 0_usize;
     for token in Tokenizer::new(composed) {
         match token {
+            Token::Open(tag) if tag.is(composed, "template") => held += 1,
+            Token::Close(tag) if tag.is(composed, "template") => held = held.saturating_sub(1),
+            _ if held > 0 => {}
             Token::Open(tag) => found.tag(composed, &tag),
             Token::RawText(code) => {
                 for c in QUOTED.captures_iter(&composed[code]) {

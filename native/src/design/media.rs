@@ -105,7 +105,7 @@ pub fn media(path: &Path) -> Option<Media> {
         let seconds = match ending.as_str() {
             "mp4" | "m4v" | "mov" | "m4a" => mp4_seconds(&mut file, meta.len()),
             "webm" => webm_seconds(&head(&mut file)?),
-            "wav" => wav_seconds(&mut file),
+            "wav" => wav_seconds(&mut file, meta.len()),
             "mp3" => mp3_seconds(&mut file, meta.len()),
             "ogg" | "oga" | "opus" => ogg_seconds(&mut file, meta.len()),
             _ => None,
@@ -208,7 +208,7 @@ fn mp4_seconds(file: &mut File, len: u64) -> Option<f64> {
     ratio(length, u64::from(u32::from_be_bytes(scale)))
 }
 
-fn wav_seconds(file: &mut File) -> Option<f64> {
+fn wav_seconds(file: &mut File, len: u64) -> Option<f64> {
     let mut at = 12;
     let mut rate = None;
     for _ in 0..STEPS {
@@ -219,7 +219,8 @@ fn wav_seconds(file: &mut File) -> Option<f64> {
                 let bytes = u32::from_le_bytes(read_at(file, at + 16)?);
                 rate = Some(u64::from(bytes));
             }
-            b"data" => return ratio(size, rate?),
+            // Written as a stream, a file says the largest size there is.
+            b"data" => return ratio(size.min(len.saturating_sub(at + 8)), rate?),
             _ => {}
         }
         at = at.checked_add(8 + size + size % 2)?;

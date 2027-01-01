@@ -1172,6 +1172,15 @@ fn a_screen_that_plays_gets_hints() {
             vec![rule::FILE_MISSING],
         ),
         ("<script>load(base + 'gone.mp3')</script>".into(), vec![]),
+        ("<i data-file=\"meeting.mp4\">x</i>".into(), vec![]),
+        (
+            "<template><video src=\"{{url}}@gone.mp4\"></video><img alt=\"\" src=\"@gone.png\"><template></template><script>new Audio('@gone.mp3')</script></template>".into(),
+            vec![],
+        ),
+        (
+            "<base href=\"@\"><img alt=\"\" src=\"poster.png\"><img alt=\"\" src=\"gone.png\">".into(),
+            vec![rule::FILE_MISSING],
+        ),
         (
             "<audio src=\"https://example.com/a.mp3\"></audio>".into(),
             vec![],
