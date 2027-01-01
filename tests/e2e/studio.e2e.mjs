@@ -1084,9 +1084,23 @@ try {
       path.join(dsProject, `design/system/components/${longName}.html`),
       `<dfw-component name="${longName}" group="Forms" variants="plain" description="See ${address} first. plain = ${address}. Rule: ${address}."><style>.long { grid-template-columns: ${'1fr'.repeat(40)}; }</style><template><p class="long"><slot></slot></p></template></dfw-component>`,
     );
+    // More pictures than are shown at once, one that is none, and a program.
+    const pictures = path.join(dsProject, 'design/assets/pictures');
+    fs.mkdirSync(pictures, { recursive: true });
+    for (let n = 10; n < 40; n++) fs.writeFileSync(path.join(pictures, `p${n}.svg`), logo('#00aa00'));
+    fs.writeFileSync(path.join(pictures, 'broken.png'), 'no picture');
+    fs.writeFileSync(path.join(pictures, 'move.js'), 'export {};');
     inDs('build');
     await ds.reload();
-    await ds.waitForSelector('.ds-frames');
+    await ds.waitForSelector('.ds-stage--screen');
+    await ds.waitForSelector('.ds-lost');
+    const lost = await ds.$$eval('.ds-assets figure:has(.ds-lost)', (figures) =>
+      figures.map((f) => [f.textContent, f.querySelector('img').checkVisibility()]),
+    );
+    assert.deepEqual(lost, [['This file cannot be shownbroken.png', false]], 'a picture that cannot be shown says so');
+    await ds.waitForFunction(() => [...document.querySelectorAll('.ds-assets img')].every((img) => img.complete));
+    const loaded = await ds.$$eval('.ds-assets img', (all) => all.filter((img) => img.naturalWidth).length);
+    assert.equal(loaded, 30, 'the folded pictures are loaded too, for paper');
     for (const width of [320, 390, 768, 1280]) {
       await ds.setViewportSize({ width, height: 844 });
       await ds.waitForFunction((w) => innerWidth === w, width);
@@ -1094,20 +1108,128 @@ try {
       assert.equal(wide, width, `the Design System page is as wide as a window of ${width}px`);
     }
     await ds.setViewportSize({ width: 390, height: 844 });
-    const frames = await ds.$eval('.ds-frames', (box) => [box.scrollWidth > box.clientWidth, getComputedStyle(box).overflowX]);
+    const frames = await ds.$eval('.ds-stage--screen', (box) => [box.scrollWidth > box.clientWidth, getComputedStyle(box).overflowX]);
     assert.deepEqual(frames, [true, 'auto'], 'the app-shell frames scroll in their own box');
-    const upDown = await ds.$$eval('.ds-types td.ds-live', (cells) => cells.filter((c) => c.scrollHeight > c.clientHeight).length);
-    assert.equal(upDown, 0, 'no type sample scrolls up and down');
+    const upDown = await ds.$$eval('.ds-type__sample', (cells) => cells.filter((c) => getComputedStyle(c).overflow !== 'visible').length);
+    assert.equal(upDown, 0, 'no type sample is cut off or scrolls');
     if (shotsDir) await ds.screenshot({ path: path.join(shotsDir, 'studio-13-ds-phone.png') });
     // A4 is about 718px wide: paper cannot scroll, so the frames are whole there.
     await ds.setViewportSize({ width: 718, height: 1000 });
     await ds.emulateMedia({ media: 'print' });
-    const paper = await ds.$$eval('.ds-frames', (boxes) =>
-      boxes.map((box) => [getComputedStyle(box).overflowX, ...[...box.children].map((f) => f.offsetWidth)].join(' ')),
-    );
-    for (const box of paper) assert.match(box, /^visible( 61[57])+$/, 'the app-shell frames are not cut off on paper');
-    const right = await ds.$$eval('.ds-frame', (frames) => Math.max(...frames.map((f) => f.getBoundingClientRect().right)));
+    const paper = await ds.$$eval('.ds-stage--screen', (boxes) => boxes.map((box) => box.scrollWidth <= box.clientWidth));
+    assert.ok(paper.length && paper.every(Boolean), 'the app-shell frames are not cut off on paper');
+    const right = await ds.$$eval('.ds-screen', (frames) => Math.max(...frames.map((f) => f.getBoundingClientRect().right)));
     assert.ok(right <= 718, `the frames end on the paper (${right}px)`);
+    const folded = await ds.$$eval('.ds-dev__body', (parts) => parts.filter((p) => !p.checkVisibility()).length);
+    assert.equal(folded, 0, 'on paper the folded parts are open');
+    assert.equal(await ds.isVisible('.ds-nav'), false, 'and the list of contents is gone');
+    await ds.emulateMedia({ media: 'screen' });
+
+    // A link to a token opens the folded list at its row; the keyboard alone finds a component.
+    await ds.setViewportSize({ width: 1440, height: 900 });
+    await ds.goto(new URL('/__dfw/system.html#t-color-accent', dsUrl).href);
+    await ds.reload();
+    await ds.waitForFunction(() => {
+      const row = document.getElementById('t-color-accent').getBoundingClientRect();
+      return row.height > 0 && row.top >= 0 && row.bottom <= innerHeight;
+    });
+    // The native controls of the examples are those of the product, light or dark; the page has its own.
+    const schemes = () => ds.$$eval('.ds-stage, .ds-nav', (all) => [...new Set(all.map((el) => getComputedStyle(el).colorScheme))].sort());
+    assert.deepEqual(await schemes(), ['light', 'light dark']);
+    await ds.evaluate(() => (document.documentElement.style.colorScheme = 'dark'));
+    assert.deepEqual(await schemes(), ['dark', 'light dark'], 'the examples of a dark product are dark');
+    await ds.evaluate(() => (document.documentElement.style.colorScheme = ''));
+    await ds.focus('.ds-find input');
+    await ds.keyboard.type('nothing like it');
+    assert.equal(await ds.textContent('.ds-nav [role="status"]'), 'Nothing has this name.');
+    await ds.fill('.ds-find input', '');
+    await ds.keyboard.type('data tab');
+    assert.equal(await ds.textContent('.ds-nav [role="status"]'), '');
+    assert.deepEqual(await ds.$$eval('.ds-nav li a', (links) => links.filter((a) => a.checkVisibility()).map((a) => a.textContent)), [
+      'data-table',
+    ]);
+    await ds.keyboard.press('Enter');
+    await ds.waitForFunction(() => Math.abs(document.getElementById('c-data-table').getBoundingClientRect().top - 24) < 4);
+    await ds.waitForSelector('.ds-nav a[href="#c-data-table"][aria-current]');
+
+    // In the Studio the frame is as tall as the page: a link of the contents moves the canvas, the
+    // contents stay on screen, and a comment or a click lands on what is under the pointer.
+    await ds.goto(`${dsUrl}?page=system`);
+    const sys = ds.frameLocator('iframe[name="system"]');
+    const top = (selector) =>
+      sys.locator(selector).evaluate((el) => {
+        const studio = /** @type {any} */ (window.parent).__dfwStudio;
+        return el.getBoundingClientRect().top * studio.cam.z + studio.cam.y + studio.frames.get('system').y * studio.cam.z;
+      });
+    const near = async (selector, max, what) => {
+      for (let i = 0; i < 60; i++) {
+        const y = await top(selector);
+        if (y > -8 && y < max) return;
+        await ds.waitForTimeout(100);
+      }
+      if (shotsDir) await ds.screenshot({ path: path.join(shotsDir, 'studio-failure.png') });
+      assert.fail(`${what}: ${await top(selector)}px from the top of the canvas`);
+    };
+    await ds.waitForFunction(() => /** @type {any} */ (window).__dfwStudio?.frames.get('system')?.loaded);
+    await near('.ds-main > header h1', 300, 'the page opens at its top');
+    await sys.locator('.ds-nav a[href="#c-button"]').click();
+    await near('#c-button', 80, 'a link of the contents goes to the component');
+    await near('.ds-nav a[href="#c-button"]', 860, 'the contents are still there');
+    await sys.locator('.ds-nav a[href="#c-button"][aria-current]').waitFor();
+    await sys.locator('#c-button summary').click();
+    await ds.waitForFunction(() => /** @type {any} */ (window).__dfwStudio.sel?.target?.dfwId === 'system.component.button');
+    assert.equal(
+      await sys.locator('#c-button details').evaluate((d) => /** @type {any} */ (d).open),
+      true,
+      'a click opens the folded part',
+    );
+    if (shotsDir) await ds.screenshot({ path: path.join(shotsDir, 'studio-14-ds-canvas.png') });
+    await ds.keyboard.press('c');
+    await sys.locator('#c-button .ds-ex figcaption').first().click();
+    await ds.waitForSelector('#composer:not([hidden])');
+    assert.match(await ds.textContent('#composer-target'), /system\.example\.button\.1/);
+    await ds.keyboard.press('Escape');
+    // The contents are a tool: no layer, no menu of the right click, no selection.
+    assert.doesNotMatch(await ds.textContent('#layers'), /contents/i, 'the contents are no layer');
+    await sys.locator('.ds-nav a[href="#c-button"]').click({ button: 'right' });
+    assert.equal(await ds.$eval('#pick-menu', (m) => m.matches(':popover-open')), false, 'no menu of the elements under the contents');
+    // A change of a master is patched in: the folded part stays open.
+    const buttonFile = path.join(dsProject, 'design/system/components/button.html');
+    fs.writeFileSync(buttonFile, fs.readFileSync(buttonFile, 'utf8').replace(/description="/, 'description="Patched in. '));
+    await sys.locator('#c-button header', { hasText: 'Patched in.' }).waitFor();
+    assert.equal(await sys.locator('#c-button details').evaluate((d) => /** @type {any} */ (d).open), true, 'an update leaves it open');
+    // A comment made when the page was built another way is pinned to the part it lay in, and the
+    // list leads there; one whose part is gone has no pin.
+    const older = await ds.evaluate(async () => {
+      const ids = [];
+      for (const id of ['system.component.button', 'system.component.gone']) {
+        const target = { dfwId: null, selector: `[data-dfw-id="${id}"] > div:nth-of-type(9) > table > tbody > tr` };
+        const body = JSON.stringify({ screen: 'system', comment: `About ${id}`, target });
+        const res = await fetch('/__dfw/api/comments', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body });
+        ids.push((await res.json()).id);
+      }
+      return ids;
+    });
+    await ds.reload();
+    const pinned = (id) => /** @type {any} */ (window).__dfwStudio.frames.get('system')?.pinRects?.some((p) => p.id === id);
+    await ds.waitForFunction(pinned, older[0]);
+    assert.equal(await ds.evaluate(pinned, older[1]), false, 'no pin without its part');
+    // A fold above a pin moves it: the pin goes along.
+    const pinGap = () =>
+      sys.locator('#c-button').evaluate((part, id) => {
+        const { frames } = /** @type {any} */ (window.parent).__dfwStudio;
+        const pin = frames.get('system').pinRects.find((/** @type {any} */ p) => p.id === id);
+        return Math.abs(pin.rect[1] - part.getBoundingClientRect().top);
+      }, older[0]);
+    const above = sys.locator('details.ds-dev').first();
+    const was = await sys.locator('#c-button').evaluate((el) => el.getBoundingClientRect().top);
+    await above.evaluate((d) => /** @type {any} */ ((d).open = !(/** @type {any} */ (d).open)));
+    for (let i = 0; i < 30 && (await pinGap()) > 2; i++) await ds.waitForTimeout(100);
+    assert.notEqual(await sys.locator('#c-button').evaluate((el) => el.getBoundingClientRect().top), was, 'the part moved');
+    assert.ok((await pinGap()) <= 2, 'and its pin with it');
+    await ds.click('#panel [role="tab"]:has-text("Comments")');
+    await ds.locator('#tab-comments li', { hasText: 'About system.component.button' }).click();
+    await ds.waitForFunction(() => /** @type {any} */ (window).__dfwStudio.sel?.target?.dfwId === 'system.component.button');
   } finally {
     inDs('studio', 'stop');
     fs.rmSync(dsProject, { recursive: true, force: true });

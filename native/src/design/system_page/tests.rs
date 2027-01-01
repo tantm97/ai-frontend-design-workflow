@@ -1,14 +1,14 @@
 //! The Design System page; a doc comment says what each test holds.
 
 use crate::core::fixture::rel;
-use crate::core::fixture::LOGO_MASTER;
+use crate::core::fixture::{CHIP_MASTER, LOGO_MASTER, OTHER_HTML_FILE};
 use crate::core::js;
 use std::fs;
 use std::path::Path;
 
 use regex::Regex;
 
-use super::components::{describe_text, Parts};
+use super::describe::{describe_text, Parts};
 use super::text::{alias, bullets, encode_uri, has_heading, md_parts, part_body, sentences};
 use super::*;
 use crate::core::paths::Project;
@@ -17,7 +17,7 @@ use crate::design::compose::{build_system, compose_html, ComposeOptions};
 use crate::design::icons::add_icons;
 use crate::design::inventory::kit_components;
 use crate::design::system::{system_init, InitOptions};
-use crate::design::tokens::build_tokens;
+use crate::design::tokens::{build_tokens, dir_names};
 
 fn write(root: &Path, rel: &str, text: &str) {
     let file = root.join(rel);
@@ -128,6 +128,10 @@ fn description_parts() {
         assert!(all.contains(word), "kept: {word}");
     }
     assert_eq!(describe_text("", &[]).unwrap(), Parts::default());
+    // "variant ghost = …" says the same: the word is no part of the sentence.
+    let p = describe_text("variant ghost = low. The frame.", &[GHOST]).unwrap();
+    assert_eq!(p.meaning, [pair(GHOST, "low")]);
+    assert_eq!(p.summary, "The frame.");
 }
 
 /// design system page: a dot inside a meaning does not end it
@@ -176,20 +180,21 @@ fn a_prop_written_inside_a_sentence_is_no_meaning() {
     assert_eq!(p.meaning, [pair(CURRENT, ACTIVE)]);
 }
 
-/// design system page: components are documented in rows, in three text sizes
+/// design system page: a component is a card: its name, a sentence, named examples, its rules, and
+/// folded for developers its tokens and its file; no text of the page is under 12px
 #[test]
-fn components_in_rows() {
+fn components_are_cards() {
     let root = test_dir("system-page");
     let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures/penpot/project");
     copy_dir(&fixture, &root, &[]).unwrap();
     build_tokens(&root).unwrap();
     let html = composed(&root, "../", None).html;
-    assert!(html.contains("<table class=\"ds-kv\">"));
-    let master = Regex::new(
-        r#"<th scope="row">Master</th><td><code>design/system/components/[\w-]+\.html</code>"#,
+    let card = Regex::new(
+        r#"(?s)<section class="ds-comp" [^>]*id="c-button".*?<h4>button</h4>.*?<figcaption><b>primary[^<]*</b>.*?<details class="ds-dev" data-dfw-own="open"><summary><b>For developers</b>.*?<code>design/system/components/[\w-]+\.html</code>.*?</details>"#,
     )
     .unwrap();
-    assert!(master.is_match(&html));
+    assert!(card.is_match(&html));
+    assert!(html.contains("<li data-dfw-own=\"hidden\"><a href=\"#c-button\""));
     let css = Regex::new(r"(?s)<style>(.*?)</style>")
         .unwrap()
         .captures(&html)
@@ -263,8 +268,9 @@ fn style_guide_page() {
     let page = composed(&root, "../", None);
     assert_eq!(page.issues, []);
     for part in [
-        "<h2>Concept</h2>",
-        "class=\"ds-table\"",
+        "<h2>Concept",
+        "class=\"ds-roles\"",
+        "class=\"ds-nav\"",
         "class=\"ds-ramp\"",
         "class=\"ds-spec\"",
     ] {
@@ -289,6 +295,93 @@ fn base_in_examples() {
         "Design System page examples resolve too"
     );
     assert!(!page.contains("{{base}}"));
+}
+
+/// An example may hold several instances in a wrapper: all of them are shown, and its name says so.
+#[test]
+fn a_wrapper_with_several_instances_shows_all_their_variants() {
+    let root = project();
+    let chip = |variant: &str| format!("<dfw-use c=\"chip\" variant=\"{variant}\">x</dfw-use>");
+    let examples = format!(
+        "<div>{}{}<dfw-use c=\"chip\" variant=\"warn\" size=\"lg\">x</dfw-use></div><dfw-use c=\"chip\" variant=\"box\">{}</dfw-use>",
+        chip("ok"),
+        chip("ok"),
+        chip("ok")
+    );
+    write(
+        &root,
+        &rel::component(CHIP_MASTER),
+        &format!("<dfw-component name=\"chip\" variants=\"ok warn box rare\" sizes=\"md lg\" description=\"A chip. ok = all is well; warn = look here.\"><template><span>{{{{variant}}}}<slot></slot></span></template><dfw-examples>{examples}</dfw-examples></dfw-component>"),
+    );
+    let page = composed(&root, "../", None).html;
+    assert!(
+        page.contains("<b>ok · warn, lg</b> <span>ok: all is well; warn: look here</span>"),
+        "{page}"
+    );
+    assert!(page.contains("<b>box</b>"));
+    assert!(page.contains("No example yet: <b>rare</b>"));
+}
+
+/// The shipped banner shows its variants in wrappers; none of them is called missing.
+#[test]
+fn the_variants_of_the_kits_banner_are_shown() {
+    let root = project();
+    use_kit(&root, Some(&["banner"]));
+    let page = composed(&root, "../", None).html;
+    assert!(page.contains("<b>warn · err</b>"), "{page}");
+    let missing = page.split("No example yet: ").nth(1).unwrap_or_default();
+    let missing = missing.split("</p>").next().unwrap_or_default();
+    for shown in ["ok", "warn", "err"] {
+        assert!(!missing.contains(&format!("<b>{shown}</b>")), "{missing}");
+    }
+}
+
+/// An animation stays whole in the page: no second, empty `@keyframes` takes its place.
+#[test]
+fn the_animation_of_a_master_with_window_units_is_not_replaced() {
+    let root = project();
+    write(
+        &root,
+        &rel::component(CHIP_MASTER),
+        "<dfw-component name=\"chip\"><style>.chip{min-height:10vh;animation:chip-in 1s both}@keyframes chip-in{from{opacity:0}to{opacity:1}}</style><template><span class=\"chip\">x</span></template></dfw-component>",
+    );
+    let page = composed(&root, "../", None).html;
+    assert!(page.contains(".chip{ min-height: 76.8px }"), "{page}");
+    assert!(!page.contains("@keyframes chip-in{}"));
+    let count = page.matches("@keyframes chip-in").count();
+    assert!(count <= 1, "{count} times");
+}
+
+/// Assets: pictures are shown, any other file is only named, and nothing is decoded too late for a
+/// screenshot.
+#[test]
+fn a_program_among_the_assets_is_no_picture() {
+    let root = project();
+    for file in ["room/wall.svg", "room/move.js", "only/font.woff2"] {
+        write(&root, &format!("{}/{file}", rel::ASSETS), "x");
+    }
+    let page = composed(&root, "../", None).html;
+    assert!(page.contains("assets/room/wall.svg\""), "{page}");
+    assert!(page.contains("Other files: <code>move.js</code>"));
+    assert!(page.contains("Other files: <code>font.woff2</code>"));
+    assert!(!page.contains("assets/room/move.js\""));
+    assert!(!page.contains("<div class=\"ds-assets\"></div>"));
+    assert!(!page.contains("decoding="));
+}
+
+/// A palette colour without steps shows its value; a ramp shows its steps.
+#[test]
+fn a_colour_alone_in_its_row_says_its_value() {
+    let root = project();
+    write(
+        &root,
+        &format!("{}/palette.tokens.json", rel::TOKENS),
+        r##"{"color":{"$type":"color","palette":{"sun":{"$value":"#ffcc33"},"sea-50":{"$value":"#eeffff"},"sea-500":{"$value":"#117799"}}}}"##,
+    );
+    let page = composed(&root, "../", None).html;
+    assert!(page.contains("<span>#ffcc33</span>"), "{page}");
+    assert!(page.contains("<span>50</span>"));
+    assert!(!page.contains("<span>#117799</span>"));
 }
 
 /// The text rules the page takes from JavaScript: sentence split, bullets, headings, slices.
@@ -365,9 +458,9 @@ fn page_styles_leave_the_components_alone() {
     use_kit(&root, Some(&["button", "text", "app-shell"]));
     let page = render_system_page(&root, "../").unwrap();
     for live in [
-        "class=\"ds-examples ds-live\"",
-        "class=\"ds-frame__inner ds-live\"",
-        "<td class=\"ds-live\"><dfw-use c=\"text\"",
+        "class=\"ds-stage ds-live\"",
+        "class=\"ds-screen__inner ds-live\"",
+        "class=\"ds-type__sample ds-live\"><dfw-use c=\"text\"",
     ] {
         assert!(page.contains(live), "{live}");
     }
@@ -403,8 +496,8 @@ fn the_advice_of_a_style_guide_says_what_it_was_made_for() {
     system_init(&root, &options).unwrap();
     let page = render_system_page(&root, "../").unwrap();
     for part in [
-        "<h4>Do (style guide)</h4>",
-        "<h4>Don't (style guide)</h4>",
+        "<h3>Do (style guide)</h3>",
+        "<h3>Don't (style guide)</h3>",
         "made for healthcare and pharmacy, insurance, ",
     ] {
         assert!(page.contains(part), "{part}");
@@ -412,4 +505,32 @@ fn the_advice_of_a_style_guide_says_what_it_was_made_for() {
     for word in ["patients.", "doctors."] {
         assert!(!page.contains(word), "{word}");
     }
+}
+
+/// Every example has its name: a comment before it or `data-dfw-example`, else its variant; what
+/// is declared a whole screen is drawn as one, and a variant without an example is named.
+#[test]
+fn examples_are_named_and_screens_are_scaled() {
+    const MASTER: &str = r#"<dfw-component name="room" variants="card page empty" fullscreen="page"><style>.room--page { height: 100vh; }</style><template><div class="room room--{{variant}}"><dfw-slot></dfw-slot></div></template><dfw-examples><!-- With two people --><dfw-use c="room" variant="card">A</dfw-use><dfw-use c="room" variant="card" data-dfw-example="Full">B</dfw-use><dfw-use c="room" variant="page">C</dfw-use></dfw-examples></dfw-component>"#;
+    let root = project();
+    write(&root, &rel::component(OTHER_HTML_FILE), MASTER);
+    let page = render_system_page(&root, "../").unwrap();
+    let names: Vec<&str> = page
+        .split("<figcaption><b>")
+        .skip(1)
+        .map(|rest| rest.split("</b>").next().unwrap())
+        .collect();
+    assert_eq!(names, ["With two people", "Full", "page"]);
+    assert_eq!(page.matches("<div class=\"ds-screen\">").count(), 1);
+    assert!(
+        page.contains(".room--page { height: 768px }"),
+        "a window of a fixed size"
+    );
+    assert!(page.contains("ds-missing"), "\"empty\" has no example");
+}
+
+#[test]
+fn patterns_compile() {
+    assert_eq!(super::components::patterns().len(), 2);
+    assert_eq!(super::describe::patterns().len(), 1);
 }

@@ -34,18 +34,19 @@ function main() {
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', ready);
   else ready();
   addEventListener('load', reportSize);
-  if (document.fonts)
-    document.fonts.ready.then(() => {
-      reportSize();
-      reportSelection();
-      if (st.pins.length) reportPins();
-    });
+  /** The page may lie another way now: a font came, or a part was folded or opened. */
+  const moved = () => {
+    reportSize();
+    reportSelection();
+    if (st.pins.length) reportPins();
+  };
+  if (document.fonts) document.fonts.ready.then(moved);
   if (window.ResizeObserver && document.documentElement) {
     /** @type {ReturnType<typeof setTimeout> | undefined} */
     let t;
     new ResizeObserver(() => {
       clearTimeout(t);
-      t = setTimeout(reportSize, 100);
+      t = setTimeout(moved, 100);
     }).observe(document.documentElement);
   }
 }

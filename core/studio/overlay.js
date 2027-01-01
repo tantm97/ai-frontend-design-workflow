@@ -311,6 +311,7 @@
   ]);
   var REGION = /* @__PURE__ */ new Set(["HEADER", "NAV", "MAIN", "ASIDE", "FOOTER", "SECTION", "ARTICLE"]);
   var isUi = (el) => el && el.closest && el.closest("[data-dfw-ui]");
+  var isTool = (el) => !!(el && el.closest && el.closest("[data-dfw-tool]"));
   var OUT_OF_FLOW = /absolute|fixed/;
   var isNamed = (el) => el.matches(NAMED);
   var isPage = (el) => el === document.body || el === document.documentElement;
@@ -428,7 +429,7 @@
     const [x, y] = rectOf(el);
     return seenOf(el) || [Math.min(Math.max(0, x), innerWidth), Math.min(Math.max(0, y), innerHeight), 0, 0];
   };
-  var stackAt = (x, y) => document.elementsFromPoint(x, y).filter((n) => !isUi(n) && !isPage(n));
+  var stackAt = (x, y) => document.elementsFromPoint(x, y).filter((n) => !isUi(n) && !isTool(n) && !isPage(n));
   var meant = (el) => {
     const layer = meaning(el);
     return layer && !isGround(layer) ? layer : null;
@@ -436,6 +437,7 @@
   var seenFirst = (stack) => stack.find((n, i) => !isVeil(n, stack.slice(i + 1)));
   function mutedControl(root, x, y) {
     const holds = (c) => {
+      if (isTool(c)) return false;
       const r = c.getBoundingClientRect();
       if (x < r.left || x >= r.right || y < r.top || y >= r.bottom) return false;
       const cs = getComputedStyle(c);
@@ -447,6 +449,7 @@
     );
   }
   function pickAt(x, y, exact2) {
+    if (isTool(document.elementFromPoint(x, y))) return null;
     const stack = stackAt(x, y);
     if (exact2) return (
       /** @type {HTMLElement | null} */
@@ -489,6 +492,8 @@
       return null;
     }
   }
+  var foundBy = (d) => onlyOne(d.selector) || (d.dfwId ? onlyOne(byId(d.dfwId)) : null);
+  var meantBy = (d) => foundBy(d) || onlyOne(/\[data-dfw-id="(?:[^"\\]|\\.)*"\]/.exec(d.selector || "")?.[0]);
   function ownSelector(el) {
     const ids = [el.dataset?.dfwId && byId(el.dataset.dfwId), el.id && `#${CSS.escape(el.id)}`];
     return ids.find((s) => s && onlyOne(s) === el) || null;
@@ -643,7 +648,7 @@
         /** @type {HTMLCollectionOf<HTMLElement>} */
         el.children
       ) {
-        if (c.hasAttribute("data-dfw-ui") || /^(SCRIPT|STYLE|TEMPLATE|LINK|META|NOSCRIPT)$/.test(c.tagName)) continue;
+        if (isUi(c) || isTool(c) || /^(SCRIPT|STYLE|TEMPLATE|LINK|META|NOSCRIPT)$/.test(c.tagName)) continue;
         if (st.layerEls.length > MAX_LAYERS) return;
         if (isLayer(c)) {
           const node = {
@@ -830,6 +835,8 @@
     HOVER_SHIFT: "dfw:hover-shift",
     /** to frame: the canvas zoom changed `{ z }`; handles and drag distances keep their size on the screen. */
     ZOOM: "dfw:zoom",
+    /** to frame: the part of a tall frame that is on screen, in its own pixels `{ top, height }`. */
+    VIEW: "dfw:view",
     /** to frame: select the layer at index `{ i }`. */
     LAYER_SELECT: "dfw:layer-select",
     /** to frame: select an element `{ dfwId, selector, keep }`; `keep`: the one selected now while it is there, and nothing when it is gone. */
@@ -873,6 +880,8 @@
     PAN: "dfw:pan",
     /** to studio: a key pressed in the frame (Studio shortcuts). */
     KEY: "dfw:key",
+    /** to studio: a link inside the frame leads to an element of it `{ rect }`. */
+    REVEAL: "dfw:reveal",
     /** to studio: a prototype link `{ to }`. */
     GOTO: "dfw:goto",
     /** to studio: edited text to save `{ id, text }`. */
@@ -894,6 +903,7 @@
     /** Review comments changed. */
     COMMENTS: "comments"
   });
+  var PAGE_EVENT = Object.freeze({ VIEW: "dfw:view", PATCHED: "dfw:patched" });
 
   // core/studio/overlay/select.js
   function propsOf(el) {
@@ -925,11 +935,26 @@
       inspect: withInspect ? inspect(el) : null
     };
   }
+  function unfold(el) {
+    const own = el.closest("summary")?.parentElement;
+    for (let d = el.closest("details"); d; d = d.parentElement?.closest("details") || null) if (d !== own) d.open = true;
+  }
+  function shownOf(el) {
+    let shown = el;
+    for (let d = el.closest("details"); d; d = d.parentElement?.closest("details") || null) {
+      const title = d.querySelector(":scope > summary");
+      if (!d.open && title && !title.contains(shown)) shown = title;
+    }
+    return shown;
+  }
   function select(el, { inspectIt = true, scroll = false } = {}) {
     st.selected = el;
     ui.placeHandles();
     if (!el) return post(MSG.SELECT, { target: null });
-    if (scroll) el.scrollIntoView({ block: "nearest" });
+    if (scroll) {
+      unfold(el);
+      el.scrollIntoView({ block: "nearest" });
+    }
     post(MSG.SELECT, { comment: st.mode === MODE.COMMENT, ...selPayload(el, inspectIt && st.mode !== MODE.COMMENT) });
   }
   function reportSelection() {
@@ -939,8 +964,8 @@
   function reportPins() {
     const out = [];
     for (const p of st.pins) {
-      const el = onlyOne(p.selector) || (p.dfwId ? onlyOne(byId(p.dfwId)) : null);
-      if (el && el.getClientRects().length) out.push({ id: p.id, rect: spotOf(el) });
+      const el = meantBy(p);
+      if (el && el.getClientRects().length) out.push({ id: p.id, rect: spotOf(shownOf(el)) });
     }
     post(MSG.PIN_RECTS, { pins: out });
   }
@@ -1430,6 +1455,7 @@
     }
     st.suppressClick = false;
     if (inEdit(t)) return;
+    if (isTool(t)) return post(MSG.FOCUS);
     if (st.editing) endEdit(true);
     if (interactive() && !isUi(t)) {
       e.preventDefault();
@@ -1464,13 +1490,20 @@
     }
     const at = targetOf(e);
     if (inEdit(at) || isUi(at)) return;
+    if (isTool(at) || !interactive()) {
+      if (innerLink(e)) return;
+      if (isTool(at)) return;
+    }
     if (!interactive()) return prototypeClick(e);
     e.preventDefault();
     e.stopPropagation();
+    const title = at.closest("summary");
+    if (title && st.mode === MODE.SELECT && document.querySelector("script[data-dfw-page]") && !title.closest("[data-dfw-component]"))
+      title.parentElement.open = !title.parentElement.open;
     select(takes(e.clientX, e.clientY, exact(e)));
   }
   function onContextMenu(e) {
-    if (!interactive() || st.editing) return;
+    if (!interactive() || st.editing || isTool(e.target)) return;
     e.preventDefault();
     e.stopPropagation();
     buildLayers();
@@ -1478,7 +1511,7 @@
     post(MSG.STACK, { x: e.clientX, y: e.clientY, items: items.filter((it) => it.i != null) });
   }
   function onDblClick(e) {
-    if (st.mode !== MODE.SELECT || inEdit(e.target)) return;
+    if (st.mode !== MODE.SELECT || inEdit(e.target) || isTool(e.target)) return;
     e.preventDefault();
     e.stopPropagation();
     const t = (
@@ -1517,6 +1550,7 @@
       e.target
     );
     const typing = isTypingTarget(target);
+    if (isTool(target) && (typing || e.key === KEY.TAB || e.key === KEY.ENTER)) return;
     if (st.mode === MODE.PRESENT || st.mode === MODE.INTERACT) {
       if (typing) return e.key === KEY.ESCAPE && fwd(e, PHASE.DOWN);
       if (st.mode === MODE.PRESENT && (e.key === KEY.LEFT || e.key === KEY.RIGHT) && !e.metaKey && !e.ctrlKey) e.preventDefault();
@@ -1531,6 +1565,31 @@
       if (!(e.metaKey && ["c", "v", "x", "a", "r", "q", "w", "t"].includes(e.key.toLowerCase()))) e.preventDefault();
     }
     fwd(e, PHASE.DOWN);
+  }
+  function innerLink(e) {
+    if (st.mode === MODE.PRESENT) return false;
+    const a = (
+      /** @type {any} */
+      e.target.closest?.('a[href^="#"]')
+    );
+    const to = a && document.getElementById(decodeURIComponent(a.hash.slice(1)));
+    if (!to) return false;
+    e.preventDefault();
+    unfold(to);
+    post(MSG.REVEAL, { rect: rectOf(to) });
+    return true;
+  }
+  function scrollsInTool(e) {
+    const target = (
+      /** @type {any} */
+      e.target
+    );
+    if (!isTool(target)) return false;
+    for (let el = target; el && isTool(el); el = el.parentElement) {
+      const room = e.deltaY < 0 ? el.scrollTop : el.scrollHeight - el.clientHeight - el.scrollTop;
+      if (room > 1 && /auto|scroll/.test(getComputedStyle(el).overflowY)) return true;
+    }
+    return false;
   }
   function prototypeClick(e) {
     const target = (
@@ -1570,6 +1629,7 @@
       "wheel",
       (e) => {
         if (st.mode === MODE.PRESENT) return;
+        if (!e.ctrlKey && !e.metaKey && scrollsInTool(e)) return;
         e.preventDefault();
         post(MSG.WHEEL, {
           dx: e.deltaX,
@@ -1694,10 +1754,12 @@
     }
   };
   var NO_NAMES = /* @__PURE__ */ new Set();
+  var OWN = "data-dfw-own";
+  var ownNames = (el) => el.hasAttribute(OWN) ? new Set((el.getAttribute(OWN) || "").split(" ")) : NO_NAMES;
   var ROOT_OWNED = /* @__PURE__ */ new Set(["data-theme", "data-state", "style"]);
   var hasScript = (n) => n.nodeType === 1 && (n.nodeName === "SCRIPT" || /** @type {Element} */
   n.querySelector("script"));
-  function syncAttrs(from, to, changed, keepNames = NO_NAMES) {
+  function syncAttrs(from, to, changed, keepNames = ownNames(to)) {
     if (from.nodeName === "LINK" && sheetPath(from.getAttribute("href") || "") === sheetPath(to.getAttribute("href") || "")) return;
     let diff = false;
     for (const a of [...from.attributes]) {
@@ -1803,6 +1865,7 @@
       next.setAttribute("href", `${p}?v=${Date.now()}`);
       const done = () => {
         link.remove();
+        document.dispatchEvent(new CustomEvent(PAGE_EVENT.PATCHED));
         reportSize();
         reportSelection();
         if (st.pins.length) reportPins();
@@ -1817,13 +1880,15 @@
       const res = await fetch(location.href, { cache: "no-store" });
       if (!res.ok) throw new Error(String(res.status));
       const doc = new DOMParser().parseFromString(await res.text(), "text/html");
-      if ([...doc.scripts].some((s) => !s.hasAttribute("data-dfw-overlay"))) throw new Error("page script");
+      if ([...doc.scripts].some((s) => !s.hasAttribute("data-dfw-overlay") && !s.hasAttribute("data-dfw-page")))
+        throw new Error("page script");
       const changed = /* @__PURE__ */ new Set();
       const keep = st.editing ? st.editing.el : null;
       syncAttrs(document.documentElement, doc.documentElement, changed, ROOT_OWNED);
       morph(document.head, doc.head, changed, keep);
       morph(document.body, doc.body, changed, keep);
       swapSheets(d.files || []);
+      document.dispatchEvent(new CustomEvent(PAGE_EVENT.PATCHED));
       st.hoverEl = null;
       st.layerEls = [];
       st.layerNode = /* @__PURE__ */ new Map();
@@ -1849,7 +1914,6 @@
 
   // core/studio/overlay/messages.js
   var interactive2 = () => st.mode === MODE.SELECT || st.mode === MODE.COMMENT;
-  var find = (d) => onlyOne(d.selector) || (d.dfwId ? onlyOne(byId(d.dfwId)) : null);
   var placeOf = (d) => (
     /** @type {HTMLElement | null} */
     d.dfwId && document.querySelector(byId(d.dfwId)) || d.component && document.querySelector(`[data-dfw-component="${CSS.escape(d.component)}"]`) || null
@@ -1868,6 +1932,7 @@
       st.zoom = d.z > 0 ? d.z : 1;
       placeHandles();
     },
+    [MSG.VIEW]: (d) => document.dispatchEvent(new CustomEvent(PAGE_EVENT.VIEW, { detail: { top: d.top, height: d.height } })),
     [MSG.LAYOUT]: (d) => {
       st.layoutCfg = { enabled: !!d.enabled, scope: d.scope || "" };
       placeHandles();
@@ -1893,8 +1958,11 @@
     },
     [MSG.SELECT_ID]: (d) => {
       if (!st.layerEls.length) buildLayers();
-      const el = d.keep && st.selected?.isConnected && st.selected || find(d);
-      if (el) return select(el, { scroll: !!d.scroll });
+      const el = d.keep && st.selected?.isConnected && st.selected || (d.keep ? foundBy(d) : meantBy(d));
+      if (el) {
+        if (!d.keep) unfold(el);
+        return select(el, { scroll: !!d.scroll });
+      }
       if (d.required) post(MSG.TOAST, { message: TEXT.elementNotFound(d.dfwId || d.selector) });
       if (d.keep) select(null);
     },
@@ -1949,17 +2017,17 @@
     if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", ready);
     else ready();
     addEventListener("load", reportSize);
-    if (document.fonts)
-      document.fonts.ready.then(() => {
-        reportSize();
-        reportSelection();
-        if (st.pins.length) reportPins();
-      });
+    const moved = () => {
+      reportSize();
+      reportSelection();
+      if (st.pins.length) reportPins();
+    };
+    if (document.fonts) document.fonts.ready.then(moved);
     if (window.ResizeObserver && document.documentElement) {
       let t;
       new ResizeObserver(() => {
         clearTimeout(t);
-        t = setTimeout(reportSize, 100);
+        t = setTimeout(moved, 100);
       }).observe(document.documentElement);
     }
   }

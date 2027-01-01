@@ -33,6 +33,7 @@ export function applyCam() {
     world.style.transform = `translate(${x}px, ${y}px) scale(${z})`;
     hoverUnderPointer(shownCam, S.cam);
     shownCam = { ...S.cam };
+    for (const f of S.frames.values()) tellView(f);
     // A jump (fit, a page, a comment) is styled at once; a gesture keeps one layer until it stops.
     if (!world.classList.contains('moving')) zoomStyles(z);
     world.classList.add('moving');
@@ -43,6 +44,22 @@ export function applyCam() {
     updateHud();
     scheduleLoads();
   });
+}
+
+/** Tell the Design System page which part of it is on screen: its contents stay there. */
+export function tellView(/** @type {any} */ f) {
+  if (!f.system || !f.loaded) return;
+  const top = Math.round(Math.max(0, -(f.y * S.cam.z + S.cam.y) / S.cam.z));
+  const height = Math.round(Math.min(f.h, viewport.clientHeight / S.cam.z));
+  if (f.view === `${top} ${height}`) return;
+  f.view = `${top} ${height}`;
+  post(f, { type: MSG.VIEW, top, height });
+}
+
+/** Bring a place in a frame to the top of the canvas; the zoom stays. */
+export function revealIn(/** @type {any} */ f, /** @type {import('./geometry.js').Rect} */ rect) {
+  S.cam = { ...S.cam, y: 24 - (f.y + rect[1]) * S.cam.z };
+  applyCam();
 }
 
 /**
@@ -105,6 +122,14 @@ export function zoomToRect(rect, opts = {}) {
 export function zoomToFit({ initial = false } = {}) {
   const b = pageBounds();
   if (!b) return;
+  const only = S.frames.size === 1 && [...S.frames.values()][0];
+  if (initial && only && only.system) {
+    // A page to read, not a picture to fit: as wide as the canvas allows, from its top.
+    const [w] = vpSize();
+    const z = Math.min(1, Math.max(0.2, (w - 48) / only.w));
+    S.cam = { z, x: Math.max(24, (w - only.w * z) / 2) - only.x * z, y: 24 - b[1] * z };
+    return applyCam();
+  }
   // Leave room for titles above the first row.
   zoomToRect([b[0], b[1] - 60, b[2], b[3] + 60], { max: 1 });
   if (initial && S.cam.z < 0.2) {

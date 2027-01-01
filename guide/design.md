@@ -27,7 +27,7 @@ dfw speaks the language you write in and says so once per session (name another 
   - `dfw idea add|list|choose|drop|open` keeps the ideas in `design/design.json` and records your choice as a decision. G1 is still asked in the chat. Ideas you did not choose stay on the Explorations page and are in no check. G2 does not approve them; their files are locked with the version like all others, or deleted when you approve with `--prune`. The drawing of the idea you chose stays.
 - **Quality loop.** Two self-critique rounds against a rubric before you see anything, 2-3 options where a real choice exists, and automated checks on the composed HTML:
   - dfw lint, with AI-default tells, interface guidelines and missing states;
-  - a rendered layout check (overlaps, parts sticking out of their component, clipped text, voids), including 320px with text at 125%. Under a bar fixed to the bottom it looks for a button or a field that stays covered with the page scrolled to its end, and not for links or text;
+  - a rendered layout check (overlaps, parts sticking out of their component, examples that do not fit their frame on the Design System page, clipped text, voids), including 320px with text at 125%. Under a bar fixed to the bottom it looks for a button or a field that stays covered with the page scrolled to its end, and not for links or text;
   - axe-core for rendered accessibility;
   - every rendered check looks at the page at rest: dfw brings transitions and animations to their end first, so the page's own `transitionend` and `animationend` handlers run;
   - Impeccable and Hallmark sloplint, each finding at the screen, stylesheet or master line it comes from, once;

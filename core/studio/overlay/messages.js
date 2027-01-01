@@ -2,22 +2,19 @@
 // Messages from the Studio (the parent window): tool, tokens, pins, layers, selection, layout keys,
 // soft updates and the agent's presence.
 import { post, st } from './state.js';
-import { boxOf, byId, labelOf, onlyOne, rectOf } from './target.js';
+import { boxOf, byId, foundBy, labelOf, meantBy, rectOf } from './target.js';
 import { buildLayers, navLayer } from './layers.js';
 import { endEdit, startEdit } from './edit.js';
-import { reportPins, select } from './select.js';
+import { reportPins, select, unfold } from './select.js';
 import { shiftHover } from './events.js';
 import { layoutKey, placeHandles } from './layout.js';
 import { verifyLayout } from './verify.js';
 import { softReload } from './update.js';
-import { MSG } from '#studio/shared/protocol.js';
+import { MSG, PAGE_EVENT } from '#studio/shared/protocol.js';
 import { MODE } from '#studio/shared/enums.js';
 import { TEXT } from '#studio/shared/text.js';
 
 const interactive = () => st.mode === MODE.SELECT || st.mode === MODE.COMMENT;
-
-/** The element a selector finds, else the one with this data-dfw-id; null when it is not one element. */
-const find = (/** @type {{ dfwId?: string, selector?: string }} */ d) => onlyOne(d.selector) || (d.dfwId ? onlyOne(byId(d.dfwId)) : null);
 
 /** Where the agent works: the first element with the id, else the first instance of the component. */
 const placeOf = (/** @type {{ dfwId?: string, component?: string }} */ d) =>
@@ -45,6 +42,7 @@ const ON = {
     st.zoom = d.z > 0 ? d.z : 1;
     placeHandles();
   },
+  [MSG.VIEW]: (d) => document.dispatchEvent(new CustomEvent(PAGE_EVENT.VIEW, { detail: { top: d.top, height: d.height } })),
   [MSG.LAYOUT]: (d) => {
     st.layoutCfg = { enabled: !!d.enabled, scope: d.scope || '' };
     placeHandles();
@@ -71,8 +69,11 @@ const ON = {
   },
   [MSG.SELECT_ID]: (d) => {
     if (!st.layerEls.length) buildLayers();
-    const el = (d.keep && st.selected?.isConnected && st.selected) || find(d);
-    if (el) return select(el, { scroll: !!d.scroll });
+    const el = (d.keep && st.selected?.isConnected && st.selected) || (d.keep ? foundBy(d) : meantBy(d));
+    if (el) {
+      if (!d.keep) unfold(el);
+      return select(el, { scroll: !!d.scroll });
+    }
     if (d.required) post(MSG.TOAST, { message: TEXT.elementNotFound(d.dfwId || d.selector) });
     // What the Studio shows as selected is gone, as after a reload without it: it forgets it.
     if (d.keep) select(null);

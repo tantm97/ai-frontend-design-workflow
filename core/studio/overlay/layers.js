@@ -2,7 +2,7 @@
 // Layers: the tree of the elements that mean something (target.js isLayer), down into the components,
 // as the Studio's Layers pane shows it; the path to an element, and moves from one to the next.
 import { st } from './state.js';
-import { isLayer, labelOf } from './target.js';
+import { isLayer, isTool, isUi, labelOf } from './target.js';
 import { NAV_DIR } from '#studio/shared/enums.js';
 
 /**
@@ -19,7 +19,7 @@ export function buildLayers() {
   st.layerNode = new Map();
   const walk = (/** @type {Element} */ el, /** @type {LayerNode[]} */ out, /** @type {HTMLElement | null} */ parentNode) => {
     for (const c of /** @type {HTMLCollectionOf<HTMLElement>} */ (el.children)) {
-      if (c.hasAttribute('data-dfw-ui') || /^(SCRIPT|STYLE|TEMPLATE|LINK|META|NOSCRIPT)$/.test(c.tagName)) continue;
+      if (isUi(c) || isTool(c) || /^(SCRIPT|STYLE|TEMPLATE|LINK|META|NOSCRIPT)$/.test(c.tagName)) continue;
       if (st.layerEls.length > MAX_LAYERS) return;
       if (isLayer(c)) {
         /** @type {LayerNode} */

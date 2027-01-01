@@ -352,6 +352,8 @@
     HOVER_SHIFT: "dfw:hover-shift",
     /** to frame: the canvas zoom changed `{ z }`; handles and drag distances keep their size on the screen. */
     ZOOM: "dfw:zoom",
+    /** to frame: the part of a tall frame that is on screen, in its own pixels `{ top, height }`. */
+    VIEW: "dfw:view",
     /** to frame: select the layer at index `{ i }`. */
     LAYER_SELECT: "dfw:layer-select",
     /** to frame: select an element `{ dfwId, selector, keep }`; `keep`: the one selected now while it is there, and nothing when it is gone. */
@@ -395,6 +397,8 @@
     PAN: "dfw:pan",
     /** to studio: a key pressed in the frame (Studio shortcuts). */
     KEY: "dfw:key",
+    /** to studio: a link inside the frame leads to an element of it `{ rect }`. */
+    REVEAL: "dfw:reveal",
     /** to studio: a prototype link `{ to }`. */
     GOTO: "dfw:goto",
     /** to studio: edited text to save `{ id, text }`. */
@@ -416,6 +420,7 @@
     /** Review comments changed. */
     COMMENTS: "comments"
   });
+  var PAGE_EVENT = Object.freeze({ VIEW: "dfw:view", PATCHED: "dfw:patched" });
   var LIVE_COMMENT_EVENT = "dfw:comment";
 
   // core/studio/live/main.js

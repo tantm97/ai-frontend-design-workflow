@@ -5,7 +5,7 @@
 import { $, P, S, post, store, toast } from './state.js';
 import { loadPresent, handleGoto, renderPresentBar } from './present.js';
 import { isShown, liveFrames, patchDone, queuePatches, rebuildKeepCam, schedulePositions, selectFrame, setPage } from './frames.js';
-import { onWheel, startPan, movePan, endPan, revealSelection, zoomToSelection } from './canvas.js';
+import { endPan, movePan, onWheel, revealIn, revealSelection, startPan, tellView, zoomToSelection } from './canvas.js';
 import { clearAgent, showAgent, updateHud } from './hud.js';
 import { openStack, setLayers, renderLayers } from './layers.js';
 import { renderInspector } from './inspector.js';
@@ -38,6 +38,8 @@ function onReady(/** @type {any} */ f) {
   f.sizeCount = 0;
   f.lastStep = 0;
   f.sizeStop = false;
+  f.view = '';
+  tellView(f);
   post(f, { type: MSG.ZOOM, z: S.cam.z });
   post(f, { type: MSG.MODE, mode: S.mode });
   post(f, { type: MSG.TOKENS, vars: S.tokens });
@@ -76,6 +78,7 @@ function onSize(f, d) {
     return;
   }
   f.h = h;
+  tellView(f);
   // A frame of a kept, hidden page is placed when that page shows again.
   if (!isShown(f)) return;
   // While a page loads, many frames report a size in one animation frame: place them once.
@@ -171,6 +174,7 @@ const ON = {
   },
   [MSG.KEY]: (f, d) => handleKey(d),
   [MSG.GOTO]: handleGoto,
+  [MSG.REVEAL]: (f, d) => !f.present && revealIn(f, d.rect),
   [MSG.EDIT_TEXT]: (f, d) => edit(f, { op: EDIT_OP.TEXT, id: d.id, value: d.text }),
   [MSG.LAYOUT_OP]: layoutOp,
   [MSG.TOAST]: (f, d) => toast(d.message),

@@ -19,6 +19,10 @@ export const sheetPath = (/** @type {string} */ href) => {
 };
 /** @type {ReadonlySet<string>} */
 const NO_NAMES = new Set();
+/** The attribute that names, on an element, the attributes the page sets on it at run time. */
+const OWN = 'data-dfw-own';
+/** The attributes of an element an update leaves as they are. */
+const ownNames = (/** @type {Element} */ el) => (el.hasAttribute(OWN) ? new Set((el.getAttribute(OWN) || '').split(' ')) : NO_NAMES);
 /**
  * Attributes of <html> the overlay owns: the theme and state the Studio picked (overlay/messages.js)
  * and the tool's cursor. The source's own <html> attributes (lang, dir, class, data-*) follow it.
@@ -33,8 +37,9 @@ const hasScript = (/** @type {Node} */ n) =>
  * @param {Element} to
  * @param {Set<Node>} changed
  * @param {ReadonlySet<string>} [keepNames] attributes the page sets at run time: left as they are
+ *   (by default those `to` names in `data-dfw-own`)
  */
-export function syncAttrs(from, to, changed, keepNames = NO_NAMES) {
+export function syncAttrs(from, to, changed, keepNames = ownNames(to)) {
   // A stylesheet link is refreshed by swapSheets (its href only differs by the cache key).
   if (from.nodeName === 'LINK' && sheetPath(from.getAttribute('href') || '') === sheetPath(to.getAttribute('href') || '')) return;
   let diff = false;

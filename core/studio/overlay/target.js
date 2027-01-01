@@ -33,6 +33,11 @@ const REGION = new Set(['HEADER', 'NAV', 'MAIN', 'ASIDE', 'FOOTER', 'SECTION', '
 
 /** Part of the overlay's own UI (never selected, never in layers). */
 export const isUi = (/** @type {any} */ el) => el && el.closest && el.closest('[data-dfw-ui]');
+/**
+ * Part of the page that is a tool of its own (the contents and the search of the Design System page):
+ * it works in every tool of the Studio and is not selected.
+ */
+export const isTool = (/** @type {any} */ el) => !!(el && el.closest && el.closest('[data-dfw-tool]'));
 /** `position` values that take an element out of the flow. */
 const OUT_OF_FLOW = /absolute|fixed/;
 const isNamed = (/** @type {Element} */ el) => el.matches(NAMED);
@@ -185,9 +190,9 @@ export const spotOf = (/** @type {Element} */ el) => {
   return seenOf(el) || [Math.min(Math.max(0, x), innerWidth), Math.min(Math.max(0, y), innerHeight), 0, 0];
 };
 
-/** The elements at a point, top first, without the overlay's own. */
+/** The elements at a point, top first, without the overlay's own and the tools of the page. */
 export const stackAt = (/** @type {number} */ x, /** @type {number} */ y) =>
-  document.elementsFromPoint(x, y).filter((n) => !isUi(n) && !isPage(n));
+  document.elementsFromPoint(x, y).filter((n) => !isUi(n) && !isTool(n) && !isPage(n));
 
 /** What an element stands for, or null on the page's ground. */
 const meant = (/** @type {Element} */ el) => {
@@ -204,6 +209,7 @@ export const seenFirst = (/** @type {Element[]} */ stack) => stack.find((n, i) =
  */
 function mutedControl(/** @type {Element} */ root, /** @type {number} */ x, /** @type {number} */ y) {
   const holds = (/** @type {Element} */ c) => {
+    if (isTool(c)) return false;
     const r = c.getBoundingClientRect();
     if (x < r.left || x >= r.right || y < r.top || y >= r.bottom) return false;
     const cs = getComputedStyle(c);
@@ -214,13 +220,14 @@ function mutedControl(/** @type {Element} */ root, /** @type {number} */ x, /** 
 
 /**
  * The element a click or a hover at a point means: the innermost one a person sees there, or with
- * `exact` the DOM element itself. Null on the page's ground.
+ * `exact` the DOM element itself. Null on the page's ground and on a tool of the page.
  * @param {number} x
  * @param {number} y
  * @param {boolean} exact
  * @returns {HTMLElement | null}
  */
 export function pickAt(x, y, exact) {
+  if (isTool(document.elementFromPoint(x, y))) return null;
   const stack = stackAt(x, y);
   if (exact) return /** @type {HTMLElement | null} */ (stack[0] || null);
   const top = seenFirst(stack);
@@ -270,6 +277,17 @@ export function onlyOne(/** @type {string | null | undefined} */ selector) {
     return null;
   }
 }
+
+/** @typedef {{ dfwId?: string | null, selector?: string | null }} Target what says which element is meant */
+
+/** The element of a target: the one its selector finds, else the one with its id. Null when that is none or several. */
+export const foundBy = (/** @type {Target} */ d) => onlyOne(d.selector) || (d.dfwId ? onlyOne(byId(d.dfwId)) : null);
+
+/**
+ * The element a comment or a link is about. On a page that was built anew its own element may be gone:
+ * the part it lay in, the first id of its selector, is its place then, when one element has that id.
+ */
+export const meantBy = (/** @type {Target} */ d) => foundBy(d) || onlyOne(/\[data-dfw-id="(?:[^"\\]|\\.)*"\]/.exec(d.selector || '')?.[0]);
 
 /** The selector of an element's own id when no other element has the same one, as the instances of a component do. */
 function ownSelector(/** @type {any} */ el) {

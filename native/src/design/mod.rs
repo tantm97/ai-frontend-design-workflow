@@ -20,6 +20,7 @@ pub mod style;
 pub mod system;
 pub mod system_page;
 pub mod tokens;
+pub mod window_size;
 pub mod written;
 
 use crate::core::error::DfwError;

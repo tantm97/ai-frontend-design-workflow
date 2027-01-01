@@ -143,7 +143,8 @@ export function systemSpec() {
     screen: null,
     title: TEXT.label.designSystem,
     src: PATH.SYSTEM_PAGE,
-    w: 1440,
+    // Wide enough for the contents beside the page, and its text is still read at the width of a laptop.
+    w: 1200,
     h: 900,
     auto: true,
     bp: null,

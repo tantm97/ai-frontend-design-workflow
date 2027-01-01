@@ -2,7 +2,7 @@
 // Selection and the reports to the Studio: what is selected (with its inspector rows), where the
 // selection and the comment pins are, and the document height (frames grow to their content).
 import { post, st, ui } from './state.js';
-import { boxOf, byId, info, isWhole, onlyOne, spotOf } from './target.js';
+import { boxOf, info, isWhole, meantBy, spotOf } from './target.js';
 import { pathTo } from './layers.js';
 import { inspect } from './tokens.js';
 import { MSG } from '#studio/shared/protocol.js';
@@ -41,6 +41,22 @@ function selPayload(/** @type {HTMLElement} */ el, /** @type {boolean} */ withIn
   };
 }
 
+/** Open every folded part (details) around an element, so that it can be shown. */
+export function unfold(/** @type {Element} */ el) {
+  const own = el.closest('summary')?.parentElement;
+  for (let d = el.closest('details'); d; d = d.parentElement?.closest('details') || null) if (d !== own) d.open = true;
+}
+
+/** The element itself, or the title of the outermost folded part that hides it. */
+function shownOf(/** @type {Element} */ el) {
+  let shown = el;
+  for (let d = el.closest('details'); d; d = d.parentElement?.closest('details') || null) {
+    const title = d.querySelector(':scope > summary');
+    if (!d.open && title && !title.contains(shown)) shown = title;
+  }
+  return shown;
+}
+
 /**
  * Select an element (null: nothing) and tell the Studio.
  * @param {HTMLElement | null} el
@@ -50,7 +66,10 @@ export function select(el, { inspectIt = true, scroll = false } = {}) {
   st.selected = el;
   ui.placeHandles();
   if (!el) return post(MSG.SELECT, { target: null });
-  if (scroll) el.scrollIntoView({ block: 'nearest' });
+  if (scroll) {
+    unfold(el);
+    el.scrollIntoView({ block: 'nearest' });
+  }
   post(MSG.SELECT, { comment: st.mode === MODE.COMMENT, ...selPayload(el, inspectIt && st.mode !== MODE.COMMENT) });
 }
 
@@ -63,8 +82,8 @@ export function reportSelection() {
 export function reportPins() {
   const out = [];
   for (const p of st.pins) {
-    const el = onlyOne(p.selector) || (p.dfwId ? onlyOne(byId(p.dfwId)) : null);
-    if (el && el.getClientRects().length) out.push({ id: p.id, rect: spotOf(el) });
+    const el = meantBy(p);
+    if (el && el.getClientRects().length) out.push({ id: p.id, rect: spotOf(shownOf(el)) });
   }
   post(MSG.PIN_RECTS, { pins: out });
 }

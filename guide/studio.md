@@ -26,7 +26,18 @@ Comments you leave in the Studio are drafts until you press **Send to AI**, whic
 
 ## How the Studio follows the files
 
-The Studio updates frames and comment status when files change. It polls modification times every 250 ms (every second with `DFW_STUDIO_WATCH=poll`), so it also works where file events are unreliable (network drives, WSL, Docker bind mounts). A changed design file is patched into the frame in place (no reload, scroll position kept; a frame whose scripts changed reloads). The frames near the view are patched first, three at a time; frames far off screen or on another page catch up when they come into view. With many screens the canvas keeps at most 48 frames loaded, the ones nearest the view (the selected frame always among them); the others show a placeholder and load again when you come near. While the agent edits, the canvas shows where: a dashed box and a cursor on the element it is about to edit (announced by the pre-tool-use hook through `.dfw/presence.json`), then a solid mark on what changed, which fades after a few seconds. On the Design System page each component is documented in rows (summary, variants, sizes and props with their meaning, rules, tokens, master file).
+The Studio updates frames and comment status when files change. It polls modification times every 250 ms (every second with `DFW_STUDIO_WATCH=poll`), so it also works where file events are unreliable (network drives, WSL, Docker bind mounts). A changed design file is patched into the frame in place (no reload, scroll position kept; a frame whose scripts changed reloads). The frames near the view are patched first, three at a time; frames far off screen or on another page catch up when they come into view. With many screens the canvas keeps at most 48 frames loaded, the ones nearest the view (the selected frame always among them); the others show a placeholder and load again when you come near. While the agent edits, the canvas shows where: a dashed box and a cursor on the element it is about to edit (announced by the pre-tool-use hook through `.dfw/presence.json`), then a solid mark on what changed, which fades after a few seconds.
+
+## The Design System page
+
+The page is made from your tokens and masters, so it is always what the screens use. On the left is the list of contents: it stays in view, marks where you are, and finds a component by name (in a narrow window it is a menu at the top). First come the foundations, shown by what they are: the concept, colours with their role and contrast, type at its true size, spacing, shapes, icons and assets. Then the components, by group. Each is a card:
+
+- its name and what it is for;
+- its examples, each in a frame with its variant, size and state written on it. An example that is wider than its frame is cut off there and says so, and one that shows nothing says that too;
+- "Use it" and "Do not";
+- **For developers**, folded: props, the tokens it uses with their values, and its file. A link to a token opens the list of tokens at its row; on paper everything is open.
+
+The list and its links work in every tool of the Studio; everywhere else a click selects or comments, as on a screen.
 
 ## What you can move and resize
 

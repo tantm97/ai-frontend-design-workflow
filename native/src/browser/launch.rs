@@ -768,6 +768,13 @@ pub fn fonts_ready(page: &Page, ms: u64) -> Result<(), DfwError> {
     page.evaluate(READY, Some(&json!(ms))).map(|_| ())
 }
 
+/// Wait until the pictures of the page can be painted (bounded, like the fonts): one that is loaded
+/// but not decoded yet is an empty place in a screenshot. A broken picture is not waited for.
+pub fn images_ready(page: &Page, ms: u64) -> Result<(), DfwError> {
+    const READY: &str = "(t) => Promise.race([Promise.allSettled([...document.images].filter((i) => i.complete && i.getClientRects().length).map((i) => i.decode())).then(() => true), new Promise((r) => setTimeout(r, t))])";
+    page.evaluate(READY, Some(&json!(ms))).map(|_| ())
+}
+
 #[cfg(test)]
 mod libc_tests {
     use super::*;

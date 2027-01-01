@@ -28,6 +28,8 @@ export const MSG = Object.freeze({
   HOVER_SHIFT: 'dfw:hover-shift',
   /** to frame: the canvas zoom changed `{ z }`; handles and drag distances keep their size on the screen. */
   ZOOM: 'dfw:zoom',
+  /** to frame: the part of a tall frame that is on screen, in its own pixels `{ top, height }`. */
+  VIEW: 'dfw:view',
   /** to frame: select the layer at index `{ i }`. */
   LAYER_SELECT: 'dfw:layer-select',
   /** to frame: select an element `{ dfwId, selector, keep }`; `keep`: the one selected now while it is there, and nothing when it is gone. */
@@ -71,6 +73,8 @@ export const MSG = Object.freeze({
   PAN: 'dfw:pan',
   /** to studio: a key pressed in the frame (Studio shortcuts). */
   KEY: 'dfw:key',
+  /** to studio: a link inside the frame leads to an element of it `{ rect }`. */
+  REVEAL: 'dfw:reveal',
   /** to studio: a prototype link `{ to }`. */
   GOTO: 'dfw:goto',
   /** to studio: edited text to save `{ id, text }`. */
@@ -94,6 +98,12 @@ export const SSE = Object.freeze({
   /** Review comments changed. */
   COMMENTS: 'comments',
 });
+
+/**
+ * The DOM events the overlay fires in the document it is in, for the script of the page (the Design
+ * System page): what is on screen `{ top, height }`, and that the page was updated in place.
+ */
+export const PAGE_EVENT = Object.freeze({ VIEW: 'dfw:view', PATCHED: 'dfw:patched' });
 
 /** The DOM event the live-review overlay fires inside the app's own page when a comment is saved. */
 export const LIVE_COMMENT_EVENT = 'dfw:comment';

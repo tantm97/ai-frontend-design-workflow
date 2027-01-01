@@ -1103,3 +1103,33 @@ fn ideas_of_the_direction_phase_may_style_themselves() {
     let named = [rel::design(&file(ASIDE))];
     assert!(!lint_design(&root, Some(&named)).unwrap().is_empty());
 }
+
+/// A size by the browser window in a component is a SHOULD with its line and the way out; a page
+/// shell, a master shown in frames and a variant declared as a whole screen may have one.
+#[test]
+fn a_component_sized_by_the_window_is_named() {
+    let found = |attrs: &str| {
+        let master = format!("<dfw-component name=\"room\" {attrs}>\n<style>\n.room {{ width: 100%; }}\n.room--page {{ width: 100vw; margin-inline: calc(50% - 50vw); }}\n.room h1 {{ font-size: clamp(2rem, 5vw, 4rem); }}\n</style>\n<template><div class=\"room\"></div></template></dfw-component>");
+        let all = lint_component_file(
+            &Places::default(),
+            &rel::component(OTHER_HTML_FILE),
+            &master,
+        );
+        let ours = all
+            .into_iter()
+            .filter(|f| f["rule"] == rule::COMPONENT_WINDOW_SIZE);
+        ours.collect::<Vec<_>>()
+    };
+    let one = found("");
+    assert_eq!(lines_of(&one, rule::COMPONENT_WINDOW_SIZE), [4]);
+    assert_eq!(one[0]["level"], Level::Warn.as_str());
+    let message = one[0]["message"].as_str().unwrap();
+    assert!(
+        message.starts_with("\"width: 100vw; margin-inline: calc(50% - 50vw)\" in .room--page ")
+    );
+    assert!(message.contains("fullscreen=\"<variant>\""));
+    for screen in ["fullscreen=\"page\"", "fullscreen", "preview=\"frame\""] {
+        assert!(found(screen).is_empty(), "{screen}");
+    }
+    assert_eq!(found("fullscreen=\"other\"").len(), 1);
+}

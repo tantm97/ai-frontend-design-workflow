@@ -822,9 +822,9 @@ Second paragraph is not shown.
       assert.match(r.ok, /Why \(DESIGN\.md\)/);
       assert.match(r.ok, /A <b>calm<\/b> ledger for <code>stock<\/code> counts, &lt;not&gt; a dashboard\.\nSecond line/);
       assert.match(r.ok, /class="ds-ramp"/);
-      assert.match(r.ok, /class="ds-spec"/);
+      assert.match(r.ok, /class="ds-roles"/);
       assert.match(r.ok, /<img src="\.\.\/assets\/logo%20mark%20\(1\)\.svg" alt="">/);
-      assert.match(r.ok, /<h2>Icons · 3 \(Lucide\)<\/h2>/);
+      assert.match(r.ok, /<h2>Icons <small>3 icons, from Lucide<\/small><\/h2>/);
       page(root, '/design/');
       // Without DESIGN.md the style guide's own reasons are shown.
       fs.rmSync(path.join(root, 'DESIGN.md'));
@@ -844,8 +844,8 @@ Second paragraph is not shown.
       });
       const r = page(root, '../');
       assert.match(r.ok, /data-dfw-id="system\.component\.app-shell"/);
-      assert.match(r.ok, /class="ds-frames"/);
-      assert.match(r.ok, /<table class="ds-table ds-types">/);
+      assert.match(r.ok, /class="ds-stage ds-stage--screen"/);
+      assert.match(r.ok, /class="ds-types"/);
     }
   });
 
@@ -936,7 +936,7 @@ Second paragraph is not shown.
     assert.match(r.ok, /1\.6:1/);
     assert.match(r.ok, /<h2>Concept<\/h2>/);
     assert.match(r.ok, /Why \(style guide\)/);
-    assert.match(page(project((r2) => write(r2, 'design/system/style.json', 'null'))).ok, /<h1>Design System<\/h1><p>Fixture<\/p>/);
+    assert.match(page(project((r2) => write(r2, 'design/system/style.json', 'null'))).ok, /<h1>Fixture design system<\/h1>/);
     const broken = page(project((r2) => write(r2, 'design/tokens/tokens.json', JSON.stringify({ a: { $value: null } }))));
     assert.match(broken.error, /Token "a" has no value/);
   });
