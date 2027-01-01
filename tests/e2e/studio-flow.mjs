@@ -22,6 +22,8 @@ export async function runFlowSteps(page) {
   await page.waitForFunction(
     () => document.querySelectorAll('.flow .on').length === 1 && document.querySelectorAll('.frame.lit').length === 2,
   );
+  const size = await page.$eval('.flow-lit', (l) => l.getBoundingClientRect().height);
+  assert.ok(size >= 12, `the text of a lit line can be read at every zoom (${size}px high)`);
   // Play from the start: the place that leads on is marked; a click on it is the next step.
   await page.click('.flow-play');
   await marked();
@@ -37,10 +39,23 @@ export async function runFlowSteps(page) {
   await walked(3);
   await page.click('#play-back');
   await walked(2);
-  await page.click('#play-path [data-step="0"]');
-  await walked(1);
-  // By itself: about two seconds a screen, until Pause.
+  assert.equal(await page.evaluate(() => document.activeElement?.id), 'play-back', 'the focus stays in the bar');
   await marked();
+  assert.equal(await page.$$eval('#play-places i', (l) => l.length), 1, 'the screen one went back from was seen');
+  await page.click('#play-restart');
+  await walked(1);
+  await marked();
+  assert.equal(await page.$$eval('#play-places i', (l) => l.length), 0, 'a new walk sees everything again');
+  assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-current')), 'step');
+  // By itself: about two seconds a screen, until Pause or until somebody uses the design or opens the list.
+  const waits = () => page.waitForFunction(() => document.querySelector('#play-auto')?.getAttribute('aria-pressed') === 'false');
+  await page.click('#play-auto');
+  await shown.locator('h1').click();
+  await waits();
+  await page.click('#play-auto');
+  await page.click('#play-places summary');
+  await waits();
+  await page.click('#play-places summary');
   await page.click('#play-auto');
   assert.equal(await page.getAttribute('#play-auto', 'aria-pressed'), 'true');
   await walked(2);
@@ -53,4 +68,13 @@ export async function runFlowSteps(page) {
   assert.equal(await page.$$eval('.flow .on', (l) => l.length), 1);
   await page.keyboard.press('Escape');
   assert.equal(await page.$$eval('.frame.lit', (l) => l.length), 0);
+  // A frame scrolled to what is selected in it shows its top again when something else is selected.
+  const home = await (await page.$(`${CANVAS} iframe[name="home::a::desktop"]`))?.contentFrame();
+  await home?.evaluate(() => {
+    document.body.style.minHeight = '3000px';
+    scrollTo(0, 600);
+  });
+  await page.click(`${CANVAS} .frame[data-key^="detail"] .frame-title`);
+  await home?.waitForFunction(() => scrollY === 0);
+  await page.keyboard.press('Escape');
 }
