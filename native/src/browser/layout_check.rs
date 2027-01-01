@@ -22,6 +22,7 @@ use super::cdp::lock;
 use super::launch::{
     browser_status, fonts_ready, open_renderer_with, BrowserStatus, LaunchOptions, Renderer,
 };
+use super::settle::at_rest;
 use crate::core::config::{load_config, studio_breakpoints, Breakpoint};
 use crate::core::error::DfwError;
 use crate::core::js;
@@ -661,6 +662,7 @@ fn measure(renderer: &Renderer, job: &RenderJob, file: Option<&Path>) -> Result<
             page.evaluate(ENLARGE_TEXT, None)?;
         }
         fonts_ready(&page, 3000)?;
+        at_rest(&page)?;
         page.wait_for_timeout(40);
         let touch = !job.stress && !job.reflow && !job.system && job.bp.width < 1024;
         let arg = json!({ (measure_arg::STRESS): job.stress, (measure_arg::TOUCH): touch });
