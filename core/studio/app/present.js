@@ -1,7 +1,7 @@
 // @ts-check
 // Present mode: one frame full-window as a clickable prototype (links and data-dfw-goto navigate),
 // with breakpoint, state and theme pickers, pins and comments.
-import { esc, frameSrc, ideaMark, ideasOf, isChosen, mainVariant, pageOfScreen, statesOf } from './model.js';
+import { esc, frameSrc, ideaAnswer, ideaMark, ideasOf, isChosen, mainVariant, pageOfScreen, statesOf, waitsForAgent } from './model.js';
 import { $, ALL, P, PKEY, S, post, screenById, store, toast, ui, viewContext } from './state.js';
 import { selectFrame, setPage } from './frames.js';
 import { zoomToRect } from './canvas.js';
@@ -10,7 +10,7 @@ import { closePop, pinsFor, renderPins, syncPins } from './pins.js';
 import { closeComposer } from './comments.js';
 import { MSG } from '#studio/shared/protocol.js';
 import { PATH } from '#studio/shared/paths.js';
-import { MODE } from '#studio/shared/enums.js';
+import { IDEA_ASK, MODE } from '#studio/shared/enums.js';
 import { TEXT } from '#studio/shared/text.js';
 
 /** @param {string} href */
@@ -137,6 +137,11 @@ function presentIndex() {
 export function renderPresentBar() {
   const list = presentList();
   const i = presentIndex();
+  // A live reload built the screens anew: what was chosen meanwhile is in the new one.
+  if (P.screen) {
+    P.screen = screenById(P.screen.id) || P.screen;
+    P.variant = P.screen.variants?.find((/** @type {any} */ v) => v.id === P.variant?.id) || P.variant;
+  }
   const s = P.screen;
   $('#p-title').textContent = P.system
     ? TEXT.label.designSystem
@@ -166,7 +171,10 @@ export function renderPresentBar() {
     )
     .join('');
   const idea = ideas.find((v) => v.id === P.variant?.id);
-  $('#p-choose').hidden = !idea || isChosen(idea);
+  // Sent already, and with the agent: the same answer again would say nothing new.
+  const sent = idea && ideaAnswer(S.comments, s.id);
+  const mine = sent && sent.target.idea === IDEA_ASK.CHOOSE && sent.variant === idea.id && waitsForAgent(sent);
+  $('#p-choose').hidden = !idea || isChosen(idea) || !!mine;
   const themes = S.manifest.themes || [];
   $('#p-theme-wrap').hidden = !themes.length;
   $('#p-theme').innerHTML =
@@ -241,10 +249,10 @@ export function handleGoto(f, d) {
   }
   // On the canvas: jump to the target screen's frame (same breakpoint when possible).
   if (!t) return toast(TEXT.linkNotAScreen(d.href || d.goto));
-  ui.showIdea(t.s.id, t.v.id);
   const pick = () => {
-    const cands = [...S.frames.values()].filter((x) => x.screen === t.s && !x.state);
-    return cands.find((x) => x.variant === t.v && x.bp?.id === f.bp?.id) || cands.find((x) => x.variant === t.v) || cands[0];
+    ui.showIdea(t.s.id, t.v.id);
+    const cands = [...S.frames.values()].filter((x) => x.screen?.id === t.s.id && !x.state);
+    return cands.find((x) => x.variant.id === t.v.id && x.bp?.id === f.bp?.id) || cands.find((x) => x.variant.id === t.v.id) || cands[0];
   };
   let target = pick();
   if (!target && S.page !== ALL) {

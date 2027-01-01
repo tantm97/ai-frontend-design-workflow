@@ -136,13 +136,13 @@ export function closeCompare() {
   renderIdeas();
 }
 
-/** The canvas shows this variant of a screen with ideas (a comment or a link leads to it). */
+/** The canvas shows this variant of a screen (a comment or a link leads to it): the overview closes, and the idea is the one shown. */
 export function showIdea(/** @type {string} */ screen, /** @type {string} */ variant) {
-  if (!ideasOf(screenById(screen)).length) return;
   if (S.compare) {
     leave();
     renderIdeas();
   }
+  if (!ideasOf(screenById(screen)).length) return;
   if (!S.ideas[screen] || S.ideas[screen] === variant) return;
   S.ideas = {};
   rebuildKeepCam();

@@ -1286,6 +1286,13 @@ try {
     assert.match(heard, /I choose the idea "The shelf"\. calmer, please/);
     assert.match(heard, /dfw idea choose _directions\/shelf/);
     assert.equal(JSON.parse(inIdeas('idea', 'list', '--json')).ideas[0].status, 'open', 'the Studio decides nothing');
+    // The same answer is not sent twice from the full window either.
+    await ip.click('[data-idea="shelf"] .idea-actions [data-try]');
+    await ip.waitForSelector('#p-idea-wrap:not([hidden])');
+    assert.ok(await ip.isHidden('#p-choose'), 'it is the choice already');
+    await ip.selectOption('#p-idea', 'letter');
+    await ip.waitForSelector('#p-choose:not([hidden])');
+    await ip.click('#p-close');
     // The agent asks back: its words are on the card in full, with the way to reply, and every idea can be chosen.
     const question = `${'Calmer can mean two things here. '.repeat(8)}\nFewer pictures, or softer colours?`;
     const chosen = JSON.parse(inIdeas('comments', '--json')).at(-1).id;
@@ -1337,14 +1344,16 @@ try {
     const variant = (screen, id) => ({ id, label: `${screen} ${id}`, file: `screens/${screen}/${id}.html`, idea: about });
     design.screens.push({ id: 'start', title: 'Start', variants: [{ id: 'a', file: 'screens/start/a.html' }] });
     design.screens.push({ id: 'room', title: 'Room', variants: [variant('room', 'one'), variant('room', 'two')] });
+    design.screens.push({ id: 'plan', title: 'Plan', variants: [{ id: 'a', file: 'screens/plan/a.html' }] });
     design.pages = [
       { id: 'first', title: 'First', screens: ['start'] },
-      { id: 'second', title: 'Second', screens: ['room'] },
+      { id: 'second', title: 'Second', screens: ['room', 'plan'] },
     ];
     const html = (body) => `<!doctype html><html lang="en"><head><title>x</title></head><body>${body}</body></html>`;
     for (const [name, body] of [
       ['start/a', '<a id="go" data-dfw-id="go" href="../room/one.html">Go</a>'],
       ['room/one', '<p>one</p>'],
+      ['plan/a', '<h1 data-dfw-id="plan.title">Plan</h1>'],
       ['room/two', '<h1>two</h1>'],
     ]) {
       fs.mkdirSync(path.dirname(path.join(ideasProject, `design/screens/${name}.html`)), { recursive: true });
@@ -1358,6 +1367,23 @@ try {
     await ip.waitForSelector('#p-choose:not([hidden])');
     await ip.click('#p-choose');
     await ip.waitForSelector('[data-screen="room"][data-idea="one"] .idea-form textarea');
+    // A comment on a screen without ideas, on a page where others have some: the canvas shows it, not the overview.
+    const placed = (/** @type {string} */ dfwId, /** @type {string} */ comment) => {
+      const target = { dfwId, selector: `[data-dfw-id="${dfwId}"]` };
+      inIdeas('comments', 'add', '--json', JSON.stringify({ screen: 'plan', variant: 'a', breakpoint: 'desktop', target, comment }));
+      return JSON.parse(inIdeas('comments', '--json')).at(-1).id;
+    };
+    const there = placed('plan.title', 'Shorter');
+    const gone = placed('plan.gone', 'Where is it?');
+    await ip.goto(new URL('/?page=first', ideasUrl).href);
+    await ip.waitForSelector('.frame iframe');
+    await ip.click('.ptabs button[data-tab="comments"]');
+    await ip.click(`.comment[data-id="${there}"] button.open`);
+    await ip.waitForFunction(() => window.__dfwStudio.sel?.label === 'plan.title');
+    assert.ok(await ip.isHidden('#ideas'), 'the overview does not lie over the comment');
+    await ip.click('.ptabs button[data-tab="comments"]');
+    await ip.click(`.comment[data-id="${gone}"] button.open`);
+    await ip.getByText('Element plan.gone not found in this frame.').waitFor();
   } finally {
     inIdeas('studio', 'stop');
     fs.rmSync(ideasProject, { recursive: true, force: true });
