@@ -10,7 +10,7 @@ use std::time::Duration;
 use serde_json::{json, Value};
 
 use super::cdp::{lock, Page, ShotOptions};
-use super::launch::{fonts_ready, open_renderer_with, LaunchOptions, Renderer};
+use super::launch::{fonts_ready, images_ready, open_renderer_with, LaunchOptions, Renderer};
 use super::settle::{Busy, Traffic};
 use super::visit::{self, Answering, Given, Held, Step, Visit, Watch};
 use crate::core::error::DfwError;
@@ -207,6 +207,7 @@ fn shoot(renderer: &Renderer, job: &Job, seen: &mut ShotResult) -> Result<(), Df
         }
         shows()?;
         fonts_ready(&page, 3000)?;
+        images_ready(&page, 3000)?;
         page.wait_for_timeout(60);
         capture(&page, job).map_err(or_dialog)?;
         watch.check()?;
