@@ -15,7 +15,7 @@ use super::{finding, rule};
 use crate::core::error::DfwError;
 use crate::core::js;
 use crate::core::level::Level;
-use crate::core::paths::{file, in_design, project_paths, rel, Places, Project};
+use crate::core::paths::{in_design, project_paths, Places, Project};
 use crate::design::compose::load_components;
 use crate::design::html::line_of;
 use crate::design::links::{screen_links, variant_files, Target};
@@ -101,6 +101,9 @@ fn read_links(
             }
             continue;
         }
+        let Some(written) = l.unknown_target() else {
+            continue;
+        };
         let shown = root.design(&l.file);
         let line = files.get(&l.file).map_or(1, |src| line_of(src, l.link.at));
         let from_master = l
@@ -115,16 +118,12 @@ fn read_links(
             })
             .unwrap_or_default();
         match &l.link.target {
-            Target::Goto { written, .. } => {
+            Target::Goto { .. } => {
                 out.push(finding(Level::Warn.as_str(), rule::LINK_UNKNOWN_SCREEN, &shown, line, format!("data-dfw-goto=\"{written}\"{from_master} names no screen of {}. Correct the id, or add the screen first (dfw screen add).", root.design(in_design::MANIFEST))));
             }
-            Target::Href {
-                file: target,
-                written,
-            } if rel::under(file::SCREENS, target) => {
+            Target::Href { file: target, .. } => {
                 out.push(finding(Level::Warn.as_str(), rule::LINK_UNKNOWN_SCREEN, &shown, line, format!("href=\"{written}\"{from_master} links to {}, which is the file of no screen of {}. Correct the link, or add the screen first (dfw screen add).", root.design(target), root.design(in_design::MANIFEST))));
             }
-            Target::Href { .. } => {}
         }
     }
     Ok(links)

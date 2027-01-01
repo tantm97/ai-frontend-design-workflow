@@ -46,6 +46,10 @@ pub(crate) mod field {
     pub const FLOW: &str = "flow";
     /// The text of the control a link between screens starts from.
     pub const LABEL: &str = "label";
+    /// Every different text of the links between two screens, when there is more than one.
+    pub const LABELS: &str = "labels";
+    /// The links that name no screen (on the manifest, beside `flows`).
+    pub const BROKEN_LINKS: &str = "brokenLinks";
 }
 
 fn screens_of(manifest: &Value) -> Vec<&Value> {
@@ -64,28 +68,62 @@ fn id_of(screen: &Value) -> Value {
     screen.get(key::ID).cloned().unwrap_or(Value::Null)
 }
 
-/// The links between screens, each pair once with the label of its first link
-/// ([`links::screen_links`]: the rules Present follows, components composed). `files` maps a
-/// design-relative file to its HTML. Returns `[{ from, to, label }]` (screen ids).
+/// What the Flow page shows of the links in the files of the screens.
+pub struct ScreenFlows {
+    /// `[{ from, to, label, labels? }]` (screen ids), each pair once: `label` is the text of its
+    /// first link that has one, `labels` every different text when there is more than one.
+    pub flows: Vec<Value>,
+    /// `[{ from, to, label }]`: the links that name no screen, `to` as written, each once per
+    /// screen ([`links::ScreenLink::unknown_target`], what the lint reports).
+    pub broken: Vec<Value>,
+}
+
+/// The links between screens and the broken ones ([`links::screen_links`]: the rules Present
+/// follows, components composed). `files` maps a design-relative file to its HTML.
 pub fn screen_flows(
     root: &Project,
     lib: &Library,
     manifest: &Value,
     files: &HashMap<String, String>,
-) -> Result<Vec<Value>, DfwError> {
-    let mut edges: Vec<Value> = Vec::new();
+) -> Result<ScreenFlows, DfwError> {
+    let mut edges: Vec<(String, String, Vec<String>)> = Vec::new();
+    let mut broken: Vec<(String, String, String)> = Vec::new();
     for l in links::screen_links(root, lib, manifest, files)? {
+        if let Some(to) = l.unknown_target().filter(|_| !links::private(&l.from)) {
+            if !broken.iter().any(|(f, t, _)| *f == l.from && t == to) {
+                broken.push((l.from.clone(), to.to_string(), l.link.label.clone()));
+            }
+        }
         let Some(to) = l.arrow else {
             continue;
         };
-        let seen = edges.iter().any(|e| {
-            e.get(key::FROM) == Some(&json!(l.from)) && e.get(key::TO) == Some(&json!(to))
-        });
-        if !seen {
-            edges.push(json!({ (key::FROM): l.from, (key::TO): to, (field::LABEL): l.link.label }));
+        let at = edges
+            .iter()
+            .position(|(f, t, _)| *f == l.from && *t == to)
+            .unwrap_or_else(|| {
+                edges.push((l.from, to, Vec::new()));
+                edges.len() - 1
+            });
+        let labels = &mut edges[at].2;
+        if !l.link.label.is_empty() && !labels.contains(&l.link.label) {
+            labels.push(l.link.label);
         }
     }
-    Ok(edges)
+    let flow = |(from, to, labels): (String, String, Vec<String>)| {
+        let first = labels.first().cloned().unwrap_or_default();
+        let mut e = json!({ (key::FROM): from, (key::TO): to, (field::LABEL): first });
+        if labels.len() > 1 {
+            e[field::LABELS] = json!(labels);
+        }
+        e
+    };
+    Ok(ScreenFlows {
+        flows: edges.into_iter().map(flow).collect(),
+        broken: broken
+            .into_iter()
+            .map(|(from, to, label)| json!({ (key::FROM): from, (key::TO): to, (field::LABEL): label }))
+            .collect(),
+    })
 }
 
 struct Page {
@@ -366,10 +404,13 @@ fn place_unassigned(screens: &[&Value], pages: &mut Pages<'_>) {
     }
 }
 
-/// The known screens named by `manifest.flows` (`from`, then `to`), each once.
+/// The screens of the Flow page: the known ones named by `manifest.flows` (`from`, then `to`),
+/// each once, then the public screens without a link. None when the design has no link at all.
 fn flow_screens(manifest: &Value, by_id: &[Value]) -> Vec<Value> {
+    let flows = manifest::items(manifest.get(key::FLOWS));
+    let broken = manifest::items(manifest.get(field::BROKEN_LINKS));
     let mut flow_screens: Vec<Value> = Vec::new();
-    for e in manifest::items(manifest.get(key::FLOWS)).iter() {
+    for e in flows.iter() {
         for key in [key::FROM, key::TO] {
             let id = e.get(key).cloned().unwrap_or(Value::Null);
             if !flow_screens.contains(&id) {
@@ -378,10 +419,19 @@ fn flow_screens(manifest: &Value, by_id: &[Value]) -> Vec<Value> {
         }
     }
     flow_screens.retain(|id| by_id.contains(id));
+    if flow_screens.is_empty() && broken.is_empty() {
+        return flow_screens;
+    }
+    for id in by_id {
+        let public = id.as_str().is_some_and(|id| !links::private(id));
+        if public && !flow_screens.contains(id) {
+            flow_screens.push(id.clone());
+        }
+    }
     flow_screens
 }
 
-/// The pages in the order shown: Design System, Flow (when flows name screens), the others.
+/// The pages in the order shown: Design System, Flow (when screens have links), the others.
 fn page_list(
     system_extra: Map<String, Value>,
     flow_screens: Vec<Value>,
@@ -401,7 +451,7 @@ fn page_list(
             (key::ID): page::FLOW,
             (key::TITLE): "Flow",
             (field::FLOW): true,
-            (key::DESCRIPTION): "How screens link to each other (data-dfw-goto on any element, written in a screen or in a component master, and links to other design files). Arrows carry the control text.",
+            (key::DESCRIPTION): "How the screens lead to each other, from left to right. A line is a link (data-dfw-goto on any element, in a screen or in a component master, or a link to another design file) and carries the text of its control.",
             (key::SCREENS): flow_screens,
         }));
     }
@@ -568,18 +618,35 @@ mod tests {
         .collect();
         let root = test_dir("pages-flows");
         let lib = load_components(&root).unwrap();
-        let flows = screen_flows(&root, &lib, &m, &files).unwrap();
+        let ScreenFlows { flows, broken } = screen_flows(&root, &lib, &m, &files).unwrap();
         assert_eq!(
             Value::Array(flows.clone()),
-            json!([{ "from": LIST, "to": DETAIL, "label": "Open drill" }, { "from": DETAIL, "to": LIST, "label": "Back to list" }])
+            json!([{ "from": LIST, "to": DETAIL, "label": "Open drill", "labels": ["Open drill", "Again"] }, { "from": DETAIL, "to": LIST, "label": "Back to list" }])
+        );
+        // The link to an archived screen or to an exploration is not broken: the screen exists.
+        assert_eq!(
+            Value::Array(broken.clone()),
+            json!([{ "from": DETAIL, "to": "nope", "label": "x" }])
         );
         m[key::FLOWS] = Value::Array(flows);
         assert_eq!(
             ids(&studio_pages(&m)),
             [page::SYSTEM, page::FLOW, page::SCREENS, page::EXPLORATIONS]
         );
+        let shown = |m: &Value| {
+            let pages = studio_pages(m);
+            let flow = pages.iter().find(|p| p.get(field::FLOW).is_some());
+            flow.map(|p| p[key::SCREENS].clone())
+        };
+        assert_eq!(shown(&m), Some(json!([LIST, DETAIL])));
+        // A public screen without a link comes last; a broken link alone makes the page too.
+        let screens = m[key::SCREENS].as_array_mut().unwrap();
+        screens.insert(0, json!({ "id": "alone", "variants": [] }));
+        assert_eq!(shown(&m), Some(json!([LIST, DETAIL, "alone"])));
         m[key::FLOWS] = json!([]);
-        assert!(!studio_pages(&m).iter().any(|p| p.get(page::FLOW).is_some()));
+        assert_eq!(shown(&m), None);
+        m[field::BROKEN_LINKS] = Value::Array(broken);
+        assert_eq!(shown(&m), Some(json!(["alone", LIST, DETAIL])));
     }
 
     /// A design built as the docs ask: every link on an instance or inside a master.
@@ -613,7 +680,7 @@ mod tests {
         .into_iter()
         .collect();
         assert_eq!(
-            Value::Array(screen_flows(&root, &lib, &m, &files).unwrap()),
+            Value::Array(screen_flows(&root, &lib, &m, &files).unwrap().flows),
             json!([{ "from": SHOP, "to": ITEM, "label": "Oolong" }, { "from": ITEM, "to": CART, "label": "Add to cart" }])
         );
     }

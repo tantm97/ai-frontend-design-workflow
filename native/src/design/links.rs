@@ -21,7 +21,7 @@ use serde_json::Value;
 
 use crate::core::error::DfwError;
 use crate::core::js;
-use crate::core::paths::{resolve_inside, Project};
+use crate::core::paths::{file, rel, resolve_inside, Project};
 use crate::design::compose::{
     attr, attrs_of, compose_html, design_base_for, use_name, ComposeOptions, Library, USE_TAG,
 };
@@ -74,8 +74,23 @@ pub struct ScreenLink {
     pub arrow: Option<String>,
 }
 
+impl ScreenLink {
+    /// The target as written, when the link should reach a screen and names none: a
+    /// `data-dfw-goto`, or an `href` to a file under `screens/`. The lint reports these
+    /// (`link-unknown-screen`) and the Flow page names them.
+    pub fn unknown_target(&self) -> Option<&str> {
+        if self.to.is_some() {
+            return None;
+        }
+        match &self.link.target {
+            Target::Goto { written, .. } => Some(written),
+            Target::Href { file: f, written } => rel::under(file::SCREENS, f).then_some(written),
+        }
+    }
+}
+
 /// A screen kept for an exploration, outside the product's flow.
-fn private(id: &str) -> bool {
+pub(crate) fn private(id: &str) -> bool {
     id.starts_with('_')
 }
 
