@@ -18,7 +18,7 @@ https://github.com/user-attachments/assets/c8f7b8ee-e4fe-44ae-b8c3-c682d939647f
 |---|---|---|
 | **Yêu cầu** | Agent đọc tài liệu, hình ảnh hoặc mô tả của bạn, và chỉ hỏi phần còn thiếu | Trả lời |
 | **Hướng thiết kế** (G1) | Agent vẽ một màn hình thật theo ba ý tưởng hoạt động khác nhau, rồi đưa ra hai hoặc ba phong cách cho ý tưởng được chọn | Chọn một ý tưởng, rồi một phong cách |
-| **Design system** (DS) | Màu, chữ và mọi component với đủ trạng thái được làm trước, trên một trang | Duyệt |
+| **Design system** (DS) | Màu, chữ và mọi component với đủ trạng thái được làm trước, trên một trang có mục lục, ví dụ và công dụng của từng cái | Duyệt |
 | **Màn hình** (G2) | Mọi màn hình được ghép từ các component đó, và được kiểm tra độ tương phản, chỗ chồng nhau, trạng thái còn thiếu | Góp ý, rồi duyệt: thiết kế được khoá thành một phiên bản |
 | **Bàn giao** | dfw ghi ra những gì lập trình viên hoặc agent cần để làm | Code theo cách của dự án bạn |
 | **So sánh** (G4) | Bất cứ lúc nào về sau, dfw đặt app đang chạy cạnh các màn hình đã duyệt | Xem, và quyết định |
@@ -72,8 +72,11 @@ gates: G1=approved DS=approved G2=approved G4=open
 https://github.com/user-attachments/assets/b8194797-c974-44a4-acbb-0dbb81580b12
 
 - **Một khung vẽ** có mọi màn hình, ở mọi breakpoint và mọi trạng thái. **P** mở chúng toàn cửa sổ để bấm thử như app thật.
+- **Các ý tưởng** cho một màn hình đứng cạnh nhau, mỗi ý nói rõ nó có gì riêng, tốn công gì và hợp với ai. Thử, rồi chọn một.
+- **Trang Flow** là bản đồ các bước đi từ màn hình này sang màn hình khác, và nêu tên những link không dẫn tới đâu. **Play** đi qua từng bước.
+- **Âm thanh, phim và ảnh động** có thể nằm trong màn hình. Trên khung vẽ chúng đứng yên; mở toàn cửa sổ thì chúng phát.
 - **Bấm** vào bất kỳ phần tử nào, cả phần tử nhỏ nằm trong một component, để thấy component và các token của nó. **Bấm đúp** vào chữ để sửa: thay đổi được lưu vào file thiết kế, và bạn hoàn tác được.
-- **Góp ý** là bản nháp cho tới khi bạn nhấn **Send to AI**. Agent nhận được ngay, báo lại khi đã sửa, và bạn quyết định sửa vậy đã đúng chưa.
+- **Góp ý** là bản nháp cho tới khi bạn nhấn **Send to AI**. Agent nhận được ngay, báo lại khi đã sửa hoặc đã trả lời, và bạn quyết định vậy đã đúng chưa.
 
 [Toàn bộ về Studio](guide/studio.md): phím tắt, kéo và đổi kích thước, chụp màn hình, góp ý trên app đang chạy, và [Penpot](guide/studio.md#penpot) như một nơi khác để xem thiết kế.
 
@@ -91,7 +94,7 @@ Khoá giúp tránh sửa nhầm; nó không chặn được một agent cố tì
 | So app đang chạy với thiết kế | `dfw studio start`, rồi `dfw verify --screens breads --url http://localhost:3000` |
 | Cho thiết kế đi theo một sửa đổi nhỏ đã làm trong app | `dfw reopen --screens breads --catch-up --reason "<lý do>"` |
 
-`dfw verify` cho một con số và ba hình ở mỗi breakpoint, và không tự đánh dấu gì: hãy xem các hình. Với trang phải đăng nhập, hãy đưa cho nó một phiên đã lưu (`--session <file>`, không để trong git); `--steps <file>` nói cách đưa app vào các trạng thái khác của màn hình, để chúng cũng được so. Nó nêu tên những gì chưa so, và cảnh báo khi app hiện quá ít chữ của bản vẽ. [Cách so sánh hoạt động](guide/design.md#reasons-and-checks), [cách phiên bản hoạt động](guide/versions.md#approved-versions-and-git).
+`dfw verify` cho một con số và ba hình ở mỗi breakpoint, và không tự đánh dấu gì: hãy xem các hình. Với trang phải đăng nhập, hãy đưa cho nó một phiên đã lưu (`--session <file>`, không để trong git); `--steps <file>` nói cách đưa app vào các trạng thái khác của màn hình, để chúng cũng được so. Nó nêu tên những gì chưa so, và cảnh báo khi app hiện quá ít chữ của bản vẽ. Khi không thấy được trang, hoặc sau 10 giây trang vẫn đang tải, nó không lưu gì mới cho màn hình đó và kết thúc với mã thoát 2; khi ấy `dfw status --screens` ghi rõ các con số cũ là của một lần chạy trước. [Cách so sánh hoạt động](guide/design.md#reasons-and-checks), [cách phiên bản hoạt động](guide/versions.md#approved-versions-and-git).
 
 ## Khoá bảo vệ những gì, và không bảo vệ những gì
 
@@ -109,7 +112,7 @@ Khoá giúp tránh sửa nhầm; nó không chặn được một agent cố tì
 - **Mọi người trong một dự án rời bản 0.6 cùng lúc.** Bản 0.6 không biết các tên mới trong `.dfw/state.json`, vẫn tiếp tục từ chối code, và có thể làm mất một phiên bản đã duyệt.
 - **Nếu thiết kế sẽ nằm ở thư mục khác (`paths.design` hoặc `paths.docs`), mọi máy phải có 0.9.0 trước.** Với bản dfw cũ hơn, các lệnh sẽ dừng lại, nhưng **hook của nó không bảo vệ thiết kế ở nơi đó: agent có thể sửa hoặc xoá thiết kế đã duyệt.** Khi đã có một phiên bản được duyệt ở nơi mới thì mọi máy vẫn phải dùng 0.9.0 trở lên, kể cả khi bạn chuyển thư mục về chỗ cũ. [Cách chuyển](guide/versions.md#the-design-in-another-folder).
 - **Commit sau mỗi lần duyệt.** Khoá không sao chép gì cả: git giữ các phiên bản. Squash merge hoặc sửa lại commit (amend) có thể làm mất một phiên bản. [Git giữ những gì](guide/versions.md#approved-versions-and-git).
-- **Cập nhật** bằng cách chạy lại dòng lệnh cài đặt (nếu chỉ cập nhật plugin `dfw` qua công cụ AI thì các skill còn lại vẫn ở bản cũ), rồi chạy `dfw doctor` trong terminal: nó báo khi công cụ AI của bạn vẫn chạy phiên bản khác. Nếu trước đây bạn từng cài với `--source ...#v...` thì bạn vẫn ở nguyên phiên bản đó: `dfw install` báo điều này ở gần cuối, kèm lệnh để rời khỏi nó cho từng công cụ AI. Dự án có dfw cài riêng thì cần thêm lại `--scope project`. [Cách cập nhật](guide/install.md#update-and-remove).
+- **Cập nhật** bằng cách chạy lại dòng lệnh cài đặt (nếu chỉ cập nhật plugin `dfw` qua công cụ AI thì các skill còn lại vẫn ở bản cũ), rồi chạy `dfw doctor` trong terminal: nó báo khi công cụ AI của bạn vẫn chạy phiên bản khác. Ở cuối, lệnh cài đặt xoá chương trình của các phiên bản cũ khỏi `~/.config/dfw/bin/` và nêu tên chúng; sau đó hãy khởi động lại OpenCode, Codex hoặc Cursor nếu chúng dùng MCP server của dfw. Nếu trước đây bạn từng cài với `--source ...#v...` thì plugin vẫn ở nguyên phiên bản đó, nhưng các lệnh và hook của nó sẽ chạy chương trình mới nhất và báo điều này: `dfw install` nêu điều đó ở gần cuối, kèm lệnh để rời khỏi nó cho từng công cụ AI. Dự án có dfw cài riêng thì cần thêm lại `--scope project`. [Cách cập nhật](guide/install.md#update-and-remove).
 
 ## Hướng dẫn chi tiết
 
@@ -142,10 +145,12 @@ Những lệnh hữu ích (`dfw help` liệt kê tất cả với mọi tuỳ ch
 ```
 PRODUCT.md, DESIGN.md        tài liệu sản phẩm và thiết kế chính (Impeccable và Hallmark cũng đọc)
 design/                      design.json (danh sách trang, nhóm, màn hình), tokens/ (DTCG), system/ (brief.json,
-                             style.json, component gốc, icon, head.html), screens/, assets/,
-                             approval.lock.json, CHANGELOG.md, handoff/vN.md, handoff/screens/<id>.md
+                             style.json, component gốc, icon, head.html), styles/, screens/, assets/,
+                             approval.lock.json, tracking.json (ticket, dấu và các lần so của từng màn hình),
+                             CHANGELOG.md, handoff/vN.md, handoff/screens/<id>.md
 .dfw/                        state.json, config.json, decisions.jsonl, stack.json, reviews/rv_*.json (định dạng
-                             góp ý), shots/ (ảnh chụp màn hình), penpot/ (file xuất)
+                             góp ý), written.json (file sinh ra mà bạn đã sửa), shots/ (ảnh chụp màn hình), penpot/ (file xuất);
+                             link.json là file duy nhất nằm trong repository code riêng: nó dẫn tới thiết kế
 ```
 
 **Phần nào của `.dfw/` đưa vào git.** `dfw init` ghi `.dfw/.gitignore` với những file chỉ thuộc về một máy: cấu hình local, bản ghi và log của các server đang chạy, ảnh chụp màn hình, kết quả kiểm tra, trang đã dựng, nhật ký hoàn tác, bộ nhớ đệm layout và các file khoá. Hãy commit phần còn lại: trạng thái, `config.json`, các quyết định, stack, các góp ý và `written.json` (nó cho dfw biết bạn đã sửa những file nào do dfw sinh ra, kể cả trong bản clone). Dự án đã có sẵn `.dfw/.gitignore` thì giữ nguyên file của mình; đây là các dòng hiện nay để bạn tự thêm (và chạy `git rm --cached <file>` cho file nào git đang theo dõi): `config.local.json`, `studio.json`, `studio.log`, `review.json`, `review.log`, `presence.json`, `shots/`, `checks/`, `layout-cache.json`, `layout-cache.lock`, `build/`, `edits/`, `reviews/.lock`, `reviews/.listening.json`, `reviews/.delivered.json`, `penpot/.lock`, `penpot/.export.lock`, `*.tmp`. `history` trong `state.json` giữ 10 sự kiện gần nhất và những sự kiện dfw còn cần, để các nhánh ít xung đột hơn; toàn bộ câu chuyện nằm trong `design/CHANGELOG.md` và `dfw decisions`.
@@ -163,11 +168,11 @@ dfw có thể gửi số liệu sử dụng ẩn danh để giúp quyết địn
 - **Xem và kiểm soát:** `dfw telemetry show` in ra những gì đang chờ gửi; `dfw telemetry off` tắt và xoá mã cài đặt; `DO_NOT_TRACK=1` hoặc `DFW_TELEMETRY=off` tắt cho một phiên, và nó luôn tắt khi có biến `CI`. `dfw telemetry endpoint <url>` gửi tới máy nhận của riêng bạn (lệnh này không bật thống kê).
 - **Nếu bạn từng dùng 0.6 hoặc cũ hơn:** bản phát hành khi đó tự bật thống kê sau khi in thông báo. Từ 0.7.0 điều đó không còn hiệu lực: thống kê tắt, mã cài đặt và các sự kiện đang chờ bị xoá mà không gửi. Nếu chính bạn đã chạy `dfw telemetry on` thì nó vẫn bật.
 
-Studio và proxy xem app chỉ lắng nghe ở 127.0.0.1, và không phần nào khác của dfw gửi thông tin về cho ai. Những thứ nó tải về là chương trình dfw, Chrome (chỉ khi máy chưa có), axe-core và engine của Impeccable, mỗi thứ từ một máy chủ cố định và được kiểm tra trước khi dùng.
+Studio và proxy xem app chỉ lắng nghe ở 127.0.0.1, và không phần nào khác của dfw gửi thông tin về cho ai. Những thứ nó tải về là chương trình dfw, Chrome (chỉ khi máy chưa có), axe-core và engine của Impeccable, mỗi thứ từ một máy chủ cố định và được kiểm tra trước khi dùng. Có thêm hai loại yêu cầu, chỉ phát sinh theo thứ bạn dùng: web font mà thiết kế dẫn tới (Google Fonts, lưu ở `~/.config/dfw/cache/fonts`; `dfw fonts check` gửi tên họ font tới cùng dịch vụ đó), và Lighthouse qua `npx` khi bạn chạy `dfw check --lighthouse`.
 
 ## Những giới hạn đã biết
 
-Giới hạn thuộc về chủ đề nào thì nằm ở trang của chủ đề đó: [cài đặt, Windows và `dfw doctor`](guide/install.md#limits), [khoá](guide/locks.md), [Studio](guide/studio.md#what-you-can-move-and-resize), [Penpot](guide/studio.md#penpot), [cài đặt cấu hình](guide/versions.md#settings). Phần còn lại nói về Impeccable, một công cụ mà dfw dùng:
+Giới hạn thuộc về chủ đề nào thì nằm ở trang của chủ đề đó: [cài đặt, Windows và `dfw doctor`](guide/install.md#limits), [khoá](guide/locks.md), [Studio](guide/studio.md#what-you-can-move-and-resize), [Penpot](guide/studio.md#penpot), [cài đặt cấu hình](guide/versions.md#settings), [việc so với app đang chạy](guide/design.md#reasons-and-checks). Phần còn lại nói về Impeccable, một công cụ mà dfw dùng:
 
 - Impeccable không hoàn toàn offline. Bản thân dfw chỉ chạy `impeccable detect` (không thấy gọi mạng) và, một lần duy nhất, tải engine từ GitHub (sha256 được ghim trong repository này; dfw kiểm tra lại chương trình trước mỗi lần chạy). Thống kê và kiểm tra cập nhật của nó đều tắt, `concept-seed` lấy ý tưởng từ các file đi kèm dfw, và các lệnh dành cho tài khoản Impeccable (`login`, `setup`, `health`, `critiques`, `loop connect` và các lệnh khác) không chạy. Những lần gọi khác dưới đây chỉ xảy ra khi skill Impeccable, hoặc người dùng, chạy thêm phần khác của nó. "Quan sát được" nghĩa là thấy lúc chạy trong lần kiểm tra mạng với engine 0.1.23 (2026-11-16); "đọc được" nghĩa là lấy từ nội dung skill hoặc các chuỗi trong engine, chưa chạy thử.
   - Quan sát được: `impeccable.style/api/commands` từ `impeccable help`; không biến nào tắt được. Cả dfw lẫn nội dung skill đều không chạy `help`.
@@ -217,7 +222,7 @@ Các plugin lấy từ bên ngoài được build từ những commit đã ghim 
 core/                     phần lõi của quy trình, không phụ thuộc agent (file được nhúng vào chương trình, và trình khởi chạy plugin)
   bin/dfw, bin/dfw.cmd    trình khởi chạy plugin: chạy chương trình đã cài
   studio/                 code trình duyệt của Design Studio (HTML/CSS/JS thuần; overlay/ và live/ được gộp bằng esbuild) và plugin Penpot
-  schemas/                JSON Schema: trạng thái, kết quả status, cấu hình, danh sách thiết kế, định dạng góp ý
+  schemas/                JSON Schema: trạng thái, kết quả status, cấu hình, danh sách thiết kế, định dạng góp ý, khoá duyệt, theo dõi, các bước của verify
   templates/              PRODUCT.md, DESIGN.md, thư mục design/, bàn giao, khung màn hình
   kits/base/              bộ khởi đầu: 24 component tham khảo chỉ đọc + các preset (crisp, soft, industrial)
   kits/styles/            12 style guide được sinh ra (bảng màu OKLCH, lý do, các trục tính cách)
