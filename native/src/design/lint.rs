@@ -35,7 +35,9 @@ use crate::core::js::regex::{blank_css_comments, js_re, js_regex};
 use crate::core::level::{finding, Level};
 use crate::core::paths::{self, in_design, project_paths, resolve, to_posix, Places, Project};
 use crate::core::util::{design_files, list_files, read_json};
+use crate::design::compose::key;
 use crate::design::manifest::{key as manifest_key, Manifest};
+use crate::design::window_size::{is_screen, window_sizes, FULLSCREEN};
 
 /// The rule ids of the findings a test names, as the lint reports them.
 pub(crate) mod rule {
@@ -53,6 +55,8 @@ pub(crate) mod rule {
     pub(crate) const APP_SHELL: &str = "app-shell";
     /// An interactive master without its state styles.
     pub(crate) const COMPONENT_STATES: &str = "component-states";
+    /// A size or margin taken from the browser window in a component that is no whole screen.
+    pub(crate) const COMPONENT_WINDOW_SIZE: &str = "component-window-size";
     /// An outline removed without a `:focus-visible` replacement.
     pub(crate) const FOCUS_REMOVED: &str = "focus-removed";
     /// Lorem ipsum and other filler copy.
@@ -596,6 +600,39 @@ pub fn state_coverage(root: &Project, rel: &str, text: &str) -> Result<Vec<Value
     Ok(out)
 }
 
+/// The rules of each master in a file that size it by the browser window, unless the master or the
+/// variant is a whole screen. A SHOULD: designs made before the rule have such sizes, and a MUST
+/// would stop their next approval for a master nobody touched.
+fn window_size_rules(text: &str, add: &mut Add) {
+    for token in Tokenizer::new(text) {
+        let Token::Open(tag) = token else { continue };
+        if !tag.is(text, "dfw-component") {
+            continue;
+        }
+        let Some(el) = element_at(text, tag.range.start) else {
+            continue;
+        };
+        let attrs = attrs_of(text, &tag.attrs);
+        let fullscreen = attrs.get(FULLSCREEN);
+        let preview = attrs.get(key::PREVIEW).unwrap_or_default();
+        if is_screen(attrs.get(key::NAME), preview, fullscreen) {
+            continue;
+        }
+        let screens = js::words(fullscreen.unwrap_or_default());
+        let inner = &text[el.inner.clone()];
+        for block in style_blocks(inner) {
+            for size in window_sizes(block.css, &screens) {
+                add(
+                    Level::Warn.as_str(),
+                    rule::COMPONENT_WINDOW_SIZE,
+                    Some(el.inner.start + block.offset + size.at),
+                    format!("\"{}\" in {} sizes a component by the browser window: it is too large wherever it stands in less, a column, a dialog or its example on the Design System page. Use 100% of what holds it, a size token or container units (cqw, cqh). Is this variant a whole screen? Say so on the master: <dfw-component {FULLSCREEN}=\"<variant>\">.", size.declarations.join("; "), size.selector),
+                );
+            }
+        }
+    }
+}
+
 /// Lint a component master file.
 pub fn lint_component_file(places: &Places, rel: &str, text: &str) -> Vec<Value> {
     let mut out = Vec::new();
@@ -661,6 +698,7 @@ pub fn lint_component_file(places: &Places, rel: &str, text: &str) -> Vec<Value>
             }
         }
     }
+    window_size_rules(text, &mut add);
     slop_html(places, text, &mut add);
     // Interactive masters design their state matrix: hover, keyboard focus, disabled.
     let template = TEMPLATE

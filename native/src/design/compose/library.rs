@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::core::paths::{in_design, project_paths, Places, Project};
+use crate::design::window_size::FULLSCREEN;
 
 /// One component master (`<dfw-component>`). `name` is `None` when the attribute is missing; such a
 /// master is kept and reported.
@@ -21,6 +22,8 @@ pub struct ComponentDef {
     pub prop_defaults: Vec<(String, String)>,
     pub replaces: Vec<String>,
     pub preview: String,
+    /// The variants that are a whole screen; empty: the whole component; `None`: none of it.
+    pub fullscreen: Option<String>,
     pub accepts: Vec<String>,
     pub styles: String,
     pub template: String,
@@ -259,6 +262,7 @@ pub fn parse_component_file(text: &str, rel: &str) -> Vec<ComponentDef> {
             prop_defaults,
             replaces: list("replaces"),
             preview: or("preview", ""),
+            fullscreen: a.get(FULLSCREEN).map(str::to_string),
             accepts: list("accepts"),
             styles,
             template: template.unwrap_or_default(),
