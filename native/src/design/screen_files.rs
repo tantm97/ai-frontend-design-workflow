@@ -393,13 +393,13 @@ fn is_script(path: &str) -> bool {
 }
 
 /// The folder of a file, relative to `design/`.
-fn folder_of(path: &str) -> &str {
+pub(crate) fn folder_of(path: &str) -> &str {
     path.rsplit_once('/').map_or("", |(dir, _)| dir)
 }
 
 /// The place `written` in a file of the folder `dir` stands for, relative to `design/`; `None`
 /// when it is outside.
-fn place(dir: &str, written: &str) -> Option<String> {
+pub(crate) fn place(dir: &str, written: &str) -> Option<String> {
     let written = written.trim();
     let path = percent_decoded(&written[..written.find(['#', '?']).unwrap_or(written.len())]);
     let (dir, path) = match path.strip_prefix(FROM_TOP) {
@@ -595,6 +595,26 @@ mod tests {
         }
         let deep = format!("{}>", "<iframe/srcdoc=".repeat(20_000));
         assert_eq!(used(&deep), [""; 0]);
+    }
+
+    /// Sound and film belong to the screen that plays them, with the poster and the captions.
+    #[test]
+    fn what_a_screen_plays_is_a_file_of_it() {
+        const TONE: &str = "assets/tone.mp3";
+        for html in [
+            r#"<audio src="../../assets/tone.mp3"></audio>"#,
+            r#"<video><source src="../../assets/tone.mp3"></video>"#,
+            r#"<video poster="../../assets/tone.mp3"></video>"#,
+            r#"<video><track src="../../assets/tone.mp3"></video>"#,
+            r#"<button data-sound="../../assets/tone.mp3">x</button>"#,
+            r#"<script>new Audio("../../assets/tone.mp3").play()</script>"#,
+            r#"<script>const a = new Audio(); a.src = '../../assets/tone.mp3';</script>"#,
+        ] {
+            let root = project(html);
+            assert!(files(&root, SCREEN).misses(TONE), "{html}");
+            write(&root, TONE, "x");
+            assert!(files(&root, SCREEN).files.contains(TONE), "{html}");
+        }
     }
 
     /// A frame, an SVG file and a script load files of their own; a master's script does too.

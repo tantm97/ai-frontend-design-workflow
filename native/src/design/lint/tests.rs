@@ -1103,3 +1103,84 @@ fn ideas_of_the_direction_phase_may_style_themselves() {
     let named = [rel::design(&file(ASIDE))];
     assert!(!lint_design(&root, Some(&named)).unwrap().is_empty());
 }
+
+/// What plays on a screen gets hints, never a MUST.
+#[test]
+fn a_screen_that_plays_gets_hints() {
+    let root = project();
+    let lib = load_components(&root).unwrap();
+    let media = root.join(rel::DESIGN).join(file::ASSETS).join("media");
+    fs::create_dir_all(&media).unwrap();
+    fs::write(media.join("old.mov"), "x").unwrap();
+    fs::write(media.join("poster.png"), "x").unwrap();
+    for (name, len) in [
+        ("big.mp4", 10_000_001),
+        ("full.mp4", 10_000_000),
+        ("long.mp3", 5_000_001),
+    ] {
+        let file = fs::File::create(media.join(name)).unwrap();
+        file.set_len(len).unwrap();
+    }
+    let mut gif = b"GIF89a NETSCAPE2.0".to_vec();
+    gif.resize(1_000_001, 0);
+    fs::write(media.join("wave.gif"), &gif).unwrap();
+    let named = [
+        rule::FILE_MISSING,
+        rule::MEDIA_SIZE,
+        rule::MEDIA_FORMAT,
+        rule::AUTOPLAY_SOUND,
+        rule::FILM_POSTER,
+    ];
+    let lint = |body: &str| {
+        let body = body.replace("@", "../../assets/media/");
+        let text = format!("<body>\n{body}</body>");
+        let mut found = lint_screen(&root, &rel::screen(COMPOSED_PAGE), &text, &lib).unwrap();
+        found.retain(|f| named.contains(&f["rule"].as_str().unwrap()));
+        assert!(
+            found.iter().all(|f| f["level"] == "warn" && f["line"] == 2),
+            "{found:?}"
+        );
+        rules(&found)
+    };
+    let film = |more: &str| format!("<video poster=\"@poster.png\" {more}></video>");
+    for (body, want) in [
+        (film("src=\"@full.mp4\""), vec![]),
+        (film("src=\"@big.mp4\""), vec![rule::MEDIA_SIZE]),
+        (film("src=\"@old.mov\""), vec![rule::MEDIA_FORMAT]),
+        (film("src=\"@gone.mp4\""), vec![rule::FILE_MISSING]),
+        (film("autoplay"), vec![rule::AUTOPLAY_SOUND]),
+        (film("autoplay muted"), vec![]),
+        ("<video muted></video>".into(), vec![rule::FILM_POSTER]),
+        (
+            "<audio controls src=\"@long.mp3\"></audio>".into(),
+            vec![rule::MEDIA_SIZE],
+        ),
+        (
+            "<img alt=\"\" src=\"@wave.gif\">".into(),
+            vec![rule::MEDIA_SIZE],
+        ),
+        (
+            "<img alt=\"\" src=\"@gone.png\">".into(),
+            vec![rule::FILE_MISSING],
+        ),
+        (
+            "<b data-sound=\"@gone.mp3\">x</b>".into(),
+            vec![rule::FILE_MISSING],
+        ),
+        (
+            "<script>new Audio('@gone.mp3')</script>".into(),
+            vec![rule::FILE_MISSING],
+        ),
+        ("<script>load(base + 'gone.mp3')</script>".into(), vec![]),
+        (
+            "<audio src=\"https://example.com/a.mp3\"></audio>".into(),
+            vec![],
+        ),
+        (
+            "<img alt=\"\" src=\"data:image/gif;base64,R0\">".into(),
+            vec![],
+        ),
+    ] {
+        assert_eq!(lint(&body), want, "{body}");
+    }
+}

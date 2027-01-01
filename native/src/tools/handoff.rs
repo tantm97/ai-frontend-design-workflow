@@ -1,6 +1,7 @@
 //! The handoff document of an approved design. It is a module of its own so `cli/tools.rs` stays a
 //! list of command handlers.
 
+mod media;
 pub mod slice;
 
 use std::fs;
@@ -342,7 +343,8 @@ pub fn write_handoff(root: &Project, named: Option<&str>) -> Result<String, DfwE
         &appr,
         current.as_ref() == Some(&appr),
     )?;
-    let of_version = project_paths(&Project::with(&tree, root.places.clone()));
+    let approved = Project::with(&tree, root.places.clone());
+    let of_version = project_paths(&approved);
     let m = read_json(&of_version.manifest, Some(json!({})))?;
     let stack = read_json(&p.stack, Some(Value::Null))?;
     let tokens = custom_properties(&of_version.design.join(in_design::TOKENS_CSS))?;
@@ -412,6 +414,7 @@ pub fn write_handoff(root: &Project, named: Option<&str>) -> Result<String, DfwE
         ("{{components}}", or_text(components, "- (none extracted)")),
         ("{{tokens}}", tokens_text),
         ("{{breakpoints}}", breakpoints.join(", ")),
+        ("{{media}}", media::media_table(&approved)?),
         ("{{resolved}}", or_text(resolved_lines, "- none")),
     ] {
         body = js_replace_all(&body, mark, &value);
