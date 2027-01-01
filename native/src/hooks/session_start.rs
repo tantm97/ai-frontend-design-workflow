@@ -48,18 +48,17 @@ pub fn session_start(input: &HookInput, host: &Host) -> Result<Option<HookResult
         return Ok(None);
     }
     let comments = all_comments(&root)?;
-    let count = |wanted: fn(Status) -> bool| {
-        comments
-            .iter()
-            .filter(|c| status::of(c).is_some_and(wanted))
-            .count()
+    let count = |wanted: fn(&Value) -> bool| comments.iter().filter(|c| wanted(c)).count();
+    let answered = match count(status::is_answered) {
+        0 => String::new(),
+        n => format!(", {n} answered (the user's turn)"),
     };
     let mut lines = vec![
         summarize(Some(&state))?,
         format!(
-            "review comments: {} open, {} awaiting user verification",
-            count(Status::is_active),
-            count(|s| s == Status::Fixed)
+            "review comments: {} open, {} awaiting user verification{answered}",
+            count(status::waits_for_agent),
+            count(|c| status::of(c) == Some(Status::Fixed))
         ),
     ];
     lines.extend(studio_lines(&root, host)?);

@@ -67,7 +67,7 @@ fn last_of_thread(c: &Value) -> Option<&Value> {
 }
 
 /// Open and reopened comments, and acknowledged ones the user replied to, whose current state the
-/// agent has not been given yet.
+/// agent has not been given yet. One the agent answered is the user's turn: no news.
 pub fn undelivered(root: &Path) -> Result<Vec<Value>, DfwError> {
     let seen = read_delivered(root)?;
     let seen: HashSet<&str> = seen.iter().filter_map(Value::as_str).collect();
@@ -82,7 +82,12 @@ pub fn undelivered(root: &Path) -> Result<Vec<Value>, DfwError> {
     let draft = |c: &Value| c.get(field::DRAFT) == Some(&Value::Bool(true));
     Ok(all_comments(root)?
         .into_iter()
-        .filter(|c| (active(c) || follow_up(c)) && !draft(c) && !seen.contains(key(c).as_str()))
+        .filter(|c| {
+            (active(c) || follow_up(c))
+                && !status::is_answered(c)
+                && !draft(c)
+                && !seen.contains(key(c).as_str())
+        })
         .collect())
 }
 
@@ -112,6 +117,15 @@ fn mark_delivered_unlocked(held: &Held, root: &Path, comments: &[Value]) -> Resu
         &delivered_file(root),
         &Value::Array(seen.split_off(skip)),
     )
+}
+
+/// The ids of the comments the agent took (`ack`) and left without a fix or an answer: the user sees
+/// "AI is working" on them for as long as nobody says more.
+pub fn left_at_ack(root: &Path) -> Result<Vec<String>, DfwError> {
+    let left = |c: &Value| status::of(c) == Some(Status::Acknowledged) && !status::is_answered(c);
+    let all = all_comments(root)?;
+    let left = all.iter().filter(|c| left(c));
+    Ok(left.map(|c| js::to_string(c.get(field::ID))).collect())
 }
 
 /// How long a hook waits for the reviews lock before it leaves the comments for the next call.
@@ -415,10 +429,9 @@ pub fn listener(root: &Path) -> Result<Listener, DfwError> {
     if is_listening(root) {
         return Ok(Listener::Listening);
     }
-    let busy = with_delivery(root)?.iter().any(|c| {
-        c.get(field::DELIVERED) == Some(&Value::Bool(true))
-            && status::of(c).is_some_and(Status::is_active)
-    });
+    let busy = with_delivery(root)?
+        .iter()
+        .any(|c| c.get(field::DELIVERED) == Some(&Value::Bool(true)) && status::waits_for_agent(c));
     let now = SystemTime::now();
     let active = recent(&delivered_file(root), now) || recent(&dfw_paths(root).presence, now);
     Ok(if busy && active {
@@ -587,6 +600,38 @@ mod tests {
         add_comment(&root, &json!({ "comment": "x" })).unwrap();
         assert!(wait_for_comments(&root, quick(-1.0, 1)).unwrap().is_empty());
         assert_eq!(undelivered(&root).unwrap().len(), 1);
+    }
+
+    /// An open comment the agent answered before anything else is no news; the user's reply is.
+    #[test]
+    fn an_answered_comment_comes_back_with_the_reply() {
+        let root = project("inbox-answered");
+        let c = add_comment(&root, &json!({ "comment": "Bluer" })).unwrap();
+        let id = c[field::ID].as_str();
+        let say = |message: &str, by: &str| {
+            let line = Update {
+                message: Some(message.into()),
+                by: Some(by.into()),
+                ..Update::default()
+            };
+            update_comment(&root, id, &line).unwrap();
+        };
+        let news = || undelivered(&root).unwrap().len();
+        mark_delivered(&root, &undelivered(&root).unwrap()).unwrap();
+        say("Which blue?", by::CLAUDE);
+        assert_eq!(news(), 0, "the user's turn");
+        assert_eq!(
+            listener(&root).unwrap(),
+            Listener::Off,
+            "nothing left to work on"
+        );
+        say("The dark one", by::USER);
+        assert_eq!(news(), 1);
+        mark_delivered(&root, &undelivered(&root).unwrap()).unwrap();
+        update_comment(&root, id, &update(Status::Acknowledged, None, None)).unwrap();
+        assert_eq!(left_at_ack(&root).unwrap().len(), 1);
+        say("Done so already", by::CLAUDE);
+        assert!(left_at_ack(&root).unwrap().is_empty());
     }
 
     /// A user's reply on an acknowledged comment is delivered, a reopen names who reopened

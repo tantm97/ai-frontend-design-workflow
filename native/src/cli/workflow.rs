@@ -256,9 +256,10 @@ mod status_key {
     pub const STATE: &str = "state";
     /// The current approved design, `null` while the latest version is a draft.
     pub const APPROVED: &str = "approved";
-    /// `{ active, fixed, resolved }`: how many review comments are in each group.
+    /// `{ active, answered, fixed, resolved }`: how many review comments are in each group.
     pub const COMMENTS: &str = "comments";
     pub const ACTIVE: &str = "active";
+    pub const ANSWERED: &str = "answered";
     pub const FIXED: &str = "fixed";
     pub const RESOLVED: &str = "resolved";
     /// The running Studio's record, `null` when it does not run.
@@ -432,6 +433,30 @@ fn whatever_places(root: PathBuf) -> (Project, Option<DfwError>) {
     (root, trouble)
 }
 
+/// The review comments by whose turn it is.
+struct Counts {
+    /// They wait for the agent.
+    active: usize,
+    /// The agent answered: they wait for the user's word.
+    answered: usize,
+    /// They wait for the user's look.
+    fixed: usize,
+    resolved: usize,
+}
+
+impl Counts {
+    fn of(comments: &[Value]) -> Counts {
+        let count = |wanted: &dyn Fn(&Value) -> bool| comments.iter().filter(|c| wanted(c)).count();
+        let of = |wanted: Status| count(&|c| status::of(c) == Some(wanted));
+        Counts {
+            active: count(&status::waits_for_agent),
+            answered: count(&status::is_answered),
+            fixed: of(Status::Fixed),
+            resolved: of(Status::Resolved),
+        }
+    }
+}
+
 fn status(ctx: &Ctx) -> Result<i32, DfwError> {
     let a = &ctx.args;
     let (root, trouble) = whatever_places(ctx.design_root()?);
@@ -444,19 +469,14 @@ fn status(ctx: &Ctx) -> Result<i32, DfwError> {
     } else {
         None
     };
-    let comments = match &state {
-        Some(_) => all_comments(&root)?,
-        None => Vec::new(),
-    };
-    let count = |wanted: fn(Status) -> bool| {
-        comments
-            .iter()
-            .filter(|c| status::of(c).is_some_and(wanted))
-            .count()
-    };
-    let active = count(Status::is_active);
-    let fixed = count(|s| s == Status::Fixed);
-    let resolved = count(|s| s == Status::Resolved);
+    let comments = state.as_ref().map(|_| all_comments(&root)).transpose()?;
+    let counts = Counts::of(&comments.unwrap_or_default());
+    let Counts {
+        active,
+        answered,
+        fixed,
+        resolved,
+    } = counts;
     let studio = live_studio(&p)?;
     let stack = read_json(&p.stack, Some(Value::Null))?;
     let approved = match &state {
@@ -486,7 +506,7 @@ fn status(ctx: &Ctx) -> Result<i32, DfwError> {
                 ds: gate(gate::DS),
             },
             load_components(&root)?.len(),
-            (active, fixed),
+            &counts,
             handoff,
             canvas,
         ))
@@ -507,6 +527,7 @@ fn status(ctx: &Ctx) -> Result<i32, DfwError> {
             (status_key::APPROVED): approved,
             (status_key::COMMENTS): {
                 (status_key::ACTIVE): active,
+                (status_key::ANSWERED): answered,
                 (status_key::FIXED): fixed,
                 (status_key::RESOLVED): resolved,
             },
@@ -528,9 +549,11 @@ fn status(ctx: &Ctx) -> Result<i32, DfwError> {
     lines.extend(state.is_none().then(|| status_below(&root)).flatten());
     lines.extend(places_lines(&root.places, trouble.as_ref()));
     if let Some(state) = &state {
-        lines.push(format!(
-            "comments: {active} active, {fixed} awaiting user verification, {resolved} resolved"
-        ));
+        let answered = match answered {
+            0 => String::new(),
+            n => format!("{n} answered (the user's turn), "),
+        };
+        lines.push(format!("comments: {active} active, {answered}{fixed} awaiting user verification, {resolved} resolved"));
         lines.push(studio_line(&studio));
         if !studio.is_null() {
             let yes = if is_listening(&root) { "yes" } else { "no" };
@@ -571,16 +594,20 @@ fn next_step(
     state: &Value,
     gates: Gates,
     components: usize,
-    comments: (usize, usize),
+    comments: &Counts,
     handoff: Option<Handoff>,
     canvas: Canvas,
 ) -> Option<String> {
-    let (active, fixed) = comments;
+    let (active, fixed, answered) = (comments.active, comments.fixed, comments.answered);
+    let settle = "have the user settle the answered comments (the Studio's \"To verify\" tab: resolve or reply)";
     if let Some(open) = OpenPart::of(state) {
-        let first = match active + fixed {
+        let mut first = match active + fixed {
             0 => String::new(),
             _ => format!("apply {active} open review comment(s), have the user verify {fixed} fixed one(s); "),
         };
+        if answered > 0 {
+            first += &format!("{settle}; ");
+        }
         let follow = catching_up(state);
         if !follow.is_empty() {
             return Some(first + &follow_step(&open, &follow));
@@ -599,6 +626,8 @@ fn next_step(
         "concepts" if active > 0 => return Some(format!("apply {active} open review comment(s)")),
         "concepts" if fixed > 0 && penpot => "ask the user to verify fixed comments in Penpot (resolving the thread accepts the fix)",
         "concepts" if fixed > 0 => "ask the user to verify fixed comments in the studio",
+        "concepts" if answered > 0 && penpot => "ask the user to settle the answered comments in Penpot (resolving the thread accepts the answer, a reply brings it back)",
+        "concepts" if answered > 0 => settle,
         "concepts" if handoff.is_some() => {
             let step = match handoff {
                 Some(Handoff::StackChanged) => "\"dfw handoff\" updates its stack line, then ",
@@ -1277,6 +1306,15 @@ mod tests {
         json!({ (field::PHASE): phase })
     }
 
+    fn counts(active: usize, answered: usize, fixed: usize) -> Counts {
+        Counts {
+            active,
+            answered,
+            fixed,
+            resolved: 0,
+        }
+    }
+
     const NO_GATES: Gates = Gates {
         g1: false,
         ds: false,
@@ -1352,7 +1390,7 @@ mod tests {
             &state,
             NO_GATES,
             3,
-            (1, 0),
+            &counts(1, 0, 0),
             None,
             Canvas::Studio,
         )
@@ -1461,7 +1499,7 @@ mod tests {
             &system,
             NO_GATES,
             3,
-            (0, 0),
+            &counts(0, 0, 0),
             None,
             Canvas::Studio,
         )
@@ -1476,7 +1514,7 @@ mod tests {
             &in_phase("concepts"),
             NO_GATES,
             3,
-            (0, 0),
+            &counts(0, 0, 0),
             None,
             Canvas::Studio,
         )
@@ -1490,7 +1528,7 @@ mod tests {
             &system,
             NO_GATES,
             0,
-            (0, 0),
+            &counts(0, 0, 0),
             None,
             Canvas::Studio,
         )
@@ -1513,7 +1551,7 @@ mod tests {
             &concepts,
             NO_GATES,
             3,
-            (0, 0),
+            &counts(0, 0, 0),
             None,
             Canvas::Penpot,
         )
@@ -1532,7 +1570,7 @@ mod tests {
             &concepts,
             NO_GATES,
             3,
-            (0, 1),
+            &counts(0, 0, 1),
             None,
             Canvas::Penpot,
         )
@@ -1543,12 +1581,27 @@ mod tests {
             &concepts,
             NO_GATES,
             3,
-            (0, 0),
+            &counts(0, 0, 0),
             None,
             Canvas::Studio,
         )
         .unwrap();
         assert!(!studio.contains(PENPOT), "{studio}");
+        let asked = |canvas| {
+            let asked = counts(0, 1, 0);
+            next_step(
+                &Places::default(),
+                &concepts,
+                NO_GATES,
+                3,
+                &asked,
+                None,
+                canvas,
+            )
+            .unwrap()
+        };
+        assert!(asked(Canvas::Studio).contains("have the user settle"));
+        assert!(asked(Canvas::Penpot).contains("settle the answered comments in Penpot"));
         let system = in_phase("system");
         let ds = |canvas| {
             next_step(
@@ -1556,7 +1609,7 @@ mod tests {
                 &system,
                 NO_GATES,
                 3,
-                (0, 0),
+                &counts(0, 0, 0),
                 None,
                 canvas,
             )

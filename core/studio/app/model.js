@@ -4,7 +4,7 @@
 // tests/unit/studio-app-model.test.mjs imports them in Node.
 import { PATH } from '#studio/shared/paths.js';
 import { TEXT } from '#studio/shared/text.js';
-import { STATUS, COMMENT_FILTER, SECTION_KIND, SYSTEM_SCREEN, PIN_FILTER } from '#studio/shared/enums.js';
+import { BY_AGENT, SHOWN, STATUS, COMMENT_FILTER, SECTION_KIND, SYSTEM_SCREEN, PIN_FILTER } from '#studio/shared/enums.js';
 
 /**
  * @typedef {{ id: string, label?: string, short?: string, width: number, height: number }} Breakpoint
@@ -279,6 +279,28 @@ const STATUS_LABEL = TEXT.statusLabel;
 /** A Studio comment not sent to the agent yet (the user sends the drafts with one button). */
 export const isDraft = (/** @type {any} */ c) => c?.draft === true;
 
+/**
+ * Did the agent answer (or ask) and has the person said nothing since? An active comment whose last
+ * thread line is the agent's and changed no status. It waits for the person, as a fixed one does.
+ * `is_answered` in native/src/review/status.rs is the same rule (tests/fixtures/answered-comments.json).
+ */
+export function isAnswered(/** @type {any} */ c) {
+  const last = Array.isArray(c?.thread) ? c.thread.at(-1) : null;
+  return ACTIVE.includes(c?.status) && !isDraft(c) && last?.by === BY_AGENT && !last.status;
+}
+
+/** Is the next move the agent's? */
+export const waitsForAgent = (/** @type {any} */ c) => ACTIVE.includes(c?.status) && !isAnswered(c);
+
+/** Is it the person's turn: a fix to look at, or an answer? */
+export const waitsForPerson = (/** @type {any} */ c) => c?.status === STATUS.FIXED || isAnswered(c);
+
+/** What a comment is shown as: its status, or one of the two that are derived. */
+export const shownStatus = (/** @type {any} */ c) => (isDraft(c) ? SHOWN.DRAFT : isAnswered(c) ? SHOWN.ANSWERED : c?.status);
+
+/** The person's reply on a comment that the agent has and was not given yet. */
+const replyOnItsWay = (/** @type {any} */ c) => c?.status === STATUS.ACKNOWLEDGED && !isAnswered(c) && c.delivered === false;
+
 /** Waiting for the agent to pick it up: sent, open or reopened (acknowledged means it has). */
 const WAITING = [STATUS.OPEN, STATUS.REOPENED];
 
@@ -289,6 +311,8 @@ const WAITING = [STATUS.OPEN, STATUS.REOPENED];
  */
 export function commentLabel(/** @type {any} */ c) {
   if (isDraft(c)) return TEXT.draftLabel;
+  if (isAnswered(c)) return TEXT.answeredLabel;
+  if (replyOnItsWay(c)) return TEXT.sentLabel;
   if (WAITING.includes(c?.status) && typeof c?.delivered === 'boolean') return c.delivered ? TEXT.receivedLabel : TEXT.sentLabel;
   return statusLabel(c?.status);
 }
@@ -304,9 +328,9 @@ export function statusLabel(/** @type {unknown} */ s) {
 /** Does a comment show under a filter tab ("active", "fixed", "closed", "all")? */
 export const inFilter = (/** @type {string} */ filter, /** @type {{ status: string }} */ c) =>
   filter === COMMENT_FILTER.ACTIVE
-    ? ACTIVE.includes(c.status)
+    ? waitsForAgent(c)
     : filter === COMMENT_FILTER.FIXED
-      ? c.status === STATUS.FIXED
+      ? waitsForPerson(c)
       : filter === COMMENT_FILTER.CLOSED
         ? /** @type {string[]} */ ([STATUS.RESOLVED, STATUS.DISMISSED]).includes(c.status)
         : true;

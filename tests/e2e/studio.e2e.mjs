@@ -707,6 +707,29 @@ try {
   dfw('comments', 'ack', 'fb_002', '--message', 'On it.');
   await page.waitForSelector('.comment[data-id="fb_002"] .status[data-s="acknowledged"]');
   assert.match(await page.textContent('.comment[data-id="fb_002"] .status'), /AI is working/);
+  // An answer that changes nothing is the person's turn: it leaves Open for To verify, with its own label and notice.
+  const openCount = () => page.textContent('#open-count');
+  const openBefore = Number(await openCount());
+  dfw('comments', 'reply', 'fb_002', '--message', 'Three lines on purpose: the offer needs them. Shorter anyway?');
+  await page.waitForFunction(() => /The AI answered #002/.test(document.querySelector('#toast').textContent));
+  await page.waitForSelector('.comment[data-id="fb_002"]', { state: 'detached' });
+  if (shotsDir) await page.screenshot({ path: path.join(shotsDir, 'studio-9-answered-open-tab.png') });
+  await page.click('.tabs button[data-filter="fixed"]');
+  await page.waitForSelector('.comment[data-id="fb_002"] .status[data-s="answered"]');
+  assert.equal(await page.textContent('.comment[data-id="fb_002"] .status'), 'Answered · your turn');
+  assert.equal(Number(await openCount()), openBefore, 'the count holds what is not closed');
+  await page.waitForSelector('.comment[data-id="fb_002"] .comment-actions button.ok:has-text("That settles it")');
+  if (shotsDir) await page.screenshot({ path: path.join(shotsDir, 'studio-9-answered-verify-tab.png') });
+  assert.match(dfw('comments', 'list'), /fb_002 \[acknowledged, answered: waits for the user\]/);
+  assert.match(dfw('comments', 'inbox', '--peek'), /No new comments/, 'no open work of the agent');
+  // The person's reply brings it back to Open and to the agent.
+  await page.click('.comment[data-id="fb_002"] .comment-actions button:has-text("Reply")');
+  await page.fill('.comment[data-id="fb_002"] .comment-actions textarea', 'Yes, two lines.');
+  await page.click('.comment[data-id="fb_002"] .comment-actions textarea + button.ok');
+  await page.waitForSelector('.comment[data-id="fb_002"]', { state: 'detached' });
+  await page.click('.tabs button[data-filter="active"]');
+  await page.waitForSelector('.comment[data-id="fb_002"] .status[data-s="acknowledged"]');
+  assert.match(dfw('comments', 'inbox'), /follow-up by user: "Yes, two lines\."/);
   dfw('comments', 'fixed', 'fb_002', '--message', 'Lede shortened.');
   await page.click('.tabs button[data-filter="fixed"]');
   await page.waitForSelector('.comment[data-id="fb_002"] .status[data-s="fixed"]');

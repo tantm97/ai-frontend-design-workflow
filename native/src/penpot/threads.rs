@@ -60,8 +60,8 @@ pub(crate) fn thread_key(file_id: Option<&Value>, seq: Option<&Value>) -> String
 }
 
 /// A linked thread changed in Penpot. New designer messages are added to the dfw comment (and
-/// reopen it when it was fixed, resolved or dismissed); resolving the thread accepts a fix, or
-/// dismisses a comment that was not fixed yet. These are the user's own actions, like the Studio
+/// reopen it when it was fixed, resolved or dismissed); resolving the thread accepts a fix or an
+/// answer, or dismisses a comment that has neither yet. These are the user's own actions, like the Studio
 /// buttons.
 pub(crate) fn continue_thread(
     root: &Path,
@@ -115,7 +115,7 @@ pub(crate) fn continue_thread(
         }
     };
     let (to, message) = if thread_resolved && !link_resolved {
-        if status == Some(Status::Fixed) {
+        if status == Some(Status::Fixed) || status::is_answered(cur) {
             (Some(Status::Resolved.as_str()), or("Resolved in Penpot."))
         } else if !done {
             (

@@ -54,7 +54,7 @@ impl Status {
         }
     }
 
-    /// Waiting for the agent: open, acknowledged or reopened.
+    /// Neither fixed nor closed: open, acknowledged or reopened. Whose turn it is: [`is_answered`].
     pub const fn is_active(self) -> bool {
         matches!(self, Status::Open | Status::Acknowledged | Status::Reopened)
     }
@@ -66,6 +66,37 @@ pub fn of(comment: &serde_json::Value) -> Option<Status> {
         .get(field::STATUS)
         .and_then(serde_json::Value::as_str)
         .and_then(Status::parse)
+}
+
+/// Whether the agent answered a comment (or asked something) and the person has not said anything
+/// since: an active comment whose last thread line is the agent's and changed no status. It waits for
+/// the person, as a fixed one does. Derived, never stored; `isAnswered` in the Studio's model.js is the
+/// same rule (`tests/fixtures/answered-comments.json` holds both to it).
+pub fn is_answered(comment: &serde_json::Value) -> bool {
+    let last = comment
+        .get(field::THREAD)
+        .and_then(serde_json::Value::as_array)
+        .and_then(|thread| thread.last());
+    of(comment).is_some_and(Status::is_active)
+        && comment.get(field::DRAFT) != Some(&serde_json::Value::Bool(true))
+        && last.is_some_and(|line| {
+            line.get(field::BY).and_then(serde_json::Value::as_str) == Some(by::CLAUDE)
+                && crate::core::js::truthy_value(line.get(field::STATUS)).is_none()
+        })
+}
+
+/// Whether the next move on a comment is the agent's: active, and not answered.
+pub fn waits_for_agent(comment: &serde_json::Value) -> bool {
+    of(comment).is_some_and(Status::is_active) && !is_answered(comment)
+}
+
+/// The statuses a comment may move to: those of its status, and resolved from an answered one.
+pub fn next_of(comment: &serde_json::Value) -> Option<Vec<Status>> {
+    let mut next = of(comment)?.next().to_vec();
+    if is_answered(comment) {
+        next.push(Status::Resolved);
+    }
+    Some(next)
 }
 
 /// Whether the user is done with a comment. One whose status is not one of the statuses (or that is
@@ -121,6 +152,9 @@ pub mod field {
     /// In the Studio's answer only, never stored: whether the agent was given the comment's
     /// current state.
     pub const DELIVERED: &str = "delivered";
+    /// In `dfw comments list --json` only, never stored: the agent answered and the user has the
+    /// next word ([`super::is_answered`]).
+    pub const ANSWERED: &str = "answered";
     /// The page of the running app a live comment is on.
     pub const URL: &str = "url";
     /// The id of the review session a comment was posted in (in what the commands print).
@@ -213,5 +247,21 @@ mod tests {
             Some(Status::Fixed)
         );
         assert_eq!(of(&serde_json::json!({ "status": 3 })), None);
+    }
+
+    /// The Studio says whose turn it is by the same rule (tests/unit/studio-app-model.test.mjs reads
+    /// the same cases).
+    #[test]
+    fn an_answered_comment_waits_for_the_person() {
+        let cases = include_str!("../../../tests/fixtures/answered-comments.json");
+        let cases: Vec<serde_json::Value> = serde_json::from_str(cases).unwrap();
+        for case in &cases {
+            let (comment, why) = (&case["comment"], &case["why"]);
+            let answered = is_answered(comment);
+            assert_eq!(case["answered"], answered, "{why}");
+            let may = next_of(comment).unwrap().contains(&Status::Resolved);
+            let fixed = of(comment) == Some(Status::Fixed);
+            assert_eq!(may, answered || fixed, "{why}");
+        }
     }
 }

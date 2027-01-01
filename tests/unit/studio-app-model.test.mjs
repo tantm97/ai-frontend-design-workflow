@@ -2,6 +2,7 @@
 // for the toolbar's breakpoint and state choices; and the small filters around comments and pins.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
   canReply,
   commentLabel,
@@ -10,6 +11,7 @@ import {
   frameCount,
   frameSrc,
   inFilter,
+  isAnswered,
   layerParents,
   layoutScope,
   own,
@@ -176,6 +178,19 @@ test('studio-app-model: a sent comment says whether the agent received it; a dra
   assert.equal(commentLabel({ status: 'acknowledged', delivered: true }), 'AI is working');
   assert.equal(commentLabel({ status: 'open' }), 'Open · waiting for the AI', 'an older server sends no delivery');
   assert.equal(commentLabel({ status: 'open', delivered: 'yes' }), 'Open · waiting for the AI', 'only a boolean counts');
+});
+
+test('studio-app-model: an answered comment is the person’s turn, by the same cases as the Rust rule', () => {
+  const cases = JSON.parse(readFileSync(new URL('../fixtures/answered-comments.json', import.meta.url), 'utf8'));
+  for (const { why, answered, comment } of cases) {
+    assert.equal(isAnswered(comment), answered, why);
+    assert.equal(inFilter('fixed', comment), answered || comment.status === 'fixed', why);
+    assert.equal(inFilter('active', comment), !answered && ['open', 'acknowledged', 'reopened'].includes(comment.status), why);
+    assert.equal(commentLabel(comment) === 'Answered · your turn', answered, why);
+  }
+  const replied = { status: 'acknowledged', thread: [{ by: 'user', message: 'The dark one.' }] };
+  assert.equal(commentLabel({ ...replied, delivered: false }), 'Sent · waiting for the AI');
+  assert.equal(commentLabel({ ...replied, delivered: true }), 'AI is working');
 });
 
 test('studio-app-model: the user can reply on sent comments still with the agent', () => {

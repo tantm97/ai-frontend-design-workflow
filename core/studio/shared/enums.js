@@ -26,6 +26,12 @@ export const STATUS = Object.freeze({
 });
 
 /** The filter tabs of the comment list. */
+/** What a comment is shown as beside its status; derived, never stored. */
+export const SHOWN = Object.freeze({ DRAFT: 'draft', ANSWERED: 'answered' });
+
+/** Who wrote a thread line: the agent. */
+export const BY_AGENT = 'claude';
+
 export const COMMENT_FILTER = Object.freeze({ ACTIVE: 'active', FIXED: 'fixed', CLOSED: 'closed', ALL: 'all' });
 
 /** Which comment pins the canvas shows. */

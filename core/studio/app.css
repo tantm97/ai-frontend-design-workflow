@@ -380,7 +380,7 @@ body[data-mode="hand"] .world iframe, body.space .world iframe, body.panning .wo
 .comment:has(.status[data-s="open"])::before, .comment:has(.status[data-s="reopened"])::before { background: var(--open); }
 .comment:has(.status[data-s="acknowledged"])::before { background: var(--accent); }
 .comment:has(.status[data-s="draft"])::before { background: var(--ink-3); }
-.comment:has(.status[data-s="fixed"])::before { background: var(--fixed); }
+.comment:has(.status[data-s="fixed"])::before, .comment:has(.status[data-s="answered"])::before { background: var(--fixed); }
 .comment:has(.status[data-s="resolved"])::before { background: var(--resolved); }
 .comment:hover { border-color: var(--line-strong); }
 .comment.selected { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
@@ -393,7 +393,7 @@ body[data-mode="hand"] .world iframe, body.space .world iframe, body.panning .wo
 .status[data-s="acknowledged"] { color: var(--accent); background: var(--accent-soft); }
 .status[data-s="acknowledged"]::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 5px; border-radius: 50%; background: currentColor; animation: pulse 1.2s ease-in-out infinite; vertical-align: 1px; }
 @keyframes pulse { 50% { opacity: 0.25; } }
-.status[data-s="fixed"] { color: var(--fixed); background: color-mix(in srgb, var(--fixed) 14%, transparent); }
+.status[data-s="fixed"], .status[data-s="answered"] { color: var(--fixed); background: color-mix(in srgb, var(--fixed) 14%, transparent); }
 .status[data-s="resolved"] { color: var(--resolved); background: color-mix(in srgb, var(--resolved) 12%, transparent); }
 .status[data-s="dismissed"] { color: var(--dismissed); }
 .comment-target { font-family: var(--mono); font-size: var(--ui-text-2xs); color: var(--ink-3); margin-top: 2px; overflow-wrap: anywhere; }

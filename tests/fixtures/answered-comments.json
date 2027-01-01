@@ -1,0 +1,12 @@
+[
+  { "why": "the agent answered what it had taken", "answered": true, "comment": { "status": "acknowledged", "thread": [{ "by": "claude", "message": "On it.", "status": "acknowledged" }, { "by": "claude", "message": "This is on purpose: 44px is the smallest target." }] } },
+  { "why": "the agent asked before it took the comment", "answered": true, "comment": { "status": "open", "thread": [{ "by": "claude", "message": "Which blue?" }] } },
+  { "why": "the agent asked about a fix that was not right", "answered": true, "comment": { "status": "reopened", "thread": [{ "by": "user", "message": "Still small", "status": "reopened" }, { "by": "claude", "message": "On which screen?", "status": null }] } },
+  { "why": "taken, with a word on it: no answer yet", "answered": false, "comment": { "status": "acknowledged", "thread": [{ "by": "claude", "message": "On it.", "status": "acknowledged" }] } },
+  { "why": "the person replied", "answered": false, "comment": { "status": "acknowledged", "thread": [{ "by": "claude", "message": "Which blue?" }, { "by": "user", "message": "The dark one." }] } },
+  { "why": "a draft is the person's own", "answered": false, "comment": { "status": "open", "draft": true, "thread": [{ "by": "claude", "message": "Hm?" }] } },
+  { "why": "nobody wrote", "answered": false, "comment": { "status": "open", "thread": [] } },
+  { "why": "fixed waits for a look, not for an answer", "answered": false, "comment": { "status": "fixed", "thread": [{ "by": "claude", "message": "Also on mobile." }] } },
+  { "why": "closed", "answered": false, "comment": { "status": "resolved", "thread": [{ "by": "claude", "message": "Thanks." }] } },
+  { "why": "a file written by hand without a thread", "answered": false, "comment": { "status": "acknowledged" } }
+]

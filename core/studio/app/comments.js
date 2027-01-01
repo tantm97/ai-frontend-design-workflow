@@ -1,7 +1,7 @@
 // @ts-check
 // Comments: the list in the right panel, the composer (click an element, write, save), status
 // actions (resolve, reopen, dismiss) and live status updates from the agent.
-import { ACTIVE, canReply, commentLabel, esc, inFilter, isDraft, partOf, targetName } from './model.js';
+import { ACTIVE, canReply, commentLabel, esc, inFilter, isAnswered, isDraft, partOf, shownStatus, targetName } from './model.js';
 import { listenerHtml, listenerState } from '#studio/shared/listener.js';
 import { $, $$, ALL, P, PKEY, S, post, postAll, toast, ui } from './state.js';
 import { renderPages, selectFrame, setPage } from './frames.js';
@@ -31,7 +31,7 @@ export function renderComments() {
     const last = c.thread?.slice(-2) || [];
     const num = c.id.replace('fb_', '');
     const open = `<button type="button" class="num open" aria-label="${esc(TEXT.showOnCanvas(num))}">#${esc(num)}</button>`;
-    const status = `<span class="status" data-s="${esc(isDraft(c) ? 'draft' : c.status)}">${esc(commentLabel(c))}</span>`;
+    const status = `<span class="status" data-s="${esc(shownStatus(c))}">${esc(commentLabel(c))}</span>`;
     const lines = last
       .map(
         (/** @type {any} */ t) =>
@@ -73,6 +73,7 @@ export function commentActions(c, actions) {
     btn(TEXT.resolveButton, 'ok', () => patch(c.id, { status: STATUS.RESOLVED, message: TEXT.verifiedInStudio }));
     btn(TEXT.reopenButton, '', () => askReason(actions, (msg) => patch(c.id, { status: STATUS.REOPENED, message: msg })));
   } else if (ACTIVE.includes(c.status)) {
+    if (isAnswered(c)) btn(TEXT.settlesButton, 'ok', () => patch(c.id, { status: STATUS.RESOLVED, message: TEXT.settledInStudio }));
     // A reply is a thread line by the user, no status change; the inbox delivers it as a follow-up.
     if (canReply(c)) btn(TEXT.replyButton, '', () => askReason(actions, (msg) => patch(c.id, { message: msg }), TEXT.replyPlaceholder));
     btn(TEXT.dismissButton, '', () => askReason(actions, (msg) => patch(c.id, { status: STATUS.DISMISSED, message: msg })));
@@ -283,7 +284,7 @@ async function refreshListener() {
 
 /** Fetch the comments; announce what the agent changed since the last fetch. */
 export async function loadComments() {
-  const prev = new Map(S.comments.map((c) => [c.id, c.status]));
+  const prev = new Map(S.comments.map((c) => [c.id, c]));
   const [comments, listening] = await Promise.all([server.comments(), server.listening().catch(() => null)]);
   S.comments = comments;
   S.listener = listenerState(listening);
@@ -291,9 +292,11 @@ export async function loadComments() {
   if (prev.size) {
     for (const c of S.comments) {
       const was = prev.get(c.id);
-      if (!was || was === c.status) continue;
+      if (!was) continue;
       const n = c.id.replace('fb_', '');
-      if (c.status === STATUS.ACKNOWLEDGED) toast(TEXT.agentWorking(n));
+      if (isAnswered(c) && (!isAnswered(was) || was.thread.length !== c.thread.length)) toast(TEXT.agentAnswered(n));
+      else if (was.status === c.status) continue;
+      else if (c.status === STATUS.ACKNOWLEDGED) toast(TEXT.agentWorking(n));
       else if (c.status === STATUS.FIXED) toast(TEXT.agentFixed(n));
     }
   }

@@ -17,6 +17,7 @@
     RESOLVED: "resolved",
     DISMISSED: "dismissed"
   });
+  var SHOWN = Object.freeze({ DRAFT: "draft", ANSWERED: "answered" });
   var COMMENT_FILTER = Object.freeze({ ACTIVE: "active", FIXED: "fixed", CLOSED: "closed", ALL: "all" });
   var PIN_FILTER = Object.freeze({ ACTIVE: "active", ALL: "all", OFF: "off" });
   var TAB = Object.freeze({ INSPECT: "inspect", COMMENTS: "comments" });
@@ -80,11 +81,13 @@
     copiedRequest: "Copied. Paste it to the AI.",
     copyFailed: (text) => `Could not copy. Send the AI: ${text}`,
     sentLabel: "Sent · waiting for the AI",
+    answeredLabel: "Answered · your turn",
     receivedLabel: "Received by the AI",
     replyButton: "Reply",
     replyPlaceholder: "Your answer (sent to the AI at once)",
     agentWorking: (n) => `The AI is working on #${n}.`,
     agentFixed: (n) => `The AI fixed #${n}: please verify (Comments → To verify).`,
+    agentAnswered: (n) => `The AI answered #${n}: your turn (Comments → To verify).`,
     newRound: "New review round started.",
     screenNotOnPage: "That screen is not on any page.",
     frameNotVisible: "That frame is not visible (check breakpoints and States).",
@@ -97,6 +100,8 @@
       [STATUS.DISMISSED]: "Dismissed"
     }),
     resolveButton: "Looks right · resolve",
+    settlesButton: "That settles it · resolve",
+    settledInStudio: "The answer settles it.",
     reopenButton: "Not yet · reopen",
     dismissButton: "Dismiss",
     reopenAgainButton: "Reopen",

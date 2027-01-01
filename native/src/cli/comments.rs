@@ -183,7 +183,8 @@ fn comments(ctx: &Ctx) -> Result<i32, DfwError> {
     }
 }
 
-/// `dfw comments list [--status active|<s1,s2>] [--json]`.
+/// `dfw comments list [--status active|answered|<s1,s2>] [--json]`: `active` are those that wait for
+/// the agent, `answered` those it answered.
 fn list(ctx: &Ctx) -> Result<i32, DfwError> {
     let a = &ctx.args;
     let root = ctx.project()?;
@@ -195,14 +196,19 @@ fn list(ctx: &Ctx) -> Result<i32, DfwError> {
     };
     if let Some(filter) = arg_truthy(a, "status") {
         let filter = js::to_string(Some(&filter));
-        if filter == "active" {
-            list.retain(|c| status::of(c).is_some_and(Status::is_active));
-        } else {
-            let wanted: Vec<&str> = filter.split(',').collect();
-            list.retain(|c| status_of(c).is_some_and(|s| wanted.contains(&s.as_str())));
-        }
+        let wanted: Vec<&str> = filter.split(',').collect();
+        list.retain(|c| {
+            status_of(c).is_some_and(|s| wanted.contains(&s.as_str()))
+                || (wanted.contains(&"active") && status::waits_for_agent(c))
+                || (wanted.contains(&field::ANSWERED) && status::is_answered(c))
+        });
     }
     if a.truthy("json") {
+        for c in &mut list {
+            if status::is_answered(c) {
+                c[field::ANSWERED] = true.into();
+            }
+        }
         return print_json(&Value::Array(list));
     }
     if list.is_empty() {
@@ -234,8 +240,13 @@ fn list(ctx: &Ctx) -> Result<i32, DfwError> {
                     js::to_string(l.get(field::MESSAGE))
                 )
             });
+            let turn = if status::is_answered(c) {
+                ", answered: waits for the user"
+            } else {
+                ""
+            };
             format!(
-                "{} [{}] {} -> {target}{source}\n    \"{}\"{last}",
+                "{} [{}{turn}] {} -> {target}{source}\n    \"{}\"{last}",
                 js::to_string(c.get(field::ID)),
                 js::to_string(c.get(field::STATUS)),
                 place.join("/"),
