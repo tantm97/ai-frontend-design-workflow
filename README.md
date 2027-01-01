@@ -18,7 +18,7 @@ https://github.com/user-attachments/assets/3074c941-d78f-4d4d-9ddf-fd6de465e9c2
 |---|---|---|
 | **Requirements** | The agent reads your document, pictures or description, and asks only for what is missing | Answer |
 | **Direction** (G1) | It draws a real screen as three ideas that work differently, then the chosen one in two or three looks | Choose an idea, then a look |
-| **Design system** (DS) | Colours, type and every component with its states come first, on one page | Approve it |
+| **Design system** (DS) | Colours, type and every component with its states come first, on one page with a list of contents, examples and what each one is for | Approve it |
 | **Screens** (G2) | Every screen is put together from those components, and checked for contrast, overlaps and missing states | Comment, then approve: the design is locked as a version |
 | **Handoff** | dfw writes down what a developer or an agent needs to build it | Build it the way your project does |
 | **Compare** (G4) | At any time later, dfw puts the running app beside the approved screens | Look, and decide |
@@ -72,8 +72,11 @@ gates: G1=approved DS=approved G2=approved G4=open
 https://github.com/user-attachments/assets/25d35995-956c-4aa4-859c-462ed0d3d287
 
 - **One canvas** has every screen, on every breakpoint and in every state. **P** shows them full-window, to click through.
+- **Ideas** for a screen stand side by side, each with what is special, what it costs and for whom. Try them, then choose one.
+- **The Flow page** is a map of the steps from screen to screen, and names links that lead nowhere. **Play** walks through it.
+- **Sound, film and moving pictures** can be part of a screen. The canvas shows them still; they play full-window.
 - **Click** on any element, also a small one inside a component, and see its component and its tokens. **Double-click** a text to change it: that is saved in the design file, and you can undo it.
-- **Comments** are drafts until you press **Send to AI**. The agent gets them at once, says when it has fixed them, and you decide whether that is right.
+- **Comments** are drafts until you press **Send to AI**. The agent gets them at once, says when it has fixed or answered them, and you decide whether that is right.
 
 [All of the Studio](guide/studio.md): shortcuts, dragging and resizing, screenshots, comments on the running app, and [Penpot](guide/studio.md#penpot) as another place to review.
 
@@ -91,7 +94,7 @@ The lock catches mistakes; it does not stop a determined agent: [what gets past 
 | Compare the running app with the design | `dfw studio start`, then `dfw verify --screens breads --url http://localhost:3000` |
 | Let the design follow a small fix that was made in the app | `dfw reopen --screens breads --catch-up --reason "<why>"` |
 
-`dfw verify` gives a number and three images for each breakpoint, and marks nothing: look at the images. For a page behind a sign-in give it a saved session (`--session <file>`, kept out of git); `--steps <file>` says how the app gets into the other states of a screen, so that they are compared too. It names what it did not compare, and warns when the app shows little of the drawing's text. [How a comparison works](guide/design.md#reasons-and-checks), [how versions work](guide/versions.md#approved-versions-and-git).
+`dfw verify` gives a number and three images for each breakpoint, and marks nothing: look at the images. For a page behind a sign-in give it a saved session (`--session <file>`, kept out of git); `--steps <file>` says how the app gets into the other states of a screen, so that they are compared too. It names what it did not compare, and warns when the app shows little of the drawing's text. When a page was not seen, or was still loading after 10 seconds, it keeps nothing new for that screen and ends with exit code 2; `dfw status --screens` then labels the older numbers as from an earlier run. [How a comparison works](guide/design.md#reasons-and-checks), [how versions work](guide/versions.md#approved-versions-and-git).
 
 ## What the locks protect, and what they do not
 
@@ -109,7 +112,7 @@ The lock catches mistakes; it does not stop a determined agent: [what gets past 
 - **Everybody on one project leaves 0.6 together.** 0.6 does not know the new names in `.dfw/state.json`, goes on refusing code, and can lose an approved version.
 - **If the design is to live in another folder (`paths.design` or `paths.docs`), every machine needs 0.9.0 first.** An older dfw stops in its commands, but **its hook does not protect the design there: the agent can change or delete the approved design.** Once a version was approved in the new place, this stays so, also when you move the folder back. [How to move it](guide/versions.md#the-design-in-another-folder).
 - **Commit after each approval.** The lock copies nothing: git holds the versions. A squash merge or an amended commit can lose one. [What git keeps](guide/versions.md#approved-versions-and-git).
-- **Update** by running the install line again (updating only the plugin `dfw` through your AI tool leaves the other skills as they are), then `dfw doctor` in a terminal: it says so when your AI tool still runs another version. If you once installed with `--source ...#v...`, you stay on that version: `dfw install` says so near its end, with the command that leaves it for each AI tool. A project with a dfw of its own needs `--scope project` again. [How to update](guide/install.md#update-and-remove).
+- **Update** by running the install line again (updating only the plugin `dfw` through your AI tool leaves the other skills as they are), then `dfw doctor` in a terminal: it says so when your AI tool still runs another version. At its end the install removes the programs of older versions from `~/.config/dfw/bin/` and names them; restart OpenCode, Codex or Cursor afterwards when they use dfw's MCP server. If you once installed with `--source ...#v...`, the plugin stays on that version, but its commands and hooks then run the newest program and say so: `dfw install` names this near its end, with the command that leaves it for each AI tool. A project with a dfw of its own needs `--scope project` again. [How to update](guide/install.md#update-and-remove).
 
 ## The guide
 
@@ -140,10 +143,12 @@ Useful commands (`dfw help` for all, with every flag; `-h`, `--help` or `dfw hel
 ```
 PRODUCT.md, DESIGN.md        canonical product and design docs (also read by Impeccable and Hallmark)
 design/                      design.json manifest (pages, sections, screens), tokens/ (DTCG), system/ (brief.json,
-                             style.json, component masters, icons, head.html), screens/, assets/,
-                             approval.lock.json, CHANGELOG.md, handoff/vN.md, handoff/screens/<id>.md
+                             style.json, component masters, icons, head.html), styles/, screens/, assets/,
+                             approval.lock.json, tracking.json (tickets, marks and comparisons of each screen),
+                             CHANGELOG.md, handoff/vN.md, handoff/screens/<id>.md
 .dfw/                        state.json, config.json, decisions.jsonl, stack.json, reviews/rv_*.json (feedback
-                             contract), shots/ (screenshots), penpot/ (exports)
+                             contract), written.json (generated files you edited), shots/ (screenshots), penpot/ (exports);
+                             link.json is the only file in a code repository of its own: it leads to the design
 ```
 
 **What of `.dfw/` goes into git.** `dfw init` writes `.dfw/.gitignore` with the files that belong to one machine: the local config, records and logs of running servers, screenshots, checks, built pages, the undo journal, the layout cache and lock files. Commit the rest: the state, `config.json`, the decisions, the stack, the comments and `written.json` (it tells dfw which generated files you edited, also in a clone). A project that already has a `.dfw/.gitignore` keeps its own; these are the lines of today, to add by hand (and `git rm --cached <file>` for one that git already tracks): `config.local.json`, `studio.json`, `studio.log`, `review.json`, `review.log`, `presence.json`, `shots/`, `checks/`, `layout-cache.json`, `layout-cache.lock`, `build/`, `edits/`, `reviews/.lock`, `reviews/.listening.json`, `reviews/.delivered.json`, `penpot/.lock`, `penpot/.export.lock`, `*.tmp`. `history` in `state.json` holds the last 10 events and those dfw still needs, so that branches conflict less; the whole story is in `design/CHANGELOG.md` and `dfw decisions`.
@@ -161,11 +166,11 @@ dfw can send anonymous usage counts to help decide what to improve. It is off in
 - **See and control it:** `dfw telemetry show` prints what is waiting to be sent; `dfw telemetry off` turns it off and deletes the install id; `DO_NOT_TRACK=1` or `DFW_TELEMETRY=off` turn it off for a session, and it is always off when `CI` is set. `dfw telemetry endpoint <url>` sends to your own collector instead (it does not turn telemetry on).
 - **If you used 0.6 or older:** a release build turned telemetry on by itself after a printed notice. From 0.7.0 that no longer counts: it is off, and the install id and the events still waiting are deleted unsent. If you ran `dfw telemetry on` yourself, it stays on.
 
-The Studio and the review proxy listen on 127.0.0.1 only, and no other part of dfw calls home. The downloads it makes are the release binary, Chrome only when none is installed, axe-core, the Impeccable engine, each from a fixed host and verified before use.
+The Studio and the review proxy listen on 127.0.0.1 only, and no other part of dfw calls home. The downloads it makes are the release binary, Chrome only when none is installed, axe-core, the Impeccable engine, each from a fixed host and verified before use. Two more requests go out only for what you use: the web fonts a design links (Google Fonts, kept in `~/.config/dfw/cache/fonts`; `dfw fonts check` sends a family name to the same service), and Lighthouse through `npx` when you run `dfw check --lighthouse`.
 
 ## Known limitations
 
-The limits that belong to one subject are on its page: [install, Windows and `dfw doctor`](guide/install.md#limits), [the locks](guide/locks.md), [the Studio](guide/studio.md#what-you-can-move-and-resize), [Penpot](guide/studio.md#penpot), [settings](guide/versions.md#settings). The rest is about Impeccable, a tool that dfw uses:
+The limits that belong to one subject are on its page: [install, Windows and `dfw doctor`](guide/install.md#limits), [the locks](guide/locks.md), [the Studio](guide/studio.md#what-you-can-move-and-resize), [Penpot](guide/studio.md#penpot), [settings](guide/versions.md#settings), [the comparison with the running app](guide/design.md#reasons-and-checks). The rest is about Impeccable, a tool that dfw uses:
 
 - Impeccable is not fully offline. dfw itself runs only `impeccable detect` (no network call observed) and, once, the engine download from GitHub (sha256 pinned in this repo; dfw verifies the binary again before every run). Telemetry and the update check are off, `concept-seed` takes its ideas from files that come with dfw, and the commands for an Impeccable account (`login`, `setup`, `health`, `critiques`, `loop connect` and others) do not start. The other calls below happen only when the Impeccable skill, or a user, runs more of it. "Observed" means seen at runtime in the network audit of engine 0.1.23 (2026-11-16); "read" means taken from the skill text or the engine's strings and not exercised.
   - Observed: `impeccable.style/api/commands` from `impeccable help`; no variable turns it off. Neither dfw nor the skill text runs `help`.
@@ -215,7 +220,7 @@ Vendored plugins are built from pinned commits (`registry/skills.lock.json`) wit
 core/                     agent-agnostic workflow core (files the binary embeds, and the plugin launcher)
   bin/dfw, bin/dfw.cmd    plugin launchers: run the installed native binary
   studio/                 local Design Studio browser code (plain HTML/CSS/JS; overlay/ and live/ are bundled by esbuild) and the Penpot plugin
-  schemas/                JSON Schemas: state, status output, config, design manifest, feedback contract
+  schemas/                JSON Schemas: state, status output, config, design manifest, feedback contract, approval lock, tracking, verify steps
   templates/              PRODUCT.md, DESIGN.md, design/ workspace, handoff, screen skeleton
   kits/base/              starter kit: 24 read-only reference components + presets (crisp, soft, industrial)
   kits/styles/            12 generated style guides (OKLCH palettes, rationale, personality axes)
