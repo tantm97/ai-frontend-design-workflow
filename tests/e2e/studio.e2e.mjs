@@ -16,6 +16,7 @@ import { createRequire } from 'node:module';
 import { setTimeout as delay } from 'node:timers/promises';
 import { STEPS as STEP_ZOOMS } from '../../core/studio/app/geometry.js';
 import { dragBench, runDragSteps } from './studio-drag.mjs';
+import { runFlowSteps } from './studio-flow.mjs';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const DFW = process.env.DFW_BIN
@@ -228,14 +229,7 @@ try {
   assert.match(pages[1], /Design System/, 'Design System is the first page');
   assert.match(pages[2], /Flow\s*2/, 'Flow page (home <-> detail links) after the Design System');
   assert.match(pages[3], /Screens\s*13/, 'Screens page with frame count');
-  // Flow page: one frame per linked screen, one labelled arrow per link.
-  await page.click('#page-list button[data-page="flow"]');
-  await page.waitForSelector('.page-canvas:not([hidden]) svg.flow path[marker-end]', { state: 'attached' });
-  assert.equal(await page.$$eval('.page-canvas:not([hidden]) svg.flow path[marker-end]', (p) => p.length), 2);
-  assert.deepEqual((await page.$$eval('.page-canvas:not([hidden]) svg.flow text', (t) => t.map((x) => x.textContent))).sort(), [
-    'Back home',
-    'Order details',
-  ]);
+  await runFlowSteps(page);
   if (shotsDir) await page.screenshot({ path: path.join(shotsDir, 'studio-0-flow.png') });
   await page.click('#page-list button[data-page="screens"]');
   // State menu: "All" off -> no state frames; pick some -> only those; "All" back on.
@@ -722,8 +716,7 @@ try {
   // The selection shows the Inspect panel: the focus moves to its tab instead of falling to the page.
   await page.waitForFunction(() => document.activeElement?.matches('.ptabs button[data-tab="inspect"]'));
   if (shotsDir) await page.screenshot({ path: path.join(shotsDir, 'studio-9a-comment-keyboard.png') });
-  // Opening the comment went to the first page with that screen (Flow): back to Screens.
-  await page.click('#page-list button[data-page="screens"]');
+  // Opening the comment stays on Screens: the Flow page shows only the top of a screen.
   await page.waitForSelector('.page-canvas:not([hidden]) iframe[name="home::a::desktop"]');
   // Going to another page and back keeps the loaded frames (no blank canvas, no reload).
   await frameReady('home::a::desktop');
