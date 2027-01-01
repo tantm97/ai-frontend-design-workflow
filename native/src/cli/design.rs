@@ -709,11 +709,11 @@ fn style(ctx: &Ctx) -> Result<i32, DfwError> {
         }
         "show" => {
             let g = get_style(a.pos(2).unwrap_or("undefined"))?;
-            ctx.say(&if a.truthy("json") {
-                to_json_pretty(&g)
+            if a.truthy("json") {
+                out(&to_json_pretty(&g));
             } else {
-                format_style(&g)
-            });
+                ctx.say(&format_style(&g));
+            }
         }
         "match" => {
             let brief_arg = flag(a, "brief").unwrap_or_else(|| root.design(in_design::BRIEF));
