@@ -12,7 +12,7 @@ https://github.com/user-attachments/assets/3074c941-d78f-4d4d-9ddf-fd6de465e9c2
 
 *GitHub starts the film muted: press the speaker to hear it.*
 
-![The way of a design: requirements, direction (you choose, G1), design system (you approve, DS), screens (you approve, G2, then they are locked), your code in any stack, and a comparison of the running app with the approved screens (you decide, G4)](media/workflow.svg)
+![The way of a design: requirements, direction (three ideas, then two or three looks: you choose, G1), design system (you approve, DS), screens (you approve, G2, then they are locked), your code in any stack, and a comparison of the running app with the approved screens (you decide, G4)](media/workflow.svg)
 
 | Step | What happens | What you do |
 |---|---|---|

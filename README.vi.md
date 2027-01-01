@@ -12,7 +12,7 @@ https://github.com/user-attachments/assets/c8f7b8ee-e4fe-44ae-b8c3-c682d939647f
 
 *GitHub mở phim ở chế độ tắt tiếng: bấm vào biểu tượng loa để nghe.*
 
-![Đường đi của một thiết kế: yêu cầu, hướng thiết kế (bạn chọn, G1), design system (bạn duyệt, DS), các màn hình (bạn duyệt, G2, rồi chúng được khoá), code của bạn bằng bất kỳ stack nào, và so app đang chạy với các màn hình đã duyệt (bạn quyết định, G4)](media/workflow.svg)
+![Đường đi của một thiết kế: yêu cầu, hướng thiết kế (ba ý tưởng, rồi hai hoặc ba giao diện: bạn chọn, G1), design system (bạn duyệt, DS), các màn hình (bạn duyệt, G2, rồi chúng được khoá), code của bạn bằng bất kỳ stack nào, và so app đang chạy với các màn hình đã duyệt (bạn quyết định, G4)](media/workflow.svg)
 
 | Bước | Điều gì diễn ra | Bạn làm gì |
 |---|---|---|
