@@ -1,14 +1,14 @@
 //! The Design System page; a doc comment says what each test holds.
 
 use crate::core::fixture::rel;
-use crate::core::fixture::LOGO_MASTER;
+use crate::core::fixture::{LOGO_MASTER, OTHER_HTML_FILE};
 use crate::core::js;
 use std::fs;
 use std::path::Path;
 
 use regex::Regex;
 
-use super::components::{describe_text, Parts};
+use super::describe::{describe_text, Parts};
 use super::text::{alias, bullets, encode_uri, has_heading, md_parts, part_body, sentences};
 use super::*;
 use crate::core::paths::Project;
@@ -17,7 +17,7 @@ use crate::design::compose::{build_system, compose_html, ComposeOptions};
 use crate::design::icons::add_icons;
 use crate::design::inventory::kit_components;
 use crate::design::system::{system_init, InitOptions};
-use crate::design::tokens::build_tokens;
+use crate::design::tokens::{build_tokens, dir_names};
 
 fn write(root: &Path, rel: &str, text: &str) {
     let file = root.join(rel);
@@ -128,6 +128,10 @@ fn description_parts() {
         assert!(all.contains(word), "kept: {word}");
     }
     assert_eq!(describe_text("", &[]).unwrap(), Parts::default());
+    // "variant ghost = …" says the same: the word is no part of the sentence.
+    let p = describe_text("variant ghost = low. The frame.", &[GHOST]).unwrap();
+    assert_eq!(p.meaning, [pair(GHOST, "low")]);
+    assert_eq!(p.summary, "The frame.");
 }
 
 /// design system page: a dot inside a meaning does not end it
@@ -176,20 +180,21 @@ fn a_prop_written_inside_a_sentence_is_no_meaning() {
     assert_eq!(p.meaning, [pair(CURRENT, ACTIVE)]);
 }
 
-/// design system page: components are documented in rows, in three text sizes
+/// design system page: a component is a card: its name, a sentence, named examples, its rules, and
+/// folded for developers its tokens and its file; no text of the page is under 12px
 #[test]
-fn components_in_rows() {
+fn components_are_cards() {
     let root = test_dir("system-page");
     let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures/penpot/project");
     copy_dir(&fixture, &root, &[]).unwrap();
     build_tokens(&root).unwrap();
     let html = composed(&root, "../", None).html;
-    assert!(html.contains("<table class=\"ds-kv\">"));
-    let master = Regex::new(
-        r#"<th scope="row">Master</th><td><code>design/system/components/[\w-]+\.html</code>"#,
+    let card = Regex::new(
+        r#"(?s)<section class="ds-comp" [^>]*id="c-button".*?<h4>button</h4>.*?<figcaption><b>primary[^<]*</b>.*?<details class="ds-dev" data-dfw-own="open"><summary><b>For developers</b>.*?<code>design/system/components/[\w-]+\.html</code>.*?</details>"#,
     )
     .unwrap();
-    assert!(master.is_match(&html));
+    assert!(card.is_match(&html));
+    assert!(html.contains("<li data-dfw-own=\"hidden\"><a href=\"#c-button\""));
     let css = Regex::new(r"(?s)<style>(.*?)</style>")
         .unwrap()
         .captures(&html)
@@ -263,8 +268,9 @@ fn style_guide_page() {
     let page = composed(&root, "../", None);
     assert_eq!(page.issues, []);
     for part in [
-        "<h2>Concept</h2>",
-        "class=\"ds-table\"",
+        "<h2>Concept",
+        "class=\"ds-roles\"",
+        "class=\"ds-nav\"",
         "class=\"ds-ramp\"",
         "class=\"ds-spec\"",
     ] {
@@ -365,9 +371,9 @@ fn page_styles_leave_the_components_alone() {
     use_kit(&root, Some(&["button", "text", "app-shell"]));
     let page = render_system_page(&root, "../").unwrap();
     for live in [
-        "class=\"ds-examples ds-live\"",
-        "class=\"ds-frame__inner ds-live\"",
-        "<td class=\"ds-live\"><dfw-use c=\"text\"",
+        "class=\"ds-stage ds-live\"",
+        "class=\"ds-screen__inner ds-live\"",
+        "class=\"ds-type__sample ds-live\"><dfw-use c=\"text\"",
     ] {
         assert!(page.contains(live), "{live}");
     }
@@ -403,8 +409,8 @@ fn the_advice_of_a_style_guide_says_what_it_was_made_for() {
     system_init(&root, &options).unwrap();
     let page = render_system_page(&root, "../").unwrap();
     for part in [
-        "<h4>Do (style guide)</h4>",
-        "<h4>Don't (style guide)</h4>",
+        "<h3>Do (style guide)</h3>",
+        "<h3>Don't (style guide)</h3>",
         "made for healthcare and pharmacy, insurance, ",
     ] {
         assert!(page.contains(part), "{part}");
@@ -412,4 +418,32 @@ fn the_advice_of_a_style_guide_says_what_it_was_made_for() {
     for word in ["patients.", "doctors."] {
         assert!(!page.contains(word), "{word}");
     }
+}
+
+/// Every example has its name: a comment before it or `data-dfw-example`, else its variant; what
+/// is declared a whole screen is drawn as one, and a variant without an example is named.
+#[test]
+fn examples_are_named_and_screens_are_scaled() {
+    const MASTER: &str = r#"<dfw-component name="room" variants="card page empty" fullscreen="page"><style>.room--page { height: 100vh; }</style><template><div class="room room--{{variant}}"><dfw-slot></dfw-slot></div></template><dfw-examples><!-- With two people --><dfw-use c="room" variant="card">A</dfw-use><dfw-use c="room" variant="card" data-dfw-example="Full">B</dfw-use><dfw-use c="room" variant="page">C</dfw-use></dfw-examples></dfw-component>"#;
+    let root = project();
+    write(&root, &rel::component(OTHER_HTML_FILE), MASTER);
+    let page = render_system_page(&root, "../").unwrap();
+    let names: Vec<&str> = page
+        .split("<figcaption><b>")
+        .skip(1)
+        .map(|rest| rest.split("</b>").next().unwrap())
+        .collect();
+    assert_eq!(names, ["With two people", "Full", "page"]);
+    assert_eq!(page.matches("<div class=\"ds-screen\">").count(), 1);
+    assert!(
+        page.contains(".room--page { height: 768px }"),
+        "a window of a fixed size"
+    );
+    assert!(page.contains("ds-missing"), "\"empty\" has no example");
+}
+
+#[test]
+fn patterns_compile() {
+    assert_eq!(super::components::patterns().len(), 2);
+    assert_eq!(super::describe::patterns().len(), 1);
 }

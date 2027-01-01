@@ -38,6 +38,22 @@ function selPayload(/** @type {HTMLElement} */ el, /** @type {boolean} */ withIn
   };
 }
 
+/** Open every folded part (details) around an element, so that it can be shown. */
+export function unfold(/** @type {Element} */ el) {
+  const own = el.closest('summary')?.parentElement;
+  for (let d = el.closest('details'); d; d = d.parentElement?.closest('details') || null) if (d !== own) d.open = true;
+}
+
+/** The element itself, or the title of the outermost folded part that hides it. */
+function shownOf(/** @type {Element} */ el) {
+  let shown = el;
+  for (let d = el.closest('details'); d; d = d.parentElement?.closest('details') || null) {
+    const title = d.querySelector(':scope > summary');
+    if (!d.open && title && !title.contains(shown)) shown = title;
+  }
+  return shown;
+}
+
 /**
  * Select an element (null: nothing) and tell the Studio.
  * @param {HTMLElement | null} el
@@ -47,7 +63,10 @@ export function select(el, { inspectIt = true, scroll = false } = {}) {
   st.selected = el;
   ui.placeHandles();
   if (!el) return post(MSG.SELECT, { target: null });
-  if (scroll) el.scrollIntoView({ block: 'nearest' });
+  if (scroll) {
+    unfold(el);
+    el.scrollIntoView({ block: 'nearest' });
+  }
   post(MSG.SELECT, { comment: st.mode === MODE.COMMENT, ...selPayload(el, inspectIt && st.mode !== MODE.COMMENT) });
 }
 
@@ -67,7 +86,7 @@ export function reportPins() {
         (p.dfwId && document.querySelector(`[data-dfw-id="${CSS.escape(p.dfwId)}"]`)) ||
         null;
     } catch {}
-    if (el && el.getClientRects().length) out.push({ id: p.id, rect: rectOf(el) });
+    if (el && el.getClientRects().length) out.push({ id: p.id, rect: rectOf(shownOf(el)) });
   }
   post(MSG.PIN_RECTS, { pins: out });
 }

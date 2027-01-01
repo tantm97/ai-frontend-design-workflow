@@ -21,6 +21,11 @@ const LANDMARK_ROLES = new Set([
 
 /** Part of the overlay's own UI (never selected, never in layers). */
 export const isUi = (/** @type {any} */ el) => el && el.closest && el.closest('[data-dfw-ui]');
+/**
+ * Part of the page that is a tool of its own (the contents and the search of the Design System page):
+ * it works in every tool of the Studio and is not selected.
+ */
+export const isTool = (/** @type {any} */ el) => !!(el && el.closest && el.closest('[data-dfw-tool]'));
 /** An element shown in the Layers pane: ids, components, landmarks, labelled sections. */
 export const isLayer = (/** @type {Element} */ el) =>
   el.hasAttribute('data-dfw-id') ||
@@ -42,7 +47,7 @@ export const rectOf = (/** @type {Element} */ el) => {
  * @returns {HTMLElement | null}
  */
 export function pick(el, exact) {
-  if (!el || el.nodeType !== 1 || el === document.documentElement || el === document.body || isUi(el)) return null;
+  if (!el || el.nodeType !== 1 || el === document.documentElement || el === document.body || isUi(el) || isTool(el)) return null;
   if (exact) return el;
   return el.closest('[data-dfw-id],[data-dfw-component]') || el;
 }

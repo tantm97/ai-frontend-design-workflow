@@ -1,153 +1,27 @@
-//! The component sections of the page: what a component is made of, its examples and the table of
-//! variants, sizes, props, rules and tokens.
+//! The card of a component: what its description says (summary, rules, the meaning of a variant),
+//! and the folded part for developers with its props, measures and tokens.
 
 use regex::Regex;
 
-use super::text::{sentences, DOT};
+use super::describe::{describe_parts, root_rule, Inline, Parts};
+use super::examples::{examples_of, figures, not_shown};
 use super::tokens::Vars;
 use crate::core::error::DfwError;
 use crate::core::js;
-use crate::core::js::regex::with_js_classes;
+use crate::core::js::regex::js_re;
 use crate::design::compose::ComponentDef;
 use crate::design::html::escape_html as esc;
+js_re!(SPACE, r"\s+");
+js_re!(FONT_TAIL, r#""[^"]*",.*$"#);
 
-/// What [`describe_parts`] makes of a master's description.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Parts {
-    /// The first sentence.
-    pub summary: String,
-    /// The other sentences.
-    pub notes: Vec<String>,
-    /// The meaning of a variant, size or prop (`primary = the main action`), in the order found.
-    pub meaning: Vec<(String, String)>,
+/// Every constant expression of this file, for the test that compiles them.
+#[cfg(test)]
+pub(super) fn patterns() -> Vec<&'static Regex> {
+    vec![&SPACE, &FONT_TAIL]
 }
 
-impl Parts {
-    pub(super) fn meaning_of(&self, name: &str) -> Option<&str> {
-        self.meaning
-            .iter()
-            .find(|(k, _)| k == name)
-            .map(|(_, v)| v.as_str())
-    }
-}
-
-/// A master's description is one paragraph ("Text button. primary = the main action; ghost = low
-/// emphasis. Never two primaries."). Split it into a summary, one meaning per variant, size or
-/// prop, and notes. Nothing is dropped: every clause ends up in exactly one of the three.
-pub fn describe_parts(def: &ComponentDef) -> Result<Parts, DfwError> {
-    let names: Vec<&str> = def
-        .variants
-        .iter()
-        .chain(&def.sizes)
-        .chain(&def.props)
-        .map(String::as_str)
-        .collect();
-    describe_text(&def.description, &names)
-}
-
-/// True when `name=` (no space around `=`) at `at` follows a word in the middle of a sentence:
-/// "Screens pass current=shop|about|cart." shows how a screen writes the prop, it does not say
-/// what the prop means. "current = the active item", "Sizes: sm = compact" and a sentence that
-/// starts with "body=flush puts ..." still give a meaning.
-fn is_usage(text: &str, at: usize, name_eq: &str) -> bool {
-    let follows_word = text[at..].starts_with(js::is_space)
-        && text[..at]
-            .chars()
-            .next_back()
-            .is_some_and(char::is_alphanumeric);
-    follows_word && !name_eq.contains(js::is_space)
-}
-
-/// The first match of `([\s;.(])<name>\s*=\s*((?:\([^)]*\)|[^;.()]|\.(?=\S))+)[;.]?` in
-/// `text` (`head` is the part up to the value): the whole match, the leading character and the
-/// value. A dot inside a value (`1.5rem`) does not end it. The value is scanned by hand because
-/// the regex crate has no look-ahead; the loop is greedy and nothing after it can make it give
-/// characters back (`[;.]?` is optional), so this is what the JavaScript expression matches.
-fn find_meaning(
-    head: &regex::Regex,
-    text: &str,
-) -> Option<(std::ops::Range<usize>, String, std::ops::Range<usize>)> {
-    let mut from = 0;
-    while let Some(m) = head.captures_at(text, from) {
-        let (whole, lead) = (m.get(0)?, m.get(1)?);
-        if is_usage(text, whole.start(), &text[lead.end()..whole.end()]) {
-            from = lead.end();
-            continue;
-        }
-        let start = whole.end();
-        let mut at = start;
-        loop {
-            let rest = &text[at..];
-            let Some(c) = rest.chars().next() else { break };
-            if c == '(' {
-                match rest.find(')') {
-                    Some(close) => at += close + 1,
-                    None => break,
-                }
-            } else if !matches!(c, ';' | '.' | '(' | ')') {
-                at += c.len_utf8();
-            } else if c == '.' && rest[1..].chars().next().is_some_and(|n| !js::is_space(n)) {
-                at += 1;
-            } else {
-                break;
-            }
-        }
-        if at > start {
-            let end = if text[at..].starts_with([';', '.']) {
-                at + 1
-            } else {
-                at
-            };
-            return Some((whole.start()..end, lead.as_str().to_string(), start..at));
-        }
-        // The value is empty here: the expression is tried again one character further.
-        from = whole.start() + text[whole.start()..].chars().next()?.len_utf8();
-    }
-    None
-}
-
-/// [`describe_parts`] on the description and the names (variants, then sizes, then props).
-pub fn describe_text(description: &str, names: &[&str]) -> Result<Parts, DfwError> {
-    let words: Vec<&str> = description
-        .split(js::is_space)
-        .filter(|w| !w.is_empty())
-        .collect();
-    let mut text = format!(" {}", words.join(" "));
-    let mut parts = Parts::default();
-    let mut names = names.to_vec();
-    names.sort_by_key(|n| std::cmp::Reverse(js::len16(n)));
-    for name in names {
-        let head = with_js_classes(&format!(r"([\s;.(]){}\s*=\s*", regex::escape(name)))?;
-        let Some((all, lead, value)) = find_meaning(&head, &text) else {
-            continue;
-        };
-        if parts.meaning_of(name).is_some() {
-            continue;
-        }
-        parts
-            .meaning
-            .push((name.to_string(), js::trim(&text[value]).to_string()));
-        text = format!("{}{lead}{}", &text[..all.start], &text[all.end..]);
-    }
-    let mut found = sentences(&text).into_iter().filter_map(|s| {
-        let s = js::trim(s);
-        let s = match s.strip_prefix([';', ',']) {
-            Some(rest) => rest.trim_start_matches(js::is_space),
-            None => s,
-        };
-        let weight: String = s
-            .chars()
-            .filter(|c| !js::is_space(*c) && !matches!(c, ';' | '.' | ','))
-            .collect();
-        (js::len16(&weight) > 1).then(|| s.to_string())
-    });
-    parts.summary = found.next().unwrap_or_default();
-    parts.notes = found.collect();
-    Ok(parts)
-}
-
-/// The key declarations of a component's root class, with token names and resolved values.
-pub(super) fn spec_line(def: &ComponentDef, vars: &Vars) -> Result<String, DfwError> {
+/// The key declarations of a component's root class, with resolved values and token names.
+pub(super) fn measures(def: &ComponentDef, vars: &Vars) -> Result<String, DfwError> {
     const WANT: [&str; 9] = [
         "min-height",
         "height",
@@ -159,22 +33,11 @@ pub(super) fn spec_line(def: &ComponentDef, vars: &Vars) -> Result<String, DfwEr
         "font-size",
         "border",
     ];
-    let class = with_js_classes(r#"class="([\w-]+)"#)?;
-    let Some(cls) = class.captures(&def.template) else {
+    let Some(rule) = root_rule(def) else {
         return Ok(String::new());
     };
-    let rule = with_js_classes(&format!(
-        r"(?:^|[}}\s,])\.{}\s*\{{([^}}]*)\}}",
-        regex::escape(&cls[1])
-    ))?;
-    let Some(rule) = rule.captures(&def.styles) else {
-        return Ok(String::new());
-    };
-    let font_tail = with_js_classes(&format!(r#""[^"]*",{DOT}*$"#))?;
-    let space = with_js_classes(r"\s+")?;
-    let var = with_js_classes(r"var\(--([\w-]+)\)")?;
-    let mut parts = String::new();
-    for d in rule[1].split(';') {
+    let mut rows = String::new();
+    for d in rule.split(';') {
         let Some((prop, val)) = d.split_once(':') else {
             continue;
         };
@@ -183,231 +46,228 @@ pub(super) fn spec_line(def: &ComponentDef, vars: &Vars) -> Result<String, DfwEr
             continue;
         }
         let resolved = vars.resolve(val, 0);
-        let resolved = font_tail.replace(&resolved, "");
-        let resolved = space.replace_all(&resolved, " ");
-        let names: Vec<&str> = var
-            .captures_iter(val)
-            .filter_map(|m| m.get(1).map(|g| g.as_str()))
-            .collect();
-        let names = names.join(", ");
-        parts.push_str(&format!(
-            "<tr><td><code>{}</code></td><td>{}</td><td>{}</td></tr>",
+        let resolved = FONT_TAIL.replace(&resolved, "");
+        let resolved = SPACE.replace_all(&resolved, " ");
+        let links: Vec<String> = vars.names_in(val).iter().map(|n| token_link(n)).collect();
+        rows.push_str(&format!(
+            "<tr><th scope=\"row\">{}</th><td>{}</td><td>{}</td></tr>",
             esc(prop),
             esc(&js::slice16(js::trim(&resolved), 0, 48)),
-            if names.is_empty() {
-                String::new()
-            } else {
-                format!("<code>{}</code>", esc(&names))
-            }
+            links.join(" ")
         ));
     }
-    if parts.is_empty() {
-        return Ok(String::new());
+    if rows.is_empty() {
+        return Ok(rows);
     }
     Ok(format!(
-        "<table class=\"ds-spec\"><thead><tr><th>Property</th><th>Value</th><th>Token</th></tr></thead><tbody>{parts}</tbody></table>"
+        "<table class=\"ds-spec\"><thead><tr><th scope=\"col\">Property</th><th scope=\"col\">Value</th><th scope=\"col\">Tokens</th></tr></thead><tbody>{rows}</tbody></table>"
     ))
 }
 
-pub(super) fn auto_examples(def: &ComponentDef) -> String {
-    let name = def.display_name();
-    let one = [String::new()];
-    let vs = if def.variants.is_empty() {
-        &one[..]
-    } else {
-        &def.variants[..]
-    };
-    let ss = if def.sizes.is_empty() {
-        &one[..]
-    } else {
-        &def.sizes[..]
-    };
-    let label = esc(&name.replace(['-', '_'], " "));
-    let attr = |key: &str, v: &str| {
-        if v.is_empty() {
-            String::new()
-        } else {
-            format!(" {key}=\"{v}\"")
-        }
-    };
-    let mut out = Vec::new();
-    for v in vs {
-        for s in ss {
-            out.push(format!(
-                "<dfw-use c=\"{name}\"{}{}>{label}</dfw-use>",
-                attr("variant", v),
-                attr("size", s)
-            ));
-        }
-    }
-    out.join("\n")
+/// The name of a token as a link to its row in the list of all tokens.
+fn token_link(name: &str) -> String {
+    let name = esc(name);
+    format!("<a href=\"#t-{name}\"><code>{name}</code></a>")
 }
 
-/// `/^([^:.;]{2,40}):\s+(.+)$/s`: a label of 2 to 40 UTF-16 units before the first colon, and
-/// what follows the white space after it. Written out because the regex crate counts
-/// characters where JavaScript counts UTF-16 units.
-fn split_lead(t: &str) -> Option<(&str, &str)> {
-    let colon = t
-        .find([':', '.', ';'])
-        .filter(|i| t[*i..].starts_with(':'))?;
-    let label = &t[..colon];
-    if !(2..=40).contains(&js::len16(label)) {
-        return None;
-    }
-    let after = &t[colon + 1..];
-    let rest = after.trim_start_matches(js::is_space);
-    if rest.len() == after.len() {
-        return None;
-    }
-    if !rest.is_empty() {
-        return Some((label, rest));
-    }
-    // Only white space follows: the expression gives its last character to the text.
-    let last = after.char_indices().next_back().map(|(i, _)| i)?;
-    (last > 0).then(|| (label, &after[last..]))
-}
-
-/// The inline Markdown the page understands, and the "Label: explanation" lead.
-pub(super) struct Inline {
-    bold: Regex,
-    code: Regex,
-    because: Regex,
-}
-
-impl Inline {
-    pub(super) fn new() -> Result<Inline, DfwError> {
-        Ok(Inline {
-            bold: with_js_classes(r"\*\*([^*]+)\*\*")?,
-            code: with_js_classes(r"`([^`]+)`")?,
-            because: with_js_classes(r"(?s)^(.*?)\s+(?:[-–—]\s+)?(?i-u:because)\s+(.*)$")?,
+/// Every token the styles of a master use: a swatch for a colour, a bar for a length, its value.
+fn tokens_used(def: &ComponentDef, vars: &Vars) -> (usize, String) {
+    let names = vars.names_in(&def.styles);
+    let items: String = names
+        .iter()
+        .map(|name| {
+            let value = vars.resolve(&format!("var(--{name})"), 0);
+            format!(
+                "<li>{}{}<span>{}</span></li>",
+                sign(name, &value),
+                token_link(name),
+                esc(&js::slice16(&value, 0, 40))
+            )
         })
-    }
+        .collect();
+    let html = if items.is_empty() {
+        items
+    } else {
+        format!("<ul class=\"ds-uses\">{items}</ul>")
+    };
+    (names.len(), html)
+}
 
-    /// `**bold**` and `` `code` `` of an escaped text.
-    pub(super) fn md(&self, t: &str) -> String {
-        let t = esc(t);
-        let t = self.bold.replace_all(&t, "<b>${1}</b>");
-        self.code.replace_all(&t, "<code>${1}</code>").into_owned()
+/// What a token looks like, small: a swatch, a bar of its length (up to 48px), or nothing.
+pub(super) fn sign(name: &str, value: &str) -> String {
+    let value = js::trim(value);
+    if name.starts_with("color-") {
+        return format!(
+            "<i class=\"ds-sign\" style=\"background:var(--{})\"></i>",
+            esc(name)
+        );
     }
-
-    /// "Label: explanation" reads faster with the label in bold (a short lead before the
-    /// first colon).
-    pub(super) fn lead(&self, t: &str) -> String {
-        match split_lead(t) {
-            Some((label, rest)) => format!("<b>{}:</b> {}", esc(label), esc(rest)),
-            None => self.md(t),
-        }
-    }
-
-    /// A row of the "Why" table: "decision because reason" in two cells.
-    pub(super) fn why(&self, x: &str) -> String {
-        match self.because.captures(x) {
-            Some(m) => format!(
-                "<tr><td>{}</td><td>{}</td></tr>",
-                self.md(&m[1]),
-                self.md(&m[2])
-            ),
-            None => format!("<tr><td colspan=\"2\">{}</td></tr>", self.md(x)),
-        }
+    let px = value.strip_suffix("px").and_then(|n| n.parse::<f64>().ok());
+    match px {
+        Some(n) if n > 0.0 && !name.starts_with("font-") => format!(
+            "<i class=\"ds-sign ds-sign--bar\" style=\"--n:{}px\"></i>",
+            js::number(n.min(48.0))
+        ),
+        _ => "<i class=\"ds-sign ds-sign--none\"></i>".to_string(),
     }
 }
 
-/// Names with a meaning get one line each; names without one share a line.
-pub(super) fn named(list: &[String], parts: &Parts) -> String {
-    let mut with_meaning = String::new();
-    let mut plain = String::new();
-    for n in list {
-        match parts.meaning_of(n) {
-            Some(meaning) => with_meaning.push_str(&format!(
-                "<li><code>{}</code><span>{}</span></li>",
-                esc(n),
-                esc(meaning)
-            )),
-            None => plain.push_str(&format!("<code>{}</code>", esc(n))),
-        }
+/// The names of variants, sizes or props with what they mean and, for a prop, its default.
+fn names_table(title: &str, list: &[String], parts: &Parts, def: &ComponentDef) -> String {
+    if list.is_empty() {
+        return String::new();
     }
-    let mut out = String::new();
-    if !with_meaning.is_empty() {
-        out.push_str(&format!("<ul class=\"ds-named\">{with_meaning}</ul>"));
+    let has_default = |name: &String| {
+        let mut defaults = def.prop_defaults.iter();
+        defaults.any(|(k, v)| k == name && !v.is_empty())
+    };
+    // Names alone are one line; a table is for what they mean.
+    if !list
+        .iter()
+        .any(|name| parts.meaning_of(name).is_some() || has_default(name))
+    {
+        let names: Vec<String> = list.iter().map(|name| esc(name)).collect();
+        return format!("<div><h5>{title}</h5><p>{}</p></div>", names.join(", "));
     }
-    if !plain.is_empty() {
-        out.push_str(&format!("<p class=\"ds-plain\">{plain}</p>"));
-    }
-    out
+    let rows: String = list
+        .iter()
+        .map(|name| {
+            let default = def.prop_defaults.iter().find(|(k, _)| k == name);
+            let default = default
+                .filter(|(_, v)| !v.is_empty())
+                .map(|(_, v)| format!("<small>default: {}</small>", esc(v)));
+            format!(
+                "<tr><th scope=\"row\">{}</th><td>{} {}</td></tr>",
+                esc(name),
+                esc(parts.meaning_of(name).unwrap_or_default()),
+                default.unwrap_or_default()
+            )
+        })
+        .collect();
+    format!("<div><h5>{title}</h5><table class=\"ds-names\"><tbody>{rows}</tbody></table></div>")
 }
 
+/// A rule that says what not to do, in the languages the masters were seen to be written in.
+fn is_dont(rule: &str) -> bool {
+    let rule = rule.to_lowercase();
+    let starts = [
+        "no ",
+        "not ",
+        "don't",
+        "don\u{2019}t",
+        "dont:",
+        "avoid",
+        "tránh",
+        "đừng",
+    ];
+    let holds = [
+        "never",
+        "do not",
+        "don't ",
+        "don\u{2019}t ",
+        "must not",
+        "không bao giờ",
+        "không được",
+    ];
+    starts.iter().any(|w| rule.starts_with(w)) || holds.iter().any(|w| rule.contains(w))
+}
+
+/// The rules of a component in two columns: how to use it, and what not to do.
+fn rules(notes: &[String], inline: &Inline) -> String {
+    let (donts, dos): (Vec<&String>, Vec<&String>) = notes.iter().partition(|n| is_dont(n));
+    let column = |class: &str, title: &str, list: &[&String]| {
+        if list.is_empty() {
+            return String::new();
+        }
+        let items: String = list
+            .iter()
+            .map(|n| format!("<li>{}</li>", inline.lead(n)))
+            .collect();
+        format!("<div class=\"ds-rule {class}\"><h5>{title}</h5><ul>{items}</ul></div>")
+    };
+    let columns =
+        column("ds-rule--do", "Use it", &dos) + &column("ds-rule--dont", "Do not", &donts);
+    if columns.is_empty() {
+        return columns;
+    }
+    format!("<div class=\"ds-rules\">{columns}</div>")
+}
+
+/// `1 prop`, `3 props`; nothing for none.
+fn count(n: usize, what: &str) -> Option<String> {
+    (n > 0).then(|| format!("{n} {what}{}", if n == 1 { "" } else { "s" }))
+}
+
+/// What only a developer looks up, folded.
+fn developer_part(def: &ComponentDef, parts: &Parts, vars: &Vars) -> Result<String, DfwError> {
+    let (used, tokens) = tokens_used(def, vars);
+    let block = |title: &str, html: String| {
+        if html.is_empty() {
+            html
+        } else {
+            format!("<div><h5>{title}</h5>{html}</div>")
+        }
+    };
+    let counts: Vec<String> = [
+        count(def.variants.len(), "variant"),
+        count(def.sizes.len(), "size"),
+        count(def.props.len(), "prop"),
+        count(used, "token"),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    Ok(format!(
+        "<details class=\"ds-dev\" data-dfw-own=\"open\"><summary><b>For developers</b> <span>{}</span></summary><div class=\"ds-dev__body\">{}{}{}{}{}{}</div></details>",
+        counts.join(", "),
+        names_table("Variants", &def.variants, parts, def),
+        names_table("Sizes", &def.sizes, parts, def),
+        names_table("Props", &def.props, parts, def),
+        block("Measures", measures(def, vars)?),
+        block("Tokens", tokens),
+        block("Master", format!("<p><code>{}</code></p>", esc(&def.file))),
+    ))
+}
+
+/// The card of one component: name, one sentence, examples, rules, and the developer's part folded.
 pub(super) fn comp_section(
     def: &ComponentDef,
     vars: &Vars,
     inline: &Inline,
 ) -> Result<String, DfwError> {
     let parts = describe_parts(def)?;
-    let spec = spec_line(def, vars)?;
-    let row = |label: &str, html: String| {
-        if html.is_empty() {
-            String::new()
-        } else {
-            format!("<tr><th scope=\"row\">{label}</th><td>{html}</td></tr>")
-        }
-    };
     let name = esc(def.display_name());
-    let examples = if def.examples.is_empty() {
-        auto_examples(def)
+    let examples = examples_of(def);
+    let missing = not_shown(def, &examples);
+    let missing = if missing.is_empty() {
+        String::new()
     } else {
-        def.examples.clone()
-    };
-    let preview = if def.preview == "frame" {
-        // `split(/\n(?=<)/)`: one frame per example that starts a line.
-        let frames: String = examples
-            .replace("\n<", "\n\u{0}<")
-            .split("\n\u{0}")
-            .filter(|x| !js::trim(x).is_empty())
-            .map(|ex| {
-                format!("<div class=\"ds-frame\"><div class=\"ds-frame__inner ds-live\">{ex}</div></div>")
+        let names: Vec<String> = missing
+            .iter()
+            .map(|n| match parts.meaning_of(n) {
+                Some(meaning) => format!("<b>{}</b> ({})", esc(n), inline.md(meaning)),
+                None => format!("<b>{}</b>", esc(n)),
             })
             .collect();
-        format!("<div class=\"ds-frames\">{frames}</div>")
-    } else {
-        format!("<div class=\"ds-examples ds-live\">{examples}</div>")
+        format!(
+            "<p class=\"ds-missing\">No example yet: {}</p>",
+            names.join(", ")
+        )
     };
-    let notes: String = parts
-        .notes
-        .iter()
-        .map(|n| format!("<li>{}</li>", inline.lead(n)))
-        .collect();
-    let list = |names: &[String]| {
-        if names.is_empty() {
-            String::new()
-        } else {
-            named(names, &parts)
-        }
+    let summary = if parts.summary.is_empty() {
+        String::new()
+    } else {
+        format!("<p>{}</p>", inline.md(&parts.summary))
     };
     Ok(format!(
         "<section class=\"ds-comp\" data-dfw-id=\"system.component.{name}\" id=\"c-{name}\">
-  <header><h3>{name}</h3><p>{summary}</p></header>
-  {preview}
-  <table class=\"ds-kv\">
-  {variants}
-  {sizes}
-  {props}
-  {rules}
-  {tokens}
-  {master}
-  </table>
+  <header><h4>{name}</h4>{summary}</header>
+  {figures}
+  {missing}{rules}
+  {developer}
 </section>",
-        summary = esc(&parts.summary),
-        variants = row("Variants", list(&def.variants)),
-        sizes = row("Sizes", list(&def.sizes)),
-        props = row("Props", list(&def.props)),
-        rules = row(
-            "Rules",
-            if notes.is_empty() {
-                String::new()
-            } else {
-                format!("<ul class=\"ds-notes\">{notes}</ul>")
-            }
-        ),
-        tokens = row("Tokens", spec),
-        master = row("Master", format!("<code>{}</code>", esc(&def.file))),
+        figures = figures(def, &examples, &parts, inline),
+        rules = rules(&parts.notes, inline),
+        developer = developer_part(def, &parts, vars)?,
     ))
 }

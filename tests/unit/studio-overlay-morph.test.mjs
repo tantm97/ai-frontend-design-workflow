@@ -151,3 +151,13 @@ test('studio-overlay-morph: <html> attributes follow the source, except those th
   syncAttrs(root, next.documentElement, same, ROOT_OWNED);
   assert.equal(same.size, 0, 'nothing marked when the attributes already match');
 });
+
+test('studio-overlay-morph: what the page sets on an element at run time stays', () => {
+  const source = '<details data-dfw-own="open" data-dfw-id="d" class="a"><summary>S</summary></details><p data-dfw-id="p" hidden>T</p>';
+  const { live, changed } = update(source.replace('class="a"', 'class="a" open').replace(' hidden', ''), source.replace('"a"', '"b"'));
+  const details = live.querySelector('details');
+  assert.ok(details.hasAttribute('open'), 'named in data-dfw-own: kept');
+  assert.equal(details.className, 'b', 'the rest follows the source');
+  assert.ok(live.querySelector('p').hasAttribute('hidden'), 'an element without the attribute follows the source');
+  assert.equal(changed.size, 2);
+});

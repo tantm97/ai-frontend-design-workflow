@@ -4,10 +4,10 @@
 // interact and present tools links navigate the prototype.
 import { post, st } from './state.js';
 import { isTypingTarget } from './fields.js';
-import { isUi, labelOf, pick, rectOf } from './target.js';
+import { isTool, isUi, labelOf, pick, rectOf } from './target.js';
 import { buildLayers } from './layers.js';
 import { endEdit, norm, startEdit } from './edit.js';
-import { reportPins, reportSelection, select } from './select.js';
+import { reportPins, reportSelection, select, unfold } from './select.js';
 import { armDrag, canLayout, canMove, endDrag, endResize, moveDrag, moveResize, resetLayout, snapOptions, startResize } from './layout.js';
 import { MSG } from '#studio/shared/protocol.js';
 import { MODE, PHASE, KEY } from '#studio/shared/enums.js';
@@ -73,6 +73,7 @@ function onMouseDown(/** @type {MouseEvent} */ e) {
   }
   st.suppressClick = false;
   if (inEdit(t)) return;
+  if (isTool(t)) return post(MSG.FOCUS);
   if (st.editing) endEdit(true);
   if (interactive() && !isUi(t)) {
     e.preventDefault();
@@ -108,16 +109,24 @@ function onClick(/** @type {MouseEvent} */ e) {
   }
   const at = targetOf(e);
   if (inEdit(at) || isUi(at)) return;
+  if (isTool(at) || !interactive()) {
+    if (innerLink(e)) return;
+    if (isTool(at)) return;
+  }
   if (!interactive()) return prototypeClick(e);
   e.preventDefault();
   e.stopPropagation();
+  // A folded part of the Design System page opens with the click that selects its title.
+  const title = at.closest('summary');
+  if (title && st.mode === MODE.SELECT && document.querySelector('script[data-dfw-page]') && !title.closest('[data-dfw-component]'))
+    title.parentElement.open = !title.parentElement.open;
   const t = pick(at, exact(e));
   if (!st.layerEls.length) buildLayers();
   select(t);
 }
 
 function onDblClick(/** @type {MouseEvent} */ e) {
-  if (st.mode !== MODE.SELECT || inEdit(e.target)) return;
+  if (st.mode !== MODE.SELECT || inEdit(e.target) || isTool(e.target)) return;
   e.preventDefault();
   e.stopPropagation();
   const t = /** @type {HTMLElement} */ (targetOf(e));
@@ -149,6 +158,8 @@ function onKeyDown(/** @type {KeyboardEvent} */ e) {
   }
   const target = /** @type {any} */ (e.target);
   const typing = isTypingTarget(target);
+  // The search of the contents takes its own keys; Tab and Enter move through the list.
+  if (isTool(target) && (typing || e.key === KEY.TAB || e.key === KEY.ENTER)) return;
   if (st.mode === MODE.PRESENT || st.mode === MODE.INTERACT) {
     // The page is live: keep its keyboard behaviour; only forward what the Studio needs.
     if (typing) return e.key === KEY.ESCAPE && fwd(e, PHASE.DOWN);
@@ -161,6 +172,32 @@ function onKeyDown(/** @type {KeyboardEvent} */ e) {
     if (!(e.metaKey && ['c', 'v', 'x', 'a', 'r', 'q', 'w', 't'].includes(e.key.toLowerCase()))) e.preventDefault();
   }
   fwd(e, PHASE.DOWN);
+}
+
+/**
+ * A link to a place on the page itself. On the canvas the frame shows its whole document, so the
+ * Studio moves there; in Present the page scrolls as in any browser.
+ */
+function innerLink(/** @type {MouseEvent} */ e) {
+  if (st.mode === MODE.PRESENT) return false;
+  const a = /** @type {any} */ (e.target).closest?.('a[href^="#"]');
+  const to = a && document.getElementById(decodeURIComponent(a.hash.slice(1)));
+  if (!to) return false;
+  e.preventDefault();
+  unfold(to);
+  post(MSG.REVEAL, { rect: rectOf(to) });
+  return true;
+}
+
+/** A wheel over a tool of the page that can still scroll that way is its own. */
+function scrollsInTool(/** @type {WheelEvent} */ e) {
+  const target = /** @type {any} */ (e.target);
+  if (!isTool(target)) return false;
+  for (let el = target; el && isTool(el); el = el.parentElement) {
+    const room = e.deltaY < 0 ? el.scrollTop : el.scrollHeight - el.clientHeight - el.scrollTop;
+    if (room > 1 && /auto|scroll/.test(getComputedStyle(el).overflowY)) return true;
+  }
+  return false;
 }
 
 /** Interact and present tools: data-dfw-goto and links to other design files navigate the prototype. */
@@ -201,6 +238,7 @@ export function listenInput() {
     'wheel',
     (e) => {
       if (st.mode === MODE.PRESENT) return; // the presented page scrolls normally
+      if (!e.ctrlKey && !e.metaKey && scrollsInTool(e)) return;
       e.preventDefault();
       post(MSG.WHEEL, {
         dx: e.deltaX,

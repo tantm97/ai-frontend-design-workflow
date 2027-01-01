@@ -3,7 +3,7 @@
 
 use serde_json::Value;
 
-use super::components::Inline;
+use super::describe::Inline;
 use super::text::{bullets, has_heading, md_parts, part_body};
 use crate::core::error::DfwError;
 use crate::core::js;
@@ -43,7 +43,7 @@ fn origin(style: &Value, dos: &[String], donts: &[String]) -> String {
     if parts.is_empty() {
         return String::new();
     }
-    format!("\n  <p>{}</p>", parts.join(" "))
+    format!("\n  <p class=\"ds-note\">{}</p>", parts.join(" "))
 }
 
 /// The heading of a part of DESIGN.md without what people write in different ways: letter case,
@@ -98,24 +98,40 @@ pub(super) fn concept(style: &Value, md: &str, inline: &Inline) -> Result<String
             return String::new();
         }
         let title = format!("{name} ({whose})");
+        let kind = match key {
+            "do" => " ds-rule--do",
+            "dont" => " ds-rule--dont",
+            "components" => " ds-card--wide",
+            _ => "",
+        };
         let lines: String = list
             .iter()
             .map(|x| format!("<li>{}</li>", inline.lead(x)))
             .collect();
-        format!("<div class=\"ds-card\"><h4>{title}</h4><ul>{lines}</ul></div>")
+        format!("<div class=\"ds-card{kind}\"><h3>{title}</h3><ul>{lines}</ul></div>")
     };
     let why_card = if why.is_empty() {
         String::new()
     } else {
-        let rows: String = why.iter().map(|x| inline.why(x)).collect();
+        let list = if why.iter().any(|x| inline.has_reason(x)) {
+            let rows: String = why.iter().map(|x| inline.why(x)).collect();
+            format!("<table class=\"ds-why\"><thead><tr><th>Decision</th><th>Because</th></tr></thead><tbody>{rows}</tbody></table>")
+        } else {
+            let lines = why.iter().map(|x| format!("<li>{}</li>", inline.md(x)));
+            format!("<ul>{}</ul>", lines.collect::<String>())
+        };
         format!(
-            "<div class=\"ds-card ds-card--wide\"><h4>Why{}</h4><table class=\"ds-why\"><thead><tr><th>Decision</th><th>Because</th></tr></thead><tbody>{rows}</tbody></table></div>",
-            if project_why.is_empty() { " (style guide)" } else { " (DESIGN.md)" }
+            "<div class=\"ds-card ds-card--wide\"><h3>Why{}</h3>{list}</div>",
+            if project_why.is_empty() {
+                " (style guide)"
+            } else {
+                " (DESIGN.md)"
+            }
         )
     };
     let layout = if js::truthy(style.get(style_key::LAYOUT)) {
         format!(
-            "<div class=\"ds-card\"><h4>Layout and grid</h4><p>{}</p></div>",
+            "<div class=\"ds-card\"><h3>Layout and grid</h3><p>{}</p></div>",
             esc(&js::to_string(style.get(style_key::LAYOUT)))
         )
     } else {
@@ -136,15 +152,15 @@ pub(super) fn concept(style: &Value, md: &str, inline: &Inline) -> Result<String
                     )
                 })
                 .collect();
-            format!("<div class=\"ds-card\"><h4>Signature motifs</h4><dl>{rows}</dl></div>")
+            format!("<div class=\"ds-card\"><h3>Signature motifs</h3><dl>{rows}</dl></div>")
         });
     Ok(format!(
-        "<section data-dfw-id=\"system.style\"><h2>Concept</h2>
+        "<section class=\"ds-chapter\" id=\"concept\" data-dfw-id=\"system.style\"><h2>Concept</h2>
   <p class=\"ds-lead\">{lead}</p>{origin}
   <div class=\"ds-cards\">
+  {}
+  {}
   {why_card}
-  {}
-  {}
   {layout}
   {motifs}
   {}
@@ -180,16 +196,16 @@ mod tests {
     #[test]
     fn the_projects_own_dos_and_donts_replace_those_of_the_guide() {
         const GUIDE: &str = "Guide";
-        const OWN_NO: &str = "<h4>Don't (DESIGN.md)</h4><ul><li>Own no.</li></ul>";
+        const OWN_NO: &str = "<h3>Don't (DESIGN.md)</h3><ul><li>Own no.</li></ul>";
         let both = cards("# T\n## Do\n- Own yes.\n\n## Don't\n- Own no.\n");
-        for part in ["<h4>Do (DESIGN.md)</h4><ul><li>Own yes.</li></ul>", OWN_NO] {
+        for part in ["<h3>Do (DESIGN.md)</h3><ul><li>Own yes.</li></ul>", OWN_NO] {
             assert!(both.contains(part), "{part}: {both}");
         }
         assert!(!both.contains(GUIDE) && !both.contains("made for"));
         // One of them: the other stays the guide's, and each says whose it is.
         let one = cards("# T\n## Don\u{2019}t\n- Own no.\n");
         for part in [
-            "<h4>Do (style guide)</h4><ul><li>Guide yes.</li></ul>",
+            "<h3>Do (style guide)</h3><ul><li>Guide yes.</li></ul>",
             OWN_NO,
             "Do: from the style guide, DESIGN.md has no",
             "made for shops",

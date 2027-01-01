@@ -5,12 +5,12 @@ import { post, st } from './state.js';
 import { labelOf, rectOf } from './target.js';
 import { buildLayers, navLayer } from './layers.js';
 import { endEdit, startEdit } from './edit.js';
-import { reportPins, select } from './select.js';
+import { reportPins, select, unfold } from './select.js';
 import { shiftHover } from './events.js';
 import { layoutKey, placeHandles } from './layout.js';
 import { verifyLayout } from './verify.js';
 import { softReload } from './update.js';
-import { MSG } from '#studio/shared/protocol.js';
+import { MSG, PAGE_EVENT } from '#studio/shared/protocol.js';
 import { MODE } from '#studio/shared/enums.js';
 import { TEXT } from '#studio/shared/text.js';
 
@@ -48,6 +48,7 @@ const ON = {
     st.zoom = d.z > 0 ? d.z : 1;
     placeHandles();
   },
+  [MSG.VIEW]: (d) => document.dispatchEvent(new CustomEvent(PAGE_EVENT.VIEW, { detail: { top: d.top, height: d.height } })),
   [MSG.LAYOUT]: (d) => {
     st.layoutCfg = { enabled: !!d.enabled, scope: d.scope || '' };
     placeHandles();
@@ -76,8 +77,10 @@ const ON = {
     if (!st.layerEls.length) buildLayers();
     // A component name is not looked up here: only the id, else the selector.
     const el = /** @type {HTMLElement | null} */ (find({ dfwId: d.dfwId, selector: d.selector }));
-    if (el) select(el, { scroll: !!d.scroll });
-    else if (d.required) post(MSG.TOAST, { message: TEXT.elementNotFound(d.dfwId || d.selector) });
+    if (el) {
+      unfold(el);
+      select(el, { scroll: !!d.scroll });
+    } else if (d.required) post(MSG.TOAST, { message: TEXT.elementNotFound(d.dfwId || d.selector) });
   },
   [MSG.CLEAR_SELECTION]: () => {
     st.selected = null;

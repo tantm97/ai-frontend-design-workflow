@@ -456,7 +456,6 @@ pub fn find_by_attr(src: &str, name: &str, value: &str) -> Option<Element> {
     element_at(src, tag.range.start)
 }
 
-#[cfg(test)]
 /// A direct child of an element.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Node {
@@ -492,7 +491,6 @@ pub fn children(src: &str, el: &Element) -> Vec<Node> {
     nodes(src, el.inner.clone())
 }
 
-#[cfg(test)]
 /// The top-level nodes of `src[range]`, which must be ordinary content (not the inside of a
 /// tag, a comment, `<script>` or `<style>`); their ranges cover `range` exactly.
 pub fn nodes(src: &str, range: Range<usize>) -> Vec<Node> {

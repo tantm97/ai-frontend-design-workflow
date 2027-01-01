@@ -5,7 +5,7 @@ import { post, st } from './state.js';
 import { isUi, labelOf, pick, rectOf } from './target.js';
 import { reportPins, reportSelection, reportSize } from './select.js';
 import { ROOT_OWNED, morph, sheetPath, syncAttrs } from './morph.js';
-import { MSG } from '#studio/shared/protocol.js';
+import { MSG, PAGE_EVENT } from '#studio/shared/protocol.js';
 
 /** Tell the Studio the overlay is ready (soft: after an in-place update). */
 export const ready = (/** @type {unknown} */ soft) => {
@@ -22,6 +22,7 @@ function swapSheets(/** @type {string[]} */ files) {
     next.setAttribute('href', `${p}?v=${Date.now()}`);
     const done = () => {
       link.remove();
+      document.dispatchEvent(new CustomEvent(PAGE_EVENT.PATCHED));
       reportSize();
       reportSelection();
       if (st.pins.length) reportPins();
@@ -39,7 +40,9 @@ export async function softReload(/** @type {{ files?: string[], agent?: boolean 
     if (!res.ok) throw new Error(String(res.status));
     const doc = new DOMParser().parseFromString(await res.text(), 'text/html');
     // A page script may have built DOM the source does not have: patching would remove it and not run the script again.
-    if ([...doc.scripts].some((s) => !s.hasAttribute('data-dfw-overlay'))) throw new Error('page script');
+    // The script of the Design System page is made for it: it is told when the page was patched.
+    if ([...doc.scripts].some((s) => !s.hasAttribute('data-dfw-overlay') && !s.hasAttribute('data-dfw-page')))
+      throw new Error('page script');
     /** @type {Set<Node>} */
     const changed = new Set();
     const keep = st.editing ? st.editing.el : null;
@@ -47,6 +50,7 @@ export async function softReload(/** @type {{ files?: string[], agent?: boolean 
     morph(document.head, doc.head, changed, keep);
     morph(document.body, doc.body, changed, keep);
     swapSheets(d.files || []);
+    document.dispatchEvent(new CustomEvent(PAGE_EVENT.PATCHED));
     st.hoverEl = null;
     st.layerEls = [];
     st.layerNode = new Map();
