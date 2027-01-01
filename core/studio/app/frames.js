@@ -149,6 +149,7 @@ export function buildPage() {
   for (const el of $$('#empty [data-below]')) el.textContent = `${designFolder(S.manifest)}/${el.dataset.below}`;
   $('#empty').hidden = S.frames.size > 0;
   renderPages();
+  ui.renderIdeas();
   ui.renderLayers();
   ui.renderInspector();
   updateHud();

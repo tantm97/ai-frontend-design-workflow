@@ -136,6 +136,9 @@
   var PIN_FILTER = Object.freeze({ ACTIVE: "active", ALL: "all", OFF: "off" });
   var TAB = Object.freeze({ INSPECT: "inspect", COMMENTS: "comments" });
   var SECTION_KIND = Object.freeze({ BREAKPOINT: "breakpoint", VARIANTS: "variants", STATES: "states", CUSTOM: "custom" });
+  var IDEA_STATUS = Object.freeze({ CHOSEN: "chosen", SET_ASIDE: "set-aside" });
+  var IDEA_ASK = Object.freeze({ CHOOSE: "choose", OTHER: "other" });
+  var IDEA_VIEW = Object.freeze({ COMPARE: "compare", CANVAS: "canvas" });
   var UI_ACTION = Object.freeze({
     MASTER: "master",
     EDIT_TEXT: "edit-text",
@@ -576,6 +579,42 @@
     reasonPlaceholder: "Why? (sent to the AI)",
     reasonSend: "Send",
     composerTarget: (where, target) => `${where} → ${target}`,
+    // Ideas
+    ideasTitle: "Which idea is the right one?",
+    ideasChosenTitle: "The ideas",
+    ideasLead: "Each one works in its own way. Try them, then choose one. Colours and type come after that, for the idea you choose.",
+    ideasChosenLead: "You chose one. The others stay here, and you can still take another.",
+    ideaKind: Object.freeze({ familiar: "Close to the usual", different: "Another way", bold: "Bold" }),
+    ideaRecommended: "Recommended",
+    ideaChosen: "Chosen",
+    ideaNotChosen: "Not chosen",
+    ideasNotChosen: (n) => `Not chosen (${n})`,
+    ideaSpecial: "What is special",
+    ideaCost: "What it costs",
+    ideaFits: "For whom",
+    ideaChoose: "Choose this one",
+    ideaTry: "Try it",
+    ideaTryHint: (name) => `Try ${name} full-window`,
+    ideaChooseHint: (name) => `Choose ${name}`,
+    ideaNoteLabel: "Something to change, or to take from another idea? (optional)",
+    ideaOtherTitle: "None of them yet?",
+    ideaOtherChosenTitle: "Something else after all?",
+    ideaOtherLead: "Combine two, or ask for other ones.",
+    ideaOtherButton: "Ask for something else",
+    ideaOtherLabel: "What do you like, and what is missing?",
+    ideaOtherPlaceholder: "The room of the first with the talk of the second. Or: three other ones, calmer.",
+    ideaSend: "Send to AI",
+    /** The comment the AI gets; `note` is what the user wrote. */
+    ideaChoice: (name, note) => `I choose the idea "${name}".${note ? ` ${note}` : ""}`,
+    ideaOther: (note) => `About the ideas: ${note}`,
+    ideaSent: (status) => `Your choice. ${status}`,
+    ideaAsked: (status) => `Your answer. ${status}`,
+    ideaCompare: "Side by side",
+    ideaCanvas: "All on the canvas",
+    ideaOption: (name, status) => status ? `${name} (${status})` : name,
+    themesLater: "Themes come after the idea: looks for the one you choose",
+    ideasRow: "Ideas",
+    ideasSub: (at) => `The other ideas at ${at}`,
     // Canvas and toolbar
     zoom: (z) => `${Math.round(z * 100)}%`,
     dims: (w, h) => `${Math.round(w)} × ${Math.round(h)}`,

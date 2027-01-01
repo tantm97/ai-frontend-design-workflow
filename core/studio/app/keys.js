@@ -11,6 +11,7 @@ import { renderInspector } from './inspector.js';
 import { undo } from './edits.js';
 import { closeComposer, saveComment } from './comments.js';
 import { closePop, cyclePins } from './pins.js';
+import { closeCompare } from './ideas.js';
 import { closePresent, openPresent, presentStep, setPresentMode, toggleFullscreen, togglePresentPins } from './present.js';
 import { MSG } from '#studio/shared/protocol.js';
 import { MODE, PHASE, KEY } from '#studio/shared/enums.js';
@@ -81,6 +82,12 @@ export function handleKey(/** @type {KeyInput} */ d) {
     return;
   }
   if (P.open) return presentKey(d, mod);
+  if (S.compare) {
+    // The overview covers the canvas: its keys belong to the page (scrolling, the buttons).
+    if (key === KEY.ESCAPE) closeCompare();
+    else if (key === KEY.HELP) $('#shortcuts').hidden = false;
+    return;
+  }
   if (key === KEY.SPACE) return setSpace(true);
   if (mod && (key === 'z' || key === 'Z') && !d.shift) return undo();
   if (mod && (key === '=' || key === '+')) return zoomStep(1);
@@ -162,7 +169,11 @@ export function initKeys() {
     if (pressesControl(e)) return;
     /** @type {KeyInput} */
     const d = { phase: PHASE.DOWN, key: e.key, code: e.code, meta: e.metaKey, ctrl: e.ctrlKey, shift: e.shiftKey, alt: e.altKey };
-    if (e.key === KEY.SPACE || e.key.startsWith('Arrow') || ((e.metaKey || e.ctrlKey) && ['z', '=', '-', '0', '+'].includes(e.key)))
+    const scrolls = S.compare && !P.open;
+    if (
+      !scrolls &&
+      (e.key === KEY.SPACE || e.key.startsWith('Arrow') || ((e.metaKey || e.ctrlKey) && ['z', '=', '-', '0', '+'].includes(e.key)))
+    )
       e.preventDefault();
     handleKey(d);
   });

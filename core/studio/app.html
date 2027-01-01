@@ -40,6 +40,7 @@
       <details class="ms" id="state-menu"><summary class="chip" title="States to show (one frame per checked state)"></summary><div class="ms-list" id="states" role="group" aria-label="States"></div></details>
       <button type="button" id="full-toggle" class="chip" aria-pressed="false" title="Grow frames to their full content height">Full height</button>
       <button type="button" id="pins-toggle" class="chip" aria-pressed="true" title="Comment pins: open → all → off (Shift+C)">Pins: open</button>
+      <label class="select" id="idea-wrap" title="How the screen works: one idea, all of them on the canvas, or side by side" hidden><span>Idea</span><select id="idea"></select></label>
       <label class="select" id="theme-wrap" hidden><span>Theme</span><select id="theme"></select></label>
     </div>
 
@@ -101,6 +102,14 @@
         <p class="hint muted">Press <kbd>C</kbd>, click an element in any frame, write what should change. Hold <kbd>Alt</kbd> to pick the exact element instead of its component. Comments are drafts until you press <b>Send to AI</b>.</p>
       </div>
     </aside>
+
+    <section id="ideas" class="ideas" aria-labelledby="ideas-title" tabindex="-1" hidden>
+      <header class="ideas-head">
+        <div><h1 id="ideas-title"></h1><p id="ideas-lead"></p></div>
+        <button type="button" id="ideas-close" class="ghost" title="To the canvas (Esc)">Show the canvas</button>
+      </header>
+      <div id="ideas-body"></div>
+    </section>
   </div>
 
   <div id="composer" class="composer" role="dialog" aria-modal="false" aria-labelledby="composer-target" hidden>
@@ -159,9 +168,11 @@
       <div class="p-group">
         <label class="p-sel"><span>Breakpoint</span><select id="p-bp"></select></label>
         <label class="p-sel"><span>State</span><select id="p-state"></select></label>
+        <label class="p-sel" id="p-idea-wrap" hidden><span>Idea</span><select id="p-idea"></select></label>
         <label class="p-sel" id="p-theme-wrap" hidden><span>Theme</span><select id="p-theme"></select></label>
       </div>
       <div class="p-group">
+        <button type="button" id="p-choose" class="p-btn p-choose" title="Choose this idea and tell the AI" hidden>Choose this one</button>
         <button type="button" id="p-pins" class="p-btn" aria-pressed="false" title="Show comment pins (Shift+C)">Pins</button>
         <button type="button" id="p-comment" class="p-btn" aria-pressed="false" title="Comment (C)">Comment</button>
         <button type="button" id="p-fit" class="p-btn" aria-pressed="true" title="Toggle fit width / 100%">Fit width</button>

@@ -1067,6 +1067,61 @@ try {
     fs.rmSync(dsProject, { recursive: true, force: true });
   }
 
+  // Ideas: side by side while there is something to choose, tried, chosen (the agent hears it at
+  // once, past the drafts), and the Idea switch beside the Theme switch.
+  const ideasProject = path.join(tmp, 'ideas');
+  fs.mkdirSync(ideasProject);
+  const inIdeas = (...a) => execFileSync(DFW, a, { cwd: ideasProject, env, encoding: 'utf8' });
+  inIdeas('init', '--product', 'E2E Ideas', '--root', '.');
+  for (const [id, more] of [
+    ['shelf', []],
+    ['letter', ['--recommended']],
+  ])
+    inIdeas('idea', 'add', id, '--name', `The ${id}`, '--sentence', 's', '--special', 's', '--cost', 'c', '--fits', 'f', ...more);
+  const ideasUrl = inIdeas('studio', 'start').match(/http:\S+/)[0];
+  try {
+    const ip = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    ip.on('pageerror', (e) => errors.push(String(e)));
+    await ip.goto(ideasUrl);
+    await ip.waitForSelector('#ideas:not([hidden]) .idea');
+    assert.equal(await ip.$$eval('.idea', (cards) => cards.length), 2, 'the ideas open side by side');
+    assert.deepEqual(
+      [await ip.isVisible('#idea'), await ip.isVisible('#theme'), await ip.isDisabled('#theme')],
+      [true, true, true],
+      'both switches are there; themes come after the idea',
+    );
+    await ip.keyboard.press('Escape');
+    assert.ok(await ip.isHidden('#ideas'), 'Escape leads to the canvas');
+    await ip.selectOption('#idea', '_directions/shelf');
+    await ip.waitForFunction(() => [...document.querySelectorAll('.frame')].every((f) => /shelf/.test(f.textContent)));
+    assert.ok(await ip.isHidden('#ideas'), 'the overview does not come back by itself');
+    await ip.selectOption('#idea', 'compare');
+    assert.equal(await ip.evaluate(() => document.activeElement?.id), 'ideas', 'the keys scroll the overview');
+    await ip.click('[data-idea="shelf"] .idea-actions [data-try]');
+    await ip.waitForSelector('#p-choose:not([hidden])');
+    await ip.click('#p-choose');
+    await ip.waitForSelector('[data-idea="shelf"] .idea-form textarea');
+    await ip.keyboard.type('calmer, please');
+    await ip.keyboard.press('ControlOrMeta+Enter');
+    await ip.waitForFunction(() => /Your choice/.test(document.querySelector('[data-idea="shelf"] .idea-sent').textContent));
+    const heard = inIdeas('comments', 'wait', '--timeout', '20');
+    assert.match(heard, /I choose the idea "The shelf"\. calmer, please/);
+    assert.match(heard, /dfw idea choose _directions\/shelf/);
+    assert.equal(JSON.parse(inIdeas('idea', 'list', '--json')).ideas[0].status, 'open', 'the Studio decides nothing');
+    inIdeas('idea', 'choose', 'shelf', '--note', 'calmer, please');
+    await ip.waitForSelector('.idea.chosen[data-idea="shelf"]');
+    assert.equal(await ip.$$eval('.idea-aside .idea', (cards) => cards.length), 1, 'the other one stays to be seen');
+    inIdeas('system', 'options', 'swiss-grid', 'dark-console');
+    await ip.waitForFunction(() => !document.querySelector('#theme').disabled);
+    // A phone: nothing scrolls sideways, and the two switches are there.
+    await ip.setViewportSize({ width: 390, height: 844 });
+    assert.equal(await ip.$eval('#ideas', (el) => el.scrollWidth - el.clientWidth), 0, 'the overview fits a phone');
+    assert.ok((await ip.isVisible('#idea')) && (await ip.isVisible('#theme')));
+    if (shotsDir) await ip.screenshot({ path: path.join(shotsDir, 'studio-14-ideas-phone.png') });
+  } finally {
+    inIdeas('studio', 'stop');
+  }
+
   assert.deepEqual(errors, [], `no page errors: ${errors.join('; ')}`);
   console.log('PASS studio e2e');
 } catch (e) {

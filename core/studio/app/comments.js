@@ -124,6 +124,7 @@ function focusComment(/** @type {any} */ c) {
   if (!page) return toast(TEXT.screenNotOnPage);
   if (P.open) ui.closePresent();
   if (S.page !== ALL && page.id !== S.page) setPage(page.id);
+  ui.showIdea(c.screen, c.variant);
   const fs = [...S.frames.values()].filter((f) =>
     c.screen === SYSTEM_SCREEN ? f.system : !f.system && f.screen.id === c.screen && f.variant.id === c.variant,
   );
@@ -257,6 +258,23 @@ async function sendDrafts() {
   }
 }
 
+/**
+ * Save a comment and hand it to the agent at once, past the drafts (the answer to a question the Studio
+ * asked, such as which idea). False when it was not saved.
+ * @param {Record<string, any>} body
+ */
+export async function sendComment(body) {
+  try {
+    await server.addComment(body);
+  } catch (e) {
+    toast(e.message);
+    return false;
+  }
+  await loadComments().catch((e) => toast(e.message));
+  toast(sentText(1));
+  return true;
+}
+
 /** Put the request to listen on the clipboard, for the user to paste to the agent. */
 async function copyRequest() {
   try {
@@ -297,6 +315,7 @@ export async function loadComments() {
   renderComments();
   renderSendBar();
   renderPages();
+  ui.renderIdeas();
   syncPins();
   if (S.pop) {
     const c = S.comments.find((x) => x.id === S.pop);

@@ -9,12 +9,17 @@ import {
   esc,
   frameCount,
   frameSrc,
+  ideaAnswer,
+  ideaScreens,
+  ideasOf,
   inFilter,
+  isUndecided,
   layerParents,
   layoutScope,
   own,
   pageModel,
   pinsOf,
+  primaryVariant,
   shotName,
   statusLabel,
 } from '../../core/studio/app/model.js';
@@ -51,6 +56,70 @@ test('studio-app-model: auto rows: one per breakpoint, then variants, then state
   assert.deepEqual(keys(m.rows[3]), ['home::a::desktop::empty', 'home::a::desktop::error', 'detail::a::desktop::loading']);
   assert.equal(m.rows[0].frames[0].title, 'D · Home · A');
   assert.equal(frameCount(ctx(), page), 8);
+});
+
+const idea = (id, status, recommended) => ({
+  id,
+  label: id.toUpperCase(),
+  file: `screens/_directions/${id}.html`,
+  ...(recommended ? { recommended } : {}),
+  idea: { sentence: id, ...(status ? { status } : {}) },
+});
+
+test('studio-app-model: the chosen idea is the main one, one set aside never while another is left', () => {
+  const main = (...variants) => primaryVariant({ id: 's', variants }).id;
+  assert.equal(main(idea('a'), idea('b', undefined, true)), 'b');
+  assert.equal(main(idea('a', 'chosen'), idea('b', 'set-aside', true)), 'a');
+  assert.equal(main(idea('a', 'set-aside', true), idea('b')), 'b');
+  assert.equal(main(idea('a', 'set-aside'), idea('b', 'set-aside', true)), 'a');
+  assert.ok(isUndecided({ id: 's', variants: [idea('a'), idea('b')] }));
+  assert.ok(!isUndecided({ id: 's', variants: [idea('a'), idea('b', 'set-aside')] }), 'one left is no question');
+  assert.ok(!isUndecided({ id: 's', variants: [idea('a'), idea('b'), idea('c', 'chosen')] }));
+});
+
+test('studio-app-model: the Idea switch shows one idea at every breakpoint, else the others in a row of their own', () => {
+  const ideas = {
+    ...manifest,
+    states: [],
+    screens: [...manifest.screens, { id: '_d', title: 'Directions', variants: [idea('a'), idea('b', 'chosen'), idea('c', 'set-aside')] }],
+  };
+  const explorations = { id: 'explorations', title: 'Explorations', screens: ['_d'] };
+  const all = pageModel(ctx({ manifest: ideas }), explorations);
+  assert.deepEqual(titles(all), ['Desktop 1440', 'Mobile 390', 'Ideas']);
+  assert.deepEqual(keys(all.rows[0]), ['_d::b::desktop']);
+  assert.equal(all.rows[0].frames[0].title, 'D · Directions · B · Chosen');
+  assert.equal(all.rows[2].frames[1].title, 'D · Directions · C · Not chosen');
+  const one = ctx({ manifest: ideas, ideas: { _d: 'c' } });
+  assert.deepEqual(pageModel(one, explorations).rows.map(keys), [['_d::c::desktop'], ['_d::c::mobile']]);
+  assert.equal(frameCount(one, explorations), 2);
+  const gone = pageModel(ctx({ manifest: ideas, ideas: { _d: 'gone' } }), explorations);
+  assert.deepEqual(titles(gone), titles(all), 'an idea that is gone filters nothing');
+  assert.deepEqual(
+    ideaScreens(ideas, null).map((s) => s.id),
+    ['_d'],
+  );
+  assert.deepEqual(ideaScreens(ideas, ['home']), []);
+});
+
+test('studio-app-model: variants of an older design are no ideas', () => {
+  const old = {
+    id: '_directions',
+    variants: [
+      { id: 'a', label: 'A', file: 'a.html', mode: 'layout' },
+      { id: 'b', file: 'b.html', idea: 'text' },
+    ],
+  };
+  assert.deepEqual(ideasOf(old), []);
+  assert.deepEqual(ideasOf(null), []);
+  assert.ok(!isUndecided(old));
+});
+
+test('studio-app-model: the newest answer about the ideas of a screen counts while it is with the agent', () => {
+  const answer = (id, variant, status = 'open') => ({ id, screen: '_d', variant, status, target: { idea: 'choose' } });
+  const comments = [answer('1', 'a'), answer('2', 'b'), { id: '3', screen: '_d', status: 'open', target: {} }];
+  assert.equal(ideaAnswer(comments, '_d').id, '2');
+  assert.equal(ideaAnswer(comments, 'home'), null);
+  assert.equal(ideaAnswer([answer('1', 'a'), answer('2', 'b', 'resolved')], '_d').id, '1');
 });
 
 test('studio-app-model: a state the variant does not design gets no frame (it would repeat the default)', () => {
