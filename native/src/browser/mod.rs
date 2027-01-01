@@ -10,4 +10,5 @@ pub mod pixeldiff;
 pub mod screenshot;
 pub mod settle;
 pub mod shoot;
+pub mod stitch;
 pub mod visit;

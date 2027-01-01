@@ -26,6 +26,7 @@ use tungstenite::protocol::{Role, WebSocketConfig, WebSocketContext};
 use tungstenite::Message;
 
 use self::encoding::{base64_decode, base64_encode, sha1_hex};
+use super::stitch;
 use crate::core::error::DfwError;
 use crate::core::http;
 use crate::core::paths::global_dir;
@@ -922,7 +923,7 @@ impl Page {
 
     /// The PNG bytes, also written to `path`.
     pub fn screenshot(&self, opts: &ShotOptions) -> Result<Vec<u8>, DfwError> {
-        let mut clip: Option<Value> = None;
+        let mut clips: Vec<Value> = Vec::new();
         if let Some(selector) = opts.selector.filter(|s| !s.is_empty()) {
             let r = self.evaluate(SELECTOR_BOX, Some(&json!(selector)))?;
             let size = |k: &str| r.get(k).and_then(Value::as_f64).unwrap_or(0.0);
@@ -933,7 +934,7 @@ impl Page {
             }
             let mut c = r.as_object().cloned().unwrap_or_default();
             c.insert(key::SCALE.into(), json!(1));
-            clip = Some(Value::Object(c));
+            clips.push(Value::Object(c));
         } else if opts.full_page {
             let m = self.send(method::PAGE_GET_LAYOUT_METRICS, json!({}))?;
             let height = [key::CSS_CONTENT_SIZE, key::CONTENT_SIZE]
@@ -943,24 +944,35 @@ impl Page {
                 .and_then(Value::as_f64)
                 .ok_or_else(|| DfwError::internal("Page.getLayoutMetrics: no content size"))?;
             let height = f64::from(self.height).max(height.ceil());
-            clip = Some(
-                json!({ (key::X): 0, (key::Y): 0, (key::WIDTH): self.width, (key::HEIGHT): height, (key::SCALE): 1 }),
-            );
+            clips.extend(stitch::strips(height).into_iter().map(|(y, height)| {
+                json!({ (key::X): 0, (key::Y): y, (key::WIDTH): self.width, (key::HEIGHT): height, (key::SCALE): 1 })
+            }));
         }
-        let shot = self.send(
-            method::PAGE_CAPTURE_SCREENSHOT,
-            match clip {
-                Some(clip) => {
-                    json!({ (key::FORMAT): "png", (key::CLIP): clip, (key::CAPTURE_BEYOND_VIEWPORT): true })
-                }
-                None => json!({ (key::FORMAT): "png" }),
-            },
-        )?;
-        let buf = shot
-            .get(key::DATA)
-            .and_then(Value::as_str)
-            .and_then(base64_decode)
-            .ok_or_else(|| DfwError::internal("Page.captureScreenshot: no image data"))?;
+        let take = |clip: Option<&Value>| -> Result<Vec<u8>, DfwError> {
+            let shot = self.send(
+                method::PAGE_CAPTURE_SCREENSHOT,
+                match clip {
+                    Some(clip) => {
+                        json!({ (key::FORMAT): "png", (key::CLIP): clip, (key::CAPTURE_BEYOND_VIEWPORT): true })
+                    }
+                    None => json!({ (key::FORMAT): "png" }),
+                },
+            )?;
+            shot.get(key::DATA)
+                .and_then(Value::as_str)
+                .and_then(base64_decode)
+                .ok_or_else(|| DfwError::internal("Page.captureScreenshot: no image data"))
+        };
+        let buf = match clips.as_slice() {
+            [] => take(None)?,
+            [one] => take(Some(one))?,
+            strips => {
+                let parts = strips.iter().map(|clip| take(Some(clip)));
+                stitch::join(&parts.collect::<Result<Vec<_>, _>>()?).ok_or_else(|| {
+                    DfwError::internal("the strips of a tall page do not fit together")
+                })?
+            }
+        };
         if let Some(out) = opts.path {
             // Before the folder is made: a link must not get one outside the project either.
             if let Some(root) = opts.inside {
