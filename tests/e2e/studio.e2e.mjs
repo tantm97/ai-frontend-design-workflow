@@ -1038,9 +1038,23 @@ try {
       path.join(dsProject, `design/system/components/${longName}.html`),
       `<dfw-component name="${longName}" group="Forms" variants="plain" description="See ${address} first. plain = ${address}. Rule: ${address}."><style>.long { grid-template-columns: ${'1fr'.repeat(40)}; }</style><template><p class="long"><slot></slot></p></template></dfw-component>`,
     );
+    // More pictures than are shown at once, one that is none, and a program.
+    const pictures = path.join(dsProject, 'design/assets/pictures');
+    fs.mkdirSync(pictures, { recursive: true });
+    for (let n = 10; n < 40; n++) fs.writeFileSync(path.join(pictures, `p${n}.svg`), logo('#00aa00'));
+    fs.writeFileSync(path.join(pictures, 'broken.png'), 'no picture');
+    fs.writeFileSync(path.join(pictures, 'move.js'), 'export {};');
     inDs('build');
     await ds.reload();
     await ds.waitForSelector('.ds-stage--screen');
+    await ds.waitForSelector('.ds-lost');
+    const lost = await ds.$$eval('.ds-assets figure:has(.ds-lost)', (figures) =>
+      figures.map((f) => [f.textContent, f.querySelector('img').checkVisibility()]),
+    );
+    assert.deepEqual(lost, [['This file cannot be shownbroken.png', false]], 'a picture that cannot be shown says so');
+    await ds.waitForFunction(() => [...document.querySelectorAll('.ds-assets img')].every((img) => img.complete));
+    const loaded = await ds.$$eval('.ds-assets img', (all) => all.filter((img) => img.naturalWidth).length);
+    assert.equal(loaded, 30, 'the folded pictures are loaded too, for paper');
     for (const width of [320, 390, 768, 1280]) {
       await ds.setViewportSize({ width, height: 844 });
       await ds.waitForFunction((w) => innerWidth === w, width);
@@ -1073,8 +1087,18 @@ try {
       const row = document.getElementById('t-color-accent').getBoundingClientRect();
       return row.height > 0 && row.top >= 0 && row.bottom <= innerHeight;
     });
+    // The native controls of the examples are those of the product, light or dark; the page has its own.
+    const schemes = () => ds.$$eval('.ds-stage, .ds-nav', (all) => [...new Set(all.map((el) => getComputedStyle(el).colorScheme))].sort());
+    assert.deepEqual(await schemes(), ['light', 'light dark']);
+    await ds.evaluate(() => (document.documentElement.style.colorScheme = 'dark'));
+    assert.deepEqual(await schemes(), ['dark', 'light dark'], 'the examples of a dark product are dark');
+    await ds.evaluate(() => (document.documentElement.style.colorScheme = ''));
     await ds.focus('.ds-find input');
+    await ds.keyboard.type('nothing like it');
+    assert.equal(await ds.textContent('.ds-nav [role="status"]'), 'Nothing has this name.');
+    await ds.fill('.ds-find input', '');
     await ds.keyboard.type('data tab');
+    assert.equal(await ds.textContent('.ds-nav [role="status"]'), '');
     assert.deepEqual(await ds.$$eval('.ds-nav li a', (links) => links.filter((a) => a.checkVisibility()).map((a) => a.textContent)), [
       'data-table',
     ]);
@@ -1124,6 +1148,25 @@ try {
     fs.writeFileSync(buttonFile, fs.readFileSync(buttonFile, 'utf8').replace(/description="/, 'description="Patched in. '));
     await sys.locator('#c-button header', { hasText: 'Patched in.' }).waitFor();
     assert.equal(await sys.locator('#c-button details').evaluate((d) => /** @type {any} */ (d).open), true, 'an update leaves it open');
+    // A comment made when the page was built another way is pinned to the part it lay in, and the
+    // list leads there; one whose part is gone has no pin.
+    const older = await ds.evaluate(async () => {
+      const ids = [];
+      for (const id of ['system.component.button', 'system.component.gone']) {
+        const target = { dfwId: null, selector: `[data-dfw-id="${id}"] > div:nth-of-type(9) > table > tbody > tr` };
+        const body = JSON.stringify({ screen: 'system', comment: `About ${id}`, target });
+        const res = await fetch('/__dfw/api/comments', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body });
+        ids.push((await res.json()).id);
+      }
+      return ids;
+    });
+    await ds.reload();
+    const pinned = (id) => /** @type {any} */ (window).__dfwStudio.frames.get('system')?.pinRects?.some((p) => p.id === id);
+    await ds.waitForFunction(pinned, older[0]);
+    assert.equal(await ds.evaluate(pinned, older[1]), false, 'no pin without its part');
+    await ds.click('#panel [role="tab"]:has-text("Comments")');
+    await ds.locator('#tab-comments li', { hasText: 'About system.component.button' }).click();
+    await ds.waitForFunction(() => /** @type {any} */ (window).__dfwStudio.sel?.target?.dfwId === 'system.component.button');
   } finally {
     inDs('studio', 'stop');
     fs.rmSync(dsProject, { recursive: true, force: true });

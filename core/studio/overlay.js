@@ -286,6 +286,16 @@
     return next;
   }
 
+  // core/studio/overlay/nearest.js
+  function nearest(selector, root = document) {
+    const id = /\[data-dfw-id="(?:[^"\\]|\\.)*"\]/.exec(selector || "");
+    const found = id ? root.querySelectorAll(id[0]) : [];
+    return found.length === 1 ? (
+      /** @type {HTMLElement} */
+      found[0]
+    ) : null;
+  }
+
   // core/studio/overlay/tokens.js
   var BASE = { color: "rgb(1, 2, 3)", paddingLeft: "0px", fontWeight: "100", boxShadow: "none", fontSize: "3.3px" };
   function buildTokenCache() {
@@ -544,6 +554,7 @@
         el = p.selector && document.querySelector(p.selector) || p.dfwId && document.querySelector(`[data-dfw-id="${CSS.escape(p.dfwId)}"]`) || null;
       } catch {
       }
+      el || (el = nearest(p.selector));
       if (el && el.getClientRects().length) out.push({ id: p.id, rect: rectOf(shownOf(el)) });
     }
     post(MSG.PIN_RECTS, { pins: out });
@@ -880,7 +891,7 @@
       list: toks.map((t) => ({ value: t.name, css: `var(${t.var})`, label: TEXT.tokenSize(t.name, Math.round(t.px)), px: t.px }))
     };
   }
-  var nearest = (list, px) => list.reduce((best, o) => Math.abs(o.px - px) < Math.abs(best.px - px) ? o : best, list[0]);
+  var nearest2 = (list, px) => list.reduce((best, o) => Math.abs(o.px - px) < Math.abs(best.px - px) ? o : best, list[0]);
   var styleProp = { [LAYOUT_PROP.GRID_COLUMN]: "gridColumn", [LAYOUT_PROP.WIDTH]: "width", [LAYOUT_PROP.MIN_HEIGHT]: "minHeight" };
   function startResize(axis, e) {
     const el = st.selected;
@@ -910,7 +921,7 @@
       placeHandles();
     }
     const px = (r.axis === "x" ? e.clientX - r.rect.left : e.clientY - r.rect.top) - r.grab;
-    const o = nearest(r.list, px);
+    const o = nearest2(r.list, px);
     if (o !== r.pick) {
       r.pick = o;
       r.el.style[styleProp[r.prop]] = o.css;
@@ -1088,7 +1099,7 @@
       cur = list.findIndex((o2) => o2.value === `span ${m ? m[1] : 1}`);
     } else {
       const now = axis === "x" ? el.getBoundingClientRect().width : parseFloat(getComputedStyle(el).minHeight) || 0;
-      cur = list.indexOf(nearest(list, now));
+      cur = list.indexOf(nearest2(list, now));
       if (axis === "y" && !now) cur = -1;
     }
     const o = list[Math.max(0, Math.min(list.length - 1, cur + (back ? -1 : 1)))];
@@ -1690,7 +1701,7 @@
       if (!st.layerEls.length) buildLayers();
       const el = (
         /** @type {HTMLElement | null} */
-        find({ dfwId: d.dfwId, selector: d.selector })
+        find({ dfwId: d.dfwId, selector: d.selector }) || nearest(d.selector)
       );
       if (el) {
         unfold(el);

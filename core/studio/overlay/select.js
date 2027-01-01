@@ -3,6 +3,7 @@
 // selection and the comment pins are, and the document height (frames grow to their content).
 import { post, st, ui } from './state.js';
 import { info, labelOf, rectOf } from './target.js';
+import { nearest } from './nearest.js';
 import { inspect } from './tokens.js';
 import { MSG } from '#studio/shared/protocol.js';
 import { MODE } from '#studio/shared/enums.js';
@@ -86,6 +87,7 @@ export function reportPins() {
         (p.dfwId && document.querySelector(`[data-dfw-id="${CSS.escape(p.dfwId)}"]`)) ||
         null;
     } catch {}
+    el ||= nearest(p.selector);
     if (el && el.getClientRects().length) out.push({ id: p.id, rect: rectOf(shownOf(el)) });
   }
   post(MSG.PIN_RECTS, { pins: out });

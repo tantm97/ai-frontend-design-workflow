@@ -4,6 +4,7 @@
 import { post, st } from './state.js';
 import { labelOf, rectOf } from './target.js';
 import { buildLayers, navLayer } from './layers.js';
+import { nearest } from './nearest.js';
 import { endEdit, startEdit } from './edit.js';
 import { reportPins, select, unfold } from './select.js';
 import { shiftHover } from './events.js';
@@ -76,7 +77,7 @@ const ON = {
   [MSG.SELECT_ID]: (d) => {
     if (!st.layerEls.length) buildLayers();
     // A component name is not looked up here: only the id, else the selector.
-    const el = /** @type {HTMLElement | null} */ (find({ dfwId: d.dfwId, selector: d.selector }));
+    const el = /** @type {HTMLElement | null} */ (find({ dfwId: d.dfwId, selector: d.selector }) || nearest(d.selector));
     if (el) {
       unfold(el);
       select(el, { scroll: !!d.scroll });
