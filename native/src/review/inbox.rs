@@ -31,6 +31,9 @@ pub const WAIT_SECONDS: f64 = 3600.0;
 /// Where a comment on the Design System page is, in the text for the agent.
 const DESIGN_SYSTEM: &str = "design system";
 
+/// How much of an element's text names it.
+const TEXT_SHOWN: usize = 60;
+
 /// How many delivery keys are kept.
 const MAX_DELIVERED: usize = 2000;
 
@@ -155,6 +158,13 @@ pub fn re_arm(background: Option<&str>) -> String {
 /// The comments as the text the agent reads, with what to do next. `background` is the host's
 /// wording for a background command (`None`: not known).
 pub fn format_for_claude(comments: &[Value], background: Option<&str>) -> String {
+    let (list, next) = comments_and_next(comments, background);
+    format!("{list}\n{next}")
+}
+
+/// The two parts of [`format_for_claude`]: the comments with the user's words, and dfw's own words
+/// on what to do with them.
+pub fn comments_and_next(comments: &[Value], background: Option<&str>) -> (String, String) {
     let lines: Vec<String> = comments
         .iter()
         .map(|c| {
@@ -184,9 +194,26 @@ pub fn format_for_claude(comments: &[Value], background: Option<&str>) -> String
                 &place
             };
             let of_target = |k: &str| js::truthy_value(c.get(field::TARGET).and_then(|t| t.get(k)));
-            let target = of_target(field::DFW_ID)
-                .or(of_target(field::SELECTOR))
-                .map_or("?".to_string(), |t| js::to_string(Some(t)));
+            let word = |k: &str| of_target(k).map(|v| js::to_string(Some(v)));
+            let target = word(field::DFW_ID)
+                .or_else(|| word(field::SELECTOR))
+                .unwrap_or_else(|| "?".to_string());
+            // An element without an id of its own: the id is that of the one around it.
+            let whole = of_target(field::WHOLE).is_some();
+            let target = if whole {
+                format!("the whole page, {target}")
+            } else {
+                target
+            };
+            let inner = of_target(field::EXACT).and(word(field::SELECTOR));
+            let inner = inner.filter(|selector| !whole && *selector != target);
+            let inner = inner.map_or(String::new(), |selector| {
+                let text = word(field::TEXT).map_or(String::new(), |text| {
+                    format!(" \"{}\"", text.chars().take(TEXT_SHOWN).collect::<String>())
+                });
+                format!(", in it {selector}{text}")
+            });
+            let variant = word(field::VARIANT).map_or(String::new(), |v| format!("/{v}"));
             let last = last_of_thread(c);
             let said = |l: &Value| js::to_string(l.get(field::MESSAGE));
             let reopened = match last {
@@ -203,13 +230,13 @@ pub fn format_for_claude(comments: &[Value], background: Option<&str>) -> String
                 _ => String::new(),
             };
             format!(
-                "- {} [{}] {place} -> {target}{}{}\n    \"{}\"{reopened}",
+                "- {} [{}] {place} -> {target}{inner}{}{}\n    \"{}\"{reopened}",
                 js::to_string(c.get(field::ID)),
                 js::to_string(c.get(field::STATUS)),
                 of_target(field::SOURCE)
                     .map_or(String::new(), |s| format!(" ({})", js::to_string(Some(s)))),
                 of_target(field::COMPONENT).map_or(String::new(), |s| format!(
-                    " component {}",
+                    " component {}{variant}",
                     js::to_string(Some(s))
                 )),
                 js::to_string(c.get(field::COMMENT)),
@@ -224,12 +251,16 @@ pub fn format_for_claude(comments: &[Value], background: Option<&str>) -> String
     } else {
         ""
     };
-    format!(
-        "{} new Studio comment(s) from the user:\n{}{live}\nApply them now (references/phase-review.md > \"Applying comments\"): \"dfw comments ack <id>\", fix (prefer design-system fixes when the comment is about a component or token), check, then \"dfw comments fixed <id> --message \\\"<what changed>\\\"\". If a comment conflicts with an approved decision or is ambiguous, reply with \"dfw comments reply <id> --message ...\" and ask the user (they answer in the Studio).\n{}",
+    let list = format!(
+        "{} new Studio comment(s) from the user:\n{}{live}",
         comments.len(),
-        lines.join("\n"),
+        lines.join("\n")
+    );
+    let next = format!(
+        "Apply them now (references/phase-review.md > \"Applying comments\"): \"dfw comments ack <id>\", fix (prefer design-system fixes when the comment is about a component or token), check, then \"dfw comments fixed <id> --message \\\"<what changed>\\\"\". If a comment conflicts with an approved decision or is ambiguous, reply with \"dfw comments reply <id> --message ...\" and ask the user (they answer in the Studio).\n{}",
         re_arm(background)
-    )
+    );
+    (list, next)
 }
 
 /// Timings of [`wait_for_comments`], in milliseconds.
@@ -604,6 +635,34 @@ mod tests {
             text.contains("reopened by user: \"Still too small\""),
             "{text}"
         );
+    }
+
+    /// What the agent reads of one comment on `target`.
+    fn told(target: Value) -> String {
+        let open = Status::Open.as_str();
+        let comment = json!({ "id": "fb_001", "status": open, "screen": "home", "target": target, "comment": "Red" });
+        format_for_claude(&[comment], None)
+    }
+
+    /// A part of a component has no id: the id alone would send the agent to the wrong element.
+    #[test]
+    fn an_element_without_an_id_is_told_by_selector_words_and_component() {
+        let selector = "[data-dfw-id=\"home.tasks\"] > li:nth-of-type(2) > span";
+        let text = told(
+            json!({ "dfwId": "home.tasks", "exact": true, "selector": selector, "component": "task-item", "variant": "overdue", "text": "12 March" }),
+        );
+        let line = format!(
+            "home -> home.tasks, in it {selector} \"12 March\" component task-item/overdue\n"
+        );
+        assert!(text.contains(&line), "{text}");
+    }
+
+    #[test]
+    fn a_comment_on_the_whole_page_says_so() {
+        let text = told(
+            json!({ "dfwId": null, "exact": true, "whole": true, "selector": "body", "text": "All the words" }),
+        );
+        assert!(text.contains("home -> the whole page, body\n"), "{text}");
     }
 
     #[test]

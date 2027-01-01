@@ -7,6 +7,7 @@ import { LAYOUT_PROP } from '../../core/studio/shared/enums.js';
 import { gripStart, nearest } from '../../core/studio/overlay/layout.js';
 import { match, semanticFirst } from '../../core/studio/overlay/tokens.js';
 import { isTypingTarget } from '../../core/studio/overlay/fields.js';
+import { labelOf } from '../../core/studio/overlay/target.js';
 import { parseHTML } from 'linkedom';
 
 test('studio-overlay-pure: specificity counts ids, classes/attributes/pseudo-classes and types', () => {
@@ -69,4 +70,16 @@ test('studio-overlay-pure: isTypingTarget is one definition of a field for the o
 test('overlay: a layout prop from a message is looked up by own key only (S4)', () => {
   assert.equal(knownProp(LAYOUT_PROP.GRID_COLUMN), true);
   for (const inherited of ['constructor', 'toString', '__proto__', 'hasOwnProperty']) assert.equal(knownProp(inherited), false, inherited);
+});
+
+test('studio-overlay-pure: an element is named by its component, its id, its part of a component or its words', () => {
+  const { document } = parseHTML(
+    '<!doctype html><html><body><ul data-dfw-component="task-item" data-dfw-variant="overdue" data-dfw-id="home.first">' +
+      '<li id="a" class="row task-item__due-date">1 March</li><li id="b" data-dfw-id="home.tag">Tag</li><li id="c">Paid in full</li></ul></body></html>',
+  );
+  assert.equal(labelOf(document.querySelector('ul')), 'task-item · overdue');
+  assert.deepEqual(
+    ['a', 'b', 'c'].map((id) => labelOf(document.getElementById(id))),
+    ['due date', 'home.tag', 'li “Paid in full”'],
+  );
 });

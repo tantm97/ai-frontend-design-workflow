@@ -2,7 +2,7 @@
 // Soft update: apply a changed source in place (no reload, no flash, scroll kept), then tell the
 // Studio what changed so it can point at it. Anything unusual reloads the frame.
 import { post, st } from './state.js';
-import { isUi, labelOf, pick, rectOf } from './target.js';
+import { isUi, labelOf, meaning, rectOf } from './target.js';
 import { reportPins, reportSelection, reportSize } from './select.js';
 import { ROOT_OWNED, morph, sheetPath, syncAttrs } from './morph.js';
 import { MSG } from '#studio/shared/protocol.js';
@@ -68,7 +68,7 @@ export async function softReload(/** @type {{ files?: string[], agent?: boolean 
     post(MSG.CHANGED, {
       agent: !!d.agent,
       count: tops.length,
-      items: tops.slice(0, 4).map((el) => ({ rect: rectOf(el), label: labelOf(pick(el, false) || el) })),
+      items: tops.slice(0, 4).map((el) => ({ rect: rectOf(el), label: labelOf(meaning(el) || el) })),
     });
   } catch {
     location.reload(); // anything unusual (scripts, parse problems): the plain reload is always right

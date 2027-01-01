@@ -2,7 +2,7 @@
 // Layers pane: the layer tree of the selected frame, as its overlay reports it.
 import { esc, layerParents } from './model.js';
 import { $, S, post } from './state.js';
-import { updateHud } from './hud.js';
+import { toScreen, updateHud } from './hud.js';
 import { MSG } from '#studio/shared/protocol.js';
 import { KEY } from '#studio/shared/enums.js';
 import { TEXT } from '#studio/shared/text.js';
@@ -38,8 +38,8 @@ export function renderLayers() {
     for (const n of nodes) {
       const k = `${f.key}:${n.i}`;
       const open = S.layerOpen.has(k) ? S.layerOpen.get(k) : depth < 2;
-      const name = n.comp ? n.id || n.comp : n.id || (n.name ? `${n.tag} “${n.name}”` : n.tag);
-      const sub = n.comp ? `${n.comp}${n.variant ? ` · ${n.variant}` : ''}` : n.id ? n.tag : '';
+      const name = n.id || n.comp || n.name;
+      const sub = n.comp ? `${n.comp}${n.variant ? ` · ${n.variant}` : ''}` : n.name.startsWith(n.tag) ? '' : n.tag;
       const icon = n.comp ? '◆' : LANDMARKS.includes(n.tag) ? '▭' : '#';
       rows.push(
         `<div class="row${n.comp ? ' comp' : ''}${n.hidden ? ' hidden-layer' : ''}" role="treeitem" tabindex="-1" data-i="${esc(n.i)}" ` +
@@ -108,6 +108,36 @@ function layerKey(/** @type {KeyboardEvent} */ e) {
   // Handled here: the canvas shortcuts (arrows, Space to pan, Enter to edit) must not see it.
   e.preventDefault();
   e.stopPropagation();
+}
+
+/**
+ * The elements that lie over each other where the frame was right-clicked, top first, to choose one.
+ * @param {any} f
+ * @param {{ x: number, y: number, items: { i: number, label: string }[] }} d
+ */
+export function openStack(f, d) {
+  if (!d.items.length) return;
+  const menu = $('#pick-menu');
+  menu.innerHTML =
+    `<p>${TEXT.stackLabel}</p>` +
+    d.items.map((it) => `<button type="button" role="menuitem" data-i="${esc(it.i)}">${esc(it.label)}</button>`).join('');
+  const hover = (/** @type {Event} */ e) => {
+    const b = /** @type {HTMLElement} */ (e.target).closest('button');
+    if (b) post(f, { type: MSG.LAYER_HOVER, i: Number(b.dataset.i) });
+  };
+  menu.onmouseover = hover;
+  menu.onfocus = hover;
+  menu.onclick = (/** @type {MouseEvent} */ e) => {
+    const b = /** @type {HTMLElement} */ (e.target).closest('button');
+    if (!b) return;
+    menu.hidePopover();
+    post(f, { type: MSG.LAYER_SELECT, i: Number(b.dataset.i) });
+  };
+  menu.showPopover();
+  const [x, y] = toScreen(f, [d.x, d.y, 0, 0]);
+  menu.style.left = `${Math.min(x, innerWidth - menu.offsetWidth - 8)}px`;
+  menu.style.top = `${Math.min(y, innerHeight - menu.offsetHeight - 8)}px`;
+  $('button', menu).focus();
 }
 
 /** Click a row to select its element (or the twisty to open it); hover a row to outline it. */

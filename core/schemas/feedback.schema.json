@@ -33,12 +33,15 @@
           "type": "object",
           "properties": {
             "dfwId": { "type": ["string", "null"], "description": "Stable element id (data-dfw-id)" },
-            "exact": { "type": "boolean", "description": "true when an element without its own data-dfw-id was picked (Alt-click)" },
+            "exact": { "type": "boolean", "description": "true when the element has no data-dfw-id of its own: dfwId is that of the nearest one around it, the selector finds the element itself" },
+            "whole": { "type": "boolean", "description": "true when the comment is about the whole page (its shell or its body)" },
+            "label": { "type": "string", "description": "Name of the element as the Studio showed it when the comment was written" },
+            "variant": { "type": ["string", "null"], "description": "Variant of the component instance the element belongs to (Studio and live comments)" },
             "selector": { "type": "string", "description": "CSS selector, anchored on the nearest data-dfw-id" },
             "source": { "type": ["string", "null"], "description": "file[:line[:col]] of the element in source: the design file line in the Studio; in the running app the project file from code-inspector-plugin's data-insp-path (null when the app has no inspector)" },
             "component": {
-              "type": "object",
-              "description": "Component master the comment is about (Penpot edits on the dfw components page): change design/system/components/<name>.html, which affects every screen using it",
+              "type": ["object", "string", "null"],
+              "description": "Name of the component instance the element is or belongs to (Studio and live comments); as an object: Component master the comment is about (Penpot edits on the dfw components page): change design/system/components/<name>.html, which affects every screen using it",
               "properties": { "name": { "type": "string" }, "variant": { "type": ["string", "null"] }, "size": { "type": ["string", "null"] } }
             },
             "layer": { "type": "string", "description": "Exported layer path inside the component master (Penpot bridge)" },

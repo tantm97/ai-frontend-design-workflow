@@ -38,7 +38,7 @@ export const MSG = Object.freeze({
   SOFT_RELOAD: 'dfw:soft-reload',
   /** to frame: start editing the selected text. */
   EDIT: 'dfw:edit',
-  /** to frame: move the selection `{ dir }`. */
+  /** to frame: move the selection `{ dir, leave }`; with `leave`, nothing is selected when there is no way on. */
   NAV: 'dfw:nav',
   // both ways
   /** to frame: send the layer tree; to studio: the tree `{ tree, selected }`. */
@@ -52,11 +52,13 @@ export const MSG = Object.freeze({
   SIZE: 'dfw:size',
   /** to studio: what a soft reload changed `{ agent, count, items }`. */
   CHANGED: 'dfw:changed',
-  /** to studio: the hovered element `{ rect, label, comp }`. */
+  /** to studio: the hovered element `{ rect, seen, label, comp }`; `seen` is the part of `rect` that is not scrolled or cut away (null: none). */
   HOVER: 'dfw:hover',
-  /** to studio: an element was clicked `{ target, rect, own, comment, ... }`. */
+  /** to studio: an element was clicked `{ target, rect, seen, label, path, whole, own, comment, ... }`; `target` is null on the page's ground. */
   SELECT: 'dfw:select',
-  /** to studio: the selected element moved `{ rect }`. */
+  /** to studio: a right click `{ x, y, items }`: the elements that lie over each other there, top first, by layer index. */
+  STACK: 'dfw:stack',
+  /** to studio: the selected element moved `{ rect, seen, label }`. */
   SEL_RECT: 'dfw:sel-rect',
   /** to studio: where the pins are drawn `{ pins }`. */
   PIN_RECTS: 'dfw:pin-rects',

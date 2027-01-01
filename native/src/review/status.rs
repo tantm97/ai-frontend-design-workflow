@@ -129,6 +129,12 @@ pub mod field {
     /* inside [`TARGET`] */
     /// The `data-dfw-id` of the element.
     pub const DFW_ID: &str = "dfwId";
+    /// The element has no id of its own: `dfwId` is that of the one around it.
+    pub const EXACT: &str = "exact";
+    /// The element is the whole page: its shell or its body.
+    pub const WHOLE: &str = "whole";
+    /// The words in the element.
+    pub const TEXT: &str = "text";
     /// A CSS selector of the element, when it has no dfw id.
     pub const SELECTOR: &str = "selector";
     /// The component master the element is an instance of.

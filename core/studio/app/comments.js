@@ -1,7 +1,7 @@
 // @ts-check
 // Comments: the list in the right panel, the composer (click an element, write, save), status
 // actions (resolve, reopen, dismiss) and live status updates from the agent.
-import { ACTIVE, canReply, commentLabel, esc, inFilter, isDraft } from './model.js';
+import { ACTIVE, canReply, commentLabel, esc, inFilter, isDraft, partOf, targetName } from './model.js';
 import { listenerHtml, listenerState } from '#studio/shared/listener.js';
 import { $, $$, ALL, P, PKEY, S, post, postAll, toast, ui } from './state.js';
 import { renderPages, selectFrame, setPage } from './frames.js';
@@ -27,7 +27,7 @@ export function renderComments() {
     li.className = `comment${S.selectedComment === c.id ? ' selected' : ''}`;
     li.dataset.id = c.id;
     const where = [c.screen, c.variant, c.breakpoint, c.state].filter(Boolean).join(' / ');
-    const target = c.target?.dfwId || c.target?.selector || TEXT.areaTarget;
+    const target = targetName(c);
     const last = c.thread?.slice(-2) || [];
     const num = c.id.replace('fb_', '');
     const open = `<button type="button" class="num open" aria-label="${esc(TEXT.showOnCanvas(num))}">#${esc(num)}</button>`;
@@ -135,7 +135,8 @@ function focusComment(/** @type {any} */ c) {
   selectFrame(f.key);
   zoomToRect([f.x, f.y, f.w, f.h], { max: 1 });
   ui.flash(f);
-  const sel = { dfwId: c.target?.dfwId, selector: c.target?.selector };
+  // An element without an id of its own carries the id of the one around it: its selector finds it.
+  const sel = { dfwId: c.target?.exact ? null : c.target?.dfwId, selector: c.target?.selector };
   if (f.loaded) post(f, { type: MSG.SELECT_ID, ...sel });
   else f.pendingSelect = sel;
 }
@@ -148,8 +149,10 @@ function focusComment(/** @type {any} */ c) {
  */
 export function openComposer(sel, f, prefill) {
   const s = f.screen;
+  const name = TEXT.commentOn(sel.own?.id && !sel.whole ? sel.own.id : sel.label, partOf(sel)?.label);
+  const target = { ...sel.target, label: name };
   S.pending = f.system
-    ? { screen: SYSTEM_SCREEN, variant: null, breakpoint: null, file: null, state: null, theme: S.theme || null, target: sel.target }
+    ? { screen: SYSTEM_SCREEN, variant: null, breakpoint: null, file: null, state: null, theme: S.theme || null, target }
     : {
         screen: s?.id || null,
         variant: f.variant?.id || null,
@@ -157,11 +160,11 @@ export function openComposer(sel, f, prefill) {
         file: f.file,
         state: f.state || null,
         theme: S.theme || null,
-        target: sel.target,
+        target,
       };
   const where = f.system ? TEXT.label.designSystem : [s?.id || f.file, f.variant?.id, f.bp?.id, f.state].filter(Boolean).join(' / ');
-  $('#composer-target').textContent = TEXT.composerTarget(where, sel.target.dfwId || sel.target.selector);
-  const r = toScreen(f, sel.rect || [0, 0, 0, 0]);
+  $('#composer-target').textContent = TEXT.composerTarget(where, name);
+  const r = toScreen(f, sel.seen || sel.rect || [0, 0, 0, 0]);
   const comp = $('#composer');
   comp.hidden = false;
   comp.style.left = `${Math.min(Math.max(8, r[0] + r[2] + 12), innerWidth - 336)}px`;

@@ -7,7 +7,7 @@ import { loadPresent, handleGoto, renderPresentBar } from './present.js';
 import { isShown, liveFrames, patchDone, queuePatches, rebuildKeepCam, schedulePositions, selectFrame, setPage } from './frames.js';
 import { onWheel, startPan, movePan, endPan, revealSelection, zoomToSelection } from './canvas.js';
 import { clearAgent, showAgent, updateHud } from './hud.js';
-import { setLayers, renderLayers } from './layers.js';
+import { openStack, setLayers, renderLayers } from './layers.js';
 import { renderInspector } from './inspector.js';
 import { edit, layoutOp, layoutScopeOf } from './edits.js';
 import { closeComposer, loadComments, openComposer, setTab } from './comments.js';
@@ -49,8 +49,7 @@ function onReady(/** @type {any} */ f) {
   if (f.pendingSelect) {
     post(f, { type: MSG.SELECT_ID, ...f.pendingSelect });
     f.pendingSelect = null;
-  } else if (S.sel?.key === f.key)
-    post(f, { type: MSG.SELECT_ID, dfwId: S.sel.own?.id || S.sel.target?.dfwId, selector: S.sel.target?.selector });
+  } else if (S.sel?.key === f.key) post(f, { type: MSG.SELECT_ID, dfwId: S.sel.own?.id, selector: S.sel.target?.selector });
   if (S.selKey === f.key) post(f, { type: MSG.LAYERS });
 }
 
@@ -84,7 +83,10 @@ function onSize(f, d) {
 
 /** An element was clicked in a frame: select it, or open the composer in comment mode. */
 function onSelect(/** @type {any} */ f, /** @type {any} */ d) {
-  if (!d.target) return;
+  if (!d.target) {
+    if (!f.present) selectFrame(f.key);
+    return;
+  }
   if (f.present) {
     if (d.comment) {
       S.sel = { key: f.key, ...d };
@@ -133,15 +135,16 @@ const ON = {
     else if (S.agent.get(f.key)?.phase === AGENT_PHASE.EDITING) clearAgent(f.key);
   },
   [MSG.HOVER]: (f, d) => {
-    S.hover = d.rect ? { key: f.key, rect: d.rect, label: d.label, comp: d.comp } : null;
+    S.hover = d.rect ? { ...d, key: f.key } : null;
     updateHud();
   },
   [MSG.SELECT]: onSelect,
   [MSG.SEL_RECT]: (f, d) => {
     if (S.sel?.key !== f.key) return;
-    S.sel.rect = d.rect;
+    Object.assign(S.sel, { rect: d.rect, seen: d.seen, label: d.label });
     updateHud();
   },
+  [MSG.STACK]: openStack,
   [MSG.LAYERS]: setLayers,
   [MSG.PIN_RECTS]: (f, d) => {
     f.pinRects = d.pins;
@@ -173,6 +176,7 @@ const ON = {
     S.layoutConflict = { key: f.key, ...d }; // for tests and the inspector note
   },
   [MSG.FOCUS]: () => {
+    $('#pick-menu').hidePopover();
     if (!$('#composer').hidden && S.mode !== MODE.COMMENT) closeComposer();
   },
 };

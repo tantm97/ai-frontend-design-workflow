@@ -14,9 +14,11 @@ import {
   layoutScope,
   own,
   pageModel,
+  partOf,
   pinsOf,
   shotName,
   statusLabel,
+  targetName,
 } from '../../core/studio/app/model.js';
 
 const manifest = {
@@ -209,4 +211,17 @@ test("the page names files below the project's design folder, and asks for them 
   const page = pageModel(ctx({ manifest: moved }), { id: 'system', title: 'System', system: true });
   assert.match(page.description, /from ui\/design\/tokens and ui\/design\/system\/components/);
   assert.equal(frameSrc('screens/home/a.html', null, ''), '/design/screens/home/a.html');
+});
+
+test('studio-app-model: an element without an id is part of the nearest step that has one or is a component', () => {
+  const path = [{ label: 'app-shell', comp: true }, { label: 'task-item', comp: true }, { label: 'div' }, { label: 'due date' }];
+  assert.equal(partOf({ own: {}, path })?.label, 'task-item');
+  assert.equal(partOf({ own: { id: 'home.due' }, path }), null, 'it stands for itself');
+  assert.equal(partOf({ own: {}, path: [{ label: 'body' }] }), null);
+});
+
+test('studio-app-model: a comment is listed by the name it was written on, an older one by its id or selector', () => {
+  assert.equal(targetName({ target: { label: 'due date, in task-item', dfwId: 'home.list' } }), 'due date, in task-item');
+  assert.equal(targetName({ target: { dfwId: 'home.list', selector: 'ul' } }), 'home.list');
+  assert.equal(targetName({ target: { selector: 'ul' } }), 'ul');
 });

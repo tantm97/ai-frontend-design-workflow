@@ -13,7 +13,7 @@ import { closeComposer, saveComment } from './comments.js';
 import { closePop, cyclePins } from './pins.js';
 import { closePresent, openPresent, presentStep, setPresentMode, toggleFullscreen, togglePresentPins } from './present.js';
 import { MSG } from '#studio/shared/protocol.js';
-import { MODE, PHASE, KEY } from '#studio/shared/enums.js';
+import { MODE, NAV_DIR, PHASE, KEY } from '#studio/shared/enums.js';
 
 /** @typedef {{ phase: 'down' | 'up', key: string, code: string, meta: boolean, ctrl: boolean, shift: boolean, alt: boolean }} KeyInput */
 
@@ -53,12 +53,14 @@ function presentKey(/** @type {KeyInput} */ d, /** @type {boolean} */ mod) {
   if (key === KEY.HELP) $('#shortcuts').hidden = false;
 }
 
-/** Escape: close the composer, the popover, the selection, then go back to the select tool. */
+/** Escape: close the composer, the popover, go to the parent of the selection and out of it, then go back to the select tool. */
 function escape() {
   if (!$('#composer').hidden) return closeComposer();
   if (S.pop) return closePop();
   if (S.sel) {
-    postAll({ type: MSG.CLEAR_SELECTION });
+    const f = S.frames.get(S.sel.key);
+    // To the parent, and to nothing from the top (the overlay answers with the selection).
+    if (f?.loaded) return post(f, { type: MSG.NAV, dir: NAV_DIR.UP, leave: true });
     S.sel = null;
     renderLayers();
     renderInspector();
@@ -134,8 +136,11 @@ export function handleKey(/** @type {KeyInput} */ d) {
     case KEY.RIGHT:
       if (S.sel) post(S.frames.get(S.sel.key), { type: MSG.NAV, dir: key.slice(5).toLowerCase() });
       return;
+    case KEY.TAB:
+      if (S.sel) post(S.frames.get(S.sel.key), { type: MSG.NAV, dir: d.shift ? NAV_DIR.LEFT : NAV_DIR.RIGHT });
+      return;
     case KEY.ENTER:
-      if (S.sel?.textEditable) post(S.frames.get(S.sel.key), { type: MSG.EDIT });
+      if (S.sel) post(S.frames.get(S.sel.key), S.sel.textEditable ? { type: MSG.EDIT } : { type: MSG.NAV, dir: NAV_DIR.DOWN });
   }
 }
 
@@ -160,6 +165,11 @@ export function initKeys() {
       return;
     }
     if (pressesControl(e)) return;
+    // Tab moves the focus between the controls; from the canvas it goes to the next element.
+    if (e.key === KEY.TAB) {
+      if (!S.sel || document.activeElement !== document.body) return;
+      e.preventDefault();
+    }
     /** @type {KeyInput} */
     const d = { phase: PHASE.DOWN, key: e.key, code: e.code, meta: e.metaKey, ctrl: e.ctrlKey, shift: e.shiftKey, alt: e.altKey };
     if (e.key === KEY.SPACE || e.key.startsWith('Arrow') || ((e.metaKey || e.ctrlKey) && ['z', '=', '-', '0', '+'].includes(e.key)))

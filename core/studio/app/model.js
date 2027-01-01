@@ -319,6 +319,18 @@ export const PIN_STATUSES = {
 };
 
 /**
+ * The nearest step around a selected element that has a name: the component or the element with an id
+ * it is part of. Null when the element has a name itself, or nothing around it has.
+ * @param {{ own?: any, path?: { i: number | null, label: string, comp: string | null, id?: string | null }[] }} sel
+ */
+export const partOf = (sel) =>
+  sel.own?.id || sel.own?.comp ? null : (sel.path || []).slice(0, -1).findLast((s) => s.comp || s.id) || null;
+
+/** What a comment is on, as the Studio named it when it was written. */
+export const targetName = (/** @type {{ target?: Record<string, any> }} */ { target: t }) =>
+  t?.label || t?.dfwId || t?.selector || TEXT.areaTarget;
+
+/**
  * The comments pinned on a frame, as the overlay needs them to place pins.
  * @param {{ id: string, status: string, screen?: string, variant?: string, state?: string | null, target?: { selector?: string, dfwId?: string } }[]} comments
  * @param {{ system?: boolean, screen?: { id: string } | null, variant?: { id: string } | null, state?: string | null }} f

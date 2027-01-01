@@ -68,7 +68,7 @@
     <main id="viewport" class="viewport" tabindex="-1" aria-label="Canvas">
       <div id="world" class="world"></div>
       <div id="hud" class="hud" aria-hidden="true">
-        <div id="hover-box" class="box hover" hidden></div>
+        <div id="hover-box" class="box hover" hidden><span class="tag"></span></div>
         <div id="sel-box" class="box sel" hidden><span class="tag"></span><span class="dims"></span></div>
         <div id="pins"></div>
         <div id="agent"><svg id="agent-cursor" class="agent-cursor" style="display:none" width="18" height="18" viewBox="0 0 18 18"><path d="M2 1.5 15.5 8l-6 1.8L7.6 16z"/></svg></div>
@@ -98,7 +98,7 @@
           <button type="button" id="send-drafts" class="primary" disabled>Send to AI</button>
         </div>
         <ol id="comment-list" class="comment-list"></ol>
-        <p class="hint muted">Press <kbd>C</kbd>, click an element in any frame, write what should change. Hold <kbd>Alt</kbd> to pick the exact element instead of its component. Comments are drafts until you press <b>Send to AI</b>.</p>
+        <p class="hint muted">Press <kbd>C</kbd>, click an element in any frame, write what should change. Click the empty ground to comment on the whole page. Comments are drafts until you press <b>Send to AI</b>.</p>
       </div>
     </aside>
   </div>
@@ -126,15 +126,18 @@
         <dt><kbd>P</kbd> / double-click frame title</dt><dd>Present the selected frame full-window</dd>
         <dt><kbd>←</kbd> <kbd>→</kbd> (Present)</dt><dd>Previous / next frame of the page</dd>
         <dt><kbd>F</kbd></dt><dd>Browser fullscreen</dd>
-        <dt><kbd>Esc</kbd></dt><dd>Deselect / cancel</dd>
+        <dt><kbd>Esc</kbd></dt><dd>Cancel; select the parent, at the top nothing</dd>
         <dt>Scroll, middle-drag</dt><dd>Pan</dd>
         <dt><kbd>⌘</kbd>/<kbd>Ctrl</kbd> + scroll, pinch</dt><dd>Zoom at pointer</dd>
         <dt><kbd>+</kbd> <kbd>-</kbd></dt><dd>Zoom in / out</dd>
         <dt><kbd>0</kbd></dt><dd>Zoom to 100%</dd>
         <dt><kbd>Shift</kbd><kbd>1</kbd></dt><dd>Zoom to fit</dd>
         <dt><kbd>Shift</kbd><kbd>2</kbd></dt><dd>Zoom to selection</dd>
-        <dt>Click / <kbd>⌘</kbd>- or <kbd>Alt</kbd>-click</dt><dd>Select element / exact element</dd>
-        <dt>Double-click text / <kbd>Enter</kbd></dt><dd>Edit the text (Enter saves, Esc cancels)</dd>
+        <dt>Click / <kbd>⌘</kbd>- or <kbd>Alt</kbd>-click</dt><dd>Select what you see there / the exact DOM element</dd>
+        <dt>Right click</dt><dd>Choose among the elements that lie over each other there</dd>
+        <dt><kbd>Enter</kbd></dt><dd>Select the first child; on a text: edit it</dd>
+        <dt><kbd>Tab</kbd> / <kbd>Shift</kbd><kbd>Tab</kbd> (on the canvas)</dt><dd>Select the next / previous sibling</dd>
+        <dt>Double-click text</dt><dd>Edit the text (Enter saves, Esc cancels)</dd>
         <dt><kbd>↑</kbd> <kbd>↓</kbd> <kbd>←</kbd> <kbd>→</kbd></dt><dd>Parent / first child / previous / next layer</dd>
         <dt>Drag selected element</dt><dd>Reorder it among its flex/grid siblings (blue line = drop position)</dd>
         <dt>Drag the right / bottom edge or its ▫</dt><dd>Resize: grid column span, width (size token / %) or min-height (spacing token)</dd>
@@ -174,6 +177,7 @@
     <div id="p-stage" class="p-stage"><div id="p-wrap" class="p-wrap"></div></div>
   </div>
 
+  <div id="pick-menu" class="pick-menu" role="menu" popover></div>
   <div id="pin-pop" class="pin-pop" role="dialog" aria-label="Comment" hidden></div>
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
   <!-- `#studio/...` imports (package.json "imports" for Node, esbuild and tsc) resolve here in the browser. -->

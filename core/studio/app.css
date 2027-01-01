@@ -278,7 +278,16 @@ body[data-mode="hand"] .world iframe, body.space .world iframe, body.panning .wo
 .box.sel.comp { border-color: var(--component); }
 .box .tag, .box .dims { position: absolute; left: -2px; font: 600 var(--ui-text-2xs)/16px var(--font); padding: 0 5px; border-radius: 2px; color: var(--on-fill); background: var(--accent); white-space: nowrap; }
 .box .tag { bottom: 100%; margin-bottom: 2px; }
+/* Names and sizes that would leave the frame go inside the box (hud.js drawBox). */
+.box .tag { overflow: hidden; text-overflow: ellipsis; }
+.box.tag-in .tag { bottom: auto; top: 0; margin: 0; }
+.box.tag-end .tag { left: auto; right: -2px; }
+.box.away { border-color: transparent; }
+.box.away .dims { display: none; }
 .box .dims { top: 100%; margin-top: 3px; left: 50%; transform: translateX(-50%); font-weight: 500; }
+.box.dims-in .dims { top: auto; bottom: 0; margin: 0; }
+.box.dims-start .dims { left: 0; transform: none; }
+.box.dims-end .dims { left: auto; right: 0; transform: none; }
 .box.comp .tag, .box.comp .dims { background: var(--component); }
 /* Agent presence: where the agent is editing (dashed) or what it just changed (solid, fades). The cursor glides between them. */
 .box.agent { border: 2px dashed var(--agent, var(--agent-fallback)); border-radius: 3px; transition: transform .25s ease, width .25s ease, height .25s ease; }
@@ -293,6 +302,12 @@ body[data-mode="hand"] .world iframe, body.space .world iframe, body.panning .wo
 #pins button:hover { transform: translate(-2px, -100%) scale(1.12); }
 #pins button.on { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 45%, transparent), 0 2px 6px rgb(0 0 0 / 0.28); }
 #pins button[data-s="resolved"] { opacity: 0.7; }
+
+/* Right click: the elements that lie over each other at a point */
+.pick-menu { position: fixed; inset: auto; margin: 0; padding: 4px; min-width: 160px; max-width: 320px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--panel); color: var(--ink); box-shadow: 0 8px 28px rgb(0 0 0 / 0.18); }
+.pick-menu p { margin: 0; padding: 4px 8px; color: var(--ink-3); }
+.pick-menu button { display: block; width: 100%; padding: 5px 8px; border: 0; border-radius: 4px; background: none; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pick-menu button:hover, .pick-menu button:focus-visible { background: var(--hover); }
 
 /* Pin popover: read a comment where it was made */
 .pin-pop { position: fixed; z-index: 29; width: 300px; max-height: min(420px, calc(100vh - 64px)); overflow: auto; background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; box-shadow: 0 12px 36px rgb(0 0 0 / 0.22); font-size: var(--ui-text-md); }
@@ -318,6 +333,10 @@ body[data-mode="hand"] .world iframe, body.space .world iframe, body.panning .wo
 .isec h3 { margin: 0 0 6px; font-size: var(--ui-text-sm); font-weight: 600; display: flex; align-items: center; gap: 6px; }
 .isec h3 .sp { margin-left: auto; }
 .ihead { display: flex; align-items: center; gap: 6px; font-weight: 600; font-size: var(--ui-text-md); word-break: break-all; }
+.path { display: flex; margin-left: -4px; flex-wrap: wrap; align-items: center; margin-bottom: 6px; color: var(--ink-3); }
+.path button { max-width: 100%; padding: 2px 4px; border: 0; border-radius: 3px; background: none; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; }
+.path button:hover, .path button:focus-visible { background: var(--hover); color: var(--ink); }
+.path [aria-current] { padding: 2px 4px; color: var(--ink); font-weight: 600; overflow-wrap: anywhere; }
 .ihead.comp { color: var(--component); }
 .kv { display: grid; grid-template-columns: 76px 1fr; gap: 4px 8px; align-items: center; }
 .kv dt { color: var(--ink-3); }

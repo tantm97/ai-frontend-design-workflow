@@ -25,7 +25,9 @@
     MASTER: "master",
     EDIT_TEXT: "edit-text",
     LAYOUT_RESET: "layout-reset",
-    COMMENT: "comment"
+    COMMENT: "comment",
+    /** Select a step of the path, or the component an element is part of (`data-i`: its layer). */
+    STEP: "step"
   });
   var INSTANCE_FIELD = Object.freeze({ VARIANT: "variant", SIZE: "size", PROP: "prop" });
   var EDIT_OP = Object.freeze({
@@ -193,8 +195,16 @@
     layersNoSelection: "Select a frame or an element to see its layers.",
     layersLoading: "Loading layers…",
     layersNone: "No layers (add data-dfw-id to elements).",
+    /** A whole page, by the name of its shell. */
+    wholePage: (name) => name ? `${name}, the whole page` : "the whole page",
+    outOfSight: (name) => `${name} (scrolled out of sight)`,
+    commentOn: (name, within) => within ? `${name}, in ${within}` : name,
+    partOf: (name) => `part of ${name}`,
+    stackLabel: "Select",
+    selectIt: (name) => `Select ${name}`,
+    pathLabel: "Where the selection is",
     // Inspector (markup: the caller puts it in innerHTML as is)
-    inspectorHelpHtml: "Click a frame title to select a frame, click inside a frame to select an element. Double-click text to edit it. Press <kbd>?</kbd> for shortcuts.",
+    inspectorHelpHtml: "Click a frame title to select a frame, click inside a frame to select an element, a click on the empty ground selects nothing. Double-click text to edit it. Press <kbd>?</kbd> for shortcuts.",
     /** @type {(folder: string) => string} */
     systemFrameHtml: (folder) => `Generated from ${folder}/system/ and the tokens. Edit masters in <code>${folder}/system/components/</code>.`,
     /** @param {string} scopeHtml the breakpoint scope, already escaped, or '' */
@@ -307,7 +317,7 @@
     SOFT_RELOAD: "dfw:soft-reload",
     /** to frame: start editing the selected text. */
     EDIT: "dfw:edit",
-    /** to frame: move the selection `{ dir }`. */
+    /** to frame: move the selection `{ dir, leave }`; with `leave`, nothing is selected when there is no way on. */
     NAV: "dfw:nav",
     // both ways
     /** to frame: send the layer tree; to studio: the tree `{ tree, selected }`. */
@@ -321,11 +331,13 @@
     SIZE: "dfw:size",
     /** to studio: what a soft reload changed `{ agent, count, items }`. */
     CHANGED: "dfw:changed",
-    /** to studio: the hovered element `{ rect, label, comp }`. */
+    /** to studio: the hovered element `{ rect, seen, label, comp }`; `seen` is the part of `rect` that is not scrolled or cut away (null: none). */
     HOVER: "dfw:hover",
-    /** to studio: an element was clicked `{ target, rect, own, comment, ... }`. */
+    /** to studio: an element was clicked `{ target, rect, seen, label, path, whole, own, comment, ... }`; `target` is null on the page's ground. */
     SELECT: "dfw:select",
-    /** to studio: the selected element moved `{ rect }`. */
+    /** to studio: a right click `{ x, y, items }`: the elements that lie over each other there, top first, by layer index. */
+    STACK: "dfw:stack",
+    /** to studio: the selected element moved `{ rect, seen, label }`. */
     SEL_RECT: "dfw:sel-rect",
     /** to studio: where the pins are drawn `{ pins }`. */
     PIN_RECTS: "dfw:pin-rects",

@@ -16,6 +16,7 @@ import { createRequire } from 'node:module';
 import { setTimeout as delay } from 'node:timers/promises';
 import { STEPS as STEP_ZOOMS } from '../../core/studio/app/geometry.js';
 import { dragBench, runDragSteps } from './studio-drag.mjs';
+import { runSelectSteps } from './studio-select.mjs';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const DFW = process.env.DFW_BIN
@@ -1010,6 +1011,25 @@ try {
     assert.notEqual(await linked.evaluate(() => window.__dfwStudio.page), 'nope');
   } finally {
     await linked.close();
+  }
+
+  // What a click takes and where the outline is drawn, in a project of its own (studio-select.mjs).
+  const selectProject = fs.mkdtempSync(path.join(os.tmpdir(), 'dfw-e2e-select-'));
+  const inSelect = (...a) => execFileSync(DFW, a, { cwd: selectProject, env, encoding: 'utf8' });
+  inSelect('init', '--product', 'E2E Select');
+  const selectUrl = inSelect('studio', 'start', '--port', String(port + 300)).match(/http:\/\/\S+/)[0];
+  const pick = await browser.newPage({ viewport: { width: 1600, height: 1000 } });
+  pick.on('pageerror', (e) => errors.push(e.message));
+  try {
+    await pick.goto(selectUrl);
+    await runSelectSteps(pick, selectProject, { shotsDir, dfw: inSelect });
+  } catch (e) {
+    if (shotsDir) await pick.screenshot({ path: path.join(shotsDir, 'select-failure.png') }).catch(() => {});
+    throw e;
+  } finally {
+    await pick.close();
+    inSelect('studio', 'stop');
+    fs.rmSync(selectProject, { recursive: true, force: true });
   }
 
   // The Design System page of a project with a style guide (palette ramps, used-token chips):

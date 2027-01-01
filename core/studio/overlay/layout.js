@@ -4,7 +4,7 @@
 // flex/grid container (or drops it into an empty one); resizing snaps to the grid (column span) or to
 // tokens / fixed percentages. The Studio writes the change to the screen source.
 import { post, st } from './state.js';
-import { isUi } from './target.js';
+import { isUi, seenOf } from './target.js';
 import { reportSelection } from './select.js';
 import { MSG } from '#studio/shared/protocol.js';
 import { MODE, EDIT_OP, LAYOUT_PROP, LAYOUT_KEY, DROP, KEY } from '#studio/shared/enums.js';
@@ -117,13 +117,20 @@ export function placeHandles() {
   if (!showX && !showY) return;
   mountUi();
   const r = st.selected.getBoundingClientRect();
+  // Where a scrolling ancestor cuts the element off, the handles stay at the cut, in reach.
+  const seen = seenOf(st.selected);
+  if (!seen) return void (hX.style.display = hY.style.display = eX.style.display = eY.style.display = 'none');
+  const [left, top, width, height] = seen;
+  const [right, bottom] = [left + width, top + height];
+  const maxX = right < r.right ? right : innerWidth;
+  const maxY = bottom < r.bottom ? bottom : innerHeight;
   const h = HANDLE_PX / st.zoom;
   const band = EDGE_PX / st.zoom;
   for (const el of [hX, hY]) el.style.borderWidth = el.style.borderRadius = `${2 / st.zoom}px`;
-  setBox(hX, [gripStart(r.right, r.width, h, innerWidth), r.top + r.height / 2 - h / 2, h, h]);
-  setBox(hY, [r.left + r.width / 2 - h / 2, gripStart(r.bottom, r.height, h, innerHeight), h, h]);
-  setBox(eX, [gripStart(r.right, r.width, band, innerWidth), r.top, band, r.height]);
-  setBox(eY, [r.left, gripStart(r.bottom, r.height, band, innerHeight), r.width, band]);
+  setBox(hX, [gripStart(right, width, h, maxX), top + height / 2 - h / 2, h, h]);
+  setBox(hY, [left + width / 2 - h / 2, gripStart(bottom, height, h, maxY), h, h]);
+  setBox(eX, [gripStart(right, width, band, maxX), top, band, height]);
+  setBox(eY, [left, gripStart(bottom, height, band, maxY), width, band]);
 }
 
 function showBadge(/** @type {string} */ text, /** @type {number} */ x, /** @type {number} */ y) {

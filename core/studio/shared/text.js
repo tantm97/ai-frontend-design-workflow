@@ -150,9 +150,17 @@ export const TEXT = Object.freeze({
   layersNoSelection: 'Select a frame or an element to see its layers.',
   layersLoading: 'Loading layers…',
   layersNone: 'No layers (add data-dfw-id to elements).',
+  /** A whole page, by the name of its shell. */
+  wholePage: (/** @type {string} */ name) => (name ? `${name}, the whole page` : 'the whole page'),
+  outOfSight: (/** @type {string} */ name) => `${name} (scrolled out of sight)`,
+  commentOn: (/** @type {string} */ name, /** @type {string | undefined} */ within) => (within ? `${name}, in ${within}` : name),
+  partOf: (/** @type {string} */ name) => `part of ${name}`,
+  stackLabel: 'Select',
+  selectIt: (/** @type {string} */ name) => `Select ${name}`,
+  pathLabel: 'Where the selection is',
   // Inspector (markup: the caller puts it in innerHTML as is)
   inspectorHelpHtml:
-    'Click a frame title to select a frame, click inside a frame to select an element. Double-click text to edit it. Press <kbd>?</kbd> for shortcuts.',
+    'Click a frame title to select a frame, click inside a frame to select an element, a click on the empty ground selects nothing. Double-click text to edit it. Press <kbd>?</kbd> for shortcuts.',
   /** @type {(folder: string) => string} */
   systemFrameHtml: (folder) =>
     `Generated from ${folder}/system/ and the tokens. Edit masters in <code>${folder}/system/components/</code>.`,

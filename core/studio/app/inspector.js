@@ -2,10 +2,11 @@
 // Inspector: the selected frame or element, its component, and the design tokens its styles use.
 // Spacing, component variant/size/props and text are editable here; colours and typography are
 // design-system decisions, so they get an "Ask" button that opens a comment instead.
-import { designFolder, esc, own as ownKey } from './model.js';
+import { designFolder, esc, own as ownKey, partOf } from './model.js';
 import { $, S, currentPage, post } from './state.js';
 import { edit, goToMaster, layoutScopeOf } from './edits.js';
 import { openComposer } from './comments.js';
+import { updateHud } from './hud.js';
 import { MSG } from '#studio/shared/protocol.js';
 import { UI_ACTION, INSTANCE_FIELD, EDIT_OP, LAYOUT_KEY } from '#studio/shared/enums.js';
 import { TEXT } from '#studio/shared/text.js';
@@ -32,6 +33,29 @@ function frameInfoHtml(/** @type {any} */ f) {
     <dt>${TEXT.label.state}</dt><dd>${esc(f.state || TEXT.label.default)}</dd>
     <dt>${TEXT.label.file}</dt><dd><code>${esc(designFolder(S.manifest))}/${esc(f.file)}</code></dd>
   </dl><div class="btn-row">${open}</div></div>`;
+}
+
+/** The way from the page down to the element: each step selects, and outlines on hover. */
+const pathHtml = (/** @type {any} */ sel) =>
+  `<nav class="path" aria-label="${TEXT.pathLabel}">${(sel.path || [])
+    .map((/** @type {any} */ s, /** @type {number} */ i) =>
+      i === sel.path.length - 1
+        ? `<span aria-current="true">${esc(s.label)}</span>`
+        : `<button type="button" data-act="step" data-i="${esc(s.i)}">${esc(s.label)}</button><span aria-hidden="true">›</span>`,
+    )
+    .join('')}</nav>`;
+
+/** What an element without a name of its own belongs to, and the way to it. */
+function partHtml(/** @type {any} */ sel) {
+  const part = partOf(sel);
+  if (!part) return '';
+  const master = part.comp
+    ? `<button type="button" class="btn comp" data-act="master" data-comp="${esc(part.comp)}">${TEXT.goToMaster}</button>`
+    : '';
+  return (
+    `<p class="note">${esc(TEXT.partOf(part.label))}</p><div class="btn-row">` +
+    `<button type="button" class="btn" data-act="step" data-i="${esc(part.i)}">${esc(TEXT.selectIt(part.label))}</button>${master}</div>`
+  );
 }
 
 /** The element section: id, tag, size, role, and the text and layout edit hints. */
@@ -121,9 +145,9 @@ export function renderInspector() {
   const own = sel.own || {};
   const editable = !f.system && !!f.file;
   const parts = [];
-  parts.push(
-    `<div class="isec"><div class="ihead${own.comp ? ' comp' : ''}">${own.comp ? '◆' : '#'} ${esc(sel.label)}</div><p class="note">${esc(f.title)}${f.state ? ` · ${esc(f.state)}` : ''}</p></div>`,
-  );
+  const head = `<div class="ihead${own.comp ? ' comp' : ''}">${own.comp ? '◆' : '#'} ${esc(sel.label)}</div>`;
+  const where = `<p class="note">${esc(f.title)}${f.state ? ` · ${esc(f.state)}` : ''}</p>`;
+  parts.push(`<div class="isec">${pathHtml(sel)}${head}${where}${partHtml(sel)}</div>`);
   parts.push(elementHtml(f, sel, editable));
   if (own.comp) parts.push(componentHtml(own, editable));
   const canSpace = editable && own.id && !own.comp;
@@ -145,7 +169,11 @@ export function initInspector() {
     if (!b) return;
     const sel = S.sel;
     const f = S.frames.get(sel?.key);
-    if (b.dataset.act === UI_ACTION.MASTER) return goToMaster(sel.own.comp);
+    if (b.dataset.act === UI_ACTION.STEP) {
+      S.revealOnSelect = true;
+      return post(f, { type: MSG.LAYER_SELECT, i: Number(b.dataset.i) });
+    }
+    if (b.dataset.act === UI_ACTION.MASTER) return goToMaster(b.dataset.comp || sel.own.comp);
     if (b.dataset.act === UI_ACTION.EDIT_TEXT) return post(f, { type: MSG.EDIT });
     if (b.dataset.act === UI_ACTION.LAYOUT_RESET) return post(f, { type: MSG.LAYOUT_KEY, key: LAYOUT_KEY.RESET });
     if (b.dataset.act === UI_ACTION.COMMENT) return openComposer(sel, f, '');
@@ -154,6 +182,20 @@ export function initInspector() {
       const what = r.tokens.length ? `currently ${r.tokens[0]} (${r.value})` : `currently ${r.value}, raw value with no token`;
       return openComposer(sel, f, `Change ${r.prop} of ${sel.own.id || sel.target.dfwId || sel.target.tag} (${what}) to `);
     }
+  });
+  for (const type of ['mouseover', 'focusin'])
+    $('#inspector').addEventListener(type, (/** @type {Event} */ e) => {
+      const b = /** @type {HTMLElement | null} */ (/** @type {HTMLElement} */ (e.target).closest('[data-act="step"]'));
+      const f = S.frames.get(S.sel?.key);
+      if (b && f) post(f, { type: MSG.LAYER_HOVER, i: Number(b.dataset.i) });
+      else if (S.hover) {
+        S.hover = null;
+        updateHud();
+      }
+    });
+  $('#inspector').addEventListener('mouseleave', () => {
+    S.hover = null;
+    updateHud();
   });
   $('#inspector').addEventListener('change', async (/** @type {Event} */ e) => {
     const t = /** @type {HTMLInputElement} */ (e.target);

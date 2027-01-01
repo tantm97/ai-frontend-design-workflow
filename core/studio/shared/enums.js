@@ -43,6 +43,8 @@ export const UI_ACTION = Object.freeze({
   EDIT_TEXT: 'edit-text',
   LAYOUT_RESET: 'layout-reset',
   COMMENT: 'comment',
+  /** Select a step of the path, or the component an element is part of (`data-i`: its layer). */
+  STEP: 'step',
 });
 
 /** The fields of the inspector that edit an instance (`data-edit`). */
