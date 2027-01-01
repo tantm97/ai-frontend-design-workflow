@@ -789,18 +789,26 @@ mod tests {
     #[test]
     fn a_film_in_a_frame_comes_in_a_page() {
         const FILM: &str = "film";
+        // Windows allows no quote in the name of a file.
+        let (name, url) = if cfg!(windows) {
+            ("a b.mp4", "/design/a%20b.mp4")
+        } else {
+            ("a \"b.mp4", "/design/a%20%22b.mp4")
+        };
         let root = fixture();
-        std::fs::write(root.join(rel::DESIGN).join("a \"b.mp4"), FILM).unwrap();
+        std::fs::write(root.join(rel::DESIGN).join(name), FILM).unwrap();
         let (port, _studio) = start(&root);
         let ask = |wanted: &str| {
-            let request = format!("GET /design/a%20%22b.mp4 HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nSec-Fetch-Dest: {wanted}\r\n\r\n");
+            let request = format!(
+                "GET {url} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nSec-Fetch-Dest: {wanted}\r\n\r\n"
+            );
             call(port, &request)
         };
         for frame in ["iframe", "frame", "embed", "object"] {
             let (code, page) = ask(frame);
             assert_eq!(code, 200);
             assert!(page.contains("quiet.js"), "{frame}: {page}");
-            assert!(page.contains("src=\"/design/a%20%22b.mp4\""), "{page}");
+            assert!(page.contains(&format!("src=\"{url}\"")), "{page}");
         }
         for player in ["video", "document"] {
             assert_eq!(ask(player).1, FILM, "{player}");
