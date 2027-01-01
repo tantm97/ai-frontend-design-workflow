@@ -213,7 +213,9 @@ function mutedControl(/** @type {Element} */ root, /** @type {number} */ x, /** 
     const r = c.getBoundingClientRect();
     if (x < r.left || x >= r.right || y < r.top || y >= r.bottom) return false;
     const cs = getComputedStyle(c);
-    return cs.pointerEvents === 'none' && cs.visibility === 'visible' && cs.opacity !== '0';
+    if (cs.pointerEvents !== 'none' || cs.visibility !== 'visible' || cs.opacity === '0') return false;
+    const seen = seenOf(c);
+    return !!seen && x >= seen[0] && x < seen[0] + seen[2] && y >= seen[1] && y < seen[1] + seen[3];
   };
   return /** @type {HTMLElement | null} */ ([...root.querySelectorAll(`${CONTROL},${FIELD}`)].findLast(holds) || null);
 }
@@ -229,7 +231,7 @@ function mutedControl(/** @type {Element} */ root, /** @type {number} */ x, /** 
 export function pickAt(x, y, exact) {
   if (isTool(document.elementFromPoint(x, y))) return null;
   const stack = stackAt(x, y);
-  if (exact) return /** @type {HTMLElement | null} */ (stack[0] || null);
+  if (exact) return mutedControl(stack[0] || document.body, x, y) || /** @type {HTMLElement | null} */ (stack[0] || null);
   const top = seenFirst(stack);
   const el = top ? meant(top) : null;
   return mutedControl(el || document.body, x, y) || el;
@@ -268,20 +270,54 @@ export const boxOf = (/** @type {HTMLElement} */ el) => ({
 /** The selector of a data-dfw-id. */
 export const byId = (/** @type {string} */ id) => `[data-dfw-id="${id.replace(/["\\]/g, '\\$&')}"]`;
 
-/** The one element a selector finds; null for none, for several (which of them is not known) and for a bad selector. */
-export function onlyOne(/** @type {string | null | undefined} */ selector) {
+/** The elements a selector finds; none for a bad selector. */
+function allOf(/** @type {string | null | undefined} */ selector) {
   try {
-    const found = selector ? document.querySelectorAll(selector) : [];
-    return found.length === 1 ? /** @type {HTMLElement} */ (found[0]) : null;
+    return /** @type {HTMLElement[]} */ (selector ? [...document.querySelectorAll(selector)] : []);
   } catch {
-    return null;
+    return [];
   }
 }
 
-/** @typedef {{ dfwId?: string | null, selector?: string | null }} Target what says which element is meant */
+/** The one element a selector finds; null for none and for several (which of them is not known). */
+export function onlyOne(/** @type {string | null | undefined} */ selector) {
+  const found = allOf(selector);
+  return found.length === 1 ? found[0] : null;
+}
 
-/** The element of a target: the one its selector finds, else the one with its id. Null when that is none or several. */
-export const foundBy = (/** @type {Target} */ d) => onlyOne(d.selector) || (d.dfwId ? onlyOne(byId(d.dfwId)) : null);
+/** The words of an element, as a comment keeps them. */
+const textOf = (/** @type {any} */ el) => (el.innerText || el.value || '').replace(/\s+/g, ' ').trim().slice(0, 160);
+
+/**
+ * What says which element is meant ([info] of it, or an id alone).
+ * @typedef {{ dfwId?: string | null, selector?: string | null, text?: string | null, exact?: boolean, instance?: string | null }} Target
+ */
+
+/**
+ * The element of a target, or null when it is gone. A selector is a place in the page: after cards
+ * were added or removed another one lies there, which has other words. Then the one element of its
+ * kind with the words of the target is meant. Without one, the words of the element itself changed,
+ * unless the page has more or fewer of them than it had.
+ */
+export function foundBy(/** @type {Target} */ d) {
+  const inId = (/** @type {Element} */ el) => !d.dfwId || el.closest('[data-dfw-id]')?.getAttribute('data-dfw-id') === d.dfwId;
+  const says = (/** @type {Element} */ el) => !!d.text && textOf(el) === d.text;
+  const at = allOf(d.selector).filter(inId);
+  if (at.length === 1 && (!d.text || says(at[0]))) return at[0];
+  const kind = (d.selector || '')
+    .split(' > ')
+    .at(-1)
+    ?.replace(/:nth-of-type\(\d+\)$/, '');
+  const alike = d.text ? allOf(kind).filter((el) => inId(el) && says(el)) : [];
+  if (alike.length === 1) return alike[0];
+  if (at.length === 1) {
+    const count = / of (\d+)$/.exec(d.instance || '');
+    return !count || !d.dfwId || allOf(byId(d.dfwId)).length === Number(count[1]) ? at[0] : null;
+  }
+  // dfw 0.14 kept the id alone, also for one of several instances: it showed the first.
+  if (at.length) return at.find(says) || at[0];
+  return d.dfwId && !d.exact ? onlyOne(byId(d.dfwId)) : null;
+}
 
 /**
  * The element a comment or a link is about. On a page that was built anew its own element may be gone:
@@ -377,7 +413,7 @@ export function info(/** @type {any} */ el) {
     bbox: [Math.round(r.left + scrollX), Math.round(r.top + scrollY), Math.round(r.width), Math.round(r.height)],
     viewportBbox: [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)],
     a11y: a11y(el),
-    text: (el.innerText || el.value || '').replace(/\s+/g, ' ').trim().slice(0, 160),
+    text: textOf(el),
     styles: {
       color: cs.color,
       background: cs.backgroundColor,

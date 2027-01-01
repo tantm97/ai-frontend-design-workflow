@@ -29,8 +29,10 @@ export const st = {
   layerEls: [],
   /** @type {Map<Element, { node: any, parent: HTMLElement | null }>} */
   layerNode: new Map(),
-  /** @type {{ id: string, selector?: string, dfwId?: string }[]} comment pins of this frame */
+  /** @type {({ id: string } & import('./target.js').Target)[]} comment pins of this frame */
   pins: [],
+  /** @type {Map<string, HTMLElement | null>} the element of each pin, as it was last looked up */
+  pinEls: new Map(),
   /** Layout edits on (a design file) and the breakpoint scope they apply at. */
   layoutCfg: { enabled: false, scope: '' },
   /** @type {any} drag to reorder in progress: { el, x, y, active, drop, prevOpacity, prevPointer } */

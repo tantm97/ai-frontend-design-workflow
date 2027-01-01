@@ -78,11 +78,16 @@ export function reportSelection() {
   ui.placeHandles();
 }
 
-/** Where each comment pin's element is now. */
-export function reportPins() {
+/**
+ * Where each comment pin's element is now.
+ * @param {{ moved?: boolean }} [opts] moved: the page only scrolled, the elements are the same
+ */
+export function reportPins({ moved = false } = {}) {
   const out = [];
   for (const p of st.pins) {
-    const el = meantBy(p);
+    const before = moved && st.pinEls.get(p.id);
+    const el = before && before.isConnected ? before : meantBy(p);
+    st.pinEls.set(p.id, el);
     if (!el || !el.getClientRects().length) continue;
     const shown = shownOf(el);
     out.push({ id: p.id, rect: spotOf(shown), away: !seenOf(shown) });

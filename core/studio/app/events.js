@@ -17,6 +17,7 @@ import { askPlaces, onPlaces, pauseWalk } from './play.js';
 import { renderToolbar } from './toolbar.js';
 import { reloadPreviews } from './ideas.js';
 import { frameHeight } from './geometry.js';
+import { targetOf } from './model.js';
 import { MSG, SSE } from '#studio/shared/protocol.js';
 import { events, server } from './api.js';
 import { MODE, TAB, EDIT_OP, PHASE, AGENT_PHASE, SYSTEM_SCREEN, PAGE_QUERY } from '#studio/shared/enums.js';
@@ -54,7 +55,7 @@ function onReady(/** @type {any} */ f) {
   if (f.pendingSelect) {
     post(f, { type: MSG.SELECT_ID, ...f.pendingSelect });
     f.pendingSelect = null;
-  } else if (S.sel?.key === f.key) post(f, { type: MSG.SELECT_ID, dfwId: S.sel.own?.id, selector: S.sel.target?.selector, keep: true });
+  } else if (S.sel?.key === f.key) post(f, { type: MSG.SELECT_ID, ...targetOf(S.sel.target), keep: true });
   if (S.selKey === f.key) post(f, { type: MSG.LAYERS });
 }
 

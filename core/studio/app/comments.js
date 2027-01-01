@@ -14,6 +14,7 @@ import {
   partOf,
   shownStatus,
   targetName,
+  targetOf,
 } from './model.js';
 import { listenerHtml, listenerState } from '#studio/shared/listener.js';
 import { $, $$, ALL, P, PKEY, S, post, postAll, toast, ui } from './state.js';
@@ -160,8 +161,8 @@ function focusComment(/** @type {any} */ c) {
   selectFrame(f.key);
   zoomToRect([f.x, f.y, f.w, f.h], { max: 1 });
   ui.flash(f);
-  // An element without an id of its own carries the id of the one around it: its selector finds it.
-  const sel = { dfwId: c.target?.exact ? null : c.target?.dfwId, selector: c.target?.selector, scroll: !!f.crop };
+  // An answer about the ideas is on no element: nothing to look for.
+  const sel = { ...targetOf(c.target), scroll: !!f.crop, required: !!(c.target?.selector || c.target?.dfwId) };
   if (f.loaded) post(f, { type: MSG.SELECT_ID, ...sel });
   else f.pendingSelect = sel;
 }

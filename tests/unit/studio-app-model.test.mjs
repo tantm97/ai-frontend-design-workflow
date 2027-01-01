@@ -125,7 +125,7 @@ test('studio-app-model: the newest answer about the ideas of a screen counts whi
   const comments = [answer('1', 'a'), answer('2', 'b'), { id: '3', screen: '_d', status: 'open', target: {} }];
   assert.equal(ideaAnswer(comments, '_d').id, '2');
   assert.equal(ideaAnswer(comments, 'home'), null);
-  assert.equal(ideaAnswer([answer('1', 'a'), answer('2', 'b', 'resolved')], '_d').id, '1');
+  assert.equal(ideaAnswer([answer('1', 'a'), answer('2', 'b', 'resolved')], '_d'), null, 'an older answer does not come back');
 });
 
 test('studio-app-model: all the agent wrote since the person spoke is its answer', () => {
@@ -226,7 +226,7 @@ test('studio-app-model: comment filters, labels and the pins of a frame', () => 
   assert.equal(statusLabel('fixed'), 'Fixed · please verify');
   const home = { screen: { id: 'home' }, variant: { id: 'a' }, state: null };
   assert.deepEqual(pinsOf(comments, home, ['open', 'fixed']), [
-    { id: 'fb_001', n: 1, selector: undefined, dfwId: 'home.cta', status: 'open' },
+    { id: 'fb_001', n: 1, selector: undefined, dfwId: 'home.cta', text: undefined, exact: undefined, instance: undefined, status: 'open' },
   ]);
   assert.deepEqual(
     pinsOf(comments, { system: true }, ['open']).map((p) => p.id),

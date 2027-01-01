@@ -466,7 +466,9 @@
       const r = c.getBoundingClientRect();
       if (x < r.left || x >= r.right || y < r.top || y >= r.bottom) return false;
       const cs = getComputedStyle(c);
-      return cs.pointerEvents === "none" && cs.visibility === "visible" && cs.opacity !== "0";
+      if (cs.pointerEvents !== "none" || cs.visibility !== "visible" || cs.opacity === "0") return false;
+      const seen = seenOf(c);
+      return !!seen && x >= seen[0] && x < seen[0] + seen[2] && y >= seen[1] && y < seen[1] + seen[3];
     };
     return (
       /** @type {HTMLElement | null} */
@@ -476,10 +478,8 @@
   function pickAt(x, y, exact2) {
     if (isTool(document.elementFromPoint(x, y))) return null;
     const stack = stackAt(x, y);
-    if (exact2) return (
-      /** @type {HTMLElement | null} */
-      stack[0] || null
-    );
+    if (exact2) return mutedControl(stack[0] || document.body, x, y) || /** @type {HTMLElement | null} */
+    (stack[0] || null);
     const top = seenFirst(stack);
     const el = top ? meant(top) : null;
     return mutedControl(el || document.body, x, y) || el;
@@ -506,18 +506,36 @@
     comp: !!el.dataset.dfwComponent
   });
   var byId = (id) => `[data-dfw-id="${id.replace(/["\\]/g, "\\$&")}"]`;
-  function onlyOne(selector) {
+  function allOf(selector) {
     try {
-      const found = selector ? document.querySelectorAll(selector) : [];
-      return found.length === 1 ? (
-        /** @type {HTMLElement} */
-        found[0]
-      ) : null;
+      return (
+        /** @type {HTMLElement[]} */
+        selector ? [...document.querySelectorAll(selector)] : []
+      );
     } catch {
-      return null;
+      return [];
     }
   }
-  var foundBy = (d) => onlyOne(d.selector) || (d.dfwId ? onlyOne(byId(d.dfwId)) : null);
+  function onlyOne(selector) {
+    const found = allOf(selector);
+    return found.length === 1 ? found[0] : null;
+  }
+  var textOf = (el) => (el.innerText || el.value || "").replace(/\s+/g, " ").trim().slice(0, 160);
+  function foundBy(d) {
+    const inId = (el) => !d.dfwId || el.closest("[data-dfw-id]")?.getAttribute("data-dfw-id") === d.dfwId;
+    const says = (el) => !!d.text && textOf(el) === d.text;
+    const at = allOf(d.selector).filter(inId);
+    if (at.length === 1 && (!d.text || says(at[0]))) return at[0];
+    const kind = (d.selector || "").split(" > ").at(-1)?.replace(/:nth-of-type\(\d+\)$/, "");
+    const alike = d.text ? allOf(kind).filter((el) => inId(el) && says(el)) : [];
+    if (alike.length === 1) return alike[0];
+    if (at.length === 1) {
+      const count = / of (\d+)$/.exec(d.instance || "");
+      return !count || !d.dfwId || allOf(byId(d.dfwId)).length === Number(count[1]) ? at[0] : null;
+    }
+    if (at.length) return at.find(says) || at[0];
+    return d.dfwId && !d.exact ? onlyOne(byId(d.dfwId)) : null;
+  }
   var meantBy = (d) => foundBy(d) || onlyOne(/\[data-dfw-id="(?:[^"\\]|\\.)*"\]/.exec(d.selector || "")?.[0]);
   function ownSelector(el) {
     const ids = [el.dataset?.dfwId && byId(el.dataset.dfwId), el.id && `#${CSS.escape(el.id)}`];
@@ -593,7 +611,7 @@
       bbox: [Math.round(r.left + scrollX), Math.round(r.top + scrollY), Math.round(r.width), Math.round(r.height)],
       viewportBbox: [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)],
       a11y: a11y(el),
-      text: (el.innerText || el.value || "").replace(/\s+/g, " ").trim().slice(0, 160),
+      text: textOf(el),
       styles: {
         color: cs.color,
         background: cs.backgroundColor,
@@ -632,8 +650,10 @@
     layerEls: [],
     /** @type {Map<Element, { node: any, parent: HTMLElement | null }>} */
     layerNode: /* @__PURE__ */ new Map(),
-    /** @type {{ id: string, selector?: string, dfwId?: string }[]} comment pins of this frame */
+    /** @type {({ id: string } & import('./target.js').Target)[]} comment pins of this frame */
     pins: [],
+    /** @type {Map<string, HTMLElement | null>} the element of each pin, as it was last looked up */
+    pinEls: /* @__PURE__ */ new Map(),
     /** Layout edits on (a design file) and the breakpoint scope they apply at. */
     layoutCfg: { enabled: false, scope: "" },
     /** @type {any} drag to reorder in progress: { el, x, y, active, drop, prevOpacity, prevPointer } */
@@ -996,10 +1016,12 @@
     if (st.selected && st.selected.isConnected) post(MSG.SEL_RECT, boxOf(st.selected));
     ui.placeHandles();
   }
-  function reportPins() {
+  function reportPins({ moved = false } = {}) {
     const out = [];
     for (const p of st.pins) {
-      const el = meantBy(p);
+      const before = moved && st.pinEls.get(p.id);
+      const el = before && before.isConnected ? before : meantBy(p);
+      st.pinEls.set(p.id, el);
       if (!el || !el.getClientRects().length) continue;
       const shown = shownOf(el);
       out.push({ id: p.id, rect: spotOf(shown), away: !seenOf(shown) });
@@ -1686,7 +1708,7 @@
       "scroll",
       () => {
         reportSelection();
-        if (st.pins.length) reportPins();
+        if (st.pins.length) reportPins({ moved: true });
         if (st.hoverEl) post(MSG.HOVER, boxOf(st.hoverEl));
       },
       true
@@ -2006,6 +2028,15 @@
 
   // core/studio/overlay/messages.js
   var interactive2 = () => st.mode === MODE.SELECT || st.mode === MODE.COMMENT;
+  var reach = null;
+  function reachDisabled(on) {
+    if (!reach) {
+      reach = new CSSStyleSheet();
+      reach.replaceSync(":is(button, input, select, textarea):disabled { pointer-events: none !important; }");
+      document.adoptedStyleSheets = [...document.adoptedStyleSheets, reach];
+    }
+    reach.disabled = !on;
+  }
   var placeOf = (d) => (
     /** @type {HTMLElement | null} */
     d.dfwId && document.querySelector(byId(d.dfwId)) || d.component && document.querySelector(`[data-dfw-component="${CSS.escape(d.component)}"]`) || null
@@ -2013,6 +2044,7 @@
   var ON = {
     [MSG.MODE]: (d) => {
       st.mode = d.mode;
+      reachDisabled(interactive2());
       if (!interactive2()) {
         st.hoverEl = null;
         post(MSG.HOVER, { rect: null });
@@ -2037,6 +2069,7 @@
     },
     [MSG.PINS]: (d) => {
       st.pins = d.pins || [];
+      st.pinEls.clear();
       reportPins();
     },
     [MSG.LAYERS]: () => post(MSG.LAYERS, { tree: buildLayers(), selected: st.selected ? st.layerNode.get(st.selected)?.node.i ?? null : null }),

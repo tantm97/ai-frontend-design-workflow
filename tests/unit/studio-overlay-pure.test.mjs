@@ -7,7 +7,7 @@ import { LAYOUT_PROP } from '../../core/studio/shared/enums.js';
 import { gripStart, nearest } from '../../core/studio/overlay/layout.js';
 import { match, semanticFirst } from '../../core/studio/overlay/tokens.js';
 import { isTypingTarget } from '../../core/studio/overlay/fields.js';
-import { labelOf } from '../../core/studio/overlay/target.js';
+import { labelOf, meantBy } from '../../core/studio/overlay/target.js';
 import { parseHTML } from 'linkedom';
 
 test('studio-overlay-pure: specificity counts ids, classes/attributes/pseudo-classes and types', () => {
@@ -82,4 +82,43 @@ test('studio-overlay-pure: an element is named by its component, its id, its par
     ['a', 'b', 'c'].map((id) => labelOf(document.getElementById(id))),
     ['due date', 'home.tag', 'li “Paid in full”'],
   );
+});
+
+/** The cards of a page as html, and what a comment on one of them finds there: its text, or the name of the place. */
+function commentFinds(/** @type {string[]} */ cards, /** @type {any} */ target) {
+  const list = cards.map((t) => `<article><h3 data-dfw-id="card.title">${t}</h3><p>from 12</p></article>`).join('');
+  const { document } = parseHTML(`<!doctype html><html><body><div data-dfw-id="cards">${list}</div></body></html>`);
+  const before = globalThis.document;
+  globalThis.document = document;
+  try {
+    const el = meantBy(target);
+    return el && (el.dataset.dfwId === 'cards' ? 'the cards' : el.textContent);
+  } finally {
+    globalThis.document = before;
+  }
+}
+const SECOND = {
+  selector: '[data-dfw-id="cards"] > article:nth-of-type(2) > h3',
+  dfwId: 'card.title',
+  exact: true,
+  instance: '2 of 3',
+  text: 'Black',
+};
+
+test('studio-overlay-pure: a comment stays on its card when cards are added, moved or removed', () => {
+  assert.equal(commentFinds(['Green', 'Black', 'White'], SECOND), 'Black');
+  assert.equal(commentFinds(['Tea', 'Green', 'Black', 'White'], SECOND), 'Black', 'one was added before it');
+  assert.equal(commentFinds(['Black', 'White'], SECOND), 'Black', 'one before it is gone');
+  assert.equal(commentFinds(['Green', 'White'], SECOND), 'the cards', 'the card itself is gone: no other card takes its place');
+});
+
+test('studio-overlay-pure: a comment whose text the fix changed keeps its pin', () => {
+  assert.equal(commentFinds(['Green', 'Black tea', 'White'], SECOND), 'Black tea');
+  assert.equal(commentFinds(['Green', 'Black', 'White'], { ...SECOND, selector: '[data-dfw-id="cards"] > article:nth-of-type(2) > p', instance: null }), 'the cards', 'an element with another id around it is not the one'); // prettier-ignore
+});
+
+test('studio-overlay-pure: a comment of dfw 0.14 on one of several instances finds the one with its text, else the first', () => {
+  const old = { selector: '[data-dfw-id="card.title"]', dfwId: 'card.title' };
+  assert.equal(commentFinds(['Green', 'Black', 'White'], { ...old, text: 'White' }), 'White');
+  assert.equal(commentFinds(['Green', 'Black', 'White'], { ...old, text: 'Red' }), 'Green');
 });

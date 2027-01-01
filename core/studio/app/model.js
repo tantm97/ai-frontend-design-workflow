@@ -109,13 +109,13 @@ export const ideaScreens = (/** @type {Manifest} */ manifest, /** @type {string[
   (manifest.screens || []).filter((s) => ideasOf(s).length && !s.archived && (!ids || ids.includes(s.id)));
 
 /**
- * The newest comment a user sent from the overview of the ideas for one screen (`target.idea`) that is not
- * settled yet, answered by the agent or not: a later answer replaces an earlier one.
+ * The newest comment a user sent from the overview of the ideas for one screen (`target.idea`), answered by
+ * the agent or not, while it is not settled: a later answer replaces an earlier one for good.
  * @param {any[]} comments
  * @param {string} screen
  */
 export const ideaAnswer = (comments, screen) =>
-  comments.filter((c) => c.target?.idea && c.screen === screen && ACTIVE.includes(c.status)).at(-1) || null;
+  [comments.filter((c) => c.target?.idea && c.screen === screen).at(-1)].find((c) => ACTIVE.includes(c?.status)) || null;
 
 /**
  * @param {ViewContext} ctx
@@ -433,8 +433,17 @@ export function pinsOf(comments, f, show) {
           ? c.screen === SYSTEM_SCREEN
           : f.screen && c.screen === f.screen.id && c.variant === f.variant?.id && (c.state || null) === (f.state || null)),
     )
-    .map((c) => ({ id: c.id, n: Number(c.id.replace('fb_', '')), selector: c.target?.selector, dfwId: c.target?.dfwId, status: c.status }));
+    .map((c) => ({ id: c.id, n: Number(c.id.replace('fb_', '')), ...targetOf(c.target), status: c.status }));
 }
+
+/** What the overlay finds the element of a comment or of a selection by (target.js Target). */
+export const targetOf = (/** @type {any} */ t) => ({
+  selector: t?.selector,
+  dfwId: t?.dfwId,
+  text: t?.text,
+  exact: t?.exact,
+  instance: t?.instance,
+});
 
 /** Child -> parent layer index map of a layer tree (null for top-level layers). */
 export function layerParents(/** @type {{ i: number, children: any[] }[]} */ tree) {

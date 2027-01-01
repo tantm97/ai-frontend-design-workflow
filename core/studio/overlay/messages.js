@@ -17,6 +17,23 @@ import { TEXT } from '#studio/shared/text.js';
 
 const interactive = () => st.mode === MODE.SELECT || st.mode === MODE.COMMENT;
 
+/** @type {CSSStyleSheet | null} */
+let reach = null;
+
+/**
+ * The browser sends no click for a disabled control. Without a pointer of its own the click goes to what
+ * holds it, and the control is found by its box (target.js mutedControl). Only while a click selects.
+ */
+function reachDisabled(/** @type {boolean} */ on) {
+  if (!reach) {
+    reach = new CSSStyleSheet();
+    reach.replaceSync(':is(button, input, select, textarea):disabled { pointer-events: none !important; }');
+    // Not a <style>: a soft update would take it out of the head.
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, reach];
+  }
+  reach.disabled = !on;
+}
+
 /** Where the agent works: the first element with the id, else the first instance of the component. */
 const placeOf = (/** @type {{ dfwId?: string, component?: string }} */ d) =>
   /** @type {HTMLElement | null} */ (
@@ -32,6 +49,7 @@ const placeOf = (/** @type {{ dfwId?: string, component?: string }} */ d) =>
 const ON = {
   [MSG.MODE]: (d) => {
     st.mode = d.mode;
+    reachDisabled(interactive());
     if (!interactive()) {
       st.hoverEl = null;
       post(MSG.HOVER, { rect: null });
@@ -56,6 +74,7 @@ const ON = {
   },
   [MSG.PINS]: (d) => {
     st.pins = d.pins || [];
+    st.pinEls.clear();
     reportPins();
   },
   [MSG.LAYERS]: () =>

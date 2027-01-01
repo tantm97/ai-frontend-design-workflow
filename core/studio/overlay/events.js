@@ -283,7 +283,7 @@ export function listenInput() {
     'scroll',
     () => {
       reportSelection();
-      if (st.pins.length) reportPins();
+      if (st.pins.length) reportPins({ moved: true });
       if (st.hoverEl) post(MSG.HOVER, boxOf(st.hoverEl));
     },
     true,

@@ -20,12 +20,14 @@ const SOURCE = `<!doctype html><html lang="en"><head><meta charset="utf-8"><titl
 .hero { position: relative; height: 120px } .hero img { position: absolute; inset: 0; width: 600px; height: 120px } .hero__wrap { position: relative; height: 120px; width: 600px }
 .save { padding: 8px 24px; pointer-events: none } .linked, .deco, .stack { position: relative; width: 400px; padding: 16px; border: 1px solid #8888 } .linked * { margin: 0 }
 .linked__all, .cover, .glow { position: absolute; inset: 0 } .cover { background: #fed } .glow { background: linear-gradient(90deg, #f0f2, #0ff2) }
+.clip { position: relative; height: 10px; margin: 0 0 90px; overflow: hidden } .clip button { position: absolute; top: 30px; left: 0 }
 .vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap }</style></head>
 <body><header><section><p>One</p><p>Two</p></section></header>
 <section class="news"><p>Three</p><p class="aim">Four</p></section>
 <div class="cards" data-dfw-id="hard.cards">${['Green', 'Black', 'White'].map((t) => `<dfw-use c="tea-card">${t}</dfw-use>`).join('')}</div>
 <section class="hero"><img src="${PICTURE}" alt="Tea field"><div class="hero__wrap"><div></div></div></section>
-<form data-dfw-id="hard.form"><button class="save" disabled>Save</button></form>
+<form data-dfw-id="hard.form"><button class="save" disabled>Save</button><button class="pay" disabled>Pay</button></form>
+<div class="clip"><button class="save" disabled>Cut off</button></div>
 <div class="linked" data-dfw-id="hard.linked"><h2 data-dfw-id="hard.offer">Offer</h2><p>Only today</p><a class="linked__all" href="#offer"><span class="vh">Open the offer</span></a></div>
 <div class="stack"><p>Under</p><div class="cover" aria-hidden="true" title="cover"></div></div>
 <div class="deco"><span data-dfw-id="hard.words">Words</span><i class="glow" aria-hidden="true"></i></div>
@@ -112,10 +114,29 @@ export async function runHardSelectSteps(page, dir, { shotsDir, dfw }) {
   await page.waitForFunction(() => window.__dfwStudio.sel?.target?.text === 'Black', null, { timeout: 4000 }).catch(() => {});
   assert.equal(await text(), 'Black');
 
+  // A card that comes before it takes its place, not its comment.
+  const first = '<dfw-use c="tea-card">Green</dfw-use>';
+  fs.writeFileSync(source, SOURCE.replace(first, `<dfw-use c="tea-card">Tea</dfw-use>${first}`));
+  await host.locator('[data-dfw-id="card.title"]').nth(3).waitFor();
+  const black = await page
+    .frame({ name: KEY })
+    .evaluate(() => document.querySelectorAll('[data-dfw-id="card.title"]')[2].getBoundingClientRect().x);
+  await page
+    .waitForFunction(
+      ([k, id, x]) => window.__dfwStudio.frames.get(k).pinRects.find((p) => p.id === id)?.rect[0] === x,
+      [KEY, mine[1].id, black],
+      { timeout: 4000 },
+    ) // prettier-ignore
+    .catch(() => {});
+  assert.equal(await pinOf(mine[1]), black, 'the pin went with its card');
+  fs.writeFileSync(source, SOURCE);
+  await host.locator('[data-dfw-id="card.title"]').nth(3).waitFor({ state: 'detached' });
+
   // What a person sees is taken, whatever lies over it without showing.
   const seen = {
     '.hero__wrap': 'img “Tea field”',
     '.save': 'button “Save”',
+    '.pay': 'button “Pay”',
     '[data-dfw-id="hard.offer"]': 'hard.offer',
     '.linked p': 'p “Only today”',
     '.cover': 'div',
@@ -133,6 +154,9 @@ export async function runHardSelectSteps(page, dir, { shotsDir, dfw }) {
   assert.deepEqual(taken, seen);
   await click('.save');
   await shot('2-disabled');
+  // What its box cuts off is not there: the click is on the ground of the page.
+  await click('.clip .save');
+  await selected(null);
   await click('[data-dfw-id="hard.b"] strong');
   await selected('strong “Beta”');
   await click('[data-dfw-id="hard.offer"]', 0, { button: 'right' });
