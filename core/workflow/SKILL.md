@@ -33,7 +33,7 @@ Never fetch the program in another way. When a command prints `no binary for plu
 | Phase | Reference | Exit |
 |---|---|---|
 | discovery | `references/phase-discovery.md` | PRODUCT.md passes the exit check of step 8; open questions answered or recorded as assumptions |
-| direction | `references/phase-direction.md` | **G1**: user picked a direction |
+| direction | `references/phase-direction.md` | **G1**: user picked an idea and its theme |
 | system | `references/phase-system.md` | **DS**: user approved the design system page (tokens + components) |
 | concepts (pages of screens, incl. review loop) | `references/phase-concepts.md`, `references/phase-review.md` | **G2**: user approved; design frozen, handoff written; then `done` |
 | verify (when an app exists; from `concepts` or `done`) | `references/phase-verify.md` | **G4**: user accepted the result or deviations |
@@ -52,7 +52,7 @@ Reference files live next to this SKILL.md: `{{SKILL_DIR}}/references/`. Policie
 - **Skill load budget per phase:** `frontend-design:frontend-design` as the aesthetic base during design phases + **at most one lead + at most two supporting skills** that you load, from the phase reference; a subagent's skills count in its own file. Never load every design skill "to be safe"; it averages the output into generic design. {{INVOKE_SKILL}} If a named skill is not installed, skip it and say so; never guess names.
 - **Precedence** (full text in `policies/precedence.md`): 1 explicit user decisions > 2 business requirements, technical constraints and the WCAG 2.2 AA floor > 3 the approved project design system (DESIGN.md + tokens) > 4 orchestrator rulings (`policies/conflicts.md`) > 5 external skill recommendations. When you override a lower level, record it: `dfw decide --level <n> --topic <t> "<decision>" --overrides "<what lost>"`. When two level-1/2 inputs conflict, ask the user.
 - **Ask, don't assume, when it matters:** ambiguous business rules, unresolved important design decisions, several significantly different viable approaches, branding approval, direction confirmation, material change to an approved design, risky skill update. Use reasonable defaults for small reversible choices and list them as assumptions (PRODUCT.md "Assumptions"). Group related questions (max 4 per {{ASK_TOOL}} call); never re-ask something answered in `dfw decisions`, PRODUCT.md or the requirements document.
-- **Design system before screens.** Screens only compose components and do layout; color/typography/border/shadow in a screen is a MUST lint error. A screen needs something new -> add a master or variant in `design/system/components/` first. One exception: the key screen of the direction phase (`references/phase-direction.md` step 6).
+- **Design system before screens.** Screens only compose components and do layout; color/typography/border/shadow in a screen is a MUST lint error. A screen needs something new -> add a master or variant in `design/system/components/` first. One exception: the ideas of the direction phase style themselves, by tokens (`references/phase-direction.md` step 7).
 - **Speed matters as much as quality.** Start tokens from the style guides and presets (`dfw system init`, `dfw system options`); design only the components in the inventory (`design/system/inventory.json`), never copy kit masters (`dfw system ref` is a states checklist); build independent pages in parallel with `dfw:screen-builder` agents; batch screenshots (`dfw shoot --page <id> --states`); the edit hook runs fast lint only, run full `dfw check` once per round; never re-read a file you just wrote.
 - **Blueprint, then build; render, then show.** Agree screen blueprints before HTML. The Stop hook re-renders changed screens and blocks on overlaps, off-screen anchors and voids; fix them at the owner (token, master, page variant) so other screens do not drift.
 - **Never show a first draft.** Two self-critique rounds (`references/quality-rubric.md`) before presenting the system page or any page of screens; 2-3 options where a real choice exists.
@@ -70,7 +70,7 @@ Reference files live next to this SKILL.md: `{{SKILL_DIR}}/references/`. Policie
 ## 3. Roles (who does what)
 
 You (main thread) act as product analyst, UX researcher and frontend designer, because these roles need the conversation with the user. Delegate only:
-- `dfw:design-director` agent: reference research and 2-3 direction briefs (read-only).
+- `dfw:design-director` agent: reference research, briefs of three ideas, then of themes (read-only).
 - `dfw:screen-builder` agent: builds the screens of one page from the approved design system (writes only its own `design/screens/<id>/` files). Spawn one per page, in parallel.
 - `dfw:visual-reviewer` agent: screenshots + checks + Must/Should/Nice review report (never edits design or code; may write under `.dfw/` and `.impeccable/`).
 - `dfw:skill-steward` agent: external skill update checks/proposals in the marketplace repo.

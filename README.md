@@ -17,7 +17,7 @@ https://github.com/user-attachments/assets/3074c941-d78f-4d4d-9ddf-fd6de465e9c2
 | Step | What happens | What you do |
 |---|---|---|
 | **Requirements** | The agent reads your document, pictures or description, and asks only for what is missing | Answer |
-| **Direction** (G1) | It shows two or three looks on a real screen | Choose one |
+| **Direction** (G1) | It draws a real screen as three ideas that work differently, then the chosen one in two or three looks | Choose an idea, then a look |
 | **Design system** (DS) | Colours, type and every component with its states come first, on one page | Approve it |
 | **Screens** (G2) | Every screen is put together from those components, and checked for contrast, overlaps and missing states | Comment, then approve: the design is locked as a version |
 | **Handoff** | dfw writes down what a developer or an agent needs to build it | Build it the way your project does |
@@ -130,7 +130,7 @@ Useful commands (`dfw help` for all, with every flag; `-h`, `--help` or `dfw hel
 |---|---|
 | Workflow | `dfw init [--mode <m>] [--canvas studio\|penpot] [--from <file>]`, `dfw status [--screens\|--app <name>]`, `dfw mode <m> --reason`, `dfw phase`, `dfw approve <gate> --note`, `dfw reopen [--screens <ids>] [--shared] [--catch-up] --reason`, `dfw decide`, `dfw decisions`, `dfw pause`, `dfw resume`, `dfw version` |
 | Design system | `dfw style match\|list\|show\|apply`, `dfw system init\|inventory\|ref\|options\|choose\|audit\|list`, `dfw palette build`, `dfw type scale`, `dfw icons search\|add`, `dfw fonts check`, `dfw build`, `dfw tokens build\|extract` |
-| Screens | `dfw blueprint`, `dfw screen add <id> --page <p> [--after <s>]`, `dfw screen link <id> --ticket <t>`, `dfw screen mark <id> --status <s>`, `dfw layout check`, `dfw lint`, `dfw check`, `dfw shoot --page <id> --states`, `dfw verify --screens <id>\|--app <name> --url <address> [--session <file>] [--steps <file>]`, `dfw diff`, `dfw verify-snapshot`, `dfw handoff [--screens <ids>\|--app <name>]` |
+| Screens | `dfw idea add\|list\|choose\|drop\|open`, `dfw blueprint`, `dfw screen add <id> --page <p> [--after <s>]`, `dfw screen link <id> --ticket <t>`, `dfw screen mark <id> --status <s>`, `dfw layout check`, `dfw lint`, `dfw check`, `dfw shoot --page <id> --states`, `dfw verify --screens <id>\|--app <name> --url <address> [--session <file>] [--steps <file>]`, `dfw diff`, `dfw verify-snapshot`, `dfw handoff [--screens <ids>\|--app <name>]` |
 | Review | `dfw studio start\|stop\|status`, `dfw comments list\|wait\|ack\|fixed\|reply`, `dfw review start --url <u>`, `dfw inspector setup` |
 | Stack and setup | `dfw stack detect\|set`, `dfw lang`, `dfw config get\|set`, `dfw doctor`, `dfw setup --browser\|--a11y\|--binary`, `dfw telemetry`, `dfw mcp` |
 | Install and other tools | `dfw install`, `dfw uninstall` ([options](guide/install.md#options-of-dfw-install)), `dfw migrate` (a project of 0.6), `dfw penpot export\|plugin\|import`; `dfw hook <name>` is for the plugin, not for you |

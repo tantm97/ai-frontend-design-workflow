@@ -17,7 +17,7 @@ https://github.com/user-attachments/assets/c8f7b8ee-e4fe-44ae-b8c3-c682d939647f
 | Bước | Điều gì diễn ra | Bạn làm gì |
 |---|---|---|
 | **Yêu cầu** | Agent đọc tài liệu, hình ảnh hoặc mô tả của bạn, và chỉ hỏi phần còn thiếu | Trả lời |
-| **Hướng thiết kế** (G1) | Agent đưa ra hai hoặc ba phong cách trên một màn hình thật | Chọn một |
+| **Hướng thiết kế** (G1) | Agent vẽ một màn hình thật theo ba ý tưởng hoạt động khác nhau, rồi đưa ra hai hoặc ba phong cách cho ý tưởng được chọn | Chọn một ý tưởng, rồi một phong cách |
 | **Design system** (DS) | Màu, chữ và mọi component với đủ trạng thái được làm trước, trên một trang | Duyệt |
 | **Màn hình** (G2) | Mọi màn hình được ghép từ các component đó, và được kiểm tra độ tương phản, chỗ chồng nhau, trạng thái còn thiếu | Góp ý, rồi duyệt: thiết kế được khoá thành một phiên bản |
 | **Bàn giao** | dfw ghi ra những gì lập trình viên hoặc agent cần để làm | Code theo cách của dự án bạn |
@@ -132,7 +132,7 @@ Những lệnh hữu ích (`dfw help` liệt kê tất cả với mọi tuỳ ch
 |---|---|
 | Quy trình | `dfw init [--mode <m>] [--canvas studio\|penpot] [--from <file>]`, `dfw status [--screens\|--app <name>]`, `dfw mode <m> --reason`, `dfw phase`, `dfw approve <gate> --note`, `dfw reopen [--screens <ids>] [--shared] [--catch-up] --reason`, `dfw decide`, `dfw decisions`, `dfw pause`, `dfw resume`, `dfw version` |
 | Design system | `dfw style match\|list\|show\|apply`, `dfw system init\|inventory\|ref\|options\|choose\|audit\|list`, `dfw palette build`, `dfw type scale`, `dfw icons search\|add`, `dfw fonts check`, `dfw build`, `dfw tokens build\|extract` |
-| Màn hình | `dfw blueprint`, `dfw screen add <id> --page <p> [--after <s>]`, `dfw screen link <id> --ticket <t>`, `dfw screen mark <id> --status <s>`, `dfw layout check`, `dfw lint`, `dfw check`, `dfw shoot --page <id> --states`, `dfw verify --screens <id>\|--app <name> --url <address> [--session <file>] [--steps <file>]`, `dfw diff`, `dfw verify-snapshot`, `dfw handoff [--screens <ids>\|--app <name>]` |
+| Màn hình | `dfw idea add\|list\|choose\|drop\|open`, `dfw blueprint`, `dfw screen add <id> --page <p> [--after <s>]`, `dfw screen link <id> --ticket <t>`, `dfw screen mark <id> --status <s>`, `dfw layout check`, `dfw lint`, `dfw check`, `dfw shoot --page <id> --states`, `dfw verify --screens <id>\|--app <name> --url <address> [--session <file>] [--steps <file>]`, `dfw diff`, `dfw verify-snapshot`, `dfw handoff [--screens <ids>\|--app <name>]` |
 | Xem và góp ý | `dfw studio start\|stop\|status`, `dfw comments list\|wait\|ack\|fixed\|reply`, `dfw review start --url <u>`, `dfw inspector setup` |
 | Stack và thiết lập | `dfw stack detect\|set`, `dfw lang`, `dfw config get\|set`, `dfw doctor`, `dfw setup --browser\|--a11y\|--binary`, `dfw telemetry`, `dfw mcp` |
 | Cài đặt và công cụ khác | `dfw install`, `dfw uninstall` ([các tuỳ chọn](guide/install.md#options-of-dfw-install)), `dfw migrate` (dự án của bản 0.6), `dfw penpot export\|plugin\|import`; `dfw hook <name>` dành cho plugin, không phải cho bạn |
