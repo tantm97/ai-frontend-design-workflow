@@ -1034,3 +1034,197 @@ fn layout_check_finds_spill_and_spares_short_pages_and_states() {
     );
     assert_no_browser_left(&sb);
 }
+
+/// A wall with a picture as its background and a note on it, the note under a picture, a picture
+/// over the note of somebody else, a component as wide as the window (and one that says so), and a
+/// panel that shows nothing.
+const EXAMPLE_MASTERS: &str = r##"<dfw-component name="wall" variants="under over flow window screen" fullscreen="screen" description="A wall with a picture.">
+<style>
+.wall { position: relative; width: 480px; padding: 20px; }
+.wall__pic { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.wall--over .wall__pic { z-index: 1; }
+.wall--flow .wall__pic { position: static; height: 60px; }
+.wall--window, .wall--screen { width: 100vw; height: calc(100dvh - 64px); margin-inline: calc(50% - 50vw); padding: 0; }
+</style>
+<template><section class="wall wall--{{variant}}"><img class="wall__pic" alt="" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10'%3E%3Crect width='10' height='10' fill='teal'/%3E%3C/svg%3E"><dfw-slot></dfw-slot></section></template>
+<dfw-examples>
+<dfw-use c="wall" variant="under"><dfw-use c="note">On the wall</dfw-use></dfw-use>
+<dfw-use c="wall" variant="window"></dfw-use>
+<dfw-use c="wall" variant="screen"></dfw-use>
+</dfw-examples>
+</dfw-component>
+<dfw-component name="note" description="A note.">
+<style>.note { position: relative; width: 230px; height: 112px; background: #fe9; }</style>
+<template><div class="note"><dfw-slot></dfw-slot></div></template>
+<dfw-examples><dfw-use c="note">A note</dfw-use></dfw-examples>
+</dfw-component>
+<dfw-component name="panel" description="A panel.">
+<style>.panel:not([open]) { display: none; }</style>
+<template><div class="panel"><dfw-slot></dfw-slot></div></template>
+<dfw-examples><dfw-use c="panel">Closed</dfw-use></dfw-examples>
+</dfw-component>"##;
+
+/// A picture under what its own component holds is that component's background, wherever on the
+/// page it lies; one that covers it, and a picture of another component, are overlaps (needs Chrome).
+#[test]
+#[ignore = "needs Chrome"]
+fn a_picture_under_what_its_component_holds_is_no_overlap() {
+    const WALL: &str = "wall";
+    let sb = sandbox("background");
+    let root = sb.join("project");
+    let note = |text: &str| format!("<dfw-use c=\"note\">{text}</dfw-use>");
+    let body = [
+        "<head><meta charset=\"utf-8\"><dfw-head></dfw-head></head><body><main>".to_string(),
+        format!("<dfw-use c=\"wall\" variant=\"under\" id=\"first\">{}</dfw-use>", note("First")),
+        "<div style=\"height:2400px\"></div>".to_string(),
+        format!("<dfw-use c=\"wall\" variant=\"under\" id=\"far\">{}</dfw-use>", note("Far")),
+        format!("<dfw-use c=\"wall\" variant=\"over\" id=\"cover\">{}</dfw-use>", note("Covered")),
+        format!("<dfw-use c=\"wall\" variant=\"flow\" id=\"pushed\"><div style=\"margin-top:-40px\">{}</div></dfw-use>", note("Pushed")),
+        "<dfw-use c=\"wall\" variant=\"under\" id=\"alone\"><div style=\"height:112px\"></div></dfw-use>".to_string(),
+        format!("<div style=\"margin-top:-130px;padding-left:20px\">{}</div></main></body>", note("Beside")),
+    ];
+    design(
+        &root,
+        &[(
+            WALL,
+            &format!("<!doctype html><html lang=\"en\">{}</html>", body.concat()),
+        )],
+    );
+    write(
+        &root,
+        &rel::component(fixture::APP_SHELL_MASTER),
+        EXAMPLE_MASTERS,
+    );
+    let args = [
+        command::LAYOUT,
+        sub::CHECK,
+        "--no-system",
+        "--no-stress",
+        "--bp",
+        "desktop",
+        flag::JSON,
+    ];
+    let (_, stdout, stderr) = dfw(&sb, &args, "");
+    let overlaps: Vec<String> = findings(&stdout)
+        .iter()
+        .filter(|f| f["rule"] == "overlap")
+        .map(|f| f["message"].as_str().unwrap().to_string())
+        .collect();
+    let of = |id: &str| {
+        overlaps
+            .iter()
+            .filter(|m| m.contains(&format!("\"{id}\"")))
+            .count()
+    };
+    assert_eq!([of("first"), of("far")], [0, 0], "{overlaps:#?} {stderr}");
+    assert!(of("cover") > 0 && of("alone") > 0, "{overlaps:#?}");
+    assert!(of("pushed") > 0, "{overlaps:#?}");
+    assert_no_browser_left(&sb);
+}
+
+/// Masters whose parts lie out of their own box on purpose, and one that is closed.
+const LAID_MASTERS: &str = r##"<dfw-component name="tip" description="A button with its tip.">
+<style>.tip { position: relative; display: inline-block; width: 60px; } .tip__text { position: absolute; bottom: calc(100% + 8px); left: 50%; width: 260px; height: 90px; transform: translateX(-50%); background: #222; color: #fff; }</style>
+<template><span class="tip">Save<span class="tip__text" role="tooltip">Saves the work</span></span></template>
+<dfw-examples><dfw-use c="tip"></dfw-use></dfw-examples>
+</dfw-component>
+<dfw-component name="ask" description="A question over the page.">
+<style>.ask { position: fixed; top: 50%; left: 50%; width: 480px; height: 640px; transform: translate(-50%, -50%); background: #fff; border: 1px solid #333; }</style>
+<template><div class="ask" role="dialog" aria-label="Question">Really?</div></template>
+<dfw-examples><dfw-use c="ask"></dfw-use></dfw-examples>
+</dfw-component>
+<dfw-component name="drawer" description="A drawer at the side.">
+<style>.drawer { position: fixed; top: 0; left: 0; width: 280px; height: 300px; transform: translateX(-110%); background: #eee; }</style>
+<template><div class="drawer">Menu</div></template>
+<dfw-examples><dfw-use c="drawer"></dfw-use></dfw-examples>
+</dfw-component>
+<dfw-component name="spoken" description="A sign with a text for screen readers.">
+<style>.spoken { position: relative; width: 120px; } .spoken__text { position: absolute; left: -9999px; width: 200px; }</style>
+<template><div class="spoken">Sign<span class="spoken__text">What the sign means</span></div></template>
+<dfw-examples><dfw-use c="spoken"></dfw-use></dfw-examples>
+</dfw-component>
+<dfw-component name="prized" description="A card with a badge at its upper edge.">
+<style>.prized { position: relative; width: 220px; height: 90px; padding-top: 40px; background: #eee; } .prized__badge { position: absolute; top: -50px; left: 10px; width: 90px; height: 60px; background: #a33; color: #fff; }</style>
+<template><div class="prized"><span class="prized__badge">New</span>Card</div></template>
+<dfw-examples><dfw-use c="prized"></dfw-use></dfw-examples>
+</dfw-component>"##;
+
+/// A tip over its button, a dialog in the middle, a badge at the upper edge get the room they need
+/// on the Design System page; what lies wholly beside the frame is not in the example, and an
+/// example with nothing else shows nothing (needs Chrome).
+#[test]
+#[ignore = "needs Chrome"]
+fn parts_laid_out_of_their_box_are_no_overflow_of_the_example() {
+    let sb = sandbox("laid");
+    let root = sb.join("project");
+    design(&root, &[]);
+    write(
+        &root,
+        &rel::component(fixture::APP_SHELL_MASTER),
+        LAID_MASTERS,
+    );
+    let args = [command::LAYOUT, sub::CHECK, "--no-stress", flag::JSON];
+    let (_, stdout, stderr) = dfw(&sb, &args, "");
+    let found: Vec<String> = findings(&stdout)
+        .iter()
+        .map(|f| format!("{}: {}", f["rule"], f["message"]))
+        .filter(|f| f.contains("example"))
+        .collect();
+    assert_eq!(found.len(), 1, "{found:#?} {stderr}");
+    assert!(
+        found[0].contains("example-empty")
+            && found[0].contains("1 example(s)")
+            && found[0].contains("drawer"),
+        "{found:#?}"
+    );
+    assert_no_browser_left(&sb);
+}
+
+/// On the Design System page an example wider than its frame is a MUST with the way out, one that
+/// shows nothing a SHOULD; a variant declared as a whole screen is drawn as one (needs Chrome).
+#[test]
+#[ignore = "needs Chrome"]
+fn layout_check_looks_at_the_examples_of_the_design_system_page() {
+    let sb = sandbox("examples");
+    let root = sb.join("project");
+    design(&root, &[]);
+    write(
+        &root,
+        &rel::component(fixture::APP_SHELL_MASTER),
+        EXAMPLE_MASTERS,
+    );
+    let args = [command::LAYOUT, sub::CHECK, "--no-stress", flag::JSON];
+    let (code, stdout, stderr) = dfw(&sb, &args, "");
+    let found: Vec<(String, String)> = findings(&stdout)
+        .iter()
+        .map(|f| {
+            ["rule", "message"]
+                .map(|k| f[k].as_str().unwrap().to_string())
+                .into()
+        })
+        .collect();
+    let rules: Vec<&str> = found.iter().map(|(rule, _)| rule.as_str()).collect();
+    assert_eq!(
+        rules,
+        ["example-overflow", "example-empty"],
+        "{found:#?} {stderr}"
+    );
+    assert_eq!(code, 2);
+    assert!(
+        found[0]
+            .1
+            .contains("the example \"window\" of \"wall\" sticks out of its frame by "),
+        "{found:#?}"
+    );
+    assert!(
+        found[0]
+            .1
+            .contains("<dfw-component fullscreen=\"<variant>\">"),
+        "{found:#?}"
+    );
+    assert!(
+        found[1].1.contains("\"default\" of \"panel\""),
+        "{found:#?}"
+    );
+    assert_no_browser_left(&sb);
+}

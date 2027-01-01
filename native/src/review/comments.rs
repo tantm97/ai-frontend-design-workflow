@@ -593,12 +593,7 @@ fn update_comment_unlocked(
         let Some(status) = Status::parse(name) else {
             return Err(DfwError::new(format!("Unknown status \"{name}\".")));
         };
-        let allowed = current
-            .as_ref()
-            .and_then(Value::as_str)
-            .and_then(Status::parse)
-            .map(Status::next)
-            .ok_or_else(|| {
+        let allowed = status::next_of(&Value::Object(comment.clone())).ok_or_else(|| {
                 DfwError::new(format!(
                     "Comment {id} in {} has the status {}, which is not one of {}. Correct it in that file and run the command again.",
                     shown(&file),
@@ -610,7 +605,7 @@ fn update_comment_unlocked(
             return Err(DfwError::new(format!(
                 "Comment {id}: cannot go from \"{}\" to \"{name}\" (allowed: {}).",
                 js::to_string(current.as_ref()),
-                status::names(allowed)
+                status::names(&allowed)
             )));
         }
         if status == Status::Resolved && by.as_str() != Some(by::USER) {
@@ -679,6 +674,30 @@ mod tests {
             by: by.map(Value::from),
             evidence: None,
         }
+    }
+
+    /// An answer without a change waits for the user: they resolve it, the agent never does, and
+    /// one without an answer cannot be resolved by anybody.
+    #[test]
+    fn the_user_resolves_an_answered_comment() {
+        const NOT_YET: &str = "cannot go from";
+        let root = project("comments-answered");
+        let comment = add_comment(&root, &json!({ "comment": "Why so small?" })).unwrap();
+        let id = comment[field::ID].as_str();
+        let to = |status, message, by| update_comment(&root, id, &update(status, message, by));
+        let refused = |by| {
+            let failed = to(Some(Resolved), None, by).unwrap_err();
+            failed.message().to_string()
+        };
+        to(Some(Acknowledged), Some("On it."), None).unwrap();
+        assert!(refused(Some(by::USER)).contains(NOT_YET));
+        to(None, Some("44px is the smallest target."), None).unwrap();
+        assert!(refused(None).contains("Only the user"));
+        to(None, Some("Even on desktop?"), Some(by::USER)).unwrap();
+        assert!(refused(Some(by::USER)).contains(NOT_YET));
+        to(None, Some("Yes, tablets use it too."), None).unwrap();
+        let settled = to(Some(Resolved), None, Some(by::USER)).unwrap();
+        assert_eq!(settled[field::STATUS], Resolved.as_str());
     }
 
     /// Feedback lifecycle: only the user resolves
@@ -843,7 +862,7 @@ mod tests {
         // The same status again is refused like any move not in `Status::next`.
         assert_eq!(
             go(Some(Open), None, None).unwrap_err().message(),
-            "Comment fb_001: cannot go from \"open\" to \"open\" (allowed: acknowledged, fixed, dismissed)."
+            "Comment fb_001: cannot go from \"open\" to \"open\" (allowed: acknowledged, fixed, dismissed, resolved)."
         );
         for from_status in Status::ALL {
             let (from, allowed) = (from_status.as_str(), from_status.next());

@@ -1,0 +1,148 @@
+{
+  "test": "design commands > idea add, list, choose, drop and open",
+  "results": [
+    {
+      "code": 0,
+      "stdout": "Idea _directions/shelf: design/screens/_directions/shelf.html\nThe file is a skeleton: draw the screen with its real content, so that it can be tried on desktop and phone. Ideas differ in structure and main interaction; colours and type are themes, after the choice.\n",
+      "stderr": "",
+      "files": {
+        "design/design.json": "{\n  \"schema\": 1,\n  \"product\": \"Fixture\",\n  \"breakpoints\": [\n    {\n      \"id\": \"desktop\",\n      \"width\": 1024,\n      \"height\": 640\n    },\n    {\n      \"id\": \"mobile\",\n      \"width\": 390,\n      \"height\": 700\n    }\n  ],\n  \"pages\": [\n    {\n      \"id\": \"stock\",\n      \"title\": \"Stock\",\n      \"screens\": [\n        \"items\"\n      ]\n    }\n  ],\n  \"screens\": [\n    {\n      \"id\": \"items\",\n      \"title\": \"Items\",\n      \"variants\": [\n        {\n          \"id\": \"a\",\n          \"file\": \"screens/items/a.html\"\n        }\n      ]\n    },\n    {\n      \"id\": \"_directions\",\n      \"title\": \"Directions\",\n      \"variants\": [\n        {\n          \"id\": \"shelf\",\n          \"label\": \"The Shelf\",\n          \"file\": \"screens/_directions/shelf.html\",\n          \"idea\": {\n            \"sentence\": \"One shelf\",\n            \"special\": \"No list\",\n            \"cost\": \"Small\",\n            \"fits\": \"Few plants\",\n            \"kind\": \"familiar\"\n          },\n          \"recommended\": true\n        }\n      ]\n    }\n  ]\n}\n",
+        "design/screens/_directions/shelf.html": "<!doctype html>\n<!--\n  dfw idea skeleton: one idea, drawn as a screen people can try on desktop and phone.\n  - Make the main interaction work; a little script is fine. Real content.\n  - Style it here, with colours, type, space and radii by tokens only (var(--...)), so that a theme changes its look and nothing else.\n  - No component masters yet: they are designed for the chosen idea only.\n  - Every meaningful element gets a stable, unique data-dfw-id (\"area.element\", lowercase).\n-->\n<html lang=\"en\">\n<head>\n  <meta charset=\"utf-8\">\n  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n  <title>The Shelf - Fixture</title>\n  <meta name=\"description\" content=\"One sentence: what this screen is for.\">\n  <dfw-head></dfw-head>\n  <style>\n    .screen-body { display: grid; gap: var(--space-6); padding: var(--space-6) var(--space-8); align-content: start; }\n  </style>\n</head>\n<body>\n  <div class=\"screen-body\" data-dfw-id=\"shelf.body\"></div>\n</body>\n</html>\n"
+      }
+    },
+    {
+      "code": 0,
+      "stdout": "_directions/shelf \"The shelf\" [open, bold]\n  s\n  special: s\n  cost: c\n  fits: f\n  file: design/screens/_directions/shelf.html\n_directions/letter \"The letter\" [open, bold]\n  s\n  special: s\n  cost: c\n  fits: f\n  file: design/screens/_directions/letter.html\n_directions/window \"The window\" [set aside, bold]\n  s\n",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "{\n  \"ideas\": [\n    {\n      \"screen\": \"_directions\",\n      \"id\": \"shelf\",\n      \"name\": \"The shelf\",\n      \"status\": \"open\",\n      \"recommended\": false,\n      \"kind\": \"bold\",\n      \"sentence\": \"s\",\n      \"special\": \"s\",\n      \"cost\": \"c\",\n      \"fits\": \"f\",\n      \"file\": \"design/screens/_directions/shelf.html\"\n    },\n    {\n      \"screen\": \"_directions\",\n      \"id\": \"letter\",\n      \"name\": \"The letter\",\n      \"status\": \"open\",\n      \"recommended\": false,\n      \"kind\": \"bold\",\n      \"sentence\": \"s\",\n      \"special\": \"s\",\n      \"cost\": \"c\",\n      \"fits\": \"f\",\n      \"file\": \"design/screens/_directions/letter.html\"\n    },\n    {\n      \"screen\": \"_directions\",\n      \"id\": \"window\",\n      \"name\": \"The window\",\n      \"status\": \"set-aside\",\n      \"recommended\": false,\n      \"kind\": \"bold\",\n      \"sentence\": \"s\",\n      \"special\": \"s\",\n      \"cost\": \"c\",\n      \"fits\": \"f\",\n      \"file\": \"design/screens/_directions/window.html\"\n    }\n  ]\n}\n",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "Idea chosen for _directions: \"The letter\" (letter). Not chosen: \"The shelf\" (shelf), \"The window\" (window). In the user's words: \"with the shelf as a second page\"\nRecorded as a decision; nothing is approved.\nNext in the direction phase: looks for this idea with \"dfw system options <a> <b> <c>\", then G1 with the user's words.\n",
+      "stderr": "",
+      "files": {
+        ".dfw/decisions.jsonl": "{\"at\":\"2026-01-02T03:04:05.678Z\",\"level\":4,\"topic\":\"idea\",\"decision\":\"Idea chosen for _directions: \\\"The letter\\\" (letter). Not chosen: \\\"The shelf\\\" (shelf), \\\"The window\\\" (window). In the user's words: \\\"with the shelf as a second page\\\"\",\"by\":\"orchestrator\"}\n",
+        "design/design.json": "{\n  \"schema\": 1,\n  \"screens\": [\n    {\n      \"id\": \"_directions\",\n      \"variants\": [\n        {\n          \"id\": \"shelf\",\n          \"label\": \"The shelf\",\n          \"file\": \"screens/_directions/shelf.html\",\n          \"idea\": {\n            \"kind\": \"bold\",\n            \"sentence\": \"s\",\n            \"special\": \"s\",\n            \"cost\": \"c\",\n            \"fits\": \"f\",\n            \"status\": \"set-aside\"\n          }\n        },\n        {\n          \"id\": \"letter\",\n          \"label\": \"The letter\",\n          \"file\": \"screens/_directions/letter.html\",\n          \"idea\": {\n            \"kind\": \"bold\",\n            \"sentence\": \"s\",\n            \"special\": \"s\",\n            \"cost\": \"c\",\n            \"fits\": \"f\",\n            \"status\": \"chosen\"\n          }\n        },\n        {\n          \"id\": \"window\",\n          \"label\": \"The window\",\n          \"file\": \"screens/_directions/window.html\",\n          \"idea\": {\n            \"kind\": \"bold\",\n            \"sentence\": \"s\",\n            \"special\": \"s\",\n            \"cost\": \"c\",\n            \"fits\": \"f\",\n            \"status\": \"set-aside\"\n          }\n        }\n      ]\n    }\n  ]\n}\n"
+      }
+    },
+    {
+      "code": 0,
+      "stdout": "Idea chosen for _directions: \"The letter\" (letter). Not chosen: \"The shelf\" (shelf), \"The window\" (window). It was so before: nothing was written.\n",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "Idea set aside for _directions: \"The shelf\" (shelf). Idea set aside for _directions: \"The letter\" (letter).\nRecorded as a decision; nothing is approved.\n",
+      "stderr": "",
+      "files": {
+        ".dfw/decisions.jsonl": "{\"at\":\"2026-01-02T03:04:05.678Z\",\"level\":4,\"topic\":\"idea\",\"decision\":\"Idea set aside for _directions: \\\"The shelf\\\" (shelf). Idea set aside for _directions: \\\"The letter\\\" (letter).\",\"by\":\"orchestrator\"}\n",
+        "design/design.json": "{\n  \"schema\": 1,\n  \"screens\": [\n    {\n      \"id\": \"_directions\",\n      \"variants\": [\n        {\n          \"id\": \"shelf\",\n          \"label\": \"The shelf\",\n          \"file\": \"screens/_directions/shelf.html\",\n          \"idea\": {\n            \"kind\": \"bold\",\n            \"sentence\": \"s\",\n            \"special\": \"s\",\n            \"cost\": \"c\",\n            \"fits\": \"f\",\n            \"status\": \"set-aside\"\n          }\n        },\n        {\n          \"id\": \"letter\",\n          \"label\": \"The letter\",\n          \"file\": \"screens/_directions/letter.html\",\n          \"idea\": {\n            \"kind\": \"bold\",\n            \"sentence\": \"s\",\n            \"special\": \"s\",\n            \"cost\": \"c\",\n            \"fits\": \"f\",\n            \"status\": \"set-aside\"\n          }\n        },\n        {\n          \"id\": \"window\",\n          \"label\": \"The window\",\n          \"file\": \"screens/_directions/window.html\",\n          \"idea\": {\n            \"kind\": \"bold\",\n            \"sentence\": \"s\",\n            \"special\": \"s\",\n            \"cost\": \"c\",\n            \"fits\": \"f\",\n            \"status\": \"set-aside\"\n          }\n        }\n      ]\n    }\n  ]\n}\n"
+      }
+    },
+    {
+      "code": 0,
+      "stdout": "Idea open again for _directions: \"The window\" (window).\nRecorded as a decision; nothing is approved.\n",
+      "stderr": "",
+      "files": {
+        ".dfw/decisions.jsonl": "{\"at\":\"2026-01-02T03:04:05.678Z\",\"level\":4,\"topic\":\"idea\",\"decision\":\"Idea open again for _directions: \\\"The window\\\" (window).\",\"by\":\"orchestrator\"}\n",
+        "design/design.json": "{\n  \"schema\": 1,\n  \"screens\": [\n    {\n      \"id\": \"_directions\",\n      \"variants\": [\n        {\n          \"id\": \"shelf\",\n          \"label\": \"The shelf\",\n          \"file\": \"screens/_directions/shelf.html\",\n          \"idea\": {\n            \"kind\": \"bold\",\n            \"sentence\": \"s\",\n            \"special\": \"s\",\n            \"cost\": \"c\",\n            \"fits\": \"f\"\n          }\n        },\n        {\n          \"id\": \"letter\",\n          \"label\": \"The letter\",\n          \"file\": \"screens/_directions/letter.html\",\n          \"idea\": {\n            \"kind\": \"bold\",\n            \"sentence\": \"s\",\n            \"special\": \"s\",\n            \"cost\": \"c\",\n            \"fits\": \"f\"\n          }\n        },\n        {\n          \"id\": \"window\",\n          \"label\": \"The window\",\n          \"file\": \"screens/_directions/window.html\",\n          \"idea\": {\n            \"kind\": \"bold\",\n            \"sentence\": \"s\",\n            \"special\": \"s\",\n            \"cost\": \"c\",\n            \"fits\": \"f\"\n          }\n        }\n      ]\n    }\n  ]\n}\n"
+      }
+    },
+    {
+      "code": 0,
+      "stdout": "Idea chosen for room: \"The letter\" (letter). Not chosen: \"The shelf\" (shelf).\nRecorded as a decision; nothing is approved.\ndesign/screens/home/a.html links to design/screens/room/shelf.html, which is set aside.\ndesign/screens/menu/a.html links to design/screens/room/shelf.html, which is set aside.\nLet such a link name the screen alone (data-dfw-goto=\"<screen>\") or the file of the chosen idea.\n",
+      "stderr": "",
+      "files": {
+        ".dfw/decisions.jsonl": "{\"at\":\"2026-01-02T03:04:05.678Z\",\"level\":4,\"topic\":\"idea\",\"decision\":\"Idea chosen for room: \\\"The letter\\\" (letter). Not chosen: \\\"The shelf\\\" (shelf).\",\"by\":\"orchestrator\"}\n",
+        "design/design.json": "{\n  \"schema\": 1,\n  \"screens\": [\n    {\n      \"id\": \"home\",\n      \"variants\": [\n        {\n          \"id\": \"a\",\n          \"file\": \"screens/home/a.html\"\n        }\n      ]\n    },\n    {\n      \"id\": \"menu\",\n      \"variants\": [\n        {\n          \"id\": \"a\",\n          \"file\": \"screens/menu/a.html\"\n        }\n      ]\n    },\n    {\n      \"id\": \"room\",\n      \"variants\": [\n        {\n          \"id\": \"shelf\",\n          \"label\": \"The shelf\",\n          \"file\": \"screens/room/shelf.html\",\n          \"idea\": {\n            \"kind\": \"bold\",\n            \"sentence\": \"s\",\n            \"special\": \"s\",\n            \"cost\": \"c\",\n            \"fits\": \"f\",\n            \"status\": \"set-aside\"\n          }\n        },\n        {\n          \"id\": \"letter\",\n          \"label\": \"The letter\",\n          \"file\": \"screens/room/letter.html\",\n          \"idea\": {\n            \"kind\": \"bold\",\n            \"sentence\": \"s\",\n            \"special\": \"s\",\n            \"cost\": \"c\",\n            \"fits\": \"f\",\n            \"status\": \"chosen\"\n          }\n        }\n      ],\n      \"approvedVariant\": \"letter\"\n    }\n  ]\n}\n"
+      }
+    },
+    {
+      "code": 0,
+      "stdout": "{\n  \"at\": \"2026-01-02T03:04:05.678Z\",\n  \"level\": 4,\n  \"topic\": \"idea\",\n  \"decision\": \"Idea chosen for room: \\\"The letter\\\" (letter). Not chosen: \\\"The shelf\\\" (shelf).\",\n  \"by\": \"orchestrator\",\n  \"linksToAside\": [\n    {\n      \"from\": \"design/screens/home/a.html\",\n      \"to\": \"design/screens/room/shelf.html\"\n    },\n    {\n      \"from\": \"design/screens/menu/a.html\",\n      \"to\": \"design/screens/room/shelf.html\"\n    }\n  ]\n}\n",
+      "stderr": "",
+      "files": {
+        ".dfw/decisions.jsonl": "{\"at\":\"2026-01-02T03:04:05.678Z\",\"level\":4,\"topic\":\"idea\",\"decision\":\"Idea chosen for room: \\\"The letter\\\" (letter). Not chosen: \\\"The shelf\\\" (shelf).\",\"by\":\"orchestrator\"}\n",
+        "design/design.json": "{\n  \"schema\": 1,\n  \"screens\": [\n    {\n      \"id\": \"home\",\n      \"variants\": [\n        {\n          \"id\": \"a\",\n          \"file\": \"screens/home/a.html\"\n        }\n      ]\n    },\n    {\n      \"id\": \"menu\",\n      \"variants\": [\n        {\n          \"id\": \"a\",\n          \"file\": \"screens/menu/a.html\"\n        }\n      ]\n    },\n    {\n      \"id\": \"room\",\n      \"variants\": [\n        {\n          \"id\": \"shelf\",\n          \"label\": \"The shelf\",\n          \"file\": \"screens/room/shelf.html\",\n          \"idea\": {\n            \"kind\": \"bold\",\n            \"sentence\": \"s\",\n            \"special\": \"s\",\n            \"cost\": \"c\",\n            \"fits\": \"f\",\n            \"status\": \"set-aside\"\n          }\n        },\n        {\n          \"id\": \"letter\",\n          \"label\": \"The letter\",\n          \"file\": \"screens/room/letter.html\",\n          \"idea\": {\n            \"kind\": \"bold\",\n            \"sentence\": \"s\",\n            \"special\": \"s\",\n            \"cost\": \"c\",\n            \"fits\": \"f\",\n            \"status\": \"chosen\"\n          }\n        }\n      ],\n      \"approvedVariant\": \"letter\"\n    }\n  ]\n}\n"
+      }
+    },
+    {
+      "code": 0,
+      "stdout": "Idea chosen for room: \"The shelf\" (shelf). Not chosen: \"The letter\" (letter).\nRecorded as a decision; nothing is approved.\n",
+      "stderr": "",
+      "files": {
+        ".dfw/decisions.jsonl": "{\"at\":\"2026-01-02T03:04:05.678Z\",\"level\":4,\"topic\":\"idea\",\"decision\":\"Idea chosen for room: \\\"The shelf\\\" (shelf). Not chosen: \\\"The letter\\\" (letter).\",\"by\":\"orchestrator\"}\n",
+        "design/design.json": "{\n  \"schema\": 1,\n  \"screens\": [\n    {\n      \"id\": \"home\",\n      \"variants\": [\n        {\n          \"id\": \"a\",\n          \"file\": \"screens/home/a.html\"\n        }\n      ]\n    },\n    {\n      \"id\": \"menu\",\n      \"variants\": [\n        {\n          \"id\": \"a\",\n          \"file\": \"screens/menu/a.html\"\n        }\n      ]\n    },\n    {\n      \"id\": \"room\",\n      \"variants\": [\n        {\n          \"id\": \"shelf\",\n          \"label\": \"The shelf\",\n          \"file\": \"screens/room/shelf.html\",\n          \"idea\": {\n            \"kind\": \"bold\",\n            \"sentence\": \"s\",\n            \"special\": \"s\",\n            \"cost\": \"c\",\n            \"fits\": \"f\",\n            \"status\": \"chosen\"\n          }\n        },\n        {\n          \"id\": \"letter\",\n          \"label\": \"The letter\",\n          \"file\": \"screens/room/letter.html\",\n          \"idea\": {\n            \"kind\": \"bold\",\n            \"sentence\": \"s\",\n            \"special\": \"s\",\n            \"cost\": \"c\",\n            \"fits\": \"f\",\n            \"status\": \"set-aside\"\n          }\n        }\n      ],\n      \"approvedVariant\": \"shelf\"\n    }\n  ]\n}\n"
+      }
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "\"b\" is a variant and no idea yet: say what it is with \"dfw idea add home/b --sentence ... --special ... --cost ... --fits ...\" (its file stays).\n",
+      "files": {}
+    },
+    {
+      "code": 0,
+      "stdout": "Idea home/b: design/screens/home/b.html\n",
+      "stderr": "",
+      "files": {
+        "design/design.json": "{\n  \"schema\": 1,\n  \"screens\": [\n    {\n      \"id\": \"home\",\n      \"variants\": [\n        {\n          \"id\": \"b\",\n          \"label\": \"B\",\n          \"file\": \"screens/home/b.html\",\n          \"idea\": {\n            \"sentence\": \"...\",\n            \"special\": \"...\",\n            \"cost\": \"...\",\n            \"fits\": \"...\"\n          }\n        }\n      ]\n    }\n  ]\n}\n"
+      }
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "An idea says what it is, what is special, what it costs and for whom it fits; \"room\" has no --sentence, --special, --cost, --fits yet (\"dfw help idea\").\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "The id \"Shelf\" of an idea is not valid: use lowercase letters, digits and dashes (for example shelf).\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "--kind is one of familiar, different, bold.\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "--cost needs a value.\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "Usage: dfw idea add <id> ... | list | choose <id> | drop <id>... | open <id>... (\"dfw help idea\")\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "No idea \"gone\" in design/design.json (\"dfw idea list\").\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "Unexpected word \"letter\" for \"dfw idea\".\n  dfw idea add <id> --name <name> --sentence <what it is> --special <what is unlike others> --cost <effort, learning, screen size> --fits <for whom>\n           [--kind familiar|different|bold] [--recommended] [--screen <screen>] [--json]\n                                                An idea: how the screen works, not its colours. Entry in design/design.json + skeleton design/screens/<screen>/<id>.html (default screen: _directions);\n                                                on a variant that exists: makes it an idea and keeps its file; on an idea: changes only the texts given\n  dfw idea list [--json]                        The ideas and where each stands (open, chosen, set aside)\n  dfw idea choose <id> [--note <the user's words>] [--json]   The user's choice, recorded as a decision (approves nothing); the other ideas of the screen are set aside\n  dfw idea drop <id>... [--note <the user's words>] [--json]   Set ideas aside: still on the Explorations page, in no check; locked with the version at G2, or deleted by --prune. open <id>... brings them back\n  dfw idea open <id>... [--note <why>] [--json]\n                                                (every id may be <screen>/<id>)\n\nRun \"dfw help\" for every command.\n",
+      "files": {}
+    },
+    {
+      "code": 1,
+      "stdout": "",
+      "stderr": "Usage: dfw idea add <id> ... | list | choose <id> | drop <id>... | open <id>... (\"dfw help idea\")\n",
+      "files": {}
+    }
+  ]
+}

@@ -1,4 +1,5 @@
-//! Before the agent stops, (1) deliver comments the user posted meanwhile; (2) unless the design is
+//! Before the agent stops, (1) deliver comments the user posted meanwhile, else name those it took
+//! and left without a fix or an answer; (2) unless the design is
 //! as it was approved, re-render every screen whose file, masters or tokens changed and block once
 //! on layout MUST findings, so edits never leave the design broken; (3) while the Studio is open in
 //! a design phase and nothing listens for its comments, block once so the agent starts `dfw
@@ -19,7 +20,7 @@ use crate::core::level::Level;
 use crate::core::paths::Project;
 use crate::core::project;
 use crate::design::layout_cache::{changed_screens, record_checked};
-use crate::review::inbox::{in_background, is_listening, WAIT_COMMAND};
+use crate::review::inbox::{in_background, is_listening, left_at_ack, WAIT_COMMAND};
 use crate::workflow::lock::approved_differences;
 use crate::workflow::server::running_studio;
 use crate::workflow::state::{field, load_state};
@@ -43,14 +44,26 @@ pub fn stop(input: &HookInput, host: &Host) -> Result<Option<HookResult>, DfwErr
         state.get(field::PHASE).and_then(Value::as_str),
         Some("system" | "concepts")
     );
-    if state.get(field::ACTIVE) == Some(&Value::Bool(false)) || !designing {
+    if state.get(field::ACTIVE) == Some(&Value::Bool(false)) {
         return Ok(None);
     }
-    let text: Vec<String> = [layout_findings(&root, &state)?, unheard(&root, host)?]
-        .into_iter()
-        .flatten()
-        .collect();
+    let mut text: Vec<String> = unanswered(&root)?.into_iter().collect();
+    if designing {
+        text.extend(layout_findings(&root, &state)?);
+        text.extend(unheard(&root, host)?);
+    }
     Ok((!text.is_empty()).then(|| HookResult::Block(text.join("\n\n"))))
+}
+
+/// The comments the agent took and left: what to do with each before the turn ends.
+fn unanswered(root: &Path) -> Result<Option<String>, DfwError> {
+    let left = left_at_ack(root)?;
+    Ok((!left.is_empty()).then(|| {
+        format!(
+            "You took these comments and left them without a fix or an answer, so the user still sees \"AI is working\": {}. End each one (references/phase-review.md > \"Applying comments\"): \"dfw comments fixed <id> --message \\\"<what changed>\\\"\" when the design changed, \"dfw comments reply <id> --message \\\"<answer or question>\\\"\" when it did not or you need the user's word.",
+            left.join(", ")
+        )
+    }))
 }
 
 /// The instruction to start listening when the Studio of the project runs and no
@@ -212,6 +225,32 @@ mod tests {
             stop_in(&root, true).is_none(),
             "stop_hook_active: never loops"
         );
+    }
+
+    /// A comment that was taken and left is named once; with an answer the agent stops.
+    #[test]
+    fn stop_names_a_comment_left_without_an_answer() {
+        use crate::review::comments::{add_comment, update_comment, Update};
+        let root = project("stop-left", "verify");
+        let c = add_comment(&root, &json!({ "comment": "Bluer" })).unwrap();
+        let id = c["id"].as_str().unwrap();
+        let change = |status: Option<&str>, message: Option<&str>| {
+            let update = Update {
+                status: status.map(Into::into),
+                message: message.map(Into::into),
+                ..Update::default()
+            };
+            update_comment(&root, Some(id), &update).unwrap();
+        };
+        change(Some("acknowledged"), None);
+        let Some(HookResult::Block(text)) = stop_in(&root, false) else {
+            panic!("expected a block");
+        };
+        let reply = "dfw comments reply <id>";
+        assert!(text.contains(id) && text.contains(reply), "{text}");
+        assert!(stop_in(&root, true).is_none(), "never loops");
+        change(None, Some("It is the brand blue."));
+        assert!(stop_in(&root, false).is_none());
     }
 
     /// A wait listens, no Studio, another phase: the agent stops.

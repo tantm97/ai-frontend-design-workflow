@@ -5,16 +5,20 @@
 import { $, P, S, post, store, toast } from './state.js';
 import { loadPresent, handleGoto, renderPresentBar } from './present.js';
 import { isShown, liveFrames, patchDone, queuePatches, rebuildKeepCam, schedulePositions, selectFrame, setPage } from './frames.js';
-import { onWheel, startPan, movePan, endPan, revealSelection, zoomToSelection } from './canvas.js';
+import { endPan, movePan, onWheel, revealIn, revealSelection, startPan, tellView, zoomToSelection } from './canvas.js';
+import { sendMotion } from './motion.js';
 import { clearAgent, showAgent, updateHud } from './hud.js';
-import { setLayers, renderLayers } from './layers.js';
+import { openStack, setLayers, renderLayers } from './layers.js';
 import { renderInspector } from './inspector.js';
 import { edit, layoutOp, layoutScopeOf } from './edits.js';
 import { closeComposer, loadComments, openComposer, setTab } from './comments.js';
 import { pinsFor, renderPins } from './pins.js';
-import { handleKey } from './keys.js';
+import { handleKey, leaveCanvas } from './keys.js';
+import { askPlaces, onPlaces, pauseWalk } from './play.js';
 import { renderToolbar } from './toolbar.js';
+import { reloadPreviews } from './ideas.js';
 import { frameHeight } from './geometry.js';
+import { targetOf } from './model.js';
 import { MSG, SSE } from '#studio/shared/protocol.js';
 import { events, server } from './api.js';
 import { MODE, TAB, EDIT_OP, PHASE, AGENT_PHASE, SYSTEM_SCREEN, PAGE_QUERY } from '#studio/shared/enums.js';
@@ -28,6 +32,7 @@ function onReady(/** @type {any} */ f) {
     post(P, { type: MSG.TOKENS, vars: S.tokens });
     post(P, { type: MSG.PINS, pins: pinsFor(P) });
     renderPresentBar();
+    askPlaces();
     return;
   }
   clearTimeout(f.softTimer);
@@ -37,8 +42,11 @@ function onReady(/** @type {any} */ f) {
   f.sizeCount = 0;
   f.lastStep = 0;
   f.sizeStop = false;
+  f.view = '';
+  tellView(f);
   post(f, { type: MSG.ZOOM, z: S.cam.z });
   post(f, { type: MSG.MODE, mode: S.mode });
+  sendMotion(f);
   post(f, { type: MSG.TOKENS, vars: S.tokens });
   post(f, { type: MSG.PINS, pins: pinsFor(f) });
   post(f, { type: MSG.LAYOUT, enabled: !f.system && !!f.file, scope: layoutScopeOf(f).scope });
@@ -49,8 +57,7 @@ function onReady(/** @type {any} */ f) {
   if (f.pendingSelect) {
     post(f, { type: MSG.SELECT_ID, ...f.pendingSelect });
     f.pendingSelect = null;
-  } else if (S.sel?.key === f.key)
-    post(f, { type: MSG.SELECT_ID, dfwId: S.sel.own?.id || S.sel.target?.dfwId, selector: S.sel.target?.selector });
+  } else if (S.sel?.key === f.key) post(f, { type: MSG.SELECT_ID, ...targetOf(S.sel.target), keep: true });
   if (S.selKey === f.key) post(f, { type: MSG.LAYERS });
 }
 
@@ -62,6 +69,7 @@ function onReady(/** @type {any} */ f) {
  * @param {{ h?: number }} d
  */
 function onSize(f, d) {
+  if (f.crop) return void f.el.classList.toggle('cut', Number(d.h) > f.h + 1);
   if (!f.auto || !d.h || f.sizeStop) return;
   const h = frameHeight(d.h, f.system ? 900 : f.bp.height);
   if (Math.abs(h - f.h) <= 1) return;
@@ -76,6 +84,7 @@ function onSize(f, d) {
     return;
   }
   f.h = h;
+  tellView(f);
   // A frame of a kept, hidden page is placed when that page shows again.
   if (!isShown(f)) return;
   // While a page loads, many frames report a size in one animation frame: place them once.
@@ -84,7 +93,11 @@ function onSize(f, d) {
 
 /** An element was clicked in a frame: select it, or open the composer in comment mode. */
 function onSelect(/** @type {any} */ f, /** @type {any} */ d) {
-  if (!d.target) return;
+  if (!d.target) {
+    // selectFrame: what was selected is gone, and a frame of the Flow page shows its top again.
+    if (!f.present) selectFrame(f.key);
+    return;
+  }
   if (f.present) {
     if (d.comment) {
       S.sel = { key: f.key, ...d };
@@ -133,15 +146,17 @@ const ON = {
     else if (S.agent.get(f.key)?.phase === AGENT_PHASE.EDITING) clearAgent(f.key);
   },
   [MSG.HOVER]: (f, d) => {
-    S.hover = d.rect ? { key: f.key, rect: d.rect, label: d.label, comp: d.comp } : null;
+    S.hover = d.rect ? { ...d, key: f.key } : null;
     updateHud();
   },
   [MSG.SELECT]: onSelect,
   [MSG.SEL_RECT]: (f, d) => {
     if (S.sel?.key !== f.key) return;
-    S.sel.rect = d.rect;
+    Object.assign(S.sel, { rect: d.rect, seen: d.seen, label: d.label });
     updateHud();
   },
+  [MSG.STACK]: openStack,
+  [MSG.NAV]: (f, d) => leaveCanvas(d.dir),
   [MSG.LAYERS]: setLayers,
   [MSG.PIN_RECTS]: (f, d) => {
     f.pinRects = d.pins;
@@ -166,6 +181,9 @@ const ON = {
   },
   [MSG.KEY]: (f, d) => handleKey(d),
   [MSG.GOTO]: handleGoto,
+  [MSG.REVEAL]: (f, d) => !f.present && revealIn(f, d.rect),
+  [MSG.PLACES]: (f, d) => f.present && onPlaces(d.places || []),
+  [MSG.TOUCHED]: pauseWalk,
   [MSG.EDIT_TEXT]: (f, d) => edit(f, { op: EDIT_OP.TEXT, id: d.id, value: d.text }),
   [MSG.LAYOUT_OP]: layoutOp,
   [MSG.TOAST]: (f, d) => toast(d.message),
@@ -173,6 +191,7 @@ const ON = {
     S.layoutConflict = { key: f.key, ...d }; // for tests and the inspector note
   },
   [MSG.FOCUS]: () => {
+    $('#pick-menu').hidePopover();
     if (!$('#composer').hidden && S.mode !== MODE.COMMENT) closeComposer();
   },
 };
@@ -222,6 +241,7 @@ async function onDesign(/** @type {MessageEvent} */ e) {
     liveFrames().filter((f) => !screenOnly || (f.file && files.includes(f.file))),
     files,
   );
+  reloadPreviews(screenOnly ? files : null);
   if (P.open && (!screenOnly || (P.file && files.includes(P.file)))) loadPresent();
 }
 

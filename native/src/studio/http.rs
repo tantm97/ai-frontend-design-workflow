@@ -39,11 +39,13 @@ pub mod status {
     pub const OK: u16 = 200;
     pub const CREATED: u16 = 201;
     pub const NO_CONTENT: u16 = 204;
+    pub const PARTIAL_CONTENT: u16 = 206;
     pub const NOT_MODIFIED: u16 = 304;
     pub const BAD_REQUEST: u16 = 400;
     pub const FORBIDDEN: u16 = 403;
     pub const NOT_FOUND: u16 = 404;
     pub const PAYLOAD_TOO_LARGE: u16 = 413;
+    pub const RANGE_NOT_SATISFIABLE: u16 = 416;
     pub const INTERNAL_SERVER_ERROR: u16 = 500;
     pub const BAD_GATEWAY: u16 = 502;
     pub const SERVICE_UNAVAILABLE: u16 = 503;
@@ -528,6 +530,7 @@ pub fn reason(code: u16) -> &'static str {
         status::OK => "OK",
         status::CREATED => "Created",
         status::NO_CONTENT => "No Content",
+        status::PARTIAL_CONTENT => "Partial Content",
         301 => "Moved Permanently",
         302 => "Found",
         303 => "See Other",
@@ -540,6 +543,7 @@ pub fn reason(code: u16) -> &'static str {
         status::NOT_FOUND => "Not Found",
         405 => "Method Not Allowed",
         status::PAYLOAD_TOO_LARGE => "Payload Too Large",
+        status::RANGE_NOT_SATISFIABLE => "Range Not Satisfiable",
         status::INTERNAL_SERVER_ERROR => "Internal Server Error",
         501 => "Not Implemented",
         status::BAD_GATEWAY => "Bad Gateway",

@@ -7,7 +7,6 @@ use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
-use super::gate_command::quoted;
 use super::lock::own_lock;
 use super::server::running_studio;
 use super::state::{approved_versions, design_lock, field, load_state, save_state};
@@ -16,6 +15,7 @@ use crate::core::config::{
 };
 use crate::core::error::DfwError;
 use crate::core::paths::{allowed, doc, file, project_paths, same_place, Places, Project};
+use crate::core::process::quoted;
 use crate::core::project;
 use crate::core::state::{approved_places, design_name};
 use crate::core::util::to_json_compact;

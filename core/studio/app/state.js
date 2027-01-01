@@ -3,7 +3,7 @@
 // settings, the server API, the toast, and messages to the frames.
 import { pageModel as modelOf, screenById as findScreen } from './model.js';
 import { LIVE_BUDGET } from './schedule.js';
-import { MODE, LISTENER } from '#studio/shared/enums.js';
+import { MODE, LISTENER, PRESENTER } from '#studio/shared/enums.js';
 import { TEXT } from '#studio/shared/text.js';
 
 /**
@@ -69,6 +69,8 @@ export const S = {
   activeStates: store.get('states3', null), // null = all
   fullHeight: store.get('full2', true), // frames grow to their content height by default; the toggle crops to the viewport
   theme: store.get('theme', ''),
+  ideas: {}, // screen id -> the one idea the canvas shows of it (the Idea switch); none = all
+  compare: false, // the overview of the ideas is open
   frames: new Map(), // key -> frame
   byWin: new Map(), // contentWindow -> frame
   liveBudget: LIVE_BUDGET, // most frame documents alive at once (the e2e test lowers it)
@@ -76,6 +78,7 @@ export const S = {
   selKey: null, // selected frame
   sel: null, // selected element payload {key, ...}
   hover: null,
+  walk: null, // ids of the screens the last walk went through, lit on the Flow page
   layers: null, // {key, tree, parents}
   layerOpen: new Map(),
   filter: 'active',
@@ -91,7 +94,7 @@ export const S = {
 };
 
 export const ALL = '__all';
-export const PKEY = '__present';
+export const PKEY = PRESENTER;
 /**
  * Presenter state: a pseudo-frame shown full-window.
  * @type {Record<string, any>}
@@ -110,6 +113,7 @@ export const P = {
   state: null,
   file: null,
   system: false,
+  play: false, // opened by Play on the Flow page: the path, the places that lead on (play.js)
   pinRects: [],
 };
 
@@ -151,6 +155,7 @@ export const viewContext = () => ({
   activeStates: S.activeStates,
   fullHeight: S.fullHeight,
   theme: S.theme,
+  ideas: S.ideas,
 });
 export const pageModel = (/** @type {any} */ page) => modelOf(viewContext(), page);
 export const screenById = (/** @type {string} */ id) => findScreen(S.manifest, id);
@@ -187,14 +192,21 @@ export const ui = {
   /** @type {(...args: any[]) => any} */ closePop: notWired('closePop'), // pins.js
   /** @type {(...args: any[]) => any} */ closePresent: notWired('closePresent'), // present.js
   /** @type {(...args: any[]) => any} */ commentActions: notWired('commentActions'), // comments.js
+  /** @type {(...args: any[]) => any} */ endPlay: notWired('endPlay'), // play.js
   /** @type {(...args: any[]) => any} */ flash: notWired('flash'), // present.js
   /** @type {(...args: any[]) => any} */ loadPresent: notWired('loadPresent'), // present.js
   /** @type {(...args: any[]) => any} */ openPresent: notWired('openPresent'), // present.js
   /** @type {(...args: any[]) => any} */ placePop: notWired('placePop'), // pins.js
+  /** @type {(...args: any[]) => any} */ playFrom: notWired('playFrom'), // play.js
+  /** @type {(...args: any[]) => any} */ playLoads: notWired('playLoads'), // play.js
   /** @type {(...args: any[]) => any} */ renderComments: notWired('renderComments'), // comments.js
+  /** @type {(...args: any[]) => any} */ renderIdeas: notWired('renderIdeas'), // ideas.js
   /** @type {(...args: any[]) => any} */ renderInspector: notWired('renderInspector'), // inspector.js
   /** @type {(...args: any[]) => any} */ renderLayers: notWired('renderLayers'), // layers.js
+  /** @type {(...args: any[]) => any} */ selectFrame: notWired('selectFrame'), // frames.js
   /** @type {(...args: any[]) => any} */ setTab: notWired('setTab'), // comments.js
+  /** @type {(...args: any[]) => any} */ showIdea: notWired('showIdea'), // ideas.js
+  /** @type {(...args: any[]) => any} */ startChoice: notWired('startChoice'), // ideas.js
   /** @type {(...args: any[]) => any} */ zoomToFit: notWired('zoomToFit'), // canvas.js
-  /** @type {(...args: any[]) => any} */ zoomToSection: notWired('zoomToSection'), // canvas.js
+  /** @type {(...args: any[]) => any} */ zoomToSelection: notWired('zoomToSelection'), // canvas.js
 };

@@ -14,8 +14,8 @@ use crate::review::comments::{
     add_comment, all_comments, new_session, update_comment, with_paths, Update,
 };
 use crate::review::inbox::{
-    format_for_claude, in_background, take_undelivered, undelivered, wait_for_comments,
-    WaitOptions, WAIT_COMMAND, WAIT_SECONDS,
+    comments_and_next, in_background, take_undelivered, target_words, undelivered,
+    wait_for_comments, WaitOptions, WAIT_COMMAND, WAIT_SECONDS,
 };
 use crate::review::status::{self, field, Status};
 
@@ -29,6 +29,13 @@ fn background(ctx: &Ctx) -> Result<Option<&'static str>, DfwError> {
 /// The commands of this group: every subcommand runs here.
 pub fn commands() -> Vec<(&'static str, Handler)> {
     vec![(command::COMMENTS, comments as Handler)]
+}
+
+/// The comments for the agent, as the hooks give them. Only dfw's own words name commands
+/// to run from here: a comment that quotes one stays as the user wrote it.
+fn told(ctx: &Ctx, comments: &[Value], background: Option<&str>) -> String {
+    let (list, next) = comments_and_next(comments, background);
+    format!("{list}\n{}", ctx.runnable(&next))
 }
 
 /// `comments` as they are printed.
@@ -57,7 +64,7 @@ fn print_change(ctx: &Ctx, comment: &Value, next: &str) -> Result<i32, DfwError>
     }
     let id = js::to_string(comment.get(field::ID));
     let status = js::to_string(comment.get(field::STATUS));
-    out(&format!("{id} {status}. {}", next.replace("<id>", &id)));
+    ctx.say(&format!("{id} {status}. {}", next.replace("<id>", &id)));
     Ok(0)
 }
 
@@ -166,7 +173,7 @@ fn comments(ctx: &Ctx) -> Result<i32, DfwError> {
             if list.is_empty() {
                 out("No new comments.");
             } else {
-                out(&format_for_claude(&list, background(ctx)?));
+                out(&told(ctx, &list, background(ctx)?));
             }
             Ok(0)
         }
@@ -176,7 +183,8 @@ fn comments(ctx: &Ctx) -> Result<i32, DfwError> {
     }
 }
 
-/// `dfw comments list [--status active|<s1,s2>] [--json]`.
+/// `dfw comments list [--status active|answered|<s1,s2>] [--json]`: `active` are those that wait for
+/// the agent, `answered` those it answered.
 fn list(ctx: &Ctx) -> Result<i32, DfwError> {
     let a = &ctx.args;
     let root = ctx.project()?;
@@ -188,14 +196,19 @@ fn list(ctx: &Ctx) -> Result<i32, DfwError> {
     };
     if let Some(filter) = arg_truthy(a, "status") {
         let filter = js::to_string(Some(&filter));
-        if filter == "active" {
-            list.retain(|c| status::of(c).is_some_and(Status::is_active));
-        } else {
-            let wanted: Vec<&str> = filter.split(',').collect();
-            list.retain(|c| status_of(c).is_some_and(|s| wanted.contains(&s.as_str())));
-        }
+        let wanted: Vec<&str> = filter.split(',').collect();
+        list.retain(|c| {
+            status_of(c).is_some_and(|s| wanted.contains(&s.as_str()))
+                || (wanted.contains(&"active") && status::waits_for_agent(c))
+                || (wanted.contains(&field::ANSWERED) && status::is_answered(c))
+        });
     }
     if a.truthy("json") {
+        for c in &mut list {
+            if status::is_answered(c) {
+                c[field::ANSWERED] = true.into();
+            }
+        }
         return print_json(&Value::Array(list));
     }
     if list.is_empty() {
@@ -211,9 +224,7 @@ fn list(ctx: &Ctx) -> Result<i32, DfwError> {
                 .map(|v| js::to_string(Some(v)))
                 .collect();
             let of_target = |k: &str| js::truthy_value(c.get(field::TARGET).and_then(|t| t.get(k)));
-            let target = of_target(field::DFW_ID)
-                .or(of_target(field::SELECTOR))
-                .map_or("?".to_string(), |t| js::to_string(Some(t)));
+            let target = target_words(c);
             let source = of_target(field::SOURCE)
                 .map_or(String::new(), |s| format!(" ({})", js::to_string(Some(s))));
             let last = c
@@ -227,8 +238,13 @@ fn list(ctx: &Ctx) -> Result<i32, DfwError> {
                     js::to_string(l.get(field::MESSAGE))
                 )
             });
+            let turn = if status::is_answered(c) {
+                ", answered: waits for the user"
+            } else {
+                ""
+            };
             format!(
-                "{} [{}] {} -> {target}{source}\n    \"{}\"{last}",
+                "{} [{}{turn}] {} -> {target}{source}\n    \"{}\"{last}",
                 js::to_string(c.get(field::ID)),
                 js::to_string(c.get(field::STATUS)),
                 place.join("/"),
@@ -257,12 +273,12 @@ fn wait(ctx: &Ctx) -> Result<i32, DfwError> {
     let root = ctx.project()?;
     let list = shown(&root, &wait_for_comments(&root, options)?);
     if list.is_empty() {
-        out(&format!(
+        ctx.say(&format!(
             "No new comments before the timeout. Start \"{WAIT_COMMAND}\" again {} to keep listening.",
             in_background(background)
         ));
     } else {
-        out(&format_for_claude(&list, background));
+        out(&told(ctx, &list, background));
     }
     Ok(0)
 }

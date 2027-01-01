@@ -709,6 +709,26 @@ fn spawn_detached_windows(
     })
 }
 
+/// `word` as a POSIX shell reads it back: one argument, and nothing in it runs.
+pub fn quoted(word: &str) -> String {
+    let plain = |c: char| c.is_ascii_alphanumeric() || "_-./:=,@%+".contains(c);
+    if !word.is_empty() && word.chars().all(plain) {
+        word.to_string()
+    } else {
+        format!("'{}'", word.replace('\'', r"'\''"))
+    }
+}
+
+/// `word` as the person types it in a shell here. On Windows in double quotes, which cmd.exe,
+/// PowerShell and Git Bash all read, with a path's `\\` too: bare, Git Bash drops it.
+pub fn typed(word: &str) -> String {
+    if cfg!(windows) {
+        format!("\"{word}\"")
+    } else {
+        quoted(word)
+    }
+}
+
 /// A PowerShell string literal: single quotes, each single quote doubled (PowerShell also reads
 /// the typographic single quotes as quotes).
 // Used on Windows only; its tests run everywhere.

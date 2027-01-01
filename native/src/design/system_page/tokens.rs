@@ -31,6 +31,8 @@ pub(super) fn load_tokens(root: &Project) -> Result<Vec<TokenEntry>, DfwError> {
 pub(super) struct Vars {
     map: HashMap<String, String>,
     var: Regex,
+    /// A token named with or without a fallback.
+    any: Regex,
 }
 
 impl Vars {
@@ -44,7 +46,19 @@ impl Vars {
         Ok(Vars {
             map: file_declarations(root, &file, &tree)?.into_iter().collect(),
             var: with_js_classes(r"var\((--[\w-]+)\)")?,
+            any: with_js_classes(r"var\(\s*(--[\w-]+)")?,
         })
+    }
+
+    /// The tokens `css` names, each once, in the order of first use.
+    pub(super) fn names_in(&self, css: &str) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        for m in self.any.captures_iter(css) {
+            if self.map.contains_key(&m[1]) && !out.iter().any(|n| *n == m[1][2..]) {
+                out.push(m[1][2..].to_string());
+            }
+        }
+        out
     }
 
     pub(super) fn resolve(&self, v: &str, depth: usize) -> String {

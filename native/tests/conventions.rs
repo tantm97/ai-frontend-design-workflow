@@ -261,7 +261,7 @@ fn tests_do_not_sleep_before_asserting() {
 }
 
 /// Studio paths come from `studio::paths` (the Rust home of the route table; the browser's is
-/// `core/studio/shared/paths.js`). `api::OVERLAY_TAG` is text a `const` cannot build; a test in
+/// `core/studio/shared/paths.js`). `api::OVERLAY_TAG` and `QUIET_TAG` are text a `const` cannot build; a test in
 /// `studio::paths` checks it names the same path.
 #[test]
 fn studio_paths_are_studio_paths() {
@@ -282,7 +282,7 @@ fn studio_paths_are_studio_paths() {
         let product = text.split("#[cfg(test)]").next().unwrap_or_default();
         for (i, line) in product.lines().enumerate() {
             let code = line.split("//").next().unwrap_or_default();
-            if code.contains("/__dfw/") && !code.contains("OVERLAY_TAG: &str") {
+            if code.contains("/__dfw/") && !code.contains("_TAG: &str") {
                 found.push(format!("{rel}:{}: {}", i + 1, code.trim()));
             }
         }
@@ -1680,6 +1680,7 @@ fn file_names_from_ids_go_through_the_file_helpers() {
         "src/core/paths/layout.rs: fn icon(",
         "src/core/paths/layout.rs: fn theme(",
         "src/core/paths/layout.rs: fn master(",
+        "src/design/ideas.rs: fn idea_file(",
     ];
     // Known exceptions, outside review-rows-wave2 area P: a name from a constant list, a key
     // of dfw's own, or a sanitised id; each still to move behind a helper.

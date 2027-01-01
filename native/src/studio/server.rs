@@ -20,7 +20,7 @@ use super::http::{
     Connections, Head, LOOPBACK, MAX_CONNECTIONS,
 };
 use super::sse::{data, Clients};
-use super::{penpot_routes, watch};
+use super::{penpot_routes, ranges, watch};
 use crate::assets::studio_file;
 use crate::core::config::{load_config, studio_port};
 use crate::core::error::DfwError;
@@ -178,6 +178,16 @@ pub const JSON: &str = "application/json; charset=utf-8";
 const HTML: &str = "text/html; charset=utf-8";
 const JS: &str = "text/javascript; charset=utf-8";
 
+/// What the design has of one kind, for the address `p` that lists it.
+fn lists(root: &Project, p: &str) -> Result<Option<Value>, DfwError> {
+    Ok(match p {
+        paths::TOKENS => Some(api::token_list(root)?),
+        paths::COMPONENTS => Some(api::components(root)?),
+        paths::MOVING => Some(api::moving_pictures(root)?),
+        _ => None,
+    })
+}
+
 impl Studio {
     /// A Studio for `root` on `port` (`--port`, else the config's `studio.port`, else 4600).
     pub fn new(root: Project, port: Option<u16>) -> Result<Self, DfwError> {
@@ -259,11 +269,8 @@ impl Studio {
         if p == paths::SYSTEM_PAGE {
             return Ok(Response::send(status::OK, api::system_page(root)?, HTML));
         }
-        if p == paths::TOKENS {
-            return Ok(Response::ok(&api::token_list(root)?));
-        }
-        if p == paths::COMPONENTS {
-            return Ok(Response::ok(&api::components(root)?));
+        if let Some(list) = lists(root, p)? {
+            return Ok(Response::ok(&list));
         }
         if p == paths::EDIT && method == method::POST {
             return Ok(Response::ok(&apply_edit(root, &req.json()?)?.to_json()));
@@ -413,6 +420,16 @@ impl Studio {
         };
         if path == paths::EVENTS {
             return self.clients.connect(stream);
+        }
+        let reads = method::is_read_only(&method);
+        if let Some(media) = reads.then(|| ranges::media(&self.root, &path)).flatten() {
+            if ranges::is_framed(&head) {
+                let page = ranges::page(head.target());
+                return reply(&mut stream, Response::send(status::OK, page, HTML));
+            }
+            // A player that has what it wanted closes the connection.
+            let _ = ranges::send(&mut stream, &head, media);
+            return;
         }
         let req = Request { head, path, body };
         let response = self
@@ -690,6 +707,112 @@ mod tests {
         )
         .unwrap();
         dir
+    }
+
+    /// A film comes in the pieces a player asks for, with its type; nothing outside `design/` does.
+    #[test]
+    fn a_film_is_sent_in_ranges() {
+        const ALL: &str = "0123456789";
+        const OUTSIDE: &str = "outside.mp4";
+        const GET: &str = crate::studio::http::method::GET;
+        const OK: &str = "200";
+        const MISSING: &str = "404";
+        const BEHIND_THE_END: &str = "416";
+        let root = fixture();
+        let design = root.join(rel::DESIGN);
+        let media = design.join("assets/media");
+        std::fs::create_dir_all(&media).unwrap();
+        std::fs::write(media.join("a.mp4"), ALL).unwrap();
+        std::fs::write(media.join("empty.mp3"), "").unwrap();
+        std::fs::write(root.join(OUTSIDE), "secret").unwrap();
+        let (port, _studio) = start(&root);
+        let ask = |method: &str, path: &str, more: &str| {
+            let mut s = TcpStream::connect((LOOPBACK, port)).unwrap();
+            let head = format!("{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n{more}\r\n");
+            s.write_all(head.as_bytes()).unwrap();
+            let mut out = String::new();
+            s.read_to_string(&mut out).unwrap();
+            let (head, body) = out.split_once("\r\n\r\n").unwrap();
+            (
+                head[9..12].to_string(),
+                head.to_lowercase(),
+                body.to_string(),
+            )
+        };
+        let film = "/design/assets/media/a.mp4";
+        let (code, head, body) = ask(GET, film, "");
+        assert_eq!((code.as_str(), body.as_str()), (OK, ALL));
+        assert!(head.contains("content-type: video/mp4"), "{head}");
+        assert!(head.contains("accept-ranges: bytes"), "{head}");
+        for (range, want, place) in [
+            ("bytes=0-1", "01", "0-1/10"),
+            ("bytes=7-", "789", "7-9/10"),
+            ("bytes=-2", "89", "8-9/10"),
+        ] {
+            let (code, head, body) = ask(GET, film, &format!("Range: {range}\r\n"));
+            assert_eq!((code.as_str(), body.as_str()), ("206", want), "{range}");
+            assert!(head.contains(&format!("content-range: bytes {place}")));
+            assert!(head.contains(&format!("content-length: {}", want.len())));
+        }
+        let (code, head, body) = ask(GET, film, "Range: bytes=10-\r\n");
+        assert_eq!((code.as_str(), body.as_str()), (BEHIND_THE_END, ""));
+        assert!(head.contains("content-range: bytes */10"), "{head}");
+        let (code, ..) = ask(GET, "/design/assets/media/empty.mp3", "Range: bytes=0-\r\n");
+        assert_eq!(code, BEHIND_THE_END);
+        for odd in [
+            "Range: bytes=0-1,4-5\r\n",
+            "Range: bytes=9-1\r\n",
+            "Range: bytes=0-1\r\nIf-Range: \"x\"\r\n",
+        ] {
+            let (code, _, body) = ask(GET, film, odd);
+            assert_eq!((code.as_str(), body.len()), (OK, 10), "{odd}");
+        }
+        let (code, head, body) = ask("HEAD", film, "Range: bytes=0-1\r\n");
+        assert_eq!((code.as_str(), body.as_str()), (OK, ""));
+        assert!(head.contains("content-length: 10"), "{head}");
+        for outside in [
+            "/design/%2e%2e/outside.mp4",
+            "/design/..%2foutside.mp4",
+            "/design/assets/media",
+        ] {
+            assert_eq!(ask(GET, outside, "").0, MISSING, "{outside}");
+        }
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(root.join(OUTSIDE), media.join("link.mp4")).unwrap();
+            let (code, _, body) = ask(GET, "/design/assets/media/link.mp4", "");
+            assert_eq!(code, MISSING, "{body}");
+        }
+    }
+
+    /// A frame that names a film gets a page, which keeps it quiet; a player and a tab get the film.
+    #[test]
+    fn a_film_in_a_frame_comes_in_a_page() {
+        const FILM: &str = "film";
+        // Windows allows no quote in the name of a file.
+        let (name, url) = if cfg!(windows) {
+            ("a b.mp4", "/design/a%20b.mp4")
+        } else {
+            ("a \"b.mp4", "/design/a%20%22b.mp4")
+        };
+        let root = fixture();
+        std::fs::write(root.join(rel::DESIGN).join(name), FILM).unwrap();
+        let (port, _studio) = start(&root);
+        let ask = |wanted: &str| {
+            let request = format!(
+                "GET {url} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nSec-Fetch-Dest: {wanted}\r\n\r\n"
+            );
+            call(port, &request)
+        };
+        for frame in ["iframe", "frame", "embed", "object"] {
+            let (code, page) = ask(frame);
+            assert_eq!(code, 200);
+            assert!(page.contains("quiet.js"), "{frame}: {page}");
+            assert!(page.contains(&format!("src=\"{url}\"")), "{page}");
+        }
+        for player in ["video", "document"] {
+            assert_eq!(ask(player).1, FILM, "{player}");
+        }
     }
 
     /// the Studio refuses writes from another origin and requests for another host

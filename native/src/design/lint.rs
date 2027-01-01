@@ -13,6 +13,7 @@
 
 mod flow;
 mod manifest;
+mod media;
 mod slop;
 #[cfg(test)]
 mod tests;
@@ -35,7 +36,9 @@ use crate::core::js::regex::{blank_css_comments, js_re, js_regex};
 use crate::core::level::{finding, Level};
 use crate::core::paths::{self, in_design, project_paths, resolve, to_posix, Places, Project};
 use crate::core::util::{design_files, list_files, read_json};
+use crate::design::compose::key;
 use crate::design::manifest::{key as manifest_key, Manifest};
+use crate::design::window_size::{fullscreen_tag, is_screen, window_sizes, FULLSCREEN};
 
 /// The rule ids of the findings a test names, as the lint reports them.
 pub(crate) mod rule {
@@ -47,12 +50,16 @@ pub(crate) mod rule {
     pub(crate) const DFW_ID_MISSING: &str = "dfw-id-missing";
     /// A colour written out instead of a token.
     pub(crate) const HARDCODED_COLOR: &str = "hardcoded-color";
+    /// Colour, type, border or shadow set in a screen.
+    pub(crate) const VISUAL_STYLE: &str = "screen-visual-style";
     /// A screen that uses no component.
     pub(crate) const NO_COMPONENTS: &str = "no-components";
     /// A screen not framed by the shared app-shell.
     pub(crate) const APP_SHELL: &str = "app-shell";
     /// An interactive master without its state styles.
     pub(crate) const COMPONENT_STATES: &str = "component-states";
+    /// A size or margin taken from the browser window in a component that is no whole screen.
+    pub(crate) const COMPONENT_WINDOW_SIZE: &str = "component-window-size";
     /// An outline removed without a `:focus-visible` replacement.
     pub(crate) const FOCUS_REMOVED: &str = "focus-removed";
     /// Lorem ipsum and other filler copy.
@@ -67,6 +74,16 @@ pub(crate) mod rule {
     pub(crate) const LINK_TEXT: &str = "link-text";
     /// An external placeholder image host.
     pub(crate) const PLACEHOLDER_IMAGE_HOST: &str = "placeholder-image-host";
+    /// A picture, sound or film that is not there.
+    pub(crate) const FILE_MISSING: &str = "file-missing";
+    /// A sound, film or moving picture above the size a page should load.
+    pub(crate) const MEDIA_SIZE: &str = "media-size";
+    /// A film not every browser plays.
+    pub(crate) const MEDIA_FORMAT: &str = "media-format";
+    /// Sound that starts by itself.
+    pub(crate) const AUTOPLAY_SOUND: &str = "autoplay-sound";
+    /// A film without a picture to show before it plays.
+    pub(crate) const FILM_POSTER: &str = "film-poster";
     /// A tokens file without tokens.
     pub(crate) const TOKEN_EMPTY: &str = "token-empty";
     /// No readable design.json.
@@ -372,12 +389,8 @@ pub fn lint_screen(
         },
     )?;
     for issue in &composed.issues {
-        add(
-            issue.level,
-            issue.rule,
-            usize::try_from(issue.line).unwrap_or(0),
-            issue.message.clone(),
-        );
+        let line = usize::try_from(issue.line).unwrap_or(0);
+        add(issue.level, issue.rule, line, issue.message.clone());
     }
     if !lib.is_empty() {
         for block in style_blocks(text) {
@@ -390,7 +403,7 @@ pub fn lint_screen(
                 if prop.starts_with("--") || !VISUAL_PROPS.is_match(prop) {
                     continue;
                 }
-                add(error, "screen-visual-style", line_of(text, block.offset + whole.start()), format!("\"{prop}\" set in a screen. Visual styling lives in the design system: use or extend a component variant ({}/) or a token; screens only handle layout.", root.design(in_design::COMPONENTS)));
+                add(error, rule::VISUAL_STYLE, line_of(text, block.offset + whole.start()), format!("\"{prop}\" set in a screen. Visual styling lives in the design system: use or extend a component variant ({}/) or a token; screens only handle layout.", root.design(in_design::COMPONENTS)));
             }
         }
         for c in INLINE_STYLE.captures_iter(text) {
@@ -401,7 +414,7 @@ pub fn lint_screen(
                 let name = declaration.split(':').next().unwrap_or_default();
                 let prop = js::trim(name).to_lowercase();
                 if !prop.is_empty() && !prop.starts_with("--") && VISUAL_PROPS.is_match(&prop) {
-                    add(error, "screen-visual-style", line_of(text, whole.start()), format!("Inline \"{prop}\" in a screen; visual styling belongs to the design system."));
+                    add(error, rule::VISUAL_STYLE, line_of(text, whole.start()), format!("Inline \"{prop}\" in a screen; visual styling belongs to the design system."));
                 }
             }
         }
@@ -478,6 +491,7 @@ pub fn lint_screen(
         }
     }
     out.extend(state_coverage(root, rel, text)?);
+    out.extend(media::lint_media(root, rel, text, &composed.html));
     Ok(out)
 }
 
@@ -596,6 +610,41 @@ pub fn state_coverage(root: &Project, rel: &str, text: &str) -> Result<Vec<Value
     Ok(out)
 }
 
+/// The rules of each master in a file that size it by the browser window, unless the master or the
+/// variant is a whole screen. A SHOULD: designs made before the rule have such sizes, and a MUST
+/// would stop their next approval for a master nobody touched.
+fn window_size_rules(text: &str, add: &mut Add) {
+    for token in Tokenizer::new(text) {
+        let Token::Open(tag) = token else { continue };
+        if !tag.is(text, "dfw-component") {
+            continue;
+        }
+        let Some(el) = element_at(text, tag.range.start) else {
+            continue;
+        };
+        let attrs = attrs_of(text, &tag.attrs);
+        let fullscreen = attrs.get(FULLSCREEN);
+        let preview = attrs.get(key::PREVIEW).unwrap_or_default();
+        if is_screen(attrs.get(key::NAME), preview, fullscreen) {
+            continue;
+        }
+        let screens = js::words(fullscreen.unwrap_or_default());
+        let variants = attrs.get(key::VARIANTS).unwrap_or_default();
+        let way = fullscreen_tag(!js::words(variants).is_empty());
+        let inner = &text[el.inner.clone()];
+        for block in style_blocks(inner) {
+            for size in window_sizes(block.css, &screens) {
+                add(
+                    Level::Warn.as_str(),
+                    rule::COMPONENT_WINDOW_SIZE,
+                    Some(el.inner.start + block.offset + size.at),
+                    format!("\"{}\" in {} sizes a component by the browser window: it is too large wherever it stands in less, a column, a dialog or its example on the Design System page. Use 100% of what holds it, a size token or container units (cqw, cqh). Is it a whole screen? Say so on the master: {way}.", size.declarations.join("; "), size.selector),
+                );
+            }
+        }
+    }
+}
+
 /// Lint a component master file.
 pub fn lint_component_file(places: &Places, rel: &str, text: &str) -> Vec<Value> {
     let mut out = Vec::new();
@@ -661,6 +710,7 @@ pub fn lint_component_file(places: &Places, rel: &str, text: &str) -> Vec<Value>
             }
         }
     }
+    window_size_rules(text, &mut add);
     slop_html(places, text, &mut add);
     // Interactive masters design their state matrix: hover, keyboard focus, disabled.
     let template = TEMPLATE
@@ -761,8 +811,16 @@ fn is_token_file(rel: &str) -> bool {
 /// path itself otherwise.
 fn lint_targets(root: &Project, files: Option<&[String]>) -> Result<Vec<String>, DfwError> {
     let Some(files) = files else {
-        let all = design_files(&project_paths(root).design)?;
-        return Ok(all.into_iter().map(|r| root.design(&r)).collect());
+        let p = project_paths(root);
+        let all = design_files(&p.design)?;
+        // A design.json that is not JSON is reported by lint_manifest (manifest-json).
+        let manifest = read_json(&p.manifest, Some(Value::Null)).unwrap_or_default();
+        let aside = Manifest(&manifest).set_aside_files();
+        return Ok(all
+            .into_iter()
+            .filter(|r| !aside.contains(&r.as_str()))
+            .map(|r| root.design(&r))
+            .collect());
     };
     let mut targets = Vec::new();
     for f in files {
@@ -792,6 +850,9 @@ pub fn lint_design(root: &Project, files: Option<&[String]>) -> Result<Vec<Value
         out.extend(lint_manifest(root)?);
     }
     let lib = load_components(root)?;
+    // A design.json that is not JSON is reported by lint_manifest (manifest-json).
+    let manifest = read_json(&p.manifest, Some(Value::Null)).unwrap_or_default();
+    let sketches = Manifest(&manifest).sketch_files();
     for rel in &targets {
         if !root.places.is_content_or_elsewhere(rel) {
             continue;
@@ -811,7 +872,14 @@ pub fn lint_design(root: &Project, files: Option<&[String]>) -> Result<Vec<Value
         } else if rel.ends_with(".html") {
             out.extend(lint_html(&root.places, rel, &text));
             if root.places.under(in_design::SCREENS, rel) {
-                out.extend(lint_screen(root, rel, &text, &lib)?);
+                let mut found = lint_screen(root, rel, &text, &lib)?;
+                if sketches.iter().any(|f| &root.design(f) == rel) {
+                    found.retain(|f| {
+                        let id = f.get(finding::RULE).and_then(Value::as_str);
+                        ![Some(rule::VISUAL_STYLE), Some(rule::NO_COMPONENTS)].contains(&id)
+                    });
+                }
+                out.extend(found);
             }
         } else if rel == &root.design(in_design::COMPONENTS_CSS) {
             continue;
@@ -885,6 +953,7 @@ fn patterns() -> Vec<&'static regex::Regex> {
         &CUSTOM_PROPERTY_START,
         &TRANSITION_ALL,
     ];
+    all.extend(media::patterns());
     all.extend(slop::patterns());
     all.extend(tokens::patterns());
     all

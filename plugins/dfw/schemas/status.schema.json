@@ -31,7 +31,7 @@
       "type": "object",
       "description": "How many review comments there are",
       "required": ["active", "fixed", "resolved"],
-      "properties": { "active": { "type": "integer" }, "fixed": { "type": "integer" }, "resolved": { "type": "integer" } }
+      "properties": { "active": { "type": "integer", "description": "They wait for the agent" }, "answered": { "type": "integer", "description": "The agent answered or asked: they wait for the user's word" }, "fixed": { "type": "integer" }, "resolved": { "type": "integer" } }
     },
     "canvas": { "enum": ["studio", "penpot"], "description": "Where the user reviews" },
     "paths": {

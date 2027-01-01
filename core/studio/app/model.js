@@ -4,20 +4,23 @@
 // tests/unit/studio-app-model.test.mjs imports them in Node.
 import { PATH } from '#studio/shared/paths.js';
 import { TEXT } from '#studio/shared/text.js';
-import { STATUS, COMMENT_FILTER, SECTION_KIND, SYSTEM_SCREEN, PIN_FILTER } from '#studio/shared/enums.js';
+import { BY_AGENT, SHOWN, STATUS, COMMENT_FILTER, SECTION_KIND, SYSTEM_SCREEN, PIN_FILTER, IDEA_STATUS } from '#studio/shared/enums.js';
 
 /**
  * @typedef {{ id: string, label?: string, short?: string, width: number, height: number }} Breakpoint
- * @typedef {{ id: string, label?: string, file: string, recommended?: boolean }} Variant
- * @typedef {{ id: string, title?: string, description?: string, variants?: Variant[], states?: string[] }} Screen
- * @typedef {{ breakpoints: Breakpoint[], screens?: Screen[], states?: string[], flows?: { from: string, to: string, label?: string }[], themes?: string[], designFolder?: string }} Manifest
+ * @typedef {{ kind?: string, sentence?: string, special?: string, cost?: string, fits?: string, status?: string }} Idea
+ * @typedef {{ id: string, label?: string, file: string, recommended?: boolean, idea?: Idea }} Variant
+ * @typedef {{ id: string, title?: string, description?: string, variants?: Variant[], states?: string[], archived?: boolean }} Screen
+ * @typedef {{ breakpoints: Breakpoint[], screens?: Screen[], states?: string[], flows?: import('./flow-graph.js').Flow[],
+ *   brokenLinks?: { from: string, to: string, label?: string }[], themes?: string[], designFolder?: string }} Manifest
  * @typedef {{ title?: string, items?: string[] }} NoteGroup
  * @typedef {{ id: string, title: string, description?: string, system?: boolean, flow?: boolean, screens?: string[],
  *   notes?: NoteGroup[], sections?: { kind?: string, title?: string, breakpoint?: string, screens?: string[], states?: string[], notes?: NoteGroup[] }[] }} StudioPage
- * @typedef {{ manifest: Manifest, activeBps: string[] | null, activeStates: string[] | null, fullHeight: boolean, theme: string }} ViewContext
- *   What the toolbar shows: shown breakpoints and states (null = all), full height, theme.
+ * @typedef {{ manifest: Manifest, activeBps: string[] | null, activeStates: string[] | null, fullHeight: boolean, theme: string, ideas?: Record<string, string> }} ViewContext
+ *   What the toolbar shows: shown breakpoints and states (null = all), full height, theme, the one idea shown of a screen.
  * @typedef {{ key: string, system?: boolean, screen: Screen | null, variant?: Variant, bp: Breakpoint | null, state?: string | null,
- *   file?: string, title: string, src: string, w: number, h: number, auto: boolean }} FrameSpec
+ *   file?: string, title: string, src: string, w: number, h: number, auto: boolean, crop?: boolean }} FrameSpec
+ *   `auto`: the frame grows to its content; `crop`: it shows the top of the screen and fades out below
  * @typedef {{ title?: string | null, sub?: string | null, notes?: NoteGroup[] | null, frames: FrameSpec[] }} RowModel
  * @typedef {{ id: string, title: string, description: string, rows: RowModel[], flow?: boolean }} PageModel
  */
@@ -34,8 +37,38 @@ export const bpShort = (/** @type {Breakpoint | null} */ bp) =>
         .charAt(0)
         .toUpperCase()
     : '';
-/** The recommended variant of a screen, else its first. */
-export const primaryVariant = (/** @type {Screen} */ s) => (s.variants || []).find((v) => v.recommended) || (s.variants || [])[0];
+/** The ideas of a screen: the variants that say how it works (design.json `variants[].idea`). */
+export const ideasOf = (/** @type {Screen | null | undefined} */ s) =>
+  (s?.variants || []).filter((v) => !!v.idea && typeof v.idea === 'object');
+export const isChosen = (/** @type {Variant} */ v) => v.idea?.status === IDEA_STATUS.CHOSEN;
+export const isSetAside = (/** @type {Variant} */ v) => v.idea?.status === IDEA_STATUS.SET_ASIDE;
+/** Is there something to choose? Two open ideas or more, and none chosen. */
+export function isUndecided(/** @type {Screen} */ s) {
+  const ideas = ideasOf(s);
+  return !ideas.some(isChosen) && ideas.filter((v) => !isSetAside(v)).length > 1;
+}
+/** The chosen idea of a screen, else its recommended variant, else its first; one set aside only when nothing else is left. */
+export function primaryVariant(/** @type {Screen} */ s) {
+  const all = s.variants || [];
+  const left = all.filter((v) => !isSetAside(v));
+  return left.find(isChosen) || left.find((v) => v.recommended) || left[0] || all[0];
+}
+/** The variant of a screen in the main rows: the idea picked in the toolbar, else [primaryVariant]. */
+export const mainVariant = (/** @type {ViewContext} */ ctx, /** @type {Screen} */ s) =>
+  ideasOf(s).find((v) => v.id === ctx.ideas?.[s.id]) || primaryVariant(s);
+/**
+ * The variant a link to `v` leads to. Nobody builds an idea that was set aside, so a link to its file leads
+ * to what the screen shows instead, as on the Flow page; only who is in such an idea stays with its kind.
+ */
+export const linkedVariant = (
+  /** @type {ViewContext} */ ctx,
+  /** @type {Screen} */ s,
+  /** @type {Variant} */ v,
+  /** @type {Variant | null | undefined} */ from,
+) => (isSetAside(v) && !(from && isSetAside(from)) ? mainVariant(ctx, s) : v);
+/** The variants beside the main one: none when one idea was picked. */
+const otherVariants = (/** @type {ViewContext} */ ctx, /** @type {Screen} */ s) =>
+  ideasOf(s).some((v) => v.id === ctx.ideas?.[s.id]) ? [] : (s.variants || []).filter((v) => v !== primaryVariant(s));
 export const bpShown = (/** @type {ViewContext} */ ctx, /** @type {string} */ id) => !ctx.activeBps || ctx.activeBps.includes(id);
 export const activeBps = (/** @type {ViewContext} */ ctx) => ctx.manifest.breakpoints.filter((b) => bpShown(ctx, b.id));
 /** States of a screen: its own list, else the manifest's. */
@@ -50,6 +83,11 @@ export const shownStates = (/** @type {ViewContext} */ ctx, /** @type {string[]}
  */
 export const designedOf = (/** @type {Variant & { designedStates?: string[] }} */ v, /** @type {string[]} */ list) =>
   Array.isArray(v?.designedStates) ? list.filter((x) => v.designedStates?.includes(x)) : list;
+/** The page that shows a screen: one where it is whole, else the Flow page (a window of its top). */
+export const pageOfScreen = (/** @type {StudioPage[]} */ pages, /** @type {string} */ id) => {
+  const on = pages.filter((p) => (p.screens || []).includes(id));
+  return on.find((p) => !p.flow) || on[0];
+};
 /** Every state named by the manifest or a screen, once. */
 export const allStates = (/** @type {Manifest} */ manifest) => [
   ...new Set([...(manifest.states || []), ...(manifest.screens || []).flatMap((s) => s.states || [])]),
@@ -73,6 +111,22 @@ export function frameSrc(file, state, theme) {
   return `/design/${file}${qs ? `?${qs}` : ''}`;
 }
 
+/** The word for a decided idea ("Chosen", "Not chosen"), else ''. */
+export const ideaMark = (/** @type {Variant} */ v) => (isChosen(v) ? TEXT.ideaChosen : isSetAside(v) ? TEXT.ideaNotChosen : '');
+
+/** The screens with ideas among `ids` (null: every screen that is not archived). */
+export const ideaScreens = (/** @type {Manifest} */ manifest, /** @type {string[] | null | undefined} */ ids) =>
+  (manifest.screens || []).filter((s) => ideasOf(s).length && !s.archived && (!ids || ids.includes(s.id)));
+
+/**
+ * The newest comment a user sent from the overview of the ideas for one screen (`target.idea`), answered by
+ * the agent or not, while it is not settled: a later answer replaces an earlier one for good.
+ * @param {any[]} comments
+ * @param {string} screen
+ */
+export const ideaAnswer = (comments, screen) =>
+  [comments.filter((c) => c.target?.idea && c.screen === screen).at(-1)].find((c) => ACTIVE.includes(c?.status)) || null;
+
 /**
  * @param {ViewContext} ctx
  * @param {Screen} s
@@ -90,7 +144,7 @@ export function makeSpec(ctx, s, v, bp, state) {
     bp,
     state: state || null,
     file: v.file,
-    title: [bpShort(bp), s.title || s.id, multi ? v.label || v.id : null, state].filter(Boolean).join(' · '),
+    title: [bpShort(bp), s.title || s.id, multi ? v.label || v.id : null, ideaMark(v), state].filter(Boolean).join(' · '),
     src: frameSrc(v.file, state, ctx.theme),
     w: bp.width,
     h: bp.height,
@@ -106,7 +160,8 @@ export function systemSpec() {
     screen: null,
     title: TEXT.label.designSystem,
     src: PATH.SYSTEM_PAGE,
-    w: 1440,
+    // Wide enough for the contents beside the page, and its text is still read at the width of a laptop.
+    w: 1200,
     h: 900,
     auto: true,
     bp: null,
@@ -154,15 +209,21 @@ export function pageModel(ctx, page) {
   /** @type {RowModel[]} */
   const rows = [];
   if (page.flow && primary) {
-    // Rows of 4 at the first shown breakpoint, in link order (sources before targets).
-    const specs = screens.map((s) => makeSpec(ctx, s, primaryVariant(s), primary, null));
-    for (let i = 0; i < specs.length; i += 4)
-      rows.push({
-        title: i ? null : TEXT.flowRow(`${primary.label || primary.id} ${primary.width}`),
-        sub: i ? null : TEXT.linkCount((m.flows || []).length),
-        frames: specs.slice(i, i + 4),
-      });
-    return { id: page.id, title: page.title, description: page.description || '', rows, flow: true };
+    // One map at the first shown breakpoint (flow-layout.js places it): every screen is a window of its top.
+    const frames = screens.map((s) => ({
+      ...makeSpec(ctx, s, mainVariant(ctx, s), primary, null),
+      title: s.title || s.id,
+      auto: false,
+      crop: true,
+    }));
+    const at = TEXT.flowAt(`${primary.label || primary.id} ${primary.width}`);
+    return {
+      id: page.id,
+      title: page.title,
+      description: [page.description, at].filter(Boolean).join(' '),
+      rows: [{ frames }],
+      flow: true,
+    };
   }
   if (page.sections && page.sections.length) {
     for (const sec of page.sections) {
@@ -175,12 +236,12 @@ export function pageModel(ctx, page) {
       const frames = [];
       for (const { s, v } of list) {
         if (kind === SECTION_KIND.VARIANTS) {
-          const vs = v ? [v] : (s.variants || []).filter((x) => x !== primaryVariant(s));
+          const vs = v ? [v] : otherVariants(ctx, s);
           for (const x of vs) frames.push(makeSpec(ctx, s, x, bp, null));
         } else if (kind === SECTION_KIND.STATES) {
-          const sv = v || primaryVariant(s);
+          const sv = v || mainVariant(ctx, s);
           for (const st of designedOf(sv, shownStates(ctx, sec.states || statesOf(m, s)))) frames.push(makeSpec(ctx, s, sv, bp, st));
-        } else frames.push(makeSpec(ctx, s, v || primaryVariant(s), bp, null));
+        } else frames.push(makeSpec(ctx, s, v || mainVariant(ctx, s), bp, null));
       }
       const defTitle =
         { breakpoint: `${bp.label || bp.id} ${bp.width}`, variants: TEXT.label.variants, states: TEXT.label.states }[kind] || '';
@@ -196,17 +257,20 @@ export function pageModel(ctx, page) {
       rows.push({
         title: `${bp.label || bp.id} ${bp.width}`,
         sub: `${bp.width} × ${bp.height}`,
-        frames: screens.map((s) => makeSpec(ctx, s, primaryVariant(s), bp, null)),
+        frames: screens.map((s) => makeSpec(ctx, s, mainVariant(ctx, s), bp, null)),
       });
     }
-    const alt = screens.flatMap((s) =>
-      (s.variants || []).filter((v) => v !== primaryVariant(s)).map((v) => makeSpec(ctx, s, v, primary, null)),
-    );
+    const alt = screens.flatMap((s) => otherVariants(ctx, s).map((v) => makeSpec(ctx, s, v, primary, null)));
+    const at = `${primary.label || primary.id} ${primary.width}`;
     if (alt.length)
-      rows.push({ title: TEXT.label.variants, sub: TEXT.variantsSub(`${primary.label || primary.id} ${primary.width}`), frames: alt });
+      rows.push(
+        alt.every((f) => f.variant?.idea)
+          ? { title: TEXT.ideasRow, sub: TEXT.ideasSub(at), frames: alt }
+          : { title: TEXT.label.variants, sub: TEXT.variantsSub(at), frames: alt },
+      );
     if (allStates(m).length) {
       const st = screens.flatMap((s) =>
-        designedOf(primaryVariant(s), shownStates(ctx, statesOf(m, s))).map((x) => makeSpec(ctx, s, primaryVariant(s), primary, x)),
+        designedOf(mainVariant(ctx, s), shownStates(ctx, statesOf(m, s))).map((x) => makeSpec(ctx, s, mainVariant(ctx, s), primary, x)),
       );
       const names = [...new Set(st.map((f) => f.state))];
       if (st.length)
@@ -279,6 +343,38 @@ const STATUS_LABEL = TEXT.statusLabel;
 /** A Studio comment not sent to the agent yet (the user sends the drafts with one button). */
 export const isDraft = (/** @type {any} */ c) => c?.draft === true;
 
+/**
+ * Did the agent answer (or ask) and has the person said nothing since? An active comment whose last
+ * thread line is the agent's and changed no status. It waits for the person, as a fixed one does.
+ * `is_answered` in native/src/review/status.rs is the same rule (tests/fixtures/answered-comments.json).
+ */
+export function isAnswered(/** @type {any} */ c) {
+  const last = Array.isArray(c?.thread) ? c.thread.at(-1) : null;
+  return ACTIVE.includes(c?.status) && !isDraft(c) && last?.by === BY_AGENT && !last.status;
+}
+
+/** All the agent wrote since the person's last word, in an answered comment; else ''. */
+export function agentSays(/** @type {any} */ c) {
+  if (!isAnswered(c)) return '';
+  const before = c.thread.findLastIndex((/** @type {any} */ t) => t.by !== BY_AGENT || t.status);
+  return c.thread
+    .slice(before + 1)
+    .map((/** @type {any} */ t) => t.message)
+    .join('\n\n');
+}
+
+/** Is the next move the agent's? */
+export const waitsForAgent = (/** @type {any} */ c) => ACTIVE.includes(c?.status) && !isAnswered(c);
+
+/** Is it the person's turn: a fix to look at, or an answer? */
+export const waitsForPerson = (/** @type {any} */ c) => c?.status === STATUS.FIXED || isAnswered(c);
+
+/** What a comment is shown as: its status, or one of the two that are derived. */
+export const shownStatus = (/** @type {any} */ c) => (isDraft(c) ? SHOWN.DRAFT : isAnswered(c) ? SHOWN.ANSWERED : c?.status);
+
+/** The person's reply on a comment that the agent has and was not given yet. */
+const replyOnItsWay = (/** @type {any} */ c) => c?.status === STATUS.ACKNOWLEDGED && !isAnswered(c) && c.delivered === false;
+
 /** Waiting for the agent to pick it up: sent, open or reopened (acknowledged means it has). */
 const WAITING = [STATUS.OPEN, STATUS.REOPENED];
 
@@ -289,6 +385,8 @@ const WAITING = [STATUS.OPEN, STATUS.REOPENED];
  */
 export function commentLabel(/** @type {any} */ c) {
   if (isDraft(c)) return TEXT.draftLabel;
+  if (isAnswered(c)) return TEXT.answeredLabel;
+  if (replyOnItsWay(c)) return TEXT.sentLabel;
   if (WAITING.includes(c?.status) && typeof c?.delivered === 'boolean') return c.delivered ? TEXT.receivedLabel : TEXT.sentLabel;
   return statusLabel(c?.status);
 }
@@ -304,9 +402,9 @@ export function statusLabel(/** @type {unknown} */ s) {
 /** Does a comment show under a filter tab ("active", "fixed", "closed", "all")? */
 export const inFilter = (/** @type {string} */ filter, /** @type {{ status: string }} */ c) =>
   filter === COMMENT_FILTER.ACTIVE
-    ? ACTIVE.includes(c.status)
+    ? waitsForAgent(c)
     : filter === COMMENT_FILTER.FIXED
-      ? c.status === STATUS.FIXED
+      ? waitsForPerson(c)
       : filter === COMMENT_FILTER.CLOSED
         ? /** @type {string[]} */ ([STATUS.RESOLVED, STATUS.DISMISSED]).includes(c.status)
         : true;
@@ -317,6 +415,18 @@ export const PIN_STATUSES = {
   [PIN_FILTER.ALL]: [...ACTIVE, STATUS.FIXED, STATUS.RESOLVED],
   [PIN_FILTER.OFF]: [],
 };
+
+/**
+ * The nearest step around a selected element that has a name: the component or the element with an id
+ * it is part of. Null when the element has a name itself, or nothing around it has.
+ * @param {{ own?: any, path?: { i: number | null, label: string, comp: string | null, id?: string | null }[] }} sel
+ */
+export const partOf = (sel) =>
+  sel.own?.id || sel.own?.comp ? null : (sel.path || []).slice(0, -1).findLast((s) => s.comp || s.id) || null;
+
+/** What a comment is on, as the Studio named it when it was written. */
+export const targetName = (/** @type {{ target?: Record<string, any> }} */ { target: t }) =>
+  t?.label || t?.dfwId || t?.selector || TEXT.areaTarget;
 
 /**
  * The comments pinned on a frame, as the overlay needs them to place pins.
@@ -333,8 +443,17 @@ export function pinsOf(comments, f, show) {
           ? c.screen === SYSTEM_SCREEN
           : f.screen && c.screen === f.screen.id && c.variant === f.variant?.id && (c.state || null) === (f.state || null)),
     )
-    .map((c) => ({ id: c.id, n: Number(c.id.replace('fb_', '')), selector: c.target?.selector, dfwId: c.target?.dfwId, status: c.status }));
+    .map((c) => ({ id: c.id, n: Number(c.id.replace('fb_', '')), ...targetOf(c.target), status: c.status }));
 }
+
+/** What the overlay finds the element of a comment or of a selection by (target.js Target). */
+export const targetOf = (/** @type {any} */ t) => ({
+  selector: t?.selector,
+  dfwId: t?.dfwId,
+  text: t?.text,
+  exact: t?.exact,
+  instance: t?.instance,
+});
 
 /** Child -> parent layer index map of a layer tree (null for top-level layers). */
 export function layerParents(/** @type {{ i: number, children: any[] }[]} */ tree) {

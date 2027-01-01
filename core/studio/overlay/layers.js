@@ -1,23 +1,26 @@
 // @ts-check
-// Layers: the tree of layer elements (ids, components, landmarks) the Studio's Layers pane shows, and
-// arrow-key navigation through it.
+// Layers: the tree of the elements that mean something (target.js isLayer), down into the components,
+// as the Studio's Layers pane shows it; the path to an element, and moves from one to the next.
 import { st } from './state.js';
-import { isLayer } from './target.js';
+import { isLayer, isTool, isUi, labelOf } from './target.js';
 import { NAV_DIR } from '#studio/shared/enums.js';
 
 /**
  * @typedef {{ i: number, id: string | null, comp: string | null, variant: string | null, size: string | null, tag: string,
- *   name: string | null, hidden: boolean, children: LayerNode[] }} LayerNode
+ *   name: string, hidden: boolean, children: LayerNode[] }} LayerNode
  */
 
-/** Walk the body; at most about 3,000 layers. @returns {LayerNode[]} */
+/** More layers than this are not listed: a page of that size is no screen. */
+const MAX_LAYERS = 8000;
+
+/** Walk the body. @returns {LayerNode[]} */
 export function buildLayers() {
   st.layerEls = [];
   st.layerNode = new Map();
   const walk = (/** @type {Element} */ el, /** @type {LayerNode[]} */ out, /** @type {HTMLElement | null} */ parentNode) => {
     for (const c of /** @type {HTMLCollectionOf<HTMLElement>} */ (el.children)) {
-      if (c.hasAttribute('data-dfw-ui') || /^(SCRIPT|STYLE|TEMPLATE|LINK|META|NOSCRIPT)$/.test(c.tagName)) continue;
-      if (st.layerEls.length > 3000) return;
+      if (isUi(c) || isTool(c) || /^(SCRIPT|STYLE|TEMPLATE|LINK|META|NOSCRIPT)$/.test(c.tagName)) continue;
+      if (st.layerEls.length > MAX_LAYERS) return;
       if (isLayer(c)) {
         /** @type {LayerNode} */
         const node = {
@@ -27,14 +30,14 @@ export function buildLayers() {
           variant: c.dataset.dfwVariant || null,
           size: c.dataset.dfwSize || null,
           tag: c.tagName.toLowerCase(),
-          name: c.getAttribute('aria-label') || null,
+          name: labelOf(c),
           hidden: c.getClientRects().length === 0,
           children: [],
         };
         st.layerEls.push(c);
         st.layerNode.set(c, { node, parent: parentNode });
         out.push(node);
-        walk(c, node.children, c);
+        if (node.tag !== 'svg') walk(c, node.children, c);
       } else walk(c, out, parentNode);
     }
   };
@@ -44,6 +47,26 @@ export function buildLayers() {
   return tree;
 }
 
+/** Build the layers when there are none yet, or when the page changed under them. */
+function needLayers(/** @type {Element} */ el) {
+  if (!st.layerEls.length || (!st.layerNode.has(el) && isLayer(el))) buildLayers();
+}
+
+/**
+ * The way from the page down to an element: the layers around it, outermost first, and itself.
+ * @param {HTMLElement} el
+ * @returns {{ i: number | null, label: string, comp: string | null, id: string | null }[]} `i` is null for an element that is no layer
+ */
+export function pathTo(el) {
+  needLayers(el);
+  const steps = [];
+  for (let n = st.layerNode.has(el) ? el : layerAncestor(el); n; n = st.layerNode.get(n).parent)
+    steps.unshift({ i: st.layerNode.get(n).node.i, label: labelOf(n), comp: n.dataset.dfwComponent || null, id: n.dataset.dfwId || null });
+  if (!st.layerNode.has(el) && el !== document.body) steps.push({ i: null, label: labelOf(el), comp: null, id: null });
+  return steps;
+}
+
+/** @returns {any} */
 function layerAncestor(/** @type {Element} */ el) {
   for (let n = el.parentElement; n && n !== document.body; n = n.parentElement) if (st.layerNode.has(n)) return n;
   return null;
@@ -57,7 +80,7 @@ function layerAncestor(/** @type {Element} */ el) {
  */
 export function navLayer(dir) {
   const selected = st.selected;
-  if (!st.layerEls.length || !st.layerNode.has(selected)) buildLayers();
+  needLayers(selected);
   const cur = st.layerNode.has(selected) ? selected : layerAncestor(selected);
   if (!cur) return null;
   const meta = st.layerNode.get(cur);

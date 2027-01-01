@@ -40,6 +40,7 @@ pub mod command {
     pub const FONTS: &str = "fonts";
     pub const BLUEPRINT: &str = "blueprint";
     pub const SCREEN: &str = "screen";
+    pub const IDEA: &str = "idea";
 
     // studio
     pub const STUDIO: &str = "studio";
@@ -96,6 +97,9 @@ pub mod sub {
     pub const LINK: &str = "link";
     pub const UNLINK: &str = "unlink";
     pub const MARK: &str = "mark";
+    pub const CHOOSE: &str = "choose";
+    pub const DROP: &str = "drop";
+    pub const OPEN: &str = "open";
     pub const STATUS: &str = super::command::STATUS;
     pub const INIT: &str = super::command::INIT;
     pub const CHECK: &str = super::command::CHECK;

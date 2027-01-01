@@ -8,10 +8,12 @@ use super::{finding, malformed, rule};
 use crate::core::error::DfwError;
 use crate::core::js;
 use crate::core::level::Level;
-use crate::core::paths::{in_design, project_paths, Places, Project};
+use crate::core::paths::{in_design, project_paths, resolve_inside, Places, Project};
 use crate::core::util::read_json;
+use crate::design::ideas::structure;
 use crate::design::manifest::{
-    blueprint as plan, items_checked as list, key, not_null as item, Manifest, Screen,
+    blueprint as plan, idea, items_checked as list, key, not_null as item, Manifest, Screen,
+    Variant,
 };
 
 /// `Set.prototype.has` for values read from JSON: text, numbers, booleans and null are equal
@@ -90,6 +92,9 @@ pub fn lint_manifest(root: &Project) -> Result<Vec<Value>, DfwError> {
     check_blueprints(screens, &mut out);
     check_page_screens(&manifest, screens, &mut out)?;
     check_screens(&p.design, screens, &mut out)?;
+    for screen in screens {
+        check_ideas(&p.design, Screen(screen), &mut out)?;
+    }
     super::flow::check_flow(root, &manifest, &mut out.out)?;
     Ok(out.out)
 }
@@ -272,6 +277,80 @@ fn check_variants(design: &Path, screen: &Value, out: &mut Found) -> Result<(), 
     Ok(())
 }
 
+/// The ideas of a screen say what the user needs to choose, and open ones differ in more than
+/// their look.
+fn check_ideas(design: &Path, screen: Screen, out: &mut Found) -> Result<(), DfwError> {
+    let sid = screen.id_text();
+    let ideas: Vec<(Variant, &Value)> = screen
+        .variants()
+        .filter_map(|v| Some((v, v.idea()?)))
+        .collect();
+    let text = |about: &Value, key: &str| {
+        let text = about.get(key).and_then(Value::as_str);
+        text.map(js::trim).unwrap_or_default().to_string()
+    };
+    for (v, about) in &ideas {
+        let status = text(about, idea::STATUS);
+        if !status.is_empty() && !idea::STATUSES.contains(&status.as_str()) {
+            out.add(Level::Error, "idea-status", format!("Idea \"{sid}/{}\" has the status \"{status}\": leave it out while the idea is open, else {}. \"dfw idea choose\" and \"dfw idea drop\" write it.", id(v.value()), idea::STATUSES.join(" or ")));
+        }
+        if v.is_set_aside() {
+            continue;
+        }
+        let missing: Vec<&str> = idea::TEXTS
+            .into_iter()
+            .filter(|key| text(about, key).is_empty())
+            .collect();
+        if !missing.is_empty() {
+            out.add(Level::Warn, "idea-incomplete", format!("Idea \"{sid}/{}\" does not say its {}. The user chooses by it: \"dfw idea add {sid}/{} --{} <text>\".", id(v.value()), missing.join(", "), id(v.value()), missing[0]));
+        }
+        let kind = text(about, idea::KIND);
+        if !kind.is_empty() && !idea::KINDS.contains(&kind.as_str()) {
+            out.add(
+                Level::Warn,
+                "idea-kind",
+                format!(
+                    "Idea \"{sid}/{}\" is of the kind \"{kind}\"; known: {}.",
+                    id(v.value()),
+                    idea::KINDS.join(", ")
+                ),
+            );
+        }
+    }
+    let chosen = ideas.iter().filter(|(v, _)| v.has_status(idea::CHOSEN));
+    if chosen.count() > 1 {
+        out.add(Level::Error, "idea-chosen", format!("Screen \"{sid}\" has more than one chosen idea. Ask the user, then \"dfw idea choose {sid}/<id>\"."));
+    }
+    let open: Vec<Variant> = ideas
+        .iter()
+        .map(|(v, _)| *v)
+        .filter(|v| !v.is_set_aside() && !v.has_status(idea::CHOSEN))
+        .collect();
+    let recommended = open
+        .iter()
+        .filter(|v| js::truthy(v.value().get(key::RECOMMENDED)));
+    if open.len() > 1 && recommended.count() != 1 {
+        out.add(Level::Warn, "idea-recommended", format!("Screen \"{sid}\" has {} open ideas: recommend exactly one (\"dfw idea add {sid}/<id> --recommended\").", open.len()));
+    }
+    let mut seen: Vec<(String, Vec<String>)> = Vec::new();
+    for v in open {
+        // Outside design/ or missing: another finding of this lint.
+        let path = v.file().and_then(|f| resolve_inside(design, f).ok());
+        let Some(path) = path.filter(|p| p.is_file()) else {
+            continue;
+        };
+        let parts = structure(&js::read_text(&path)?);
+        if parts.is_empty() {
+            continue;
+        }
+        if let Some((other, _)) = seen.iter().find(|(_, have)| *have == parts) {
+            out.add(Level::Warn, "ideas-alike", format!("Ideas \"{other}\" and \"{}\" of \"{sid}\" are built of the same parts in the same order. Ideas differ in structure and main interaction; colours and type are themes (\"dfw system options\").", id(v.value())));
+        }
+        seen.push((id(v.value()), parts));
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -315,5 +394,55 @@ mod tests {
             assert_eq!(found.len(), 1, "{fold}: {found:?}");
             assert!(found[0].contains(plan::ABOVE_FOLD_EXAMPLE), "{}", found[0]);
         }
+    }
+
+    #[test]
+    fn ideas_say_what_they_are_and_differ_in_structure() {
+        const SCREEN: &str = "_directions";
+        const LIST: &str = "<body><main><ul><li>a</li></ul></main></body>";
+        const TABLE: &str = "<body><main><table></table><p>a</p></main></body>";
+        let dir = crate::core::util::test_dir("lint-ideas");
+        for (file, html) in [("a.html", LIST), ("b.html", LIST), ("c.html", TABLE)] {
+            std::fs::write(dir.join(file), html).unwrap();
+        }
+        let of = |id: &str, more: Value| {
+            let mut about = json!({ "sentence": "s", "special": "s", "cost": "c", "fits": "f", "kind": "bold" });
+            for (k, v) in more.as_object().unwrap() {
+                about[k] = v.clone();
+            }
+            json!({ "id": id, "file": format!("{id}.html"), "idea": about, "recommended": id == "a" })
+        };
+        let rules = |variants: Value| -> Vec<String> {
+            let places = Places::default();
+            let mut out = Found {
+                places: &places,
+                out: Vec::new(),
+            };
+            let screen = json!({ "id": SCREEN, "variants": variants });
+            check_ideas(&dir, Screen(&screen), &mut out).unwrap();
+            let found = out.out.iter();
+            found.map(|f| js::to_string(f.get("rule"))).collect()
+        };
+        let none = json!({});
+        assert!(rules(json!([of("a", none.clone()), of("c", none.clone())])).is_empty());
+        assert!(
+            rules(json!([{ "id": "a", "label": "A" }, { "id": "b" }])).is_empty(),
+            "variants of an older design are no ideas"
+        );
+        let both = |more: Value| rules(json!([of("a", json!({})), of("b", more)]));
+        assert_eq!(both(none.clone()), ["ideas-alike"]);
+        assert!(both(json!({ "status": "set-aside", "cost": "" })).is_empty());
+        let bc = rules(json!([of("b", none.clone()), of("c", none)]));
+        assert_eq!(bc, ["idea-recommended"]);
+        let bad = json!({ "cost": " ", "kind": "wild", "status": "maybe" });
+        assert_eq!(
+            rules(json!([of("a", bad)])),
+            ["idea-status", "idea-incomplete", "idea-kind"]
+        );
+        let chosen = json!({ "status": "chosen" });
+        assert_eq!(
+            rules(json!([of("a", chosen.clone()), of("c", chosen)])),
+            ["idea-chosen"]
+        );
     }
 }

@@ -1,5 +1,7 @@
 dfw - design-first workflow CLI
 
+A project command works on the project of the current folder. From elsewhere, name it: --root <path of the project>
+
 Workflow
   dfw init [--mode <mode>] [--product <name>] [--canvas studio|penpot]   Start the workflow; review in the Studio (default) or Penpot
            [--from <file>]                      (--from: the requirements are in this document already; dfw records where it is, copies nothing and changes nothing in it)
@@ -35,6 +37,15 @@ Design system (built before any screen)
   dfw blueprint [list|<screen>] [--json]        Screen blueprints (goal, layout, above-the-fold, data range, feedback) to agree before building
   dfw screen add <id> --page <page> [--after <screen>] [--from <screen>[,...]] [--title <t>] [--route <r>] [--json]
                                                 Add a screen to a page next to its siblings: manifest entry + skeleton framed like its nearest sibling (refused while frozen); prints the --from files to link from
+  dfw idea add <id> --name <name> --sentence <what it is> --special <what is unlike others> --cost <effort, learning, screen size> --fits <for whom>
+           [--kind familiar|different|bold] [--recommended] [--screen <screen>] [--json]
+                                                An idea: how the screen works, not its colours. Entry in design/design.json + skeleton design/screens/<screen>/<id>.html (default screen: _directions);
+                                                on a variant that exists: makes it an idea and keeps its file; on an idea: changes only the texts given
+  dfw idea list [--json]                        The ideas and where each stands (open, chosen, set aside)
+  dfw idea choose <id> [--note <the user's words>] [--json]   The user's choice, recorded as a decision (approves nothing); the other ideas of the screen are set aside
+  dfw idea drop <id>... [--note <the user's words>] [--json]   Set ideas aside: still on the Explorations page, in no check; locked with the version at G2, or deleted by --prune. open <id>... brings them back
+  dfw idea open <id>... [--note <why>] [--json]
+                                                (every id may be <screen>/<id>)
   dfw screen link|unlink <id>[,...] [--requirement <r>[,...]] [--ticket <t>[,...]] [--change <c>[,...]] [--json]
                                                 Say which requirements, tickets and changes a screen belongs to (design/tracking.json; also while the design is locked)
   dfw screen mark <id>[,...] --status in-progress|implemented|verified|none [--route <path>] [--json]
@@ -87,11 +98,11 @@ Design workspace
                                                 status, handoff and verify in a code repository: .dfw/link.json {"schema": 1, "design": "../<design project>"} leads to the design
 
 Feedback (contract: schemas/feedback.schema.json)
-  dfw comments [list] [--status open|fixed|...|active] [--json]
+  dfw comments [list] [--status open|fixed|...|active|answered] [--json]   active: they wait for you; answered: you replied, they wait for the user
   dfw comments show <id>
   dfw comments ack <id> [--message <m>] [--json]   One line: id, status, next step (--json: the comment)
   dfw comments fixed <id> --message <what changed> [--evidence <file>] [--json]   (--evidence: a screenshot that shows the fix)
-  dfw comments reply <id> --message <m>
+  dfw comments reply <id> --message <m>         (an answer or a question: the comment then waits for the user)
   dfw comments dismiss <id> --message <why>     (only when the user agreed)
   dfw comments resolve <id> --by user           (only when the user confirmed)
   dfw comments reopen <id> [--message <m>]      (when the user says a fix is not right)

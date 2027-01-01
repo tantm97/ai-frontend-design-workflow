@@ -20,6 +20,7 @@ use super::launch::{
     browser_status, fonts_ready, open_renderer_with, status, BrowserStatus, LaunchOptions, Renderer,
 };
 use super::layout_check::{head, manifest_breakpoints, states_of, Finding};
+use super::settle::at_rest;
 use crate::core::config::load_config;
 use crate::core::error::DfwError;
 use crate::core::http::{self, Failed, Source, Verify};
@@ -293,7 +294,7 @@ fn screen_jobs(root: &Project, opts: &A11yOptions) -> Result<Vec<Job>, DfwError>
         if opts.states {
             states.extend(states_of(s, &manifest).into_iter().map(Some));
         }
-        for v in Screen(s).variants().map(Variant::value) {
+        for v in Screen(s).counted_variants().map(Variant::value) {
             // Every render needs a width: a design without any breakpoint cannot be checked. The
             // message is the recorded one of 0.5.x.
             let bp = bp.ok_or_else(|| {
@@ -447,6 +448,7 @@ fn check_page(renderer: &Renderer, job: &Job, url: Option<&str>, axe_src: &str) 
                 Some(&json!({ (state_and_theme::STATE): job.state, (state_and_theme::THEME): job.theme })),
             )?;
             fonts_ready(&page, 3000)?;
+            at_rest(&page)?;
             page.send(
                 method::RUNTIME_EVALUATE,
                 json!({ (key::EXPRESSION): axe_src }),

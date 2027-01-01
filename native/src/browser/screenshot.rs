@@ -10,8 +10,8 @@ use std::time::Duration;
 use serde_json::{json, Value};
 
 use super::cdp::{lock, Page, ShotOptions};
-use super::launch::{fonts_ready, open_renderer_with, LaunchOptions, Renderer};
-use super::settle::{Busy, Traffic};
+use super::launch::{fonts_ready, images_ready, open_renderer_with, LaunchOptions, Renderer};
+use super::settle::{at_rest, Busy, Traffic};
 use super::visit::{self, Answering, Given, Held, Step, Visit, Watch};
 use crate::core::error::DfwError;
 use crate::core::util::ensure_inside;
@@ -207,6 +207,7 @@ fn shoot(renderer: &Renderer, job: &Job, seen: &mut ShotResult) -> Result<(), Df
         }
         shows()?;
         fonts_ready(&page, 3000)?;
+        images_ready(&page, 3000)?;
         page.wait_for_timeout(60);
         capture(&page, job).map_err(or_dialog)?;
         watch.check()?;
@@ -245,6 +246,7 @@ fn forget(job: &Job) {
 }
 
 fn capture(page: &Page, job: &Job) -> Result<(), DfwError> {
+    at_rest(page)?;
     let options = ShotOptions {
         path: Some(&job.out),
         inside: job.inside.as_deref(),
@@ -694,6 +696,30 @@ mod tests {
             })
         });
         assert_eq!(wrong.count(), 0, "browsers with a repeated picture");
+    }
+
+    /// A page taller than one picture of the browser can be is whole: its end is its end, and not
+    /// its top once more.
+    #[test]
+    #[ignore = "needs Chrome"]
+    fn a_very_tall_page_is_not_repeated_from_its_top() {
+        let dir = test_dir("tall");
+        let tmp = dir.join("tmp");
+        std::fs::create_dir(&tmp).unwrap();
+        let file = dir.join("tall.png");
+        let page = "data:text/html,<body style='margin:0;background:%23fff'><div style='height:100px;background:%23d03030'></div><div style='height:19800px'></div><div style='height:100px;background:%230000ff'></div></body>";
+        let launch = LaunchOptions {
+            temp_dir: Some(tmp),
+            ..LaunchOptions::default()
+        };
+        let results = screenshot_with(&[job(page, file.clone())], 1, &launch).unwrap();
+        assert!(results[0].ok, "{results:?}");
+        let image = decode_rgba(&file).unwrap();
+        assert_eq!((image.w, image.h), (320, 20_000));
+        let at = |y: usize| &image.rgba[y * 320 * 4..][..3];
+        let white = [255, 255, 255];
+        assert_eq!([at(50), at(16_434)], [&[208, 48, 48], &white]);
+        assert_eq!([at(19_899), at(19_950)], [&white, &[0, 0, 255]]);
     }
 
     /// Real browser: viewport, full page, element and scale screenshots, a failing job, and

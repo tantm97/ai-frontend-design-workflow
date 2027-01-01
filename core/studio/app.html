@@ -40,6 +40,8 @@
       <details class="ms" id="state-menu"><summary class="chip" title="States to show (one frame per checked state)"></summary><div class="ms-list" id="states" role="group" aria-label="States"></div></details>
       <button type="button" id="full-toggle" class="chip" aria-pressed="false" title="Grow frames to their full content height">Full height</button>
       <button type="button" id="pins-toggle" class="chip" aria-pressed="true" title="Comment pins: open → all → off (Shift+C)">Pins: open</button>
+      <label class="select" id="idea-wrap" title="How the screen works: one idea, all of them on the canvas, or side by side" hidden><span>Idea</span><select id="idea"></select></label>
+      <button type="button" id="idea-new" class="idea-new" aria-live="polite" title="Show the ideas side by side" hidden></button>
       <label class="select" id="theme-wrap" hidden><span>Theme</span><select id="theme"></select></label>
     </div>
 
@@ -65,10 +67,11 @@
       </section>
     </nav>
 
+    <div id="flow-bar" class="flow-bar" role="group" aria-label="Flow" hidden></div>
     <main id="viewport" class="viewport" tabindex="-1" aria-label="Canvas">
       <div id="world" class="world"></div>
       <div id="hud" class="hud" aria-hidden="true">
-        <div id="hover-box" class="box hover" hidden></div>
+        <div id="hover-box" class="box hover" hidden><span class="tag"></span></div>
         <div id="sel-box" class="box sel" hidden><span class="tag"></span><span class="dims"></span></div>
         <div id="pins"></div>
         <div id="agent"><svg id="agent-cursor" class="agent-cursor" style="display:none" width="18" height="18" viewBox="0 0 18 18"><path d="M2 1.5 15.5 8l-6 1.8L7.6 16z"/></svg></div>
@@ -98,9 +101,17 @@
           <button type="button" id="send-drafts" class="primary" disabled>Send to AI</button>
         </div>
         <ol id="comment-list" class="comment-list"></ol>
-        <p class="hint muted">Press <kbd>C</kbd>, click an element in any frame, write what should change. Hold <kbd>Alt</kbd> to pick the exact element instead of its component. Comments are drafts until you press <b>Send to AI</b>.</p>
+        <p class="hint muted">Press <kbd>C</kbd>, click an element in any frame, write what should change. Click the empty ground to comment on the whole page. Comments are drafts until you press <b>Send to AI</b>.</p>
       </div>
     </aside>
+
+    <section id="ideas" class="ideas" aria-labelledby="ideas-title" tabindex="-1" hidden>
+      <header class="ideas-head">
+        <div><h1 id="ideas-title"></h1><p id="ideas-lead"></p></div>
+        <button type="button" id="ideas-close" class="ghost" title="To the canvas (Esc)">Show the canvas</button>
+      </header>
+      <div id="ideas-body"></div>
+    </section>
   </div>
 
   <div id="composer" class="composer" role="dialog" aria-modal="false" aria-labelledby="composer-target" hidden>
@@ -125,16 +136,22 @@
         <dt><kbd>I</kbd></dt><dd>Interact tool: click through the prototype on the canvas</dd>
         <dt><kbd>P</kbd> / double-click frame title</dt><dd>Present the selected frame full-window</dd>
         <dt><kbd>←</kbd> <kbd>→</kbd> (Present)</dt><dd>Previous / next frame of the page</dd>
+        <dt><kbd>Shift</kbd><kbd>P</kbd> (Flow)</dt><dd>Play from the selected screen, else from the start</dd>
+        <dt><kbd>←</kbd> <kbd>→</kbd> (Play)</dt><dd>One step back / to the marked next screen</dd>
         <dt><kbd>F</kbd></dt><dd>Browser fullscreen</dd>
-        <dt><kbd>Esc</kbd></dt><dd>Deselect / cancel</dd>
+        <dt><kbd>Esc</kbd></dt><dd>Cancel; select the parent, at the top nothing</dd>
         <dt>Scroll, middle-drag</dt><dd>Pan</dd>
         <dt><kbd>⌘</kbd>/<kbd>Ctrl</kbd> + scroll, pinch</dt><dd>Zoom at pointer</dd>
         <dt><kbd>+</kbd> <kbd>-</kbd></dt><dd>Zoom in / out</dd>
         <dt><kbd>0</kbd></dt><dd>Zoom to 100%</dd>
         <dt><kbd>Shift</kbd><kbd>1</kbd></dt><dd>Zoom to fit</dd>
         <dt><kbd>Shift</kbd><kbd>2</kbd></dt><dd>Zoom to selection</dd>
-        <dt>Click / <kbd>⌘</kbd>- or <kbd>Alt</kbd>-click</dt><dd>Select element / exact element</dd>
-        <dt>Double-click text / <kbd>Enter</kbd></dt><dd>Edit the text (Enter saves, Esc cancels)</dd>
+        <dt>Click / <kbd>⌘</kbd>- or <kbd>Alt</kbd>-click</dt><dd>Select what you see there / the exact DOM element</dd>
+        <dt>Point at a frame</dt><dd>See it move: endless movement rests in the other frames</dd>
+        <dt>Right click</dt><dd>Choose among the elements that lie over each other there</dd>
+        <dt><kbd>Enter</kbd></dt><dd>Select the first child; on a text: edit it</dd>
+        <dt><kbd>Tab</kbd> / <kbd>Shift</kbd><kbd>Tab</kbd> (on the canvas)</dt><dd>Select the next / previous sibling</dd>
+        <dt>Double-click text</dt><dd>Edit the text (Enter saves, Esc cancels)</dd>
         <dt><kbd>↑</kbd> <kbd>↓</kbd> <kbd>←</kbd> <kbd>→</kbd></dt><dd>Parent / first child / previous / next layer</dd>
         <dt>Drag selected element</dt><dd>Reorder it among its flex/grid siblings (blue line = drop position)</dd>
         <dt>Drag the right / bottom edge or its ▫</dt><dd>Resize: grid column span, width (size token / %) or min-height (spacing token)</dd>
@@ -159,9 +176,11 @@
       <div class="p-group">
         <label class="p-sel"><span>Breakpoint</span><select id="p-bp"></select></label>
         <label class="p-sel"><span>State</span><select id="p-state"></select></label>
+        <label class="p-sel" id="p-idea-wrap" hidden><span>Idea</span><select id="p-idea"></select></label>
         <label class="p-sel" id="p-theme-wrap" hidden><span>Theme</span><select id="p-theme"></select></label>
       </div>
       <div class="p-group">
+        <button type="button" id="p-choose" class="p-btn p-choose" title="Choose this idea and tell the AI" hidden>Choose this one</button>
         <button type="button" id="p-pins" class="p-btn" aria-pressed="false" title="Show comment pins (Shift+C)">Pins</button>
         <button type="button" id="p-comment" class="p-btn" aria-pressed="false" title="Comment (C)">Comment</button>
         <button type="button" id="p-fit" class="p-btn" aria-pressed="true" title="Toggle fit width / 100%">Fit width</button>
@@ -171,9 +190,18 @@
         <button type="button" id="p-close" class="p-btn" title="Close (Esc)" aria-label="Close preview">✕</button>
       </div>
     </div>
+    <div id="play-bar" class="play-bar" role="group" aria-label="Play" hidden>
+      <button type="button" id="play-back" class="p-btn" title="Back (←)">Back</button>
+      <button type="button" id="play-restart" class="p-btn" title="Back to the first screen">Restart</button>
+      <ol id="play-path" class="play-path" aria-label="Path so far"></ol>
+      <span id="play-now" class="play-now" aria-live="polite"></span>
+      <button type="button" id="play-auto" class="p-btn" aria-pressed="false" title="Mark the next place, wait two seconds, go on"><svg viewBox="0 0 16 16" aria-hidden="true"><path class="go" d="M4.5 3v10l8-5z" fill="currentColor"/><path class="stop" d="M4.5 3.5h2.5v9H4.5zM9 3.5h2.5v9H9z" fill="currentColor"/></svg><span></span></button>
+      <details id="play-places" class="play-places"><summary class="p-btn" title="Where you can go from here (→ takes the marked one)"></summary><ul></ul></details>
+    </div>
     <div id="p-stage" class="p-stage"><div id="p-wrap" class="p-wrap"></div></div>
   </div>
 
+  <div id="pick-menu" class="pick-menu" role="menu" popover></div>
   <div id="pin-pop" class="pin-pop" role="dialog" aria-label="Comment" hidden></div>
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
   <!-- `#studio/...` imports (package.json "imports" for Node, esbuild and tsc) resolve here in the browser. -->

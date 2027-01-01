@@ -17,7 +17,7 @@ use crate::core::paths::{
 };
 use crate::core::process::{is_alive, Pid};
 use crate::core::util::read_json;
-use crate::design::manifest::{self, key};
+use crate::design::manifest::{self, key, Variant};
 use crate::workflow::server::{field as record, is_web};
 use crate::workflow::state::{field, load_state, state_field_error};
 
@@ -362,6 +362,10 @@ pub fn studio_jobs(
                 .as_deref()
                 .is_some_and(|only| only != text(v, key::ID))
             {
+                continue;
+            }
+            // An idea that was set aside gets a picture only when it is named.
+            if variant.is_none() && Variant(v).is_set_aside() {
                 continue;
             }
             for bp in bps {

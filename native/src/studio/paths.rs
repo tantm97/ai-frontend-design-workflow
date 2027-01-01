@@ -34,6 +34,8 @@ pub const MANIFEST: &str = "/__dfw/api/manifest";
 pub const STATE: &str = "/__dfw/api/state";
 pub const TOKENS: &str = "/__dfw/api/tokens";
 pub const COMPONENTS: &str = "/__dfw/api/components";
+/// The addresses of the design's moving pictures (GET).
+pub const MOVING: &str = "/__dfw/api/moving";
 pub const COMMENTS: &str = "/__dfw/api/comments";
 /// One comment: `/__dfw/api/comments/<id>` (PATCH).
 pub const COMMENT: &str = "/__dfw/api/comments/";
@@ -48,7 +50,7 @@ pub const UNDO: &str = "/__dfw/api/undo";
 
 /// Every path above as `(name, path)`.
 #[cfg(test)]
-pub const ALL: [(&str, &str); 26] = [
+pub const ALL: [(&str, &str); 27] = [
     ("ROOT", ROOT),
     ("INDEX", INDEX),
     ("FAVICON", FAVICON),
@@ -67,6 +69,7 @@ pub const ALL: [(&str, &str); 26] = [
     ("STATE", STATE),
     ("TOKENS", TOKENS),
     ("COMPONENTS", COMPONENTS),
+    ("MOVING", MOVING),
     ("COMMENTS", COMMENTS),
     ("COMMENT", COMMENT),
     ("COMMENTS_SEND", COMMENTS_SEND),
@@ -167,12 +170,14 @@ mod tests {
         const TABLE: &str = "shared/paths.js";
         let js = crate::assets::studio_text(TABLE).expect(TABLE);
         let ours = [
+            ("DESIGN_BASE", super::DESIGN_BASE),
             ("SYSTEM_PAGE", super::SYSTEM_PAGE),
             ("EVENTS", super::EVENTS),
             ("MANIFEST", super::MANIFEST),
             ("STATE", super::STATE),
             ("TOKENS", super::TOKENS),
             ("COMPONENTS", super::COMPONENTS),
+            ("MOVING", super::MOVING),
             ("COMMENTS", super::COMMENTS),
             ("COMMENTS_SEND", super::COMMENTS_SEND),
             ("LISTENING", super::LISTENING),

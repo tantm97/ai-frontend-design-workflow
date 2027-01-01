@@ -2,7 +2,8 @@
 // Selection and the reports to the Studio: what is selected (with its inspector rows), where the
 // selection and the comment pins are, and the document height (frames grow to their content).
 import { post, st, ui } from './state.js';
-import { info, labelOf, rectOf } from './target.js';
+import { boxOf, info, isWhole, meantBy, seenOf, spotOf } from './target.js';
+import { pathTo } from './layers.js';
 import { inspect } from './tokens.js';
 import { MSG } from '#studio/shared/protocol.js';
 import { MODE } from '#studio/shared/enums.js';
@@ -21,10 +22,12 @@ function propsOf(/** @type {HTMLElement} */ el) {
 /** What the Studio needs to show a selected element. */
 function selPayload(/** @type {HTMLElement} */ el, /** @type {boolean} */ withInspect) {
   const t = ui.editTarget(el);
+  const path = pathTo(el);
   return {
     target: info(el),
-    rect: rectOf(el),
-    label: labelOf(el),
+    ...boxOf(el),
+    path,
+    whole: isWhole(el),
     layer: st.layerNode.get(el)?.node.i ?? null,
     own: {
       id: el.dataset.dfwId || null,
@@ -38,6 +41,22 @@ function selPayload(/** @type {HTMLElement} */ el, /** @type {boolean} */ withIn
   };
 }
 
+/** Open every folded part (details) around an element, so that it can be shown. */
+export function unfold(/** @type {Element} */ el) {
+  const own = el.closest('summary')?.parentElement;
+  for (let d = el.closest('details'); d; d = d.parentElement?.closest('details') || null) if (d !== own) d.open = true;
+}
+
+/** The element itself, or the title of the outermost folded part that hides it. */
+function shownOf(/** @type {Element} */ el) {
+  let shown = el;
+  for (let d = el.closest('details'); d; d = d.parentElement?.closest('details') || null) {
+    const title = d.querySelector(':scope > summary');
+    if (!d.open && title && !title.contains(shown)) shown = title;
+  }
+  return shown;
+}
+
 /**
  * Select an element (null: nothing) and tell the Studio.
  * @param {HTMLElement | null} el
@@ -47,27 +66,31 @@ export function select(el, { inspectIt = true, scroll = false } = {}) {
   st.selected = el;
   ui.placeHandles();
   if (!el) return post(MSG.SELECT, { target: null });
-  if (scroll) el.scrollIntoView({ block: 'nearest' });
+  if (scroll) {
+    unfold(el);
+    el.scrollIntoView({ block: 'nearest' });
+  }
   post(MSG.SELECT, { comment: st.mode === MODE.COMMENT, ...selPayload(el, inspectIt && st.mode !== MODE.COMMENT) });
 }
 
 export function reportSelection() {
-  if (st.selected && st.selected.isConnected) post(MSG.SEL_RECT, { rect: rectOf(st.selected) });
+  if (st.selected && st.selected.isConnected) post(MSG.SEL_RECT, boxOf(st.selected));
   ui.placeHandles();
 }
 
-/** Where each comment pin's element is now. */
-export function reportPins() {
+/**
+ * Where each comment pin's element is now.
+ * @param {{ moved?: boolean }} [opts] moved: the page only scrolled, the elements are the same
+ */
+export function reportPins({ moved = false } = {}) {
   const out = [];
   for (const p of st.pins) {
-    let el = null;
-    try {
-      el =
-        (p.selector && document.querySelector(p.selector)) ||
-        (p.dfwId && document.querySelector(`[data-dfw-id="${CSS.escape(p.dfwId)}"]`)) ||
-        null;
-    } catch {}
-    if (el && el.getClientRects().length) out.push({ id: p.id, rect: rectOf(el) });
+    const before = moved && st.pinEls.get(p.id);
+    const el = before && before.isConnected ? before : meantBy(p);
+    st.pinEls.set(p.id, el);
+    if (!el || !el.getClientRects().length) continue;
+    const shown = shownOf(el);
+    out.push({ id: p.id, rect: spotOf(shown), away: !seenOf(shown) });
   }
   post(MSG.PIN_RECTS, { pins: out });
 }

@@ -1,8 +1,9 @@
 // @ts-check
 // HUD: the screen-space chrome drawn over the frames (hover and selection boxes, pins, the agent's
 // boxes and cursor), and agent presence (what the agent is editing or just changed).
-import { frameToScreen } from './geometry.js';
+import { frameToScreen, insideFrame } from './geometry.js';
 import { $, $$, P, S, frameByKey, hud, viewportRect, visibleFrame, ui } from './state.js';
+import { updateMotion } from './motion.js';
 import { MODE, AGENT_PHASE } from '#studio/shared/enums.js';
 import { TEXT } from '#studio/shared/text.js';
 
@@ -36,6 +37,42 @@ export function place(el, [x, y, w, h]) {
  */
 export const pinRect = new WeakMap();
 
+/** The height the name of a box needs above it, and its size below it, in screen pixels. */
+const TAG_ROOM = 20;
+
+/**
+ * Draw a box of a frame: around the part of the element that is seen, with its name (and size) moved
+ * inside where they would leave the frame. All of it scrolled away: no outline, only its name at the
+ * top of the frame.
+ * @param {HTMLElement} box
+ * @param {any} f
+ * @param {{ rect: import('./geometry.js').Rect, seen: import('./geometry.js').Rect | null, label: string, comp?: boolean }} at
+ * @param {number} grow how far the line lies outside the element
+ */
+function drawBox(box, f, at, grow) {
+  const [left, top, width, height] = toScreen(f, f.present ? [0, 0, P.iframe.clientWidth, P.iframe.clientHeight] : [0, 0, f.w, f.h]);
+  const r = at.seen ? toScreen(f, at.seen) : [left, top, width, 0];
+  const right = left + width;
+  const x0 = Math.max(left, r[0] - grow);
+  const y0 = Math.max(top, r[1] - grow);
+  place(box, [x0, y0, Math.min(right, r[0] + r[2] + grow) - x0, Math.min(top + height, r[1] + r[3] + grow) - y0]);
+  box.classList.toggle('comp', !!at.comp);
+  box.classList.toggle('away', !at.seen);
+  box.classList.toggle('tag-in', y0 - TAG_ROOM < top);
+  box.classList.toggle('dims-in', r[1] + r[3] + TAG_ROOM > top + height);
+  const tag = $('.tag', box);
+  tag.textContent = at.seen ? at.label : TEXT.outOfSight(at.label);
+  tag.style.maxWidth = `${width}px`;
+  box.classList.toggle('tag-end', x0 + tag.offsetWidth > right);
+  const dims = /** @type {HTMLElement | null} */ (box.querySelector('.dims'));
+  if (!dims) return;
+  dims.textContent = TEXT.dims(at.rect[2], at.rect[3]);
+  const half = dims.offsetWidth / 2;
+  const middle = r[0] + r[2] / 2;
+  box.classList.toggle('dims-start', middle - half < left);
+  box.classList.toggle('dims-end', middle + half > right);
+}
+
 /** Redraw the HUD after anything moved: camera, selection, hover, pins, agent marks. */
 export function updateHud() {
   // Clip the HUD to the canvas (or to the presenter stage).
@@ -44,30 +81,27 @@ export function updateHud() {
   const hb = $('#hover-box');
   const hf = S.hover && frameByKey(S.hover.key);
   const same = S.sel && S.hover && S.sel.key === S.hover.key && S.sel.rect && S.hover.rect && S.sel.rect.join() === S.hover.rect.join();
-  if (visibleFrame(hf) && S.hover.rect && !same && S.mode !== MODE.HAND) {
+  if (visibleFrame(hf) && S.hover.rect && S.hover.seen && !same && S.mode !== MODE.HAND) {
     hb.hidden = false;
-    hb.classList.toggle('comp', !!S.hover.comp);
-    place(hb, toScreen(hf, S.hover.rect));
+    drawBox(hb, hf, S.hover, 0);
   } else hb.hidden = true;
   const sb = $('#sel-box');
   const sf = S.sel && frameByKey(S.sel.key);
   if (visibleFrame(sf) && S.sel.rect) {
     sb.hidden = false;
-    sb.classList.toggle('comp', !!S.sel.own?.comp);
-    const r = toScreen(sf, S.sel.rect);
-    place(sb, [r[0] - 1, r[1] - 1, r[2] + 2, r[3] + 2]);
-    $('.tag', sb).textContent = S.sel.label;
-    $('.dims', sb).textContent = TEXT.dims(S.sel.rect[2], S.sel.rect[3]);
+    drawBox(sb, sf, S.sel, 1);
   } else sb.hidden = true;
   for (const b of $$('#pins button')) {
     const f = frameByKey(b.dataset.key);
-    b.hidden = !visibleFrame(f);
+    // A frame of the Flow page shows the top of its screen: the pin of what is not seen there would stand at its edge.
+    b.hidden = !visibleFrame(f) || (f.crop && b.hasAttribute('data-away'));
     if (b.hidden) continue;
     const r = toScreen(f, pinRect.get(b) || [0, 0, 0, 0]);
     b.style.left = `${r[0] + r[2]}px`;
     b.style.top = `${r[1]}px`;
   }
   drawAgent();
+  updateMotion();
   ui.placePop();
 }
 
@@ -102,7 +136,9 @@ function drawAgent() {
     const f = frameByKey(key);
     if (!visibleFrame(f)) continue;
     a.items.forEach((/** @type {any} */ it, /** @type {number} */ i) => {
-      const r = toScreen(f, it.rect);
+      const at = f.crop ? insideFrame(it.rect, f) : it.rect;
+      if (!at) return;
+      const r = toScreen(f, at);
       const more = i === 0 && a.count > a.items.length ? ` +${a.count - a.items.length}` : '';
       boxes.push({
         r,

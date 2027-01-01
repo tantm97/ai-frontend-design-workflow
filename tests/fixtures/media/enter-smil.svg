@@ -1,0 +1,1 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="60" height="40"><rect width="60" height="40" fill="#00aa77" opacity="0"><animate id="in" attributeName="opacity" from="0" to="0.5" dur="1s" fill="freeze"/><animate attributeName="opacity" from="0.5" to="1" begin="in.end" dur="1s" fill="freeze"/></rect></svg>

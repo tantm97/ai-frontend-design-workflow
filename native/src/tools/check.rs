@@ -35,7 +35,7 @@ use crate::design::compose::{
     build_composed, build_system, components_css_source, load_components, Library,
 };
 use crate::design::dsaudit::audit_design_system;
-use crate::design::manifest::key as manifest_key;
+use crate::design::manifest::{key as manifest_key, Manifest};
 
 use self::source_map::SourceMap;
 use crate::core::level::Level;
@@ -636,6 +636,12 @@ pub struct CheckOptions<'a> {
     pub tools: Option<&'a [&'a str]>,
 }
 
+/// The targets that are files or folders nobody finds, as they were typed.
+pub fn missing_files<'a>(root: &Path, targets: &'a [String]) -> Vec<&'a str> {
+    let missing = |t: &&String| !is_url(t) && !root.join(project_rel(root, t)).exists();
+    targets.iter().filter(missing).map(String::as_str).collect()
+}
+
 /// A target typed as `./design/x.html`, an absolute path or relative to the current directory, made
 /// project-relative.
 fn project_rel(root: &Path, target: &str) -> String {
@@ -714,10 +720,18 @@ fn tool_targets(
     let mut expanded = Vec::new();
     for t in external {
         if t == root.places.folder() {
+            // A design.json that is not JSON is dfw lint's finding.
+            let manifest =
+                read_json(&project_paths(root).manifest, Some(Value::Null)).unwrap_or_default();
+            let aside = Manifest(&manifest)
+                .set_aside_files()
+                .into_iter()
+                .map(|f| root.design(f))
+                .collect::<Vec<_>>();
             // The shared head part is no page: every composed screen holds it.
             let ui = list_design_ui(root)?
                 .into_iter()
-                .filter(|f| f != &root.design(in_design::HEAD));
+                .filter(|f| f != &root.design(in_design::HEAD) && !aside.contains(f));
             expanded.extend(ui);
         } else {
             expanded.push(t);

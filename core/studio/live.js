@@ -17,15 +17,21 @@
     RESOLVED: "resolved",
     DISMISSED: "dismissed"
   });
+  var SHOWN = Object.freeze({ DRAFT: "draft", ANSWERED: "answered" });
   var COMMENT_FILTER = Object.freeze({ ACTIVE: "active", FIXED: "fixed", CLOSED: "closed", ALL: "all" });
   var PIN_FILTER = Object.freeze({ ACTIVE: "active", ALL: "all", OFF: "off" });
   var TAB = Object.freeze({ INSPECT: "inspect", COMMENTS: "comments" });
   var SECTION_KIND = Object.freeze({ BREAKPOINT: "breakpoint", VARIANTS: "variants", STATES: "states", CUSTOM: "custom" });
+  var IDEA_STATUS = Object.freeze({ CHOSEN: "chosen", SET_ASIDE: "set-aside" });
+  var IDEA_ASK = Object.freeze({ CHOOSE: "choose", OTHER: "other" });
+  var IDEA_VIEW = Object.freeze({ COMPARE: "compare", CANVAS: "canvas" });
   var UI_ACTION = Object.freeze({
     MASTER: "master",
     EDIT_TEXT: "edit-text",
     LAYOUT_RESET: "layout-reset",
-    COMMENT: "comment"
+    COMMENT: "comment",
+    /** Select a step of the path, or the component an element is part of (`data-i`: its layer). */
+    STEP: "step"
   });
   var INSTANCE_FIELD = Object.freeze({ VARIANT: "variant", SIZE: "size", PROP: "prop" });
   var EDIT_OP = Object.freeze({
@@ -78,11 +84,13 @@
     copiedRequest: "Copied. Paste it to the AI.",
     copyFailed: (text) => `Could not copy. Send the AI: ${text}`,
     sentLabel: "Sent · waiting for the AI",
+    answeredLabel: "Answered · your turn",
     receivedLabel: "Received by the AI",
     replyButton: "Reply",
     replyPlaceholder: "Your answer (sent to the AI at once)",
     agentWorking: (n) => `The AI is working on #${n}.`,
     agentFixed: (n) => `The AI fixed #${n}: please verify (Comments → To verify).`,
+    agentAnswered: (n) => `The AI answered #${n}: your turn (Comments → To verify).`,
     newRound: "New review round started.",
     screenNotOnPage: "That screen is not on any page.",
     frameNotVisible: "That frame is not visible (check breakpoints and States).",
@@ -95,6 +103,8 @@
       [STATUS.DISMISSED]: "Dismissed"
     }),
     resolveButton: "Looks right · resolve",
+    settlesButton: "That settles it · resolve",
+    settledInStudio: "The answer settles it.",
     reopenButton: "Not yet · reopen",
     dismissButton: "Dismiss",
     reopenAgainButton: "Reopen",
@@ -102,6 +112,46 @@
     reasonPlaceholder: "Why? (sent to the AI)",
     reasonSend: "Send",
     composerTarget: (where, target) => `${where} → ${target}`,
+    // Ideas
+    ideasTitle: "Which idea is the right one?",
+    ideasChosenTitle: "The ideas",
+    ideasLead: "Each one works in its own way. Try them, then choose one. Colours and type come after that, for the idea you choose.",
+    ideasChosenLead: "You chose one. The others stay here, and you can still take another.",
+    ideaKind: Object.freeze({ familiar: "Close to the usual", different: "Another way", bold: "Bold" }),
+    ideaRecommended: "Recommended",
+    ideaChosen: "Chosen",
+    ideaNotChosen: "Not chosen",
+    ideasNotChosen: (n) => `Not chosen (${n})`,
+    ideasNew: (n) => n === 1 ? "1 new idea" : `${n} new ideas`,
+    ideaSpecial: "What is special",
+    ideaCost: "What it costs",
+    ideaFits: "For whom",
+    ideaChoose: "Choose this one",
+    ideaTry: "Try it",
+    ideaTryHint: (name) => `Try ${name} full-window`,
+    ideaChooseHint: (name) => `Choose ${name}`,
+    ideaNoteLabel: "Something to change, or to take from another idea? (optional)",
+    ideaOtherTitle: "None of them yet?",
+    ideaOtherChosenTitle: "Something else after all?",
+    ideaOtherLead: "Combine two, or ask for other ones.",
+    ideaOtherButton: "Ask for something else",
+    ideaOtherLabel: "What do you like, and what is missing?",
+    ideaOtherPlaceholder: "The room of the first with the talk of the second. Or: three other ones, calmer.",
+    ideaSend: "Send to AI",
+    /** The comment the AI gets; `note` is what the user wrote. */
+    ideaChoice: (name, note) => `I choose the idea "${name}".${note ? ` ${note}` : ""}`,
+    ideaOther: (note) => `About the ideas: ${note}`,
+    ideaSent: (status) => `Your choice. ${status}`,
+    ideaAsked: (status) => `Your answer. ${status}`,
+    ideaAnswered: "The AI answered: read it below what you sent.",
+    ideaAgentSays: "The AI says",
+    ideaReplyLabel: "Your reply",
+    ideaCompare: "Side by side",
+    ideaCanvas: "All on the canvas",
+    ideaOption: (name, status) => status ? `${name} (${status})` : name,
+    themesLater: "Themes come after the idea: looks for the one you choose",
+    ideasRow: "Ideas",
+    ideasSub: (at) => `The other ideas at ${at}`,
     // Canvas and toolbar
     zoom: (z) => `${Math.round(z * 100)}%`,
     dims: (w, h) => `${Math.round(w)} × ${Math.round(h)}`,
@@ -113,8 +163,7 @@
     /** The product name when design.json names none. */
     defaultProduct: "Design Studio",
     // Canvas rows; `at` is a breakpoint name and width ("Desktop 1440")
-    flowRow: (at) => `Flow at ${at}`,
-    linkCount: (n) => `${n} link(s)`,
+    flowAt: (at) => `Shown at ${at}.`,
     atBreakpoint: (at) => `at ${at}`,
     variantsSub: (at) => `Alternatives at ${at}`,
     statesRow: (names) => `States (${names})`,
@@ -135,6 +184,29 @@
     linkNotAScreen: (to) => `Link target is not a screen in design.json: ${to}`,
     screenNotShown: (name) => `${name} is not shown with the current breakpoints.`,
     noFullscreen: "Fullscreen is not available here.",
+    // Flow page
+    flowGroup: "On its own: no link from the screens above",
+    flowAlone: "Without links",
+    /** What stands before the shared links: the screens that have them. */
+    flowShared: (n, of) => n >= of ? "From every screen" : `From ${n} of ${of} screens`,
+    flowSharedHint: (label, screen) => `${label ? `“${label}” leads` : "Leads"} to ${screen}. Not drawn from each screen.`,
+    /** Under the name of a screen no line leads to. */
+    flowFromMenu: "from the menu",
+    flowBroken: (n) => `${n} broken link${plural(n)}`,
+    flowBrokenLink: (label) => label ? `“${label}” leads to` : "leads to",
+    flowNoScreen: "no such screen",
+    flowLine: (from, to, labels) => [`${from} → ${to}`, ...labels].join("\n"),
+    // Play
+    play: "Play",
+    playHint: (name) => `Click through the design from ${name}`,
+    playFromHere: "Play from here",
+    playHere: "You are here",
+    playPlaces: (n) => `Go to (${n})`,
+    playNoPlaces: "No link leads on",
+    playSeen: "seen",
+    playAuto: "Walk by itself",
+    playPause: "Pause",
+    playEnd: "The walk ends here: no link leads to a screen it has not seen.",
     // Screenshots
     shootCount: (n) => `${n} frame${plural(n)} · shown breakpoints/states`,
     allScreens: "All screens",
@@ -188,13 +260,20 @@
     // Frames and pages
     frameTitleHint: (title) => `${title} (double-click to present)`,
     openInNewTab: "Open in new tab",
-    pageInAllHint: "Click: go to this section · Double-click: open the page alone",
     // Layers
     layersNoSelection: "Select a frame or an element to see its layers.",
     layersLoading: "Loading layers…",
     layersNone: "No layers (add data-dfw-id to elements).",
+    /** A whole page, by the name of its shell. */
+    wholePage: (name) => name ? `${name}, the whole page` : "the whole page",
+    outOfSight: (name) => `${name} (scrolled out of sight)`,
+    commentOn: (name, within) => within ? `${name}, in ${within}` : name,
+    partOf: (name) => `part of ${name}`,
+    stackLabel: "Select",
+    selectIt: (name) => `Select ${name}`,
+    pathLabel: "Where the selection is",
     // Inspector (markup: the caller puts it in innerHTML as is)
-    inspectorHelpHtml: "Click a frame title to select a frame, click inside a frame to select an element. Double-click text to edit it. Press <kbd>?</kbd> for shortcuts.",
+    inspectorHelpHtml: "Click a frame title to select a frame, click inside a frame to select an element, a click on the empty ground selects nothing. Double-click text to edit it. Press <kbd>?</kbd> for shortcuts.",
     /** @type {(folder: string) => string} */
     systemFrameHtml: (folder) => `Generated from ${folder}/system/ and the tokens. Edit masters in <code>${folder}/system/components/</code>.`,
     /** @param {string} scopeHtml the breakpoint scope, already escaped, or '' */
@@ -206,6 +285,8 @@
     goToMaster: "Go to master",
     inside: "inside",
     emptyValue: "(empty)",
+    /** The marks on what plays or moves in a frame (overlay/media.js). */
+    media: Object.freeze({ sound: "Sound", film: "Film", moving: "Moving picture" }),
     /** Short labels: field names, menu rows, buttons. */
     label: Object.freeze({
       designSystem: "Design System",
@@ -256,6 +337,8 @@
 
   // core/studio/shared/paths.js
   var PATH = Object.freeze({
+    /** The files of the design, its pages among them. */
+    DESIGN_BASE: "/design/",
     /** The Design System page shown in its own frame. */
     SYSTEM_PAGE: "/__dfw/system.html",
     /** Server-Sent Events: `design`, `presence`, `comments`. */
@@ -264,6 +347,8 @@
     STATE: "/__dfw/api/state",
     TOKENS: "/__dfw/api/tokens",
     COMPONENTS: "/__dfw/api/components",
+    /** The addresses of the design's moving pictures (GET). */
+    MOVING: "/__dfw/api/moving",
     COMMENTS: "/__dfw/api/comments",
     /** Hand every draft comment to the agent (POST). */
     COMMENTS_SEND: "/__dfw/api/comments/send",
@@ -297,9 +382,13 @@
     HOVER_SHIFT: "dfw:hover-shift",
     /** to frame: the canvas zoom changed `{ z }`; handles and drag distances keep their size on the screen. */
     ZOOM: "dfw:zoom",
+    /** to frame: the part of a tall frame that is on screen, in its own pixels `{ top, height }`. */
+    VIEW: "dfw:view",
+    /** to frame: whether the page moves `{ on }`; else it rests once it has arrived. */
+    MOTION: "dfw:motion",
     /** to frame: select the layer at index `{ i }`. */
     LAYER_SELECT: "dfw:layer-select",
-    /** to frame: select an element `{ dfwId, selector }`. */
+    /** to frame: select an element `{ dfwId, selector, keep }`; `keep`: the one selected now while it is there, and nothing when it is gone. */
     SELECT_ID: "dfw:select-id",
     /** to frame: drop the selection. */
     CLEAR_SELECTION: "dfw:clear-selection",
@@ -307,13 +396,24 @@
     SOFT_RELOAD: "dfw:soft-reload",
     /** to frame: start editing the selected text. */
     EDIT: "dfw:edit",
-    /** to frame: move the selection `{ dir }`. */
-    NAV: "dfw:nav",
+    /** to frame: mark places that lead on by their index, and the one a walk takes next `{ on, next }`. */
+    MARK: "dfw:mark",
+    /** to frame: scroll to the place with this index, when it is out of view `{ i }`. */
+    SHOW_PLACE: "dfw:show-place",
+    /** to frame: scroll back to the top. */
+    TO_TOP: "dfw:to-top",
     // both ways
+    /**
+     * to frame: move the selection `{ dir, leave, tab }`; with `leave`, nothing is selected when there is no way on.
+     * To studio, after a `tab`: there is no sibling that way `{ dir }`, so the focus leaves the canvas.
+     */
+    NAV: "dfw:nav",
     /** to frame: send the layer tree; to studio: the tree `{ tree, selected }`. */
     LAYERS: "dfw:layers",
     /** to frame: where the agent is about to edit `{ dfwId | component, fallback }`; to studio: its box `{ rect, label }`. */
     PRESENCE: "dfw:presence",
+    /** to frame: send the places that lead on; to studio: `{ places: [{ goto | href, label }] }` in the order of the page. */
+    PLACES: "dfw:places",
     // to studio
     /** to studio: the overlay is ready (after a load or a soft reload). */
     READY: "dfw:ready",
@@ -321,11 +421,13 @@
     SIZE: "dfw:size",
     /** to studio: what a soft reload changed `{ agent, count, items }`. */
     CHANGED: "dfw:changed",
-    /** to studio: the hovered element `{ rect, label, comp }`. */
+    /** to studio: the hovered element `{ rect, seen, label, comp }`; `seen` is the part of `rect` that is not scrolled or cut away (null: none). */
     HOVER: "dfw:hover",
-    /** to studio: an element was clicked `{ target, rect, own, comment, ... }`. */
+    /** to studio: an element was clicked `{ target, rect, seen, label, path, whole, own, comment, ... }`; `target` is null on the page's ground. */
     SELECT: "dfw:select",
-    /** to studio: the selected element moved `{ rect }`. */
+    /** to studio: a right click `{ x, y, items }`: the elements that lie over each other there, top first, by layer index. */
+    STACK: "dfw:stack",
+    /** to studio: the selected element moved `{ rect, seen, label }`. */
     SEL_RECT: "dfw:sel-rect",
     /** to studio: where the pins are drawn `{ pins }`. */
     PIN_RECTS: "dfw:pin-rects",
@@ -335,8 +437,12 @@
     PAN: "dfw:pan",
     /** to studio: a key pressed in the frame (Studio shortcuts). */
     KEY: "dfw:key",
+    /** to studio: a link inside the frame leads to an element of it `{ rect }`. */
+    REVEAL: "dfw:reveal",
     /** to studio: a prototype link `{ to }`. */
     GOTO: "dfw:goto",
+    /** to studio: somebody clicks or types in the presented page. */
+    TOUCHED: "dfw:touched",
     /** to studio: edited text to save `{ id, text }`. */
     EDIT_TEXT: "dfw:edit-text",
     /** to studio: a drag/resize result to save. */
@@ -356,6 +462,7 @@
     /** Review comments changed. */
     COMMENTS: "comments"
   });
+  var PAGE_EVENT = Object.freeze({ VIEW: "dfw:view", PATCHED: "dfw:patched" });
   var LIVE_COMMENT_EVENT = "dfw:comment";
 
   // core/studio/live/main.js

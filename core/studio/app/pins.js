@@ -1,10 +1,10 @@
 // @ts-check
 // Comment pins on the frames and the pin popover (read, verify or reopen a comment where it was made).
-import { PIN_STATUSES, esc, own, pinsOf, commentLabel, isDraft } from './model.js';
+import { PIN_STATUSES, esc, own, pinsOf, commentLabel, shownStatus, targetName } from './model.js';
 import { $, $$, P, S, post, store, toast, ui } from './state.js';
 import { pinRect, updateHud } from './hud.js';
 import { MSG } from '#studio/shared/protocol.js';
-import { MODE, PIN_FILTER, STATUS, TAB, SYSTEM_SCREEN } from '#studio/shared/enums.js';
+import { MODE, PIN_FILTER, SHOWN, STATUS, TAB, SYSTEM_SCREEN } from '#studio/shared/enums.js';
 import { TEXT } from '#studio/shared/text.js';
 
 /** Pin colours by status: CSS variables of app.css (fixed in both themes). */
@@ -13,6 +13,7 @@ const STATUS_COLOR = {
   [STATUS.ACKNOWLEDGED]: 'var(--pin-open)',
   [STATUS.REOPENED]: 'var(--pin-open)',
   [STATUS.FIXED]: 'var(--pin-fixed)',
+  [SHOWN.ANSWERED]: 'var(--pin-fixed)',
   [STATUS.RESOLVED]: 'var(--pin-resolved)',
 };
 const PIN_LABEL = {
@@ -44,12 +45,13 @@ export function renderPins() {
       b.textContent = String(Number(c.id.replace('fb_', '')));
       b.title = TEXT.pinTitle(b.textContent || '', commentLabel(c));
       b.setAttribute('aria-label', TEXT.pinLabel(b.textContent || '', c.comment.slice(0, 80)));
-      b.dataset.s = c.status;
+      b.dataset.s = shownStatus(c);
       if (S.pop === c.id) b.classList.add('on');
       b.dataset.key = f.key;
       b.dataset.id = c.id;
       pinRect.set(b, p.rect);
-      b.style.background = own(STATUS_COLOR, c.status) || 'var(--pin-other)';
+      b.toggleAttribute('data-away', !!p.away);
+      b.style.background = own(STATUS_COLOR, shownStatus(c)) || 'var(--pin-other)';
       b.onclick = (e) => {
         e.stopPropagation();
         if (S.pop === c.id) return closePop();
@@ -109,7 +111,7 @@ export function renderPop() {
   const where =
     c.screen === SYSTEM_SCREEN ? TEXT.label.designSystem : [c.screen, c.variant, c.breakpoint, c.state].filter(Boolean).join(' / ');
   const thread = (c.thread || []).slice(-3);
-  const status = `<span class="status" data-s="${esc(isDraft(c) ? 'draft' : c.status)}">${esc(commentLabel(c))}</span>`;
+  const status = `<span class="status" data-s="${esc(shownStatus(c))}">${esc(commentLabel(c))}</span>`;
   const close = `<button type="button" class="pop-x" aria-label="${TEXT.label.close}">✕</button>`;
   const lines = thread
     .map(
@@ -119,7 +121,7 @@ export function renderPop() {
   pop.innerHTML = `
     <div class="pop-head"><span class="num">#${esc(c.id.replace('fb_', ''))}</span>${status}${close}</div>
     <p class="pop-text">${esc(c.comment)}</p>
-    <p class="pop-where">${esc(where)} · <code>${esc(c.target?.dfwId || c.target?.selector || TEXT.areaTarget)}</code></p>
+    <p class="pop-where">${esc(where)} · <code>${esc(targetName(c))}</code></p>
     ${thread.length ? `<ul class="thread">${lines}</ul>` : ''}
     <div class="comment-actions"></div>`;
   $('.pop-x', pop).onclick = closePop;

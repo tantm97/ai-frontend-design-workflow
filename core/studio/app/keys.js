@@ -2,7 +2,7 @@
 // Keyboard: the shortcuts of the canvas and the presenter (also forwarded by the frames' overlay),
 // the tools (select, hand, comment, interact) and Space-to-pan. Shortcuts never fire in a field
 // (studio-ui.md U7).
-import { $, $$, P, S, post, postAll } from './state.js';
+import { $, $$, P, S, currentPage, post, postAll } from './state.js';
 import { clearSelection } from './frames.js';
 import { zoomCenter, zoomStep, zoomToFit, zoomToSelection } from './canvas.js';
 import { updateHud } from './hud.js';
@@ -11,9 +11,12 @@ import { renderInspector } from './inspector.js';
 import { undo } from './edits.js';
 import { closeComposer, saveComment } from './comments.js';
 import { closePop, cyclePins } from './pins.js';
+import { closeCompare } from './ideas.js';
 import { closePresent, openPresent, presentStep, setPresentMode, toggleFullscreen, togglePresentPins } from './present.js';
+import { closePlaces, playFrom, playKey } from './play.js';
+import { restFlow } from './flow.js';
 import { MSG } from '#studio/shared/protocol.js';
-import { MODE, PHASE, KEY } from '#studio/shared/enums.js';
+import { MODE, NAV_DIR, PHASE, KEY } from '#studio/shared/enums.js';
 
 /** @typedef {{ phase: 'down' | 'up', key: string, code: string, meta: boolean, ctrl: boolean, shift: boolean, alt: boolean }} KeyInput */
 
@@ -42,8 +45,10 @@ function presentKey(/** @type {KeyInput} */ d, /** @type {boolean} */ mod) {
     if (!$('#composer').hidden) return closeComposer();
     if (S.pop) return closePop();
     if (P.mode === MODE.COMMENT) return setPresentMode(MODE.PRESENT);
+    if (closePlaces()) return;
     return closePresent();
   }
+  if (P.play && (key === KEY.LEFT || key === KEY.RIGHT)) return playKey(key);
   if (key === KEY.LEFT) return presentStep(-1);
   if (key === KEY.RIGHT) return presentStep(1);
   if (key === 'C' && d.shift) return togglePresentPins();
@@ -53,19 +58,30 @@ function presentKey(/** @type {KeyInput} */ d, /** @type {boolean} */ mod) {
   if (key === KEY.HELP) $('#shortcuts').hidden = false;
 }
 
-/** Escape: close the composer, the popover, the selection, then go back to the select tool. */
+/** Escape: close the composer, the popover, go to the parent of the selection and out of it, then go back to the select tool. */
 function escape() {
   if (!$('#composer').hidden) return closeComposer();
   if (S.pop) return closePop();
   if (S.sel) {
-    postAll({ type: MSG.CLEAR_SELECTION });
+    const f = S.frames.get(S.sel.key);
+    // To the parent, and to nothing from the top (the overlay answers with the selection).
+    if (f?.loaded) return post(f, { type: MSG.NAV, dir: NAV_DIR.UP, leave: true });
     S.sel = null;
     renderLayers();
     renderInspector();
+    restFlow();
     return updateHud();
   }
-  if (S.selKey) return clearSelection();
+  if (S.selKey || S.walk) return clearSelection();
   if (S.mode !== MODE.SELECT) setMode(MODE.SELECT);
+}
+
+/** Tab past the last sibling goes to the first control of the right panel, Shift+Tab before the first one to the Layers. */
+export function leaveCanvas(/** @type {string} */ dir) {
+  const control = 'button:not([disabled]), a[href], input, select, textarea, [tabindex="0"]';
+  const inside = $$('#panel .tabpane:not([hidden])').flatMap((pane) => [...pane.querySelectorAll(control)]);
+  const next = dir === NAV_DIR.LEFT ? $('#layers .row[tabindex="0"]') : inside.find((c) => c.getClientRects().length);
+  (next || $('#panel .ptabs [aria-selected="true"]')).focus();
 }
 
 /** A key from the Studio page or forwarded by a frame. */
@@ -81,6 +97,12 @@ export function handleKey(/** @type {KeyInput} */ d) {
     return;
   }
   if (P.open) return presentKey(d, mod);
+  if (S.compare) {
+    // The overview covers the canvas: its keys belong to the page (scrolling, the buttons).
+    if (key === KEY.ESCAPE) closeCompare();
+    else if (key === KEY.HELP) $('#shortcuts').hidden = false;
+    return;
+  }
   if (key === KEY.SPACE) return setSpace(true);
   if (mod && (key === 'z' || key === 'Z') && !d.shift) return undo();
   if (mod && (key === '=' || key === '+')) return zoomStep(1);
@@ -108,7 +130,7 @@ export function handleKey(/** @type {KeyInput} */ d) {
       return setMode(MODE.INTERACT);
     case 'p':
     case 'P':
-      return openPresent();
+      return d.shift && currentPage()?.flow ? playFrom(S.frames.get(S.selKey)?.screen?.id) : openPresent();
     case 'f':
     case 'F':
       return toggleFullscreen();
@@ -134,8 +156,11 @@ export function handleKey(/** @type {KeyInput} */ d) {
     case KEY.RIGHT:
       if (S.sel) post(S.frames.get(S.sel.key), { type: MSG.NAV, dir: key.slice(5).toLowerCase() });
       return;
+    case KEY.TAB:
+      if (S.sel) post(S.frames.get(S.sel.key), { type: MSG.NAV, dir: d.shift ? NAV_DIR.LEFT : NAV_DIR.RIGHT, tab: true });
+      return;
     case KEY.ENTER:
-      if (S.sel?.textEditable) post(S.frames.get(S.sel.key), { type: MSG.EDIT });
+      if (S.sel) post(S.frames.get(S.sel.key), S.sel.textEditable ? { type: MSG.EDIT } : { type: MSG.NAV, dir: NAV_DIR.DOWN });
   }
 }
 
@@ -160,9 +185,18 @@ export function initKeys() {
       return;
     }
     if (pressesControl(e)) return;
+    // Tab moves the focus between the controls; from the canvas it goes to the next element.
+    if (e.key === KEY.TAB) {
+      if (!S.sel || S.compare || document.activeElement !== document.body) return;
+      e.preventDefault();
+    }
     /** @type {KeyInput} */
     const d = { phase: PHASE.DOWN, key: e.key, code: e.code, meta: e.metaKey, ctrl: e.ctrlKey, shift: e.shiftKey, alt: e.altKey };
-    if (e.key === KEY.SPACE || e.key.startsWith('Arrow') || ((e.metaKey || e.ctrlKey) && ['z', '=', '-', '0', '+'].includes(e.key)))
+    const scrolls = S.compare && !P.open;
+    if (
+      !scrolls &&
+      (e.key === KEY.SPACE || e.key.startsWith('Arrow') || ((e.metaKey || e.ctrlKey) && ['z', '=', '-', '0', '+'].includes(e.key)))
+    )
       e.preventDefault();
     handleKey(d);
   });

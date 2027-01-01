@@ -246,6 +246,92 @@ describe('design commands', { skip: skipReason() }, () => {
     assert.equal(same(['system', 'init', '--style', 'editorial-luxe', '--fonts', 'latin'], { setup: placeholder }).code, 0);
   });
 
+  test('idea add, list, choose, drop and open', () => {
+    const texts = ['--sentence', 'One shelf', '--special', 'No list', '--cost', 'Small', '--fits', 'Few plants'];
+    const added = same(['idea', 'add', 'shelf', '--name', 'The Shelf', ...texts, '--kind', 'familiar', '--recommended']);
+    assert.equal(added.code, 0);
+    assert.ok(added.files['design/screens/_directions/shelf.html'], 'the skeleton');
+    const idea = (id, status) => ({
+      id,
+      label: `The ${id}`,
+      file: `screens/_directions/${id}.html`,
+      idea: { kind: 'bold', sentence: 's', special: 's', cost: 'c', fits: 'f', ...(status ? { status } : {}) },
+    });
+    const three = (root) => {
+      write(
+        root,
+        'design/design.json',
+        JSON.stringify({
+          schema: 1,
+          screens: [{ id: '_directions', variants: [idea('shelf'), idea('letter'), idea('window', 'set-aside')] }],
+        }),
+      );
+      for (const id of ['shelf', 'letter', 'window']) write(root, `design/screens/_directions/${id}.html`, '<p>x</p>');
+    };
+    same(['idea', 'list'], { setup: three });
+    same(['idea', 'list', '--json'], { setup: three });
+    const chosen = same(['idea', 'choose', 'letter', '--note', 'with the shelf as a second page'], { setup: three });
+    assert.match(chosen.stdout, /Idea chosen for _directions: "The letter" \(letter\)\. Not chosen: "The shelf" \(shelf\), "The window"/);
+    // The same choice again is no second decision.
+    const again = same(['idea', 'choose', 'letter', '--note', 'yes'], {
+      setup: (root) => (three(root), write(root, 'design/design.json', chosen.files['design/design.json'])),
+    });
+    assert.match(again.stdout, /nothing was written/);
+    assert.deepEqual(Object.keys(again.files), []);
+    same(['idea', 'drop', 'shelf', 'letter'], { setup: three });
+    same(['idea', 'open', 'window'], { setup: three });
+    // A choice names the files that still lead to the idea left behind, by file or by name.
+    const linked = (root) => {
+      const room = (id, status) => ({ ...idea(id, status), file: `screens/room/${id}.html` });
+      const screens = [
+        { id: 'home', variants: [{ id: 'a', file: 'screens/home/a.html' }] },
+        { id: 'menu', variants: [{ id: 'a', file: 'screens/menu/a.html' }] },
+        { id: 'room', variants: [room('shelf'), room('letter')] },
+      ];
+      write(root, 'design/design.json', JSON.stringify({ schema: 1, screens }));
+      write(root, 'design/screens/home/a.html', '<a href="../room/shelf.html">Rooms</a><a href="../room/shelf.html#x">Again</a>');
+      write(root, 'design/screens/menu/a.html', '<button data-dfw-goto="room/shelf">Rooms</button><a data-dfw-goto="room">Room</a>');
+      write(root, 'design/screens/room/shelf.html', '<a href="shelf.html">Itself</a>');
+      write(root, 'design/screens/room/letter.html', '<p>x</p>');
+    };
+    const left = same(['idea', 'choose', 'room/letter'], { setup: linked });
+    for (const from of ['home', 'menu'])
+      assert.match(left.stdout, new RegExp(`design/screens/${from}/a\\.html links to design/screens/room/shelf\\.html`));
+    assert.equal(left.stdout.match(/links to/g).length, 2, 'each file once, and not what the idea links to itself');
+    const told = JSON.parse(same(['idea', 'choose', 'room/letter', '--json'], { setup: linked }).stdout);
+    assert.equal(told.linksToAside.length, 2);
+    assert.doesNotMatch(same(['idea', 'choose', 'room/shelf'], { setup: linked }).stdout, /links to/);
+    // The refusal for a plain variant prints a command that works, also on a screen people build.
+    const plain = (root) => {
+      write(
+        root,
+        'design/design.json',
+        JSON.stringify({ schema: 1, screens: [{ id: 'home', variants: [{ id: 'b', label: 'B', file: 'screens/home/b.html' }] }] }),
+      );
+      write(root, 'design/screens/home/b.html', '<p>x</p>');
+    };
+    const refusal = run(['idea', 'choose', 'b'], { setup: plain });
+    assertSame(refusal, { stderr: true });
+    const printed = refusal.native.stderr.match(/"dfw (idea add [^"]+)"/)[1].split(' ');
+    const ran = same(printed, { setup: plain });
+    assert.equal(ran.code, 0);
+    assert.match(ran.files['design/design.json'], /"idea": \{/);
+    for (const argv of [
+      ['idea', 'add', 'room', '--name', 'The Room'],
+      ['idea', 'add', 'Shelf', ...texts],
+      ['idea', 'add', 'shelf', '--name', 'x', ...texts, '--kind', 'wild'],
+      ['idea', 'add', 'shelf', '--cost'],
+      ['idea', 'choose'],
+      ['idea', 'choose', 'gone'],
+      ['idea', 'choose', 'shelf', 'letter'],
+      ['idea', 'pick', 'shelf'],
+    ]) {
+      const r = run(argv, { setup: three });
+      assert.equal(r.native.code, 1, argv.join(' '));
+      assertSame(r, { stderr: true });
+    }
+  });
+
   test('system options and choose (presets and style guides)', () => {
     const o = same(['system', 'options', 'crisp', 'soft', 'industrial-utility']);
     assert.equal(

@@ -13,6 +13,8 @@ use std::process::Command;
 use serde_json::{json, Value};
 
 use dfw::testing::fixture;
+#[cfg(unix)]
+use dfw::testing::test_dir::program;
 use dfw::testing::test_dir::TestDir;
 use dfw::testing::{host_id, layout, mcp_names, wire, word};
 use layout::{file, rel};
@@ -265,15 +267,13 @@ fn hostile_commands_end_cleanly() {
 #[test]
 #[cfg(unix)]
 fn the_hook_starts_no_git() {
-    use std::os::unix::fs::PermissionsExt;
     let root = locked_project("no-git");
     let programs = root.join(r#".programs"#);
     let started = root.join(r#"started"#);
     fs::create_dir_all(&programs).unwrap();
     let git = programs.join(r#"git"#);
     let script = format!("#!/bin/sh\n: > '{}'\nexit 1\n", started.display());
-    fs::write(&git, script).unwrap();
-    fs::set_permissions(&git, fs::Permissions::from_mode(0o755)).unwrap();
+    program(&git, &script);
     let run = |args: &[&str], stdin: &Value| {
         let mut cmd = home::command(DFW, &root, &root.join(r#".user"#), &root.join(r#".home"#));
         cmd.env(r#"PATH"#, &programs).args(args);

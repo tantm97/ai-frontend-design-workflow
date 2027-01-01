@@ -18,7 +18,7 @@ use crate::core::paths::{dfw_paths, file, rel};
 use crate::core::process::{is_alive, Pid};
 use crate::core::util::{now_iso, read_json};
 use crate::design::pages::page;
-use crate::review::status::{self, by, field, listening, Status};
+use crate::review::status::{self, by, field, idea_ask, listening, Status};
 
 use super::comments::{all_comments, locked, try_locked, write_reviews, Held};
 
@@ -30,6 +30,9 @@ pub const WAIT_SECONDS: f64 = 3600.0;
 
 /// Where a comment on the Design System page is, in the text for the agent.
 const DESIGN_SYSTEM: &str = "design system";
+
+/// How much of an element's text names it.
+const TEXT_SHOWN: usize = 60;
 
 /// How many delivery keys are kept.
 const MAX_DELIVERED: usize = 2000;
@@ -64,7 +67,7 @@ fn last_of_thread(c: &Value) -> Option<&Value> {
 }
 
 /// Open and reopened comments, and acknowledged ones the user replied to, whose current state the
-/// agent has not been given yet.
+/// agent has not been given yet. One the agent answered is the user's turn: no news.
 pub fn undelivered(root: &Path) -> Result<Vec<Value>, DfwError> {
     let seen = read_delivered(root)?;
     let seen: HashSet<&str> = seen.iter().filter_map(Value::as_str).collect();
@@ -79,7 +82,12 @@ pub fn undelivered(root: &Path) -> Result<Vec<Value>, DfwError> {
     let draft = |c: &Value| c.get(field::DRAFT) == Some(&Value::Bool(true));
     Ok(all_comments(root)?
         .into_iter()
-        .filter(|c| (active(c) || follow_up(c)) && !draft(c) && !seen.contains(key(c).as_str()))
+        .filter(|c| {
+            (active(c) || follow_up(c))
+                && !status::is_answered(c)
+                && !draft(c)
+                && !seen.contains(key(c).as_str())
+        })
         .collect())
 }
 
@@ -109,6 +117,15 @@ fn mark_delivered_unlocked(held: &Held, root: &Path, comments: &[Value]) -> Resu
         &delivered_file(root),
         &Value::Array(seen.split_off(skip)),
     )
+}
+
+/// The ids of the comments the agent took (`ack`) and left without a fix or an answer: the user sees
+/// "AI is working" on them for as long as nobody says more.
+pub fn left_at_ack(root: &Path) -> Result<Vec<String>, DfwError> {
+    let left = |c: &Value| status::of(c) == Some(Status::Acknowledged) && !status::is_answered(c);
+    let all = all_comments(root)?;
+    let left = all.iter().filter(|c| left(c));
+    Ok(left.map(|c| js::to_string(c.get(field::ID))).collect())
 }
 
 /// How long a hook waits for the reviews lock before it leaves the comments for the next call.
@@ -155,6 +172,40 @@ pub fn re_arm(background: Option<&str>) -> String {
 /// The comments as the text the agent reads, with what to do next. `background` is the host's
 /// wording for a background command (`None`: not known).
 pub fn format_for_claude(comments: &[Value], background: Option<&str>) -> String {
+    let (list, next) = comments_and_next(comments, background);
+    format!("{list}\n{next}")
+}
+
+/// The element a comment is about, in words that tell it from the others: its id, and for one that
+/// has none of its own or shares it also which one it is, its selector and its text.
+pub fn target_words(c: &Value) -> String {
+    let word = |k: &str| {
+        js::truthy_value(c.get(field::TARGET).and_then(|t| t.get(k)))
+            .map(|v| js::to_string(Some(v)))
+    };
+    let target = word(field::DFW_ID)
+        .or_else(|| word(field::SELECTOR))
+        .unwrap_or_else(|| "?".to_string());
+    if word(field::WHOLE).is_some() {
+        return format!("the whole page, {target}");
+    }
+    // An element without an id of its own: the id is that of the one around it.
+    let Some(selector) = word(field::EXACT).and(word(field::SELECTOR)) else {
+        return target;
+    };
+    let text = word(field::TEXT).map_or(String::new(), |text| {
+        format!(" \"{}\"", text.chars().take(TEXT_SHOWN).collect::<String>())
+    });
+    match word(field::INSTANCE) {
+        Some(nth) => format!("{target}, instance {nth}, at {selector}{text}"),
+        None if selector == target => format!("{target}{text}"),
+        None => format!("{target}, in it {selector}{text}"),
+    }
+}
+
+/// The two parts of [`format_for_claude`]: the comments with the user's words, and dfw's own words
+/// on what to do with them.
+pub fn comments_and_next(comments: &[Value], background: Option<&str>) -> (String, String) {
     let lines: Vec<String> = comments
         .iter()
         .map(|c| {
@@ -184,9 +235,9 @@ pub fn format_for_claude(comments: &[Value], background: Option<&str>) -> String
                 &place
             };
             let of_target = |k: &str| js::truthy_value(c.get(field::TARGET).and_then(|t| t.get(k)));
-            let target = of_target(field::DFW_ID)
-                .or(of_target(field::SELECTOR))
-                .map_or("?".to_string(), |t| js::to_string(Some(t)));
+            let word = |k: &str| of_target(k).map(|v| js::to_string(Some(v)));
+            let target = target_words(c);
+            let variant = word(field::VARIANT).map_or(String::new(), |v| format!("/{v}"));
             let last = last_of_thread(c);
             let said = |l: &Value| js::to_string(l.get(field::MESSAGE));
             let reopened = match last {
@@ -209,7 +260,7 @@ pub fn format_for_claude(comments: &[Value], background: Option<&str>) -> String
                 of_target(field::SOURCE)
                     .map_or(String::new(), |s| format!(" ({})", js::to_string(Some(s)))),
                 of_target(field::COMPONENT).map_or(String::new(), |s| format!(
-                    " component {}",
+                    " component {}{variant}",
                     js::to_string(Some(s))
                 )),
                 js::to_string(c.get(field::COMMENT)),
@@ -224,12 +275,56 @@ pub fn format_for_claude(comments: &[Value], background: Option<&str>) -> String
     } else {
         ""
     };
-    format!(
-        "{} new Studio comment(s) from the user:\n{}{live}\nApply them now (references/phase-review.md > \"Applying comments\"): \"dfw comments ack <id>\", fix (prefer design-system fixes when the comment is about a component or token), check, then \"dfw comments fixed <id> --message \\\"<what changed>\\\"\". If a comment conflicts with an approved decision or is ambiguous, reply with \"dfw comments reply <id> --message ...\" and ask the user (they answer in the Studio).\n{}",
+    let list = format!(
+        "{} new Studio comment(s) from the user:\n{}{live}",
         comments.len(),
-        lines.join("\n"),
+        lines.join("\n")
+    );
+    let next = format!(
+        "{}Apply them now (references/phase-review.md > \"Applying comments\"): \"dfw comments ack <id>\", fix (prefer design-system fixes when the comment is about a component or token), check, then \"dfw comments fixed <id> --message \\\"<what changed>\\\"\". If a comment conflicts with an approved decision or is ambiguous, reply with \"dfw comments reply <id> --message ...\" and ask the user (they answer in the Studio).\n{}",
+        about_ideas(comments),
         re_arm(background)
-    )
+    );
+    (list, next)
+}
+
+/// What to do with the answers about ideas (the Studio's "Choose this one"): a choice is recorded
+/// and drawn on, and G1 is still asked in the chat.
+fn about_ideas(comments: &[Value]) -> String {
+    let mut out = String::new();
+    for c in comments {
+        let id = js::to_string(c.get(field::ID));
+        let ask = c.get(field::TARGET).and_then(|t| t.get(field::IDEA));
+        // What the button said may not hold any more: the user wrote again.
+        let again = status::of(c) == Some(Status::Reopened)
+            || last_of_thread(c).and_then(|l| l.get(field::BY)) == Some(&json!(by::USER));
+        if again
+            && matches!(
+                ask.and_then(Value::as_str),
+                Some(idea_ask::CHOOSE | idea_ask::OTHER)
+            )
+        {
+            out.push_str(&format!(
+                "{id} is about the ideas, and the user answered: read the follow-up, and record a choice only if it still names one (\"dfw idea choose <idea> --note \\\"<the user's words>\\\"\"). It approves nothing: G1 is asked in the chat.\n"
+            ));
+            continue;
+        }
+        match ask.and_then(Value::as_str) {
+            Some(idea_ask::CHOOSE) => {
+                let of = |k: &str| js::to_string(c.get(k));
+                out.push_str(&format!(
+                    "{id} is the user's choice of an idea: \"dfw idea choose {}/{} --note \\\"<the user's words>\\\"\", then draw what comes next on it (direction phase: looks with \"dfw system options\"). It approves nothing: G1 is asked in the chat.\n",
+                    of(field::SCREEN),
+                    of(field::VARIANT)
+                ));
+            }
+            Some(idea_ask::OTHER) => out.push_str(&format!(
+                "{id} asks for something else than the ideas as they are: combine or draw new ones with \"dfw idea add\", and set aside what the user does not want with \"dfw idea drop\".\n"
+            )),
+            _ => {}
+        }
+    }
+    out
 }
 
 /// Timings of [`wait_for_comments`], in milliseconds.
@@ -384,10 +479,9 @@ pub fn listener(root: &Path) -> Result<Listener, DfwError> {
     if is_listening(root) {
         return Ok(Listener::Listening);
     }
-    let busy = with_delivery(root)?.iter().any(|c| {
-        c.get(field::DELIVERED) == Some(&Value::Bool(true))
-            && status::of(c).is_some_and(Status::is_active)
-    });
+    let busy = with_delivery(root)?
+        .iter()
+        .any(|c| c.get(field::DELIVERED) == Some(&Value::Bool(true)) && status::waits_for_agent(c));
     let now = SystemTime::now();
     let active = recent(&delivered_file(root), now) || recent(&dfw_paths(root).presence, now);
     Ok(if busy && active {
@@ -558,6 +652,38 @@ mod tests {
         assert_eq!(undelivered(&root).unwrap().len(), 1);
     }
 
+    /// An open comment the agent answered before anything else is no news; the user's reply is.
+    #[test]
+    fn an_answered_comment_comes_back_with_the_reply() {
+        let root = project("inbox-answered");
+        let c = add_comment(&root, &json!({ "comment": "Bluer" })).unwrap();
+        let id = c[field::ID].as_str();
+        let say = |message: &str, by: &str| {
+            let line = Update {
+                message: Some(message.into()),
+                by: Some(by.into()),
+                ..Update::default()
+            };
+            update_comment(&root, id, &line).unwrap();
+        };
+        let news = || undelivered(&root).unwrap().len();
+        mark_delivered(&root, &undelivered(&root).unwrap()).unwrap();
+        say("Which blue?", by::CLAUDE);
+        assert_eq!(news(), 0, "the user's turn");
+        assert_eq!(
+            listener(&root).unwrap(),
+            Listener::Off,
+            "nothing left to work on"
+        );
+        say("The dark one", by::USER);
+        assert_eq!(news(), 1);
+        mark_delivered(&root, &undelivered(&root).unwrap()).unwrap();
+        update_comment(&root, id, &update(Status::Acknowledged, None, None)).unwrap();
+        assert_eq!(left_at_ack(&root).unwrap().len(), 1);
+        say("Done so already", by::CLAUDE);
+        assert!(left_at_ack(&root).unwrap().is_empty());
+    }
+
     /// A user's reply on an acknowledged comment is delivered, a reopen names who reopened
     #[test]
     fn follow_ups_and_reopens_are_news() {
@@ -606,6 +732,53 @@ mod tests {
         );
     }
 
+    /// What the agent reads of one comment on `target`.
+    fn told(target: Value) -> String {
+        let open = Status::Open.as_str();
+        let comment = json!({ "id": "fb_001", "status": open, "screen": "home", "target": target, "comment": "Red" });
+        format_for_claude(&[comment], None)
+    }
+
+    /// Without an id anywhere around it the selector is the target: the words still tell which it is.
+    #[test]
+    fn an_element_known_by_its_selector_is_told_with_its_words() {
+        let path = "body > main > p:nth-of-type(2)";
+        let target = json!({ "dfwId": null, "exact": true, "selector": path, "text": "Second" });
+        let text = told(target);
+        assert!(text.contains(&format!("-> {path} \"Second\"")), "{text}");
+    }
+
+    /// The instances of a component share the ids of its master: the text says which one it is.
+    #[test]
+    fn an_element_with_a_shared_id_is_told_by_its_instance() {
+        let path = "body > article:nth-of-type(2) > h3";
+        let target = json!({ "dfwId": "card.title", "exact": true, "instance": "2 of 3", "selector": path, "text": "Tea" });
+        let text = told(target);
+        let want = format!("-> card.title, instance 2 of 3, at {path} \"Tea\"");
+        assert!(text.contains(&want), "{text}");
+    }
+
+    /// A part of a component has no id: the id alone would send the agent to the wrong element.
+    #[test]
+    fn an_element_without_an_id_is_told_by_selector_words_and_component() {
+        let selector = "[data-dfw-id=\"home.tasks\"] > li:nth-of-type(2) > span";
+        let text = told(
+            json!({ "dfwId": "home.tasks", "exact": true, "selector": selector, "component": "task-item", "variant": "overdue", "text": "12 March" }),
+        );
+        let line = format!(
+            "home -> home.tasks, in it {selector} \"12 March\" component task-item/overdue\n"
+        );
+        assert!(text.contains(&line), "{text}");
+    }
+
+    #[test]
+    fn a_comment_on_the_whole_page_says_so() {
+        let text = told(
+            json!({ "dfwId": null, "exact": true, "whole": true, "selector": "body", "text": "All the words" }),
+        );
+        assert!(text.contains("home -> the whole page, body\n"), "{text}");
+    }
+
     #[test]
     fn the_text_for_the_agent_is_the_node_text() {
         let open = Status::Open.as_str();
@@ -617,6 +790,34 @@ mod tests {
             format_for_claude(&comments, None),
             format!("2 new Studio comment(s) from the user:\n- fb_001 [open] home / mobile / dark -> home.cta ({}:3)\n    \"Bigger\"\n- fb_002 [open] design system -> ?\n    \"x\"\nComments marked \"live\" are on the running app (dfw review): open target.source (file:line:col) and fix the implementation there; without a source, find the element by its selector and text (phase-verify).\nApply them now (references/phase-review.md > \"Applying comments\"): \"dfw comments ack <id>\", fix (prefer design-system fixes when the comment is about a component or token), check, then \"dfw comments fixed <id> --message \\\"<what changed>\\\"\". If a comment conflicts with an approved decision or is ambiguous, reply with \"dfw comments reply <id> --message ...\" and ask the user (they answer in the Studio).\nThen, before you end your turn, start \"dfw comments wait --timeout 3600\" again in the background so the user's next Studio comments wake you.", rel::screen(SCREEN_PAGE))
         );
+    }
+
+    #[test]
+    fn an_answer_about_ideas_says_what_to_run_and_that_it_approves_nothing() {
+        let of = |id: &str, ask: &str| json!({ "id": id, "status": Status::Open.as_str(), "screen": "_directions", "variant": "shelf", "target": { "selector": "body", "idea": ask }, "comment": "I choose it" });
+        let text = format_for_claude(&[of("fb_001", idea_ask::CHOOSE)], None);
+        assert!(text.contains("dfw idea choose _directions/shelf --note"));
+        assert!(text.contains("It approves nothing: G1 is asked in the chat."));
+        let text = format_for_claude(&[of("fb_002", idea_ask::OTHER)], None);
+        assert!(text.contains("fb_002 asks for something else") && !text.contains("idea choose"));
+        assert!(!format_for_claude(&[of("fb_003", "x")], None).contains("dfw idea"));
+    }
+
+    /// The user's later words count, not the button pressed before them.
+    #[test]
+    fn a_follow_up_to_a_choice_is_read_before_anything_is_recorded() {
+        const RECORD: &str = "idea choose _directions/shelf";
+        let chose = |status: Status, by: &str| json!({ "id": "fb_001", "status": status.as_str(), "screen": "_directions", "variant": "shelf", "target": { "idea": idea_ask::CHOOSE }, "comment": "I choose it", "thread": [{ "by": by, "message": "No wait, I want Board instead" }] });
+        for c in [
+            chose(Status::Acknowledged, by::USER),
+            chose(Status::Reopened, by::USER),
+        ] {
+            let text = format_for_claude(&[c], None);
+            assert!(text.contains("the user answered: read the follow-up, and record a choice only if it still names one"), "{text}");
+            assert!(!text.contains(RECORD), "{text}");
+        }
+        let text = format_for_claude(&[chose(Status::Open, by::CLAUDE)], None);
+        assert!(text.contains(RECORD), "{text}");
     }
 
     /// A comment on the Design System page is placed as "design system", and the host's words

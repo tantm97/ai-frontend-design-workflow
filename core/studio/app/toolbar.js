@@ -1,5 +1,6 @@
 // @ts-check
-// Top bar: product name, breakpoint and state menus, full height, pins, theme, zoom and help.
+// Top bar: product name, breakpoint and state menus, full height, pins, theme, zoom and help (the Idea
+// switch, and when the Theme switch shows, are in ideas.js).
 import { activeBps, allStates, esc, shownStates } from './model.js';
 import { $, $$, S, store, viewContext } from './state.js';
 import { rebuildKeepCam } from './frames.js';
@@ -48,7 +49,6 @@ export function renderToolbar() {
   $('#full-toggle').setAttribute('aria-pressed', String(S.fullHeight));
   renderPinsToggle();
   const themes = m.themes || [];
-  $('#theme-wrap').hidden = !themes.length;
   $('#theme').innerHTML =
     `<option value="">${TEXT.label.default}</option>` +
     themes.map((/** @type {string} */ t) => `<option ${t === S.theme ? 'selected' : ''}>${esc(t)}</option>`).join('');

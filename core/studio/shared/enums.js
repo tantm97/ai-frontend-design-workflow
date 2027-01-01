@@ -13,6 +13,9 @@ export const MODE = Object.freeze({
   PRESENT: 'present',
 });
 
+/** The name of the presenter's window (`window.name`), and its key among the frames. */
+export const PRESENTER = '__present';
+
 /** @typedef {typeof MODE[keyof typeof MODE]} Mode */
 
 /** A review comment's status (the server's feedback contract). */
@@ -26,6 +29,12 @@ export const STATUS = Object.freeze({
 });
 
 /** The filter tabs of the comment list. */
+/** What a comment is shown as beside its status; derived, never stored. */
+export const SHOWN = Object.freeze({ DRAFT: 'draft', ANSWERED: 'answered' });
+
+/** Who wrote a thread line: the agent. */
+export const BY_AGENT = 'claude';
+
 export const COMMENT_FILTER = Object.freeze({ ACTIVE: 'active', FIXED: 'fixed', CLOSED: 'closed', ALL: 'all' });
 
 /** Which comment pins the canvas shows. */
@@ -37,12 +46,23 @@ export const TAB = Object.freeze({ INSPECT: 'inspect', COMMENTS: 'comments' });
 /** The kind of a row on a canvas page (design.json `pages[].sections[].kind`). */
 export const SECTION_KIND = Object.freeze({ BREAKPOINT: 'breakpoint', VARIANTS: 'variants', STATES: 'states', CUSTOM: 'custom' });
 
+/** Where an idea stands (design.json `variants[].idea.status`); none while nothing is decided. */
+export const IDEA_STATUS = Object.freeze({ CHOSEN: 'chosen', SET_ASIDE: 'set-aside' });
+
+/** What a comment sent from the overview of the ideas asks for (`target.idea`): this idea, or something else. */
+export const IDEA_ASK = Object.freeze({ CHOOSE: 'choose', OTHER: 'other' });
+
+/** The Idea switch: the overview, every idea on the canvas, or one idea as `<screen>/<idea>`. */
+export const IDEA_VIEW = Object.freeze({ COMPARE: 'compare', CANVAS: 'canvas' });
+
 /** The buttons of the inspector (`data-act`). */
 export const UI_ACTION = Object.freeze({
   MASTER: 'master',
   EDIT_TEXT: 'edit-text',
   LAYOUT_RESET: 'layout-reset',
   COMMENT: 'comment',
+  /** Select a step of the path, or the component an element is part of (`data-i`: its layer). */
+  STEP: 'step',
 });
 
 /** The fields of the inspector that edit an instance (`data-edit`). */

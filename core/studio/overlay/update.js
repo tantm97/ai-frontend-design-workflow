@@ -2,14 +2,17 @@
 // Soft update: apply a changed source in place (no reload, no flash, scroll kept), then tell the
 // Studio what changed so it can point at it. Anything unusual reloads the frame.
 import { post, st } from './state.js';
-import { isUi, labelOf, pick, rectOf } from './target.js';
+import { isUi, labelOf, meaning, rectOf } from './target.js';
 import { reportPins, reportSelection, reportSize } from './select.js';
 import { ROOT_OWNED, morph, sheetPath, syncAttrs } from './morph.js';
-import { MSG } from '#studio/shared/protocol.js';
+import { markMedia } from './media.js';
+import { updated } from './motion.js';
+import { MSG, PAGE_EVENT } from '#studio/shared/protocol.js';
 
 /** Tell the Studio the overlay is ready (soft: after an in-place update). */
 export const ready = (/** @type {unknown} */ soft) => {
   reportSize();
+  markMedia();
   post(MSG.READY, { href: location.pathname + location.search, title: document.title, soft: soft === true });
 };
 
@@ -22,6 +25,7 @@ function swapSheets(/** @type {string[]} */ files) {
     next.setAttribute('href', `${p}?v=${Date.now()}`);
     const done = () => {
       link.remove();
+      document.dispatchEvent(new CustomEvent(PAGE_EVENT.PATCHED));
       reportSize();
       reportSelection();
       if (st.pins.length) reportPins();
@@ -39,7 +43,9 @@ export async function softReload(/** @type {{ files?: string[], agent?: boolean 
     if (!res.ok) throw new Error(String(res.status));
     const doc = new DOMParser().parseFromString(await res.text(), 'text/html');
     // A page script may have built DOM the source does not have: patching would remove it and not run the script again.
-    if ([...doc.scripts].some((s) => !s.hasAttribute('data-dfw-overlay'))) throw new Error('page script');
+    // The script of the Design System page is made for it: it is told when the page was patched.
+    if ([...doc.scripts].some((s) => !s.hasAttribute('data-dfw-overlay') && !s.hasAttribute('data-dfw-page')))
+      throw new Error('page script');
     /** @type {Set<Node>} */
     const changed = new Set();
     const keep = st.editing ? st.editing.el : null;
@@ -47,12 +53,14 @@ export async function softReload(/** @type {{ files?: string[], agent?: boolean 
     morph(document.head, doc.head, changed, keep);
     morph(document.body, doc.body, changed, keep);
     swapSheets(d.files || []);
+    document.dispatchEvent(new CustomEvent(PAGE_EVENT.PATCHED));
     st.hoverEl = null;
     st.layerEls = [];
     st.layerNode = new Map();
     st.tokenCache = null;
     if (st.selected && !st.selected.isConnected) st.selected = null;
     ready(true);
+    updated();
     // What changed, for the Studio to point at: the outermost changed elements that are on screen.
     const els = /** @type {HTMLElement[]} */ ([...changed]).filter(
       (el) =>
@@ -68,7 +76,7 @@ export async function softReload(/** @type {{ files?: string[], agent?: boolean 
     post(MSG.CHANGED, {
       agent: !!d.agent,
       count: tops.length,
-      items: tops.slice(0, 4).map((el) => ({ rect: rectOf(el), label: labelOf(pick(el, false) || el) })),
+      items: tops.slice(0, 4).map((el) => ({ rect: rectOf(el), label: labelOf(meaning(el) || el) })),
     });
   } catch {
     location.reload(); // anything unusual (scripts, parse problems): the plain reload is always right

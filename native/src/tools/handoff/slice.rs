@@ -9,6 +9,7 @@ use std::path::Path;
 use regex::{Captures, Regex};
 use serde_json::{json, Value};
 
+use super::media::facts;
 use super::sizes;
 use crate::core::error::DfwError;
 use crate::core::js;
@@ -139,6 +140,13 @@ fn text_of(
     let used = own.iter().filter(|f| !pages.contains(f.as_str()));
     let (components, others): (Vec<&String>, Vec<&String>) =
         used.partition(|f| rel::under(&masters, f));
+    let others = others.iter().map(|f| {
+        let facts = facts(&design.folder().join(f));
+        let facts = facts.map_or(String::new(), |facts| format!(" ({facts})"));
+        format!("- {}{facts}", code(&places.design(f)))
+    });
+    let others: Vec<String> = others.collect();
+    let others = or_none(&others);
     let of_design = |files: &[&String]| listed(files.iter().map(|f| places.design(f)));
 
     let sizes = js::truthy_value(m.get(key::BREAKPOINTS))
@@ -176,7 +184,7 @@ fn text_of(
         ),
         ("themes", words(items(m.get(key::THEMES)))),
         ("components", of_design(&components)),
-        ("files", of_design(&others)),
+        ("files", others),
         ("tokens", listed(tokens(design.folder(), &own)?.into_iter())),
         ("shared", of_design(&shared)),
     ]);
@@ -202,7 +210,7 @@ fn pages_line(places: &Places, screen: Screen) -> String {
     if let Some(v) = variants.find(|v| approved.is_some() && id_of(*v).as_ref() == approved) {
         return format!("{}, the approved one", shown(v));
     }
-    let all: Vec<String> = screen.variants().map(shown).collect();
+    let all: Vec<String> = screen.counted_variants().map(shown).collect();
     if all.len() < 2 {
         return all.first().cloned().unwrap_or(NOT_THERE.to_string());
     }
@@ -284,6 +292,11 @@ fn words(list: &[Value]) -> String {
 /// One entry per line.
 fn listed(entries: impl Iterator<Item = String>) -> String {
     let lines: Vec<String> = entries.map(|entry| format!("- {}", code(&entry))).collect();
+    or_none(&lines)
+}
+
+/// The lines of a list, or that it is empty.
+fn or_none(lines: &[String]) -> String {
     if lines.is_empty() {
         format!("- {NONE}")
     } else {

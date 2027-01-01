@@ -8,7 +8,6 @@ use std::rc::Rc;
 
 use serde_json::Value;
 
-use super::gate_command::quoted;
 use super::lock::{
     approved_differences, differences, fits, hash_of, lock_of, locked_doc, short_hash,
     snapshot_dir, verify_snapshot, Difference, Found, Lock, LockedFile,
@@ -20,6 +19,7 @@ use crate::core::git::{
 };
 use crate::core::js;
 use crate::core::paths::{doc, file, in_design, is_content, project_paths, rel, Places, Project};
+use crate::core::process::quoted;
 use crate::core::project::not_places;
 use crate::core::state::places_of_approval;
 use crate::core::util::design_files;

@@ -23,6 +23,7 @@ use super::tokens::{
 };
 use super::wire;
 use crate::browser::launch::{browser_status, fonts_ready, open_renderer, Renderer};
+use crate::browser::settle::at_rest;
 use crate::core::config::load_config;
 use crate::core::error::DfwError;
 use crate::core::js;
@@ -948,6 +949,7 @@ fn snapshot(
         })?;
         page.goto(&file_url(file), 30_000)?;
         fonts_ready(&page, 3000)?;
+        at_rest(&page)?;
         page.wait_for_timeout(40);
         page.evaluate(SNAPSHOT_PAGE.trim_end(), None)
     })();

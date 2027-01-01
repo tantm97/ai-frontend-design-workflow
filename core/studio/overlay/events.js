@@ -2,21 +2,45 @@
 // Input in the frame: hover, click and double-click select (or comment), drags and handles edit the
 // layout, wheel and keys go to the Studio so the canvas pans and zooms over frames, and in the
 // interact and present tools links navigate the prototype.
+import { cancelAnimationFrame, requestAnimationFrame } from './clock.js';
 import { post, st } from './state.js';
 import { isTypingTarget } from './fields.js';
-import { isUi, labelOf, pick, rectOf } from './target.js';
+import { boxOf, isTool, isUi, labelOf, meaningsAt, pickAt, rectOf, seenFirst, stackAt, wholePage } from './target.js';
 import { buildLayers } from './layers.js';
 import { endEdit, norm, startEdit } from './edit.js';
-import { reportPins, reportSelection, select } from './select.js';
-import { armDrag, canLayout, canMove, endDrag, endResize, moveDrag, moveResize, resetLayout, snapOptions, startResize } from './layout.js';
+import { reportPins, reportSelection, select, unfold } from './select.js';
+import {
+  armDrag,
+  canLayout,
+  carrierOf,
+  endDrag,
+  endResize,
+  moveDrag,
+  moveResize,
+  resetLayout,
+  snapOptions,
+  startResize,
+} from './layout.js';
+import { isPlayer } from '#studio/shared/press.js';
 import { MSG } from '#studio/shared/protocol.js';
 import { MODE, PHASE, KEY } from '#studio/shared/enums.js';
 
 const capture = { capture: true };
+/** The keys of the browser's own controls: play, seek, sound. @type {string[]} */
+const PLAYER_KEYS = [KEY.SPACE, KEY.LEFT, KEY.RIGHT, KEY.UP, KEY.DOWN, KEY.HOME, KEY.END];
 const interactive = () => st.mode === MODE.SELECT || st.mode === MODE.COMMENT;
 const inEdit = (/** @type {EventTarget} */ t) => st.editing && st.editing.el.contains(/** @type {Node} */ (t));
 const exact = (/** @type {MouseEvent} */ e) => e.metaKey || e.ctrlKey || e.altKey;
-const hoverPayload = (/** @type {HTMLElement} */ t) => ({ rect: rectOf(t), label: labelOf(t), comp: !!t.dataset.dfwComponent });
+/** The element a click at a point takes, and a hover shows. A comment on the ground is about the whole page. */
+const takes = (/** @type {number} */ x, /** @type {number} */ y, /** @type {boolean} */ only) =>
+  pickAt(x, y, only) || (st.mode === MODE.COMMENT ? wholePage() : null);
+
+/** What is drawn for a hovered element; what plays or moves also says so, as its mark may be a sign only. */
+const hoverBox = (/** @type {HTMLElement} */ el) => {
+  const box = boxOf(el);
+  const word = st.marks.find((m) => m.el === el)?.word;
+  return word ? { ...box, label: `${word} · ${box.label}` } : box;
+};
 
 /**
  * The element an event means. The resize edges (layout.js) take drags only: a click, a double click
@@ -38,11 +62,11 @@ function onMouseMove(/** @type {MouseEvent} */ e) {
     return st.resize ? moveResize(e) : moveDrag(e);
   }
   if (!interactive() || st.editing) return;
-  const t = pick(targetOf(e), exact(e));
+  const t = takes(e.clientX, e.clientY, exact(e));
   if (t === st.hoverEl) return;
   st.hoverEl = t;
   cancelAnimationFrame(raf);
-  raf = requestAnimationFrame(() => post(MSG.HOVER, t ? hoverPayload(t) : { rect: null }));
+  raf = requestAnimationFrame(() => post(MSG.HOVER, t ? hoverBox(t) : { rect: null }));
 }
 
 /**
@@ -57,11 +81,11 @@ export function shiftHover({ k, dx, dy }) {
   const y = p.y * k + dy;
   const inside = x >= 0 && y >= 0 && x < innerWidth && y < innerHeight;
   st.pointer = inside ? { ...p, x, y } : null;
-  const t = inside ? pick(document.elementFromPoint(x, y), p.exact) : null;
+  const t = inside ? takes(x, y, p.exact) : null;
   if (t === st.hoverEl) return;
   st.hoverEl = t;
   cancelAnimationFrame(raf);
-  post(MSG.HOVER, t ? hoverPayload(t) : { rect: null });
+  post(MSG.HOVER, t ? hoverBox(t) : { rect: null });
 }
 
 function onMouseDown(/** @type {MouseEvent} */ e) {
@@ -73,6 +97,7 @@ function onMouseDown(/** @type {MouseEvent} */ e) {
   }
   st.suppressClick = false;
   if (inEdit(t)) return;
+  if (isTool(t)) return post(MSG.FOCUS);
   if (st.editing) endEdit(true);
   if (interactive() && !isUi(t)) {
     e.preventDefault();
@@ -86,7 +111,8 @@ function onMouseDown(/** @type {MouseEvent} */ e) {
     e.stopPropagation();
     return startResize(axis, e);
   }
-  if (st.selected && st.selected.contains(t) && canMove(st.selected) && !exact(e)) armDrag(e);
+  const carrier = st.selected?.contains(t) && !exact(e) ? carrierOf(st.selected) : null;
+  if (carrier) armDrag(carrier, e);
 }
 
 function onMouseUp(/** @type {MouseEvent} */ e) {
@@ -108,25 +134,43 @@ function onClick(/** @type {MouseEvent} */ e) {
   }
   const at = targetOf(e);
   if (inEdit(at) || isUi(at)) return;
+  if (isTool(at) || !interactive()) {
+    if (innerLink(e)) return;
+    if (isTool(at)) return;
+  }
   if (!interactive()) return prototypeClick(e);
   e.preventDefault();
   e.stopPropagation();
-  const t = pick(at, exact(e));
-  if (!st.layerEls.length) buildLayers();
-  select(t);
+  // A folded part of the Design System page opens with the click that selects its title.
+  const title = at.closest('summary');
+  if (title && st.mode === MODE.SELECT && document.querySelector('script[data-dfw-page]') && !title.closest('[data-dfw-component]'))
+    title.parentElement.open = !title.parentElement.open;
+  select(takes(e.clientX, e.clientY, exact(e)));
+}
+
+/** Right click, or a long press: choose among the elements that lie over each other here. */
+function onContextMenu(/** @type {MouseEvent} */ e) {
+  if (!interactive() || st.editing || isTool(e.target)) return;
+  e.preventDefault();
+  e.stopPropagation();
+  buildLayers();
+  const items = meaningsAt(e.clientX, e.clientY).map((el) => ({ i: st.layerNode.get(el)?.node.i, label: labelOf(el) }));
+  post(MSG.STACK, { x: e.clientX, y: e.clientY, items: items.filter((it) => it.i != null) });
 }
 
 function onDblClick(/** @type {MouseEvent} */ e) {
-  if (st.mode !== MODE.SELECT || inEdit(e.target)) return;
+  if (st.mode !== MODE.SELECT || inEdit(e.target) || isTool(e.target)) return;
   e.preventDefault();
   e.stopPropagation();
   const t = /** @type {HTMLElement} */ (targetOf(e));
   if (t.dataset && t.dataset.dfwHandle && canLayout(st.selected))
     return resetLayout(st.selected, snapOptions(st.selected, t.dataset.dfwHandle).prop);
-  if (t.nodeType === 1 && !t.children.length && norm(t.textContent)) {
-    select(t, { inspectIt: true });
-    startEdit(t);
-  } else if (t.nodeType === 1) select(t);
+  // The text a person sees there: that of a button too, and under a decoration, as a click takes it.
+  const words = /** @type {HTMLElement | undefined} */ (seenFirst(stackAt(e.clientX, e.clientY)));
+  if (words && !words.children.length && norm(words.textContent)) {
+    select(words, { inspectIt: true });
+    startEdit(words);
+  } else select(takes(e.clientX, e.clientY, false));
 }
 
 const fwd = (/** @type {KeyboardEvent} */ e, /** @type {string} */ type) =>
@@ -149,9 +193,12 @@ function onKeyDown(/** @type {KeyboardEvent} */ e) {
   }
   const target = /** @type {any} */ (e.target);
   const typing = isTypingTarget(target);
+  // The search of the contents takes its own keys; Tab and Enter move through the list.
+  if (isTool(target) && (typing || e.key === KEY.TAB || e.key === KEY.ENTER)) return;
   if (st.mode === MODE.PRESENT || st.mode === MODE.INTERACT) {
     // The page is live: keep its keyboard behaviour; only forward what the Studio needs.
     if (typing) return e.key === KEY.ESCAPE && fwd(e, PHASE.DOWN);
+    if (isPlayer(e) && PLAYER_KEYS.includes(e.key)) return;
     if (st.mode === MODE.PRESENT && (e.key === KEY.LEFT || e.key === KEY.RIGHT) && !e.metaKey && !e.ctrlKey) e.preventDefault();
     if (st.mode === MODE.INTERACT && e.key === KEY.SPACE) e.preventDefault();
     return fwd(e, PHASE.DOWN);
@@ -161,6 +208,32 @@ function onKeyDown(/** @type {KeyboardEvent} */ e) {
     if (!(e.metaKey && ['c', 'v', 'x', 'a', 'r', 'q', 'w', 't'].includes(e.key.toLowerCase()))) e.preventDefault();
   }
   fwd(e, PHASE.DOWN);
+}
+
+/**
+ * A link to a place on the page itself. On the canvas the frame shows its whole document, so the
+ * Studio moves there; in Present the page scrolls as in any browser.
+ */
+function innerLink(/** @type {MouseEvent} */ e) {
+  if (st.mode === MODE.PRESENT) return false;
+  const a = /** @type {any} */ (e.target).closest?.('a[href^="#"]');
+  const to = a && document.getElementById(decodeURIComponent(a.hash.slice(1)));
+  if (!to) return false;
+  e.preventDefault();
+  unfold(to);
+  post(MSG.REVEAL, { rect: rectOf(to) });
+  return true;
+}
+
+/** A wheel over a tool of the page that can still scroll that way is its own. */
+function scrollsInTool(/** @type {WheelEvent} */ e) {
+  const target = /** @type {any} */ (e.target);
+  if (!isTool(target)) return false;
+  for (let el = target; el && isTool(el); el = el.parentElement) {
+    const room = e.deltaY < 0 ? el.scrollTop : el.scrollHeight - el.clientHeight - el.scrollTop;
+    if (room > 1 && /auto|scroll/.test(getComputedStyle(el).overflowY)) return true;
+  }
+  return false;
 }
 
 /** Interact and present tools: data-dfw-goto and links to other design files navigate the prototype. */
@@ -195,12 +268,14 @@ export function listenInput() {
   document.addEventListener('auxclick', (e) => e.button === 1 && e.preventDefault(), capture);
   document.addEventListener('click', onClick, capture);
   document.addEventListener('dblclick', onDblClick, capture);
+  document.addEventListener('contextmenu', onContextMenu, capture);
   // Prototype forms have no backend: never submit (and never navigate the frame away).
   document.addEventListener('submit', (e) => e.cancelable && e.preventDefault(), capture);
   addEventListener(
     'wheel',
     (e) => {
       if (st.mode === MODE.PRESENT) return; // the presented page scrolls normally
+      if (!e.ctrlKey && !e.metaKey && scrollsInTool(e)) return;
       e.preventDefault();
       post(MSG.WHEEL, {
         dx: e.deltaX,
@@ -220,8 +295,8 @@ export function listenInput() {
     'scroll',
     () => {
       reportSelection();
-      if (st.pins.length) reportPins();
-      if (st.hoverEl) post(MSG.HOVER, hoverPayload(st.hoverEl));
+      if (st.pins.length) reportPins({ moved: true });
+      if (st.hoverEl) post(MSG.HOVER, hoverBox(st.hoverEl));
     },
     true,
   );

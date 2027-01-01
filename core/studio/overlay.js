@@ -1,120 +1,5 @@
 // GENERATED from core/studio/overlay/ by scripts/build-overlay.mjs: edit the modules there, then run npm run build:overlay.
 (() => {
-  // core/studio/overlay/target.js
-  var LANDMARK_TAGS = /* @__PURE__ */ new Set(["HEADER", "NAV", "MAIN", "ASIDE", "FOOTER", "FORM", "DIALOG"]);
-  var LANDMARK_ROLES = /* @__PURE__ */ new Set([
-    "banner",
-    "navigation",
-    "main",
-    "complementary",
-    "contentinfo",
-    "region",
-    "search",
-    "form",
-    "dialog",
-    "alertdialog",
-    "toolbar",
-    "tablist"
-  ]);
-  var isUi = (el) => el && el.closest && el.closest("[data-dfw-ui]");
-  var isLayer = (el) => el.hasAttribute("data-dfw-id") || el.hasAttribute("data-dfw-component") || LANDMARK_TAGS.has(el.tagName) || LANDMARK_ROLES.has(el.getAttribute("role")) || el.tagName === "SECTION" && (el.hasAttribute("aria-label") || el.hasAttribute("aria-labelledby"));
-  var rectOf = (el) => {
-    const r = el.getBoundingClientRect();
-    return [r.left, r.top, r.width, r.height];
-  };
-  function pick(el, exact2) {
-    if (!el || el.nodeType !== 1 || el === document.documentElement || el === document.body || isUi(el)) return null;
-    if (exact2) return el;
-    return el.closest("[data-dfw-id],[data-dfw-component]") || el;
-  }
-  function labelOf(el) {
-    if (el.dataset.dfwComponent) return `${el.dataset.dfwComponent}${el.dataset.dfwVariant ? ` · ${el.dataset.dfwVariant}` : ""}`;
-    return el.dataset.dfwId || el.tagName.toLowerCase();
-  }
-  function cssPath(el) {
-    if (el.dataset && el.dataset.dfwId) return `[data-dfw-id="${el.dataset.dfwId}"]`;
-    const parts2 = [];
-    let n = el;
-    while (n && n.nodeType === 1 && n !== document.body) {
-      if (n.id) {
-        parts2.unshift(`#${CSS.escape(n.id)}`);
-        break;
-      }
-      const anc = n.parentElement && n.parentElement.closest("[data-dfw-id]");
-      let sel = n.tagName.toLowerCase();
-      const sibs = n.parentElement ? [...n.parentElement.children].filter((c) => c.tagName === n.tagName) : [];
-      if (sibs.length > 1) sel += `:nth-of-type(${sibs.indexOf(n) + 1})`;
-      parts2.unshift(sel);
-      if (anc && n.parentElement === anc) {
-        parts2.unshift(`[data-dfw-id="${anc.dataset.dfwId}"]`);
-        break;
-      }
-      n = n.parentElement;
-    }
-    return parts2.join(" > ");
-  }
-  var IMPLICIT_ROLE = {
-    BUTTON: "button",
-    A: "link",
-    INPUT: "textbox",
-    SELECT: "combobox",
-    TEXTAREA: "textbox",
-    NAV: "navigation",
-    HEADER: "banner",
-    FOOTER: "contentinfo",
-    MAIN: "main",
-    FORM: "form",
-    TABLE: "table",
-    IMG: "img",
-    H1: "heading",
-    H2: "heading",
-    H3: "heading",
-    H4: "heading",
-    DIALOG: "dialog",
-    UL: "list",
-    OL: "list",
-    LI: "listitem",
-    SECTION: "region",
-    ASIDE: "complementary"
-  };
-  function a11y(el) {
-    let role = el.getAttribute("role") || IMPLICIT_ROLE[el.tagName] || null;
-    if (el.tagName === "INPUT") {
-      const t = (el.getAttribute("type") || "text").toLowerCase();
-      role = { checkbox: "checkbox", radio: "radio", search: "searchbox", button: "button", submit: "button", range: "slider" }[t] || role;
-    }
-    let name = el.getAttribute("aria-label") || el.getAttribute("alt") || el.getAttribute("title") || "";
-    if (!name && el.getAttribute("aria-labelledby"))
-      name = el.getAttribute("aria-labelledby").split(/\s+/).map((id) => document.getElementById(id)?.textContent || "").join(" ");
-    if (!name && el.id) name = document.querySelector(`label[for="${CSS.escape(el.id)}"]`)?.textContent || "";
-    if (!name && el.getAttribute("placeholder")) name = el.getAttribute("placeholder");
-    if (!name) name = el.textContent || "";
-    return { role, name: name.replace(/\s+/g, " ").trim().slice(0, 120) };
-  }
-  function info(el) {
-    const r = el.getBoundingClientRect();
-    const cs = getComputedStyle(el);
-    return {
-      dfwId: el.dataset?.dfwId || el.closest("[data-dfw-id]")?.dataset.dfwId || null,
-      exact: !el.dataset?.dfwId,
-      selector: cssPath(el),
-      tag: el.tagName.toLowerCase(),
-      component: el.dataset.dfwComponent || null,
-      bbox: [Math.round(r.left + scrollX), Math.round(r.top + scrollY), Math.round(r.width), Math.round(r.height)],
-      viewportBbox: [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)],
-      a11y: a11y(el),
-      text: (el.innerText || el.value || "").replace(/\s+/g, " ").trim().slice(0, 160),
-      styles: {
-        color: cs.color,
-        background: cs.backgroundColor,
-        font: `${cs.fontWeight} ${cs.fontSize}/${cs.lineHeight} ${cs.fontFamily.split(",")[0]}`,
-        padding: cs.padding,
-        radius: cs.borderRadius
-      },
-      scroll: [Math.round(scrollX), Math.round(scrollY)]
-    };
-  }
-
   // core/studio/shared/enums.js
   var MODE = Object.freeze({
     SELECT: "select",
@@ -124,6 +9,7 @@
     /** Presenter only: click through the prototype. */
     PRESENT: "present"
   });
+  var PRESENTER = "__present";
   var STATUS = Object.freeze({
     OPEN: "open",
     ACKNOWLEDGED: "acknowledged",
@@ -132,15 +18,21 @@
     RESOLVED: "resolved",
     DISMISSED: "dismissed"
   });
+  var SHOWN = Object.freeze({ DRAFT: "draft", ANSWERED: "answered" });
   var COMMENT_FILTER = Object.freeze({ ACTIVE: "active", FIXED: "fixed", CLOSED: "closed", ALL: "all" });
   var PIN_FILTER = Object.freeze({ ACTIVE: "active", ALL: "all", OFF: "off" });
   var TAB = Object.freeze({ INSPECT: "inspect", COMMENTS: "comments" });
   var SECTION_KIND = Object.freeze({ BREAKPOINT: "breakpoint", VARIANTS: "variants", STATES: "states", CUSTOM: "custom" });
+  var IDEA_STATUS = Object.freeze({ CHOSEN: "chosen", SET_ASIDE: "set-aside" });
+  var IDEA_ASK = Object.freeze({ CHOOSE: "choose", OTHER: "other" });
+  var IDEA_VIEW = Object.freeze({ COMPARE: "compare", CANVAS: "canvas" });
   var UI_ACTION = Object.freeze({
     MASTER: "master",
     EDIT_TEXT: "edit-text",
     LAYOUT_RESET: "layout-reset",
-    COMMENT: "comment"
+    COMMENT: "comment",
+    /** Select a step of the path, or the component an element is part of (`data-i`: its layer). */
+    STEP: "step"
   });
   var INSTANCE_FIELD = Object.freeze({ VARIANT: "variant", SIZE: "size", PROP: "prop" });
   var EDIT_OP = Object.freeze({
@@ -200,8 +92,12 @@
     layerEls: [],
     /** @type {Map<Element, { node: any, parent: HTMLElement | null }>} */
     layerNode: /* @__PURE__ */ new Map(),
-    /** @type {{ id: string, selector?: string, dfwId?: string }[]} comment pins of this frame */
+    /** @type {({ id: string } & import('./target.js').Target)[]} comment pins of this frame */
     pins: [],
+    /** @type {Map<string, HTMLElement | null>} the element of each pin, as it was last looked up */
+    pinEls: /* @__PURE__ */ new Map(),
+    /** @type {{ el: HTMLElement, word: string, box: DOMRect }[]} the marks on films, sounds and moving pictures (media.js), and what each is about */
+    marks: [],
     /** Layout edits on (a design file) and the breakpoint scope they apply at. */
     layoutCfg: { enabled: false, scope: "" },
     /** @type {any} drag to reorder in progress: { el, x, y, active, drop, prevOpacity, prevPointer } */
@@ -226,11 +122,582 @@
     // layout.js
   };
 
+  // core/studio/shared/text.js
+  var plural = (n) => n === 1 ? "" : "s";
+  var TEXT = Object.freeze({
+    // Comments
+    draftSaved: (n) => `Draft #${n} saved · press Send to AI when you are done.`,
+    draftLabel: "Draft · not sent yet",
+    sendButton: (drafts) => drafts ? `Send to AI (${drafts})` : "Send to AI",
+    sentListening: (n) => `Sent ${n} comment${plural(n)} to the AI.`,
+    sentWorking: (n) => `Sent ${n} comment${plural(n)}. The AI is still working on earlier comments; it gets these when it is done.`,
+    sentQueued: "Saved and queued. The AI is not listening right now; it gets them with your next message.",
+    noDrafts: "No drafts to send.",
+    /** Markup: `<b>` names the state (studio-ui.md U1). */
+    listeningHtml: "<b>The AI is listening.</b> Sent comments wake it at once.",
+    workingHtml: "<b>The AI is working on your comments.</b> It listens again when it is done; new comments wait for it.",
+    notListeningHtml: "<b>The AI is not listening.</b> Your comments are saved. Ask the AI to listen to Studio comments (or send any message) and they reach it at once.",
+    /** What the Copy button puts on the clipboard, for the user to paste to the agent. */
+    listenRequest: "Listen to my Studio comments.",
+    copiedRequest: "Copied. Paste it to the AI.",
+    copyFailed: (text) => `Could not copy. Send the AI: ${text}`,
+    sentLabel: "Sent · waiting for the AI",
+    answeredLabel: "Answered · your turn",
+    receivedLabel: "Received by the AI",
+    replyButton: "Reply",
+    replyPlaceholder: "Your answer (sent to the AI at once)",
+    agentWorking: (n) => `The AI is working on #${n}.`,
+    agentFixed: (n) => `The AI fixed #${n}: please verify (Comments → To verify).`,
+    agentAnswered: (n) => `The AI answered #${n}: your turn (Comments → To verify).`,
+    newRound: "New review round started.",
+    screenNotOnPage: "That screen is not on any page.",
+    frameNotVisible: "That frame is not visible (check breakpoints and States).",
+    statusLabel: Object.freeze({
+      [STATUS.OPEN]: "Open · waiting for the AI",
+      [STATUS.ACKNOWLEDGED]: "AI is working",
+      [STATUS.REOPENED]: "Reopened · waiting for the AI",
+      [STATUS.FIXED]: "Fixed · please verify",
+      [STATUS.RESOLVED]: "Resolved",
+      [STATUS.DISMISSED]: "Dismissed"
+    }),
+    resolveButton: "Looks right · resolve",
+    settlesButton: "That settles it · resolve",
+    settledInStudio: "The answer settles it.",
+    reopenButton: "Not yet · reopen",
+    dismissButton: "Dismiss",
+    reopenAgainButton: "Reopen",
+    verifiedInStudio: "Verified in studio.",
+    reasonPlaceholder: "Why? (sent to the AI)",
+    reasonSend: "Send",
+    composerTarget: (where, target) => `${where} → ${target}`,
+    // Ideas
+    ideasTitle: "Which idea is the right one?",
+    ideasChosenTitle: "The ideas",
+    ideasLead: "Each one works in its own way. Try them, then choose one. Colours and type come after that, for the idea you choose.",
+    ideasChosenLead: "You chose one. The others stay here, and you can still take another.",
+    ideaKind: Object.freeze({ familiar: "Close to the usual", different: "Another way", bold: "Bold" }),
+    ideaRecommended: "Recommended",
+    ideaChosen: "Chosen",
+    ideaNotChosen: "Not chosen",
+    ideasNotChosen: (n) => `Not chosen (${n})`,
+    ideasNew: (n) => n === 1 ? "1 new idea" : `${n} new ideas`,
+    ideaSpecial: "What is special",
+    ideaCost: "What it costs",
+    ideaFits: "For whom",
+    ideaChoose: "Choose this one",
+    ideaTry: "Try it",
+    ideaTryHint: (name) => `Try ${name} full-window`,
+    ideaChooseHint: (name) => `Choose ${name}`,
+    ideaNoteLabel: "Something to change, or to take from another idea? (optional)",
+    ideaOtherTitle: "None of them yet?",
+    ideaOtherChosenTitle: "Something else after all?",
+    ideaOtherLead: "Combine two, or ask for other ones.",
+    ideaOtherButton: "Ask for something else",
+    ideaOtherLabel: "What do you like, and what is missing?",
+    ideaOtherPlaceholder: "The room of the first with the talk of the second. Or: three other ones, calmer.",
+    ideaSend: "Send to AI",
+    /** The comment the AI gets; `note` is what the user wrote. */
+    ideaChoice: (name, note) => `I choose the idea "${name}".${note ? ` ${note}` : ""}`,
+    ideaOther: (note) => `About the ideas: ${note}`,
+    ideaSent: (status) => `Your choice. ${status}`,
+    ideaAsked: (status) => `Your answer. ${status}`,
+    ideaAnswered: "The AI answered: read it below what you sent.",
+    ideaAgentSays: "The AI says",
+    ideaReplyLabel: "Your reply",
+    ideaCompare: "Side by side",
+    ideaCanvas: "All on the canvas",
+    ideaOption: (name, status) => status ? `${name} (${status})` : name,
+    themesLater: "Themes come after the idea: looks for the one you choose",
+    ideasRow: "Ideas",
+    ideasSub: (at) => `The other ideas at ${at}`,
+    // Canvas and toolbar
+    zoom: (z) => `${Math.round(z * 100)}%`,
+    dims: (w, h) => `${Math.round(w)} × ${Math.round(h)}`,
+    /** @param {boolean} all @param {string[]} on */
+    fitWidth: "Fit width",
+    allBreakpoints: "All breakpoints",
+    breakpointCount: (n) => `${n} breakpoints`,
+    manifestInferred: "manifest inferred",
+    /** The product name when design.json names none. */
+    defaultProduct: "Design Studio",
+    // Canvas rows; `at` is a breakpoint name and width ("Desktop 1440")
+    flowAt: (at) => `Shown at ${at}.`,
+    atBreakpoint: (at) => `at ${at}`,
+    variantsSub: (at) => `Alternatives at ${at}`,
+    statesRow: (names) => `States (${names})`,
+    statesSummary: (all, on) => `States: ${all ? "all" : !on.length ? "off" : on.length <= 2 ? on.join(", ") : on.length}`,
+    // Pins
+    pinTitle: (n, status) => `Comment #${n} · ${status}`,
+    pinLabel: (n, text) => `Comment ${n}: ${text}`,
+    pinsHidden: "Comment pins hidden (Shift+C shows them).",
+    pinsAll: "Showing every pin, closed comments too.",
+    pinsActive: "Showing pins of open and to-verify comments.",
+    pinsMenu: Object.freeze({ active: "Pins: open", all: "Pins: all", off: "Pins: off" }),
+    // Agent presence
+    agentLabel: (editing, what, more) => `AI ${editing ? "is editing" : "changed"} ${what}${more}`.trim(),
+    agentWholeFrame: "this frame",
+    // Present
+    nothingToPresent: "Nothing to present on this page.",
+    noScreen: (id) => `No screen "${id}".`,
+    linkNotAScreen: (to) => `Link target is not a screen in design.json: ${to}`,
+    screenNotShown: (name) => `${name} is not shown with the current breakpoints.`,
+    noFullscreen: "Fullscreen is not available here.",
+    // Flow page
+    flowGroup: "On its own: no link from the screens above",
+    flowAlone: "Without links",
+    /** What stands before the shared links: the screens that have them. */
+    flowShared: (n, of) => n >= of ? "From every screen" : `From ${n} of ${of} screens`,
+    flowSharedHint: (label, screen) => `${label ? `“${label}” leads` : "Leads"} to ${screen}. Not drawn from each screen.`,
+    /** Under the name of a screen no line leads to. */
+    flowFromMenu: "from the menu",
+    flowBroken: (n) => `${n} broken link${plural(n)}`,
+    flowBrokenLink: (label) => label ? `“${label}” leads to` : "leads to",
+    flowNoScreen: "no such screen",
+    flowLine: (from, to, labels) => [`${from} → ${to}`, ...labels].join("\n"),
+    // Play
+    play: "Play",
+    playHint: (name) => `Click through the design from ${name}`,
+    playFromHere: "Play from here",
+    playHere: "You are here",
+    playPlaces: (n) => `Go to (${n})`,
+    playNoPlaces: "No link leads on",
+    playSeen: "seen",
+    playAuto: "Walk by itself",
+    playPause: "Pause",
+    playEnd: "The walk ends here: no link leads to a screen it has not seen.",
+    // Screenshots
+    shootCount: (n) => `${n} frame${plural(n)} · shown breakpoints/states`,
+    allScreens: "All screens",
+    shootButton: (n) => `Screenshot ${n}`,
+    noScreenToShoot: "No screen to screenshot.",
+    shooting: (n) => `Screenshotting ${n} screen${plural(n)}…`,
+    shot: (ok, all, dir, failed) => `${ok}/${all} PNG saved${dir ? ` in ${dir}` : ""}${failed ? ` · failed: ${failed}` : ""}`,
+    shootNeedsNewServer: 'Screenshot needs a newer Studio server: run "dfw studio stop" then "dfw studio start", and reload.',
+    shootFailed: (why) => `Screenshot failed: ${why}`,
+    // Edits
+    saved: (label, file, line) => `${label ? `${label}. ` : ""}Saved to ${file}:${line}  (⌘Z to undo)`,
+    noChange: "No change.",
+    undid: (op, file) => `Undid ${op} edit in ${file}.`,
+    onlyTextOnly: "Only text-only elements can be edited in place.",
+    noText: "This element has no text to edit.",
+    needsIdToEdit: "Give this element a data-dfw-id to edit it in place, or leave a comment.",
+    // Layout edits (inside a frame)
+    widthHandle: "Drag to resize the width (snaps to grid columns, size tokens or percentages). Alt+Shift+Left/Right. Double-click: back to auto",
+    minHeightHandle: "Drag to set a min-height (snaps to spacing/size tokens). Alt+Shift+Up/Down. Double-click: back to auto",
+    noSizeTokens: "No size tokens to snap to.",
+    needsIdToMove: "Select an element with a data-dfw-id to move or resize it.",
+    onlyFlexGridChildren: "Only children of a flex or grid container can be reordered.",
+    alreadyFirst: "Already the first item.",
+    alreadyLast: "Already the last item.",
+    spanOf: (span, of) => `span ${span} / ${of}`,
+    tokenSize: (name, px) => `${name} · ${px}px`,
+    movedInto: (id) => `Moved into ${id}`,
+    moved: (position, id) => `Moved ${position} ${id}`,
+    resetToAuto: (prop) => prop ? `${prop} reset to auto` : "Size reset to auto",
+    alreadyAt: (label) => `Already ${label}.`,
+    elementNotFound: (what) => `Element ${what} not found in this frame.`,
+    layoutConflict: (id, prop, by) => `Saved, but ${id} did not change: ${by ? `"${by}"` : "another rule"} still sets ${prop}${by === "style attribute" ? "" : " with higher priority"}. Remove ${prop} there (or ask the AI), then resize again.`,
+    // Live review (in the running app)
+    liveToggleTitle: (shortcut) => `Comment on an element${shortcut ? ` (${shortcut})` : ""}`,
+    liveSent: (n) => `Sent to AI · comment #${n}`,
+    liveNotSent: (why) => `Not sent: ${why}`,
+    liveBarLabel: "dfw review",
+    liveCommentLabel: "Comment for the AI",
+    liveCommentPlaceholder: "What should change?",
+    noSourceMap: (tag) => `${tag} (no source map: dfw inspector setup)`,
+    /** Modifier key names of a shortcut label, on a Mac and elsewhere. */
+    keyNames: Object.freeze({
+      mac: Object.freeze({ ctrl: "Ctrl", alt: "Option", shift: "Shift", meta: "Cmd" }),
+      other: Object.freeze({ ctrl: "Ctrl", alt: "Alt", shift: "Shift", meta: "Meta" })
+    }),
+    // Comments list and pins
+    nothingHere: "Nothing here.",
+    showOnCanvas: (n) => `Show comment #${n} on the canvas`,
+    areaTarget: "(area)",
+    openComments: "Open comments",
+    // Frames and pages
+    frameTitleHint: (title) => `${title} (double-click to present)`,
+    openInNewTab: "Open in new tab",
+    // Layers
+    layersNoSelection: "Select a frame or an element to see its layers.",
+    layersLoading: "Loading layers…",
+    layersNone: "No layers (add data-dfw-id to elements).",
+    /** A whole page, by the name of its shell. */
+    wholePage: (name) => name ? `${name}, the whole page` : "the whole page",
+    outOfSight: (name) => `${name} (scrolled out of sight)`,
+    commentOn: (name, within) => within ? `${name}, in ${within}` : name,
+    partOf: (name) => `part of ${name}`,
+    stackLabel: "Select",
+    selectIt: (name) => `Select ${name}`,
+    pathLabel: "Where the selection is",
+    // Inspector (markup: the caller puts it in innerHTML as is)
+    inspectorHelpHtml: "Click a frame title to select a frame, click inside a frame to select an element, a click on the empty ground selects nothing. Double-click text to edit it. Press <kbd>?</kbd> for shortcuts.",
+    /** @type {(folder: string) => string} */
+    systemFrameHtml: (folder) => `Generated from ${folder}/system/ and the tokens. Edit masters in <code>${folder}/system/components/</code>.`,
+    /** @param {string} scopeHtml the breakpoint scope, already escaped, or '' */
+    layoutHelpHtml: (scopeHtml) => `Layout: drag to reorder among flex/grid siblings or into an empty flex/grid container (<kbd>Alt</kbd>+arrows); drag the handles to resize (<kbd>Alt</kbd><kbd>Shift</kbd>+arrows), snapped to grid columns or tokens${scopeHtml ? `. Resizes here apply at ${scopeHtml}` : ""}. Double-click a handle or press <kbd>Alt</kbd><kbd>Shift</kbd><kbd>0</kbd> to reset.`,
+    layoutResetTitle: (scope) => `Remove this element's Studio layout rule${scope ? ` at ${scope}` : ""} (back to the screen's own layout)`,
+    layoutReset: (scope) => `Reset size to auto${scope ? ` (${scope})` : ""}`,
+    editText: "Edit text",
+    orDoubleClick: "or double-click it",
+    goToMaster: "Go to master",
+    inside: "inside",
+    emptyValue: "(empty)",
+    /** The marks on what plays or moves in a frame (overlay/media.js). */
+    media: Object.freeze({ sound: "Sound", film: "Film", moving: "Moving picture" }),
+    /** Short labels: field names, menu rows, buttons. */
+    label: Object.freeze({
+      designSystem: "Design System",
+      prototype: "Prototype",
+      variants: "Variants",
+      states: "States",
+      frame: "Frame",
+      screen: "Screen",
+      variant: "Variant",
+      breakpoint: "Breakpoint",
+      state: "State",
+      file: "File",
+      element: "Element",
+      tag: "Tag",
+      size: "Size",
+      role: "Role",
+      component: "Component",
+      none: "none",
+      default: "default",
+      all: "All",
+      allPages: "All pages",
+      close: "Close",
+      comment: "Comment",
+      cancel: "Cancel"
+    })
+  });
+
+  // core/studio/overlay/target.js
+  var NAMED = "[data-dfw-id],[data-dfw-component]";
+  var CONTROL = 'button,a[href],summary,[role="button"],[role="link"],[role="tab"],[role="menuitem"],[role="option"],[role="switch"]';
+  var FIELD = "input,select,textarea";
+  var WORDS = "span,b,i,em,strong,small,br,svg,svg *";
+  var PLAIN = /* @__PURE__ */ new Set(["DIV", "SPAN", "B", "I", "EM", "STRONG", "SMALL"]);
+  var CONTENT = /* @__PURE__ */ new Set([
+    "IMG",
+    "PICTURE",
+    "VIDEO",
+    "CANVAS",
+    "IFRAME",
+    "INPUT",
+    "TEXTAREA",
+    "SELECT",
+    "BUTTON",
+    "PROGRESS",
+    "METER",
+    "HR",
+    "svg"
+  ]);
+  var REGION = /* @__PURE__ */ new Set(["HEADER", "NAV", "MAIN", "ASIDE", "FOOTER", "SECTION", "ARTICLE"]);
+  var isUi = (el) => el && el.closest && el.closest("[data-dfw-ui]");
+  var isTool = (el) => !!(el && el.closest && el.closest("[data-dfw-tool]"));
+  var OUT_OF_FLOW = /absolute|fixed/;
+  var isNamed = (el) => el.matches(NAMED);
+  var isPage = (el) => el === document.body || el === document.documentElement;
+  var ownText = (el) => [...el.childNodes].some((n) => n.nodeType === 3 && /\S/.test(n.nodeValue || ""));
+  var isPainted = (el) => {
+    const cs = getComputedStyle(el);
+    const clear = /^(transparent|rgba\(.*, 0\))$/.test(cs.backgroundColor);
+    return !clear || cs.backgroundImage !== "none" || cs.boxShadow !== "none" || parseFloat(cs.borderTopWidth) + parseFloat(cs.borderLeftWidth) > 0;
+  };
+  function controlOf(el) {
+    const control = el.parentElement?.closest(CONTROL);
+    if (!control || control.querySelector(`:not(${WORDS})`)) return null;
+    const named = el.closest(NAMED);
+    return named && named !== control && control.contains(named) ? null : control;
+  }
+  function isLayer(el) {
+    if (isNamed(el)) return true;
+    if (
+      /** @type {any} */
+      el.ownerSVGElement || controlOf(el)
+    ) return false;
+    return !PLAIN.has(el.tagName) || el.hasAttribute("role") || ownText(el) || isPainted(el);
+  }
+  function meaning(el) {
+    let n = el;
+    while (n && !isPage(n) && !isLayer(n)) n = n.parentElement;
+    return n && !isPage(n) ? (
+      /** @type {HTMLElement} */
+      n
+    ) : null;
+  }
+  function isOpaque(el, top) {
+    let filled = false;
+    for (let n = (
+      /** @type {Element | null} */
+      el
+    ); n; n = n === top ? null : n.parentElement) {
+      const cs = getComputedStyle(n);
+      if (cs.opacity !== "1" || cs.mixBlendMode !== "normal") return false;
+      filled || (filled = !/^(transparent|rgba)|\//.test(cs.backgroundColor));
+    }
+    return filled;
+  }
+  var isLarge = (r) => r.width > 1 && r.height > 1;
+  function showsNothing(el) {
+    if (isPainted(el) || CONTENT.has(el.tagName) && el.tagName !== "BUTTON") return false;
+    const shown = (n) => {
+      const cs = getComputedStyle(n);
+      return cs.visibility === "visible" && cs.opacity !== "0" && cs.clipPath === "none" && isLarge(n.getBoundingClientRect());
+    };
+    const holds = (n) => [...n.children].some((c) => shown(c) && (CONTENT.has(c.tagName) || isPainted(c) || ownText(c) || holds(c)));
+    if (holds(el)) return false;
+    const box = el.getBoundingClientRect();
+    return [...el.childNodes].every((n) => {
+      if (n.nodeType !== 3 || !/\S/.test(n.nodeValue || "")) return true;
+      const range = document.createRange();
+      range.selectNode(n);
+      const r = range.getBoundingClientRect();
+      return !isLarge(r) || r.right <= box.left || r.left >= box.right || r.bottom <= box.top || r.top >= box.bottom;
+    });
+  }
+  function isStretched(el) {
+    if (!el.matches(CONTROL) || !el.parentElement || !OUT_OF_FLOW.test(getComputedStyle(el).position)) return false;
+    const [a, b] = [el, el.parentElement].map((n) => n.getBoundingClientRect());
+    return a.width >= b.width * 0.9 && a.height >= b.height * 0.9 && showsNothing(el);
+  }
+  function isVeil(el, below) {
+    if (isStretched(el)) return below.some((b) => !!meant(b));
+    if (PLAIN.has(el.tagName) && !isLayer(el) && !controlOf(el))
+      return below.some((b) => !b.contains(el) && (CONTENT.has(b.tagName) || ownText(b) || isPainted(b)));
+    const hidden = el.closest('[aria-hidden="true"]');
+    const decoration = hidden && OUT_OF_FLOW.test(getComputedStyle(hidden).position) ? hidden : null;
+    const empty = !el.childElementCount && !ownText(el) && !CONTENT.has(el.tagName) && !/** @type {any} */
+    el.ownerSVGElement;
+    const veil = decoration || (empty && !isNamed(el) ? el : null);
+    return !!veil && !isOpaque(el, veil) && below.some((b) => !b.contains(veil) && !veil.contains(b));
+  }
+  var coversPage = (el) => {
+    const r = el.getBoundingClientRect();
+    const fills = r.width >= innerWidth - 1 && r.height >= Math.max(innerHeight, document.documentElement.scrollHeight) - 1;
+    return fills && !OUT_OF_FLOW.test(getComputedStyle(el).position);
+  };
+  var isWhole = (el) => isPage(el) || coversPage(el);
+  function isGround(el) {
+    if (isWhole(el)) return true;
+    if (!REGION.has(el.tagName) || isNamed(el) || ownText(el) || isPainted(el)) return false;
+    const around = meaning(el.parentElement);
+    return !around || isGround(around);
+  }
+  var wholePage = () => (
+    /** @type {HTMLElement} */
+    [...document.body.querySelectorAll(NAMED)].find(coversPage) || document.body
+  );
+  var rectOf = (el) => {
+    const r = el.getBoundingClientRect();
+    return [r.left, r.top, r.width, r.height];
+  };
+  function seenOf(el) {
+    const b = el.getBoundingClientRect();
+    let [x0, y0, x1, y1] = [Math.max(0, b.left), Math.max(0, b.top), Math.min(innerWidth, b.right), Math.min(innerHeight, b.bottom)];
+    let position = getComputedStyle(el).position;
+    for (let a = el.parentElement; a && !isPage(a); a = a.parentElement) {
+      const cs = getComputedStyle(a);
+      if (cs.display === "contents") continue;
+      const holds = cs.transform !== "none" || cs.filter !== "none" || /paint|layout|strict|content/.test(cs.contain);
+      if (!holds && OUT_OF_FLOW.test(position) && (/fixed/.test(position) || cs.position === "static")) continue;
+      position = cs.position;
+      const r = a.getBoundingClientRect();
+      if (cs.overflowX !== "visible") [x0, x1] = [Math.max(x0, r.left + a.clientLeft), Math.min(x1, r.left + a.clientLeft + a.clientWidth)];
+      if (cs.overflowY !== "visible") [y0, y1] = [Math.max(y0, r.top + a.clientTop), Math.min(y1, r.top + a.clientTop + a.clientHeight)];
+    }
+    return x1 > x0 && y1 > y0 ? [x0, y0, x1 - x0, y1 - y0] : null;
+  }
+  var spotOf = (el) => {
+    const [x, y] = rectOf(el);
+    return seenOf(el) || [Math.min(Math.max(0, x), innerWidth), Math.min(Math.max(0, y), innerHeight), 0, 0];
+  };
+  var stackAt = (x, y) => document.elementsFromPoint(x, y).filter((n) => !isUi(n) && !isTool(n) && !isPage(n));
+  var meant = (el) => {
+    const layer2 = meaning(el);
+    return layer2 && !isGround(layer2) ? layer2 : null;
+  };
+  var seenFirst = (stack) => stack.find((n, i) => !isVeil(n, stack.slice(i + 1)));
+  function mutedControl(root, x, y) {
+    const holds = (c) => {
+      if (isTool(c)) return false;
+      const r = c.getBoundingClientRect();
+      if (x < r.left || x >= r.right || y < r.top || y >= r.bottom) return false;
+      const cs = getComputedStyle(c);
+      if (cs.pointerEvents !== "none" || cs.visibility !== "visible" || cs.opacity === "0") return false;
+      const seen = seenOf(c);
+      return !!seen && x >= seen[0] && x < seen[0] + seen[2] && y >= seen[1] && y < seen[1] + seen[3];
+    };
+    return (
+      /** @type {HTMLElement | null} */
+      [...root.querySelectorAll(`${CONTROL},${FIELD}`)].findLast(holds) || null
+    );
+  }
+  var markedAt = (x, y) => st.marks.find(({ box }) => x >= box.left && x < box.right && y >= box.top && y < box.bottom)?.el || null;
+  function pickAt(x, y, exact2) {
+    if (isTool(document.elementFromPoint(x, y))) return null;
+    const marked = markedAt(x, y);
+    if (marked) return marked;
+    const stack = stackAt(x, y);
+    if (exact2) return mutedControl(stack[0] || document.body, x, y) || /** @type {HTMLElement | null} */
+    (stack[0] || null);
+    const top = seenFirst(stack);
+    const el = top ? meant(top) : null;
+    return mutedControl(el || document.body, x, y) || el;
+  }
+  function meaningsAt(x, y) {
+    const all = [markedAt(x, y), mutedControl(document.body, x, y), ...stackAt(x, y).map(meaning)];
+    return [...new Set(all.filter((el) => el !== null))];
+  }
+  var short = (s, max = 24) => s.length > max ? `${s.slice(0, max - 1).trimEnd()}…` : s;
+  function labelOf(el) {
+    if (el.dataset.dfwComponent) return `${el.dataset.dfwComponent}${el.dataset.dfwVariant ? ` · ${el.dataset.dfwVariant}` : ""}`;
+    if (el.dataset.dfwId) return el.dataset.dfwId;
+    const part = /__([a-z][a-z0-9]*(?:-[a-z0-9]+)*)(?=\s|--|$)/i.exec(el.getAttribute("class") || "");
+    if (part) return part[1].replace(/-/g, " ");
+    const tag = el.tagName.toLowerCase();
+    const words = el.getAttribute("aria-label") || el.getAttribute("alt") || (el.childElementCount ? "" : el.textContent) || "";
+    return /\S/.test(words) ? `${tag} “${short(words.replace(/\s+/g, " ").trim())}”` : tag;
+  }
+  var nameOf = (el) => isWhole(el) ? TEXT.wholePage(isPage(el) ? "" : labelOf(el)) : labelOf(el);
+  var boxOf = (el) => ({
+    rect: rectOf(el),
+    seen: seenOf(el),
+    label: nameOf(el),
+    comp: !!el.dataset.dfwComponent
+  });
+  var byId = (id) => `[data-dfw-id="${id.replace(/["\\]/g, "\\$&")}"]`;
+  function allOf(selector) {
+    try {
+      return (
+        /** @type {HTMLElement[]} */
+        selector ? [...document.querySelectorAll(selector)] : []
+      );
+    } catch {
+      return [];
+    }
+  }
+  function onlyOne(selector) {
+    const found2 = allOf(selector);
+    return found2.length === 1 ? found2[0] : null;
+  }
+  var textOf = (el) => (el.innerText || el.value || "").replace(/\s+/g, " ").trim().slice(0, 160);
+  function foundBy(d) {
+    const inId = (el) => !d.dfwId || el.closest("[data-dfw-id]")?.getAttribute("data-dfw-id") === d.dfwId;
+    const says = (el) => !!d.text && textOf(el) === d.text;
+    const at = allOf(d.selector).filter(inId);
+    if (at.length === 1 && (!d.text || says(at[0]))) return at[0];
+    const kind = (d.selector || "").split(" > ").at(-1)?.replace(/:nth-of-type\(\d+\)$/, "");
+    const alike = d.text ? allOf(kind).filter((el) => inId(el) && says(el)) : [];
+    if (alike.length === 1) return alike[0];
+    if (at.length === 1) {
+      const count2 = / of (\d+)$/.exec(d.instance || "");
+      return !count2 || !d.dfwId || allOf(byId(d.dfwId)).length === Number(count2[1]) ? at[0] : null;
+    }
+    if (at.length) return at.find(says) || at[0];
+    return d.dfwId && !d.exact ? onlyOne(byId(d.dfwId)) : null;
+  }
+  var meantBy = (d) => foundBy(d) || onlyOne(/\[data-dfw-id="(?:[^"\\]|\\.)*"\]/.exec(d.selector || "")?.[0]);
+  function ownSelector(el) {
+    const ids = [el.dataset?.dfwId && byId(el.dataset.dfwId), el.id && `#${CSS.escape(el.id)}`];
+    return ids.find((s) => s && onlyOne(s) === el) || null;
+  }
+  function cssPath(el) {
+    const parts2 = [];
+    for (let n = el; n; n = n.parentElement) {
+      const start = isPage(n) ? n.localName : ownSelector(n);
+      if (start) return [start, ...parts2].join(" > ");
+      const same = n.parentElement ? [...n.parentElement.children].filter((c) => c.localName === n.localName) : [];
+      parts2.unshift(CSS.escape(n.localName) + (same.length > 1 ? `:nth-of-type(${same.indexOf(n) + 1})` : ""));
+    }
+    return parts2.join(" > ");
+  }
+  function instanceOf(el) {
+    const named = el.closest("[data-dfw-id]");
+    const all = named ? [...document.querySelectorAll(byId(named.dataset.dfwId))] : [];
+    return all.length > 1 ? `${all.indexOf(named) + 1} of ${all.length}` : null;
+  }
+  var IMPLICIT_ROLE = {
+    BUTTON: "button",
+    A: "link",
+    INPUT: "textbox",
+    SELECT: "combobox",
+    TEXTAREA: "textbox",
+    NAV: "navigation",
+    HEADER: "banner",
+    FOOTER: "contentinfo",
+    MAIN: "main",
+    FORM: "form",
+    TABLE: "table",
+    IMG: "img",
+    H1: "heading",
+    H2: "heading",
+    H3: "heading",
+    H4: "heading",
+    DIALOG: "dialog",
+    UL: "list",
+    OL: "list",
+    LI: "listitem",
+    SECTION: "region",
+    ASIDE: "complementary"
+  };
+  function a11y(el) {
+    let role = el.getAttribute("role") || IMPLICIT_ROLE[el.tagName] || null;
+    if (el.tagName === "INPUT") {
+      const t = (el.getAttribute("type") || "text").toLowerCase();
+      role = { checkbox: "checkbox", radio: "radio", search: "searchbox", button: "button", submit: "button", range: "slider" }[t] || role;
+    }
+    let name = el.getAttribute("aria-label") || el.getAttribute("alt") || el.getAttribute("title") || "";
+    if (!name && el.getAttribute("aria-labelledby"))
+      name = el.getAttribute("aria-labelledby").split(/\s+/).map((id) => document.getElementById(id)?.textContent || "").join(" ");
+    if (!name && el.id) name = document.querySelector(`label[for="${CSS.escape(el.id)}"]`)?.textContent || "";
+    if (!name && el.getAttribute("placeholder")) name = el.getAttribute("placeholder");
+    if (!name) name = el.textContent || "";
+    return { role, name: name.replace(/\s+/g, " ").trim().slice(0, 120) };
+  }
+  function info(el) {
+    const r = el.getBoundingClientRect();
+    const cs = getComputedStyle(el);
+    const instance = el.closest("[data-dfw-component]");
+    const selector = cssPath(el);
+    return {
+      dfwId: el.dataset?.dfwId || el.closest("[data-dfw-id]")?.dataset.dfwId || null,
+      exact: !el.dataset?.dfwId || selector !== byId(el.dataset.dfwId),
+      instance: instanceOf(el),
+      whole: isWhole(el),
+      selector,
+      tag: el.tagName.toLowerCase(),
+      component: instance?.dataset.dfwComponent || null,
+      variant: instance?.dataset.dfwVariant || null,
+      bbox: [Math.round(r.left + scrollX), Math.round(r.top + scrollY), Math.round(r.width), Math.round(r.height)],
+      viewportBbox: [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)],
+      a11y: a11y(el),
+      text: textOf(el),
+      styles: {
+        color: cs.color,
+        background: cs.backgroundColor,
+        font: `${cs.fontWeight} ${cs.fontSize}/${cs.lineHeight} ${cs.fontFamily.split(",")[0]}`,
+        padding: cs.padding,
+        radius: cs.borderRadius
+      },
+      scroll: [Math.round(scrollX), Math.round(scrollY)]
+    };
+  }
+
+  // core/studio/overlay/clock.js
+  var own = globalThis.window?.__dfwQuiet?.own ?? globalThis;
+  var setTimeout2 = (work, ms) => own.setTimeout(work, ms);
+  var clearTimeout = (id) => own.clearTimeout(id);
+  var requestAnimationFrame = (work) => own.requestAnimationFrame(work);
+  var cancelAnimationFrame = (id) => own.cancelAnimationFrame(id);
+
   // core/studio/overlay/fields.js
   var EDITABLE_FIELD = 'input, textarea, select, [contenteditable]:not([contenteditable="false"])';
   var isTypingTarget = (t) => !!t && (t.isContentEditable === true || typeof t.closest === "function" && !!t.closest(EDITABLE_FIELD));
 
   // core/studio/overlay/layers.js
+  var MAX_LAYERS = 8e3;
   function buildLayers() {
     st.layerEls = [];
     st.layerNode = /* @__PURE__ */ new Map();
@@ -240,8 +707,8 @@
         /** @type {HTMLCollectionOf<HTMLElement>} */
         el.children
       ) {
-        if (c.hasAttribute("data-dfw-ui") || /^(SCRIPT|STYLE|TEMPLATE|LINK|META|NOSCRIPT)$/.test(c.tagName)) continue;
-        if (st.layerEls.length > 3e3) return;
+        if (isUi(c) || isTool(c) || /^(SCRIPT|STYLE|TEMPLATE|LINK|META|NOSCRIPT)$/.test(c.tagName)) continue;
+        if (st.layerEls.length > MAX_LAYERS) return;
         if (isLayer(c)) {
           const node = {
             i: st.layerEls.length,
@@ -250,14 +717,14 @@
             variant: c.dataset.dfwVariant || null,
             size: c.dataset.dfwSize || null,
             tag: c.tagName.toLowerCase(),
-            name: c.getAttribute("aria-label") || null,
+            name: labelOf(c),
             hidden: c.getClientRects().length === 0,
             children: []
           };
           st.layerEls.push(c);
           st.layerNode.set(c, { node, parent: parentNode });
           out.push(node);
-          walk(c, node.children, c);
+          if (node.tag !== "svg") walk(c, node.children, c);
         } else walk(c, out, parentNode);
       }
     };
@@ -265,24 +732,35 @@
     if (document.body) walk(document.body, tree, null);
     return tree;
   }
+  function needLayers(el) {
+    if (!st.layerEls.length || !st.layerNode.has(el) && isLayer(el)) buildLayers();
+  }
+  function pathTo(el) {
+    needLayers(el);
+    const steps = [];
+    for (let n = st.layerNode.has(el) ? el : layerAncestor(el); n; n = st.layerNode.get(n).parent)
+      steps.unshift({ i: st.layerNode.get(n).node.i, label: labelOf(n), comp: n.dataset.dfwComponent || null, id: n.dataset.dfwId || null });
+    if (!st.layerNode.has(el) && el !== document.body) steps.push({ i: null, label: labelOf(el), comp: null, id: null });
+    return steps;
+  }
   function layerAncestor(el) {
     for (let n = el.parentElement; n && n !== document.body; n = n.parentElement) if (st.layerNode.has(n)) return n;
     return null;
   }
   function navLayer(dir) {
     const selected = st.selected;
-    if (!st.layerEls.length || !st.layerNode.has(selected)) buildLayers();
+    needLayers(selected);
     const cur = st.layerNode.has(selected) ? selected : layerAncestor(selected);
     if (!cur) return null;
     const meta = st.layerNode.get(cur);
     const sibs = meta.parent ? st.layerNode.get(meta.parent).node.children : [...st.layerNode.values()].filter((x) => !x.parent).map((x) => x.node);
     const idx = sibs.findIndex((n) => st.layerEls[n.i] === cur);
-    let next = null;
-    if (dir === NAV_DIR.UP) next = cur !== selected ? cur : meta.parent;
-    else if (dir === NAV_DIR.DOWN) next = meta.node.children[0] ? st.layerEls[meta.node.children[0].i] : null;
-    else if (dir === NAV_DIR.LEFT) next = sibs[idx - 1] ? st.layerEls[sibs[idx - 1].i] : null;
-    else if (dir === NAV_DIR.RIGHT) next = sibs[idx + 1] ? st.layerEls[sibs[idx + 1].i] : null;
-    return next;
+    let next2 = null;
+    if (dir === NAV_DIR.UP) next2 = cur !== selected ? cur : meta.parent;
+    else if (dir === NAV_DIR.DOWN) next2 = meta.node.children[0] ? st.layerEls[meta.node.children[0].i] : null;
+    else if (dir === NAV_DIR.LEFT) next2 = sibs[idx - 1] ? st.layerEls[sibs[idx - 1].i] : null;
+    else if (dir === NAV_DIR.RIGHT) next2 = sibs[idx + 1] ? st.layerEls[sibs[idx + 1].i] : null;
+    return next2;
   }
 
   // core/studio/overlay/tokens.js
@@ -416,9 +894,13 @@
     HOVER_SHIFT: "dfw:hover-shift",
     /** to frame: the canvas zoom changed `{ z }`; handles and drag distances keep their size on the screen. */
     ZOOM: "dfw:zoom",
+    /** to frame: the part of a tall frame that is on screen, in its own pixels `{ top, height }`. */
+    VIEW: "dfw:view",
+    /** to frame: whether the page moves `{ on }`; else it rests once it has arrived. */
+    MOTION: "dfw:motion",
     /** to frame: select the layer at index `{ i }`. */
     LAYER_SELECT: "dfw:layer-select",
-    /** to frame: select an element `{ dfwId, selector }`. */
+    /** to frame: select an element `{ dfwId, selector, keep }`; `keep`: the one selected now while it is there, and nothing when it is gone. */
     SELECT_ID: "dfw:select-id",
     /** to frame: drop the selection. */
     CLEAR_SELECTION: "dfw:clear-selection",
@@ -426,13 +908,24 @@
     SOFT_RELOAD: "dfw:soft-reload",
     /** to frame: start editing the selected text. */
     EDIT: "dfw:edit",
-    /** to frame: move the selection `{ dir }`. */
-    NAV: "dfw:nav",
+    /** to frame: mark places that lead on by their index, and the one a walk takes next `{ on, next }`. */
+    MARK: "dfw:mark",
+    /** to frame: scroll to the place with this index, when it is out of view `{ i }`. */
+    SHOW_PLACE: "dfw:show-place",
+    /** to frame: scroll back to the top. */
+    TO_TOP: "dfw:to-top",
     // both ways
+    /**
+     * to frame: move the selection `{ dir, leave, tab }`; with `leave`, nothing is selected when there is no way on.
+     * To studio, after a `tab`: there is no sibling that way `{ dir }`, so the focus leaves the canvas.
+     */
+    NAV: "dfw:nav",
     /** to frame: send the layer tree; to studio: the tree `{ tree, selected }`. */
     LAYERS: "dfw:layers",
     /** to frame: where the agent is about to edit `{ dfwId | component, fallback }`; to studio: its box `{ rect, label }`. */
     PRESENCE: "dfw:presence",
+    /** to frame: send the places that lead on; to studio: `{ places: [{ goto | href, label }] }` in the order of the page. */
+    PLACES: "dfw:places",
     // to studio
     /** to studio: the overlay is ready (after a load or a soft reload). */
     READY: "dfw:ready",
@@ -440,11 +933,13 @@
     SIZE: "dfw:size",
     /** to studio: what a soft reload changed `{ agent, count, items }`. */
     CHANGED: "dfw:changed",
-    /** to studio: the hovered element `{ rect, label, comp }`. */
+    /** to studio: the hovered element `{ rect, seen, label, comp }`; `seen` is the part of `rect` that is not scrolled or cut away (null: none). */
     HOVER: "dfw:hover",
-    /** to studio: an element was clicked `{ target, rect, own, comment, ... }`. */
+    /** to studio: an element was clicked `{ target, rect, seen, label, path, whole, own, comment, ... }`; `target` is null on the page's ground. */
     SELECT: "dfw:select",
-    /** to studio: the selected element moved `{ rect }`. */
+    /** to studio: a right click `{ x, y, items }`: the elements that lie over each other there, top first, by layer index. */
+    STACK: "dfw:stack",
+    /** to studio: the selected element moved `{ rect, seen, label }`. */
     SEL_RECT: "dfw:sel-rect",
     /** to studio: where the pins are drawn `{ pins }`. */
     PIN_RECTS: "dfw:pin-rects",
@@ -454,8 +949,12 @@
     PAN: "dfw:pan",
     /** to studio: a key pressed in the frame (Studio shortcuts). */
     KEY: "dfw:key",
+    /** to studio: a link inside the frame leads to an element of it `{ rect }`. */
+    REVEAL: "dfw:reveal",
     /** to studio: a prototype link `{ to }`. */
     GOTO: "dfw:goto",
+    /** to studio: somebody clicks or types in the presented page. */
+    TOUCHED: "dfw:touched",
     /** to studio: edited text to save `{ id, text }`. */
     EDIT_TEXT: "dfw:edit-text",
     /** to studio: a drag/resize result to save. */
@@ -475,6 +974,7 @@
     /** Review comments changed. */
     COMMENTS: "comments"
   });
+  var PAGE_EVENT = Object.freeze({ VIEW: "dfw:view", PATCHED: "dfw:patched" });
 
   // core/studio/overlay/select.js
   function propsOf(el) {
@@ -488,10 +988,12 @@
   }
   function selPayload(el, withInspect) {
     const t = ui.editTarget(el);
+    const path = pathTo(el);
     return {
       target: info(el),
-      rect: rectOf(el),
-      label: labelOf(el),
+      ...boxOf(el),
+      path,
+      whole: isWhole(el),
       layer: st.layerNode.get(el)?.node.i ?? null,
       own: {
         id: el.dataset.dfwId || null,
@@ -504,26 +1006,41 @@
       inspect: withInspect ? inspect(el) : null
     };
   }
+  function unfold(el) {
+    const own2 = el.closest("summary")?.parentElement;
+    for (let d = el.closest("details"); d; d = d.parentElement?.closest("details") || null) if (d !== own2) d.open = true;
+  }
+  function shownOf(el) {
+    let shown = el;
+    for (let d = el.closest("details"); d; d = d.parentElement?.closest("details") || null) {
+      const title = d.querySelector(":scope > summary");
+      if (!d.open && title && !title.contains(shown)) shown = title;
+    }
+    return shown;
+  }
   function select(el, { inspectIt = true, scroll = false } = {}) {
     st.selected = el;
     ui.placeHandles();
     if (!el) return post(MSG.SELECT, { target: null });
-    if (scroll) el.scrollIntoView({ block: "nearest" });
+    if (scroll) {
+      unfold(el);
+      el.scrollIntoView({ block: "nearest" });
+    }
     post(MSG.SELECT, { comment: st.mode === MODE.COMMENT, ...selPayload(el, inspectIt && st.mode !== MODE.COMMENT) });
   }
   function reportSelection() {
-    if (st.selected && st.selected.isConnected) post(MSG.SEL_RECT, { rect: rectOf(st.selected) });
+    if (st.selected && st.selected.isConnected) post(MSG.SEL_RECT, boxOf(st.selected));
     ui.placeHandles();
   }
-  function reportPins() {
+  function reportPins({ moved = false } = {}) {
     const out = [];
     for (const p of st.pins) {
-      let el = null;
-      try {
-        el = p.selector && document.querySelector(p.selector) || p.dfwId && document.querySelector(`[data-dfw-id="${CSS.escape(p.dfwId)}"]`) || null;
-      } catch {
-      }
-      if (el && el.getClientRects().length) out.push({ id: p.id, rect: rectOf(el) });
+      const before = moved && st.pinEls.get(p.id);
+      const el = before && before.isConnected ? before : meantBy(p);
+      st.pinEls.set(p.id, el);
+      if (!el || !el.getClientRects().length) continue;
+      const shown = shownOf(el);
+      out.push({ id: p.id, rect: spotOf(shown), away: !seenOf(shown) });
     }
     post(MSG.PIN_RECTS, { pins: out });
   }
@@ -531,181 +1048,6 @@
     const d = document.documentElement;
     post(MSG.SIZE, { h: Math.max(d.scrollHeight, document.body ? document.body.scrollHeight : 0), title: document.title });
   }
-
-  // core/studio/shared/text.js
-  var plural = (n) => n === 1 ? "" : "s";
-  var TEXT = Object.freeze({
-    // Comments
-    draftSaved: (n) => `Draft #${n} saved · press Send to AI when you are done.`,
-    draftLabel: "Draft · not sent yet",
-    sendButton: (drafts) => drafts ? `Send to AI (${drafts})` : "Send to AI",
-    sentListening: (n) => `Sent ${n} comment${plural(n)} to the AI.`,
-    sentWorking: (n) => `Sent ${n} comment${plural(n)}. The AI is still working on earlier comments; it gets these when it is done.`,
-    sentQueued: "Saved and queued. The AI is not listening right now; it gets them with your next message.",
-    noDrafts: "No drafts to send.",
-    /** Markup: `<b>` names the state (studio-ui.md U1). */
-    listeningHtml: "<b>The AI is listening.</b> Sent comments wake it at once.",
-    workingHtml: "<b>The AI is working on your comments.</b> It listens again when it is done; new comments wait for it.",
-    notListeningHtml: "<b>The AI is not listening.</b> Your comments are saved. Ask the AI to listen to Studio comments (or send any message) and they reach it at once.",
-    /** What the Copy button puts on the clipboard, for the user to paste to the agent. */
-    listenRequest: "Listen to my Studio comments.",
-    copiedRequest: "Copied. Paste it to the AI.",
-    copyFailed: (text) => `Could not copy. Send the AI: ${text}`,
-    sentLabel: "Sent · waiting for the AI",
-    receivedLabel: "Received by the AI",
-    replyButton: "Reply",
-    replyPlaceholder: "Your answer (sent to the AI at once)",
-    agentWorking: (n) => `The AI is working on #${n}.`,
-    agentFixed: (n) => `The AI fixed #${n}: please verify (Comments → To verify).`,
-    newRound: "New review round started.",
-    screenNotOnPage: "That screen is not on any page.",
-    frameNotVisible: "That frame is not visible (check breakpoints and States).",
-    statusLabel: Object.freeze({
-      [STATUS.OPEN]: "Open · waiting for the AI",
-      [STATUS.ACKNOWLEDGED]: "AI is working",
-      [STATUS.REOPENED]: "Reopened · waiting for the AI",
-      [STATUS.FIXED]: "Fixed · please verify",
-      [STATUS.RESOLVED]: "Resolved",
-      [STATUS.DISMISSED]: "Dismissed"
-    }),
-    resolveButton: "Looks right · resolve",
-    reopenButton: "Not yet · reopen",
-    dismissButton: "Dismiss",
-    reopenAgainButton: "Reopen",
-    verifiedInStudio: "Verified in studio.",
-    reasonPlaceholder: "Why? (sent to the AI)",
-    reasonSend: "Send",
-    composerTarget: (where, target) => `${where} → ${target}`,
-    // Canvas and toolbar
-    zoom: (z) => `${Math.round(z * 100)}%`,
-    dims: (w, h) => `${Math.round(w)} × ${Math.round(h)}`,
-    /** @param {boolean} all @param {string[]} on */
-    fitWidth: "Fit width",
-    allBreakpoints: "All breakpoints",
-    breakpointCount: (n) => `${n} breakpoints`,
-    manifestInferred: "manifest inferred",
-    /** The product name when design.json names none. */
-    defaultProduct: "Design Studio",
-    // Canvas rows; `at` is a breakpoint name and width ("Desktop 1440")
-    flowRow: (at) => `Flow at ${at}`,
-    linkCount: (n) => `${n} link(s)`,
-    atBreakpoint: (at) => `at ${at}`,
-    variantsSub: (at) => `Alternatives at ${at}`,
-    statesRow: (names) => `States (${names})`,
-    statesSummary: (all, on) => `States: ${all ? "all" : !on.length ? "off" : on.length <= 2 ? on.join(", ") : on.length}`,
-    // Pins
-    pinTitle: (n, status) => `Comment #${n} · ${status}`,
-    pinLabel: (n, text) => `Comment ${n}: ${text}`,
-    pinsHidden: "Comment pins hidden (Shift+C shows them).",
-    pinsAll: "Showing every pin, closed comments too.",
-    pinsActive: "Showing pins of open and to-verify comments.",
-    pinsMenu: Object.freeze({ active: "Pins: open", all: "Pins: all", off: "Pins: off" }),
-    // Agent presence
-    agentLabel: (editing, what, more) => `AI ${editing ? "is editing" : "changed"} ${what}${more}`.trim(),
-    agentWholeFrame: "this frame",
-    // Present
-    nothingToPresent: "Nothing to present on this page.",
-    noScreen: (id) => `No screen "${id}".`,
-    linkNotAScreen: (to) => `Link target is not a screen in design.json: ${to}`,
-    screenNotShown: (name) => `${name} is not shown with the current breakpoints.`,
-    noFullscreen: "Fullscreen is not available here.",
-    // Screenshots
-    shootCount: (n) => `${n} frame${plural(n)} · shown breakpoints/states`,
-    allScreens: "All screens",
-    shootButton: (n) => `Screenshot ${n}`,
-    noScreenToShoot: "No screen to screenshot.",
-    shooting: (n) => `Screenshotting ${n} screen${plural(n)}…`,
-    shot: (ok, all, dir, failed) => `${ok}/${all} PNG saved${dir ? ` in ${dir}` : ""}${failed ? ` · failed: ${failed}` : ""}`,
-    shootNeedsNewServer: 'Screenshot needs a newer Studio server: run "dfw studio stop" then "dfw studio start", and reload.',
-    shootFailed: (why) => `Screenshot failed: ${why}`,
-    // Edits
-    saved: (label, file, line) => `${label ? `${label}. ` : ""}Saved to ${file}:${line}  (⌘Z to undo)`,
-    noChange: "No change.",
-    undid: (op, file) => `Undid ${op} edit in ${file}.`,
-    onlyTextOnly: "Only text-only elements can be edited in place.",
-    noText: "This element has no text to edit.",
-    needsIdToEdit: "Give this element a data-dfw-id to edit it in place, or leave a comment.",
-    // Layout edits (inside a frame)
-    widthHandle: "Drag to resize the width (snaps to grid columns, size tokens or percentages). Alt+Shift+Left/Right. Double-click: back to auto",
-    minHeightHandle: "Drag to set a min-height (snaps to spacing/size tokens). Alt+Shift+Up/Down. Double-click: back to auto",
-    noSizeTokens: "No size tokens to snap to.",
-    needsIdToMove: "Select an element with a data-dfw-id to move or resize it.",
-    onlyFlexGridChildren: "Only children of a flex or grid container can be reordered.",
-    alreadyFirst: "Already the first item.",
-    alreadyLast: "Already the last item.",
-    spanOf: (span, of) => `span ${span} / ${of}`,
-    tokenSize: (name, px) => `${name} · ${px}px`,
-    movedInto: (id) => `Moved into ${id}`,
-    moved: (position, id) => `Moved ${position} ${id}`,
-    resetToAuto: (prop) => prop ? `${prop} reset to auto` : "Size reset to auto",
-    alreadyAt: (label) => `Already ${label}.`,
-    elementNotFound: (what) => `Element ${what} not found in this frame.`,
-    layoutConflict: (id, prop, by) => `Saved, but ${id} did not change: ${by ? `"${by}"` : "another rule"} still sets ${prop}${by === "style attribute" ? "" : " with higher priority"}. Remove ${prop} there (or ask the AI), then resize again.`,
-    // Live review (in the running app)
-    liveToggleTitle: (shortcut) => `Comment on an element${shortcut ? ` (${shortcut})` : ""}`,
-    liveSent: (n) => `Sent to AI · comment #${n}`,
-    liveNotSent: (why) => `Not sent: ${why}`,
-    liveBarLabel: "dfw review",
-    liveCommentLabel: "Comment for the AI",
-    liveCommentPlaceholder: "What should change?",
-    noSourceMap: (tag) => `${tag} (no source map: dfw inspector setup)`,
-    /** Modifier key names of a shortcut label, on a Mac and elsewhere. */
-    keyNames: Object.freeze({
-      mac: Object.freeze({ ctrl: "Ctrl", alt: "Option", shift: "Shift", meta: "Cmd" }),
-      other: Object.freeze({ ctrl: "Ctrl", alt: "Alt", shift: "Shift", meta: "Meta" })
-    }),
-    // Comments list and pins
-    nothingHere: "Nothing here.",
-    showOnCanvas: (n) => `Show comment #${n} on the canvas`,
-    areaTarget: "(area)",
-    openComments: "Open comments",
-    // Frames and pages
-    frameTitleHint: (title) => `${title} (double-click to present)`,
-    openInNewTab: "Open in new tab",
-    pageInAllHint: "Click: go to this section · Double-click: open the page alone",
-    // Layers
-    layersNoSelection: "Select a frame or an element to see its layers.",
-    layersLoading: "Loading layers…",
-    layersNone: "No layers (add data-dfw-id to elements).",
-    // Inspector (markup: the caller puts it in innerHTML as is)
-    inspectorHelpHtml: "Click a frame title to select a frame, click inside a frame to select an element. Double-click text to edit it. Press <kbd>?</kbd> for shortcuts.",
-    /** @type {(folder: string) => string} */
-    systemFrameHtml: (folder) => `Generated from ${folder}/system/ and the tokens. Edit masters in <code>${folder}/system/components/</code>.`,
-    /** @param {string} scopeHtml the breakpoint scope, already escaped, or '' */
-    layoutHelpHtml: (scopeHtml) => `Layout: drag to reorder among flex/grid siblings or into an empty flex/grid container (<kbd>Alt</kbd>+arrows); drag the handles to resize (<kbd>Alt</kbd><kbd>Shift</kbd>+arrows), snapped to grid columns or tokens${scopeHtml ? `. Resizes here apply at ${scopeHtml}` : ""}. Double-click a handle or press <kbd>Alt</kbd><kbd>Shift</kbd><kbd>0</kbd> to reset.`,
-    layoutResetTitle: (scope) => `Remove this element's Studio layout rule${scope ? ` at ${scope}` : ""} (back to the screen's own layout)`,
-    layoutReset: (scope) => `Reset size to auto${scope ? ` (${scope})` : ""}`,
-    editText: "Edit text",
-    orDoubleClick: "or double-click it",
-    goToMaster: "Go to master",
-    inside: "inside",
-    emptyValue: "(empty)",
-    /** Short labels: field names, menu rows, buttons. */
-    label: Object.freeze({
-      designSystem: "Design System",
-      prototype: "Prototype",
-      variants: "Variants",
-      states: "States",
-      frame: "Frame",
-      screen: "Screen",
-      variant: "Variant",
-      breakpoint: "Breakpoint",
-      state: "State",
-      file: "File",
-      element: "Element",
-      tag: "Tag",
-      size: "Size",
-      role: "Role",
-      component: "Component",
-      none: "none",
-      default: "default",
-      all: "All",
-      allPages: "All pages",
-      close: "Close",
-      comment: "Comment",
-      cancel: "Cancel"
-    })
-  });
 
   // core/studio/overlay/layout.js
   var FLOW = /^(inline-)?(flex|grid)$/;
@@ -719,6 +1061,13 @@
   );
   var canLayout = (el) => st.layoutCfg.enabled && st.mode === MODE.SELECT && !st.editing && el && el.isConnected && !!el.dataset.dfwId && el !== document.body;
   var canMove = (el) => canLayout(el) && isFlow(el.parentElement);
+  var carrierOf = (el) => {
+    const carrier = (
+      /** @type {HTMLElement | null} */
+      el.closest("[data-dfw-id]")
+    );
+    return canMove(carrier) ? carrier : null;
+  };
   var PERCENTS = [25, 33.333, 50, 66.667, 75, 100];
   var HANDLE = "background:#fff;border:0 solid #0d99ff;pointer-events:auto;";
   var HANDLE_PX = 10;
@@ -783,13 +1132,19 @@
     if (!showX && !showY) return;
     mountUi();
     const r = st.selected.getBoundingClientRect();
+    const seen = seenOf(st.selected);
+    if (!seen) return void (hX.style.display = hY.style.display = eX.style.display = eY.style.display = "none");
+    const [left, top, width, height] = seen;
+    const [right, bottom] = [left + width, top + height];
+    const maxX = right < r.right ? right : innerWidth;
+    const maxY = bottom < r.bottom ? bottom : innerHeight;
     const h = HANDLE_PX / st.zoom;
     const band = EDGE_PX / st.zoom;
     for (const el of [hX, hY]) el.style.borderWidth = el.style.borderRadius = `${2 / st.zoom}px`;
-    setBox(hX, [gripStart(r.right, r.width, h, innerWidth), r.top + r.height / 2 - h / 2, h, h]);
-    setBox(hY, [r.left + r.width / 2 - h / 2, gripStart(r.bottom, r.height, h, innerHeight), h, h]);
-    setBox(eX, [gripStart(r.right, r.width, band, innerWidth), r.top, band, r.height]);
-    setBox(eY, [r.left, gripStart(r.bottom, r.height, band, innerHeight), r.width, band]);
+    setBox(hX, [gripStart(right, width, h, maxX), top + height / 2 - h / 2, h, h]);
+    setBox(hY, [left + width / 2 - h / 2, gripStart(bottom, height, h, maxY), h, h]);
+    setBox(eX, [gripStart(right, width, band, maxX), top, band, height]);
+    setBox(eY, [left, gripStart(bottom, height, band, maxY), width, band]);
   }
   function showBadge(text, x, y) {
     const { badge } = ui2();
@@ -945,8 +1300,8 @@
     const before = horizontal ? x < r.left + r.width / 2 : y < r.top + r.height / 2;
     return { ref: k, position: before ? DROP.BEFORE : DROP.AFTER, vertical: horizontal, r };
   }
-  function armDrag(e) {
-    st.drag = { el: st.selected, x: e.clientX, y: e.clientY, active: false };
+  function armDrag(el, e) {
+    st.drag = { el, x: e.clientX, y: e.clientY, active: false };
   }
   function moveDrag(e) {
     const drag = st.drag;
@@ -959,7 +1314,7 @@
       drag.el.style.opacity = "0.4";
       drag.el.style.pointerEvents = "none";
       placeHandles();
-      post(MSG.HOVER, { rect: null });
+      post(MSG.HOVER, boxOf(drag.el));
     }
     const t = drag.drop = dropAt(e.clientX, e.clientY);
     mountUi();
@@ -997,6 +1352,8 @@
     if (!g?.active) return placeHandles();
     g.el.style.opacity = g.prevOpacity;
     g.el.style.pointerEvents = g.prevPointer;
+    st.hoverEl = null;
+    post(MSG.HOVER, { rect: null });
     st.suppressClick = true;
     const t = g.drop;
     if (commit && t && t.position === DROP.INSIDE) {
@@ -1009,9 +1366,9 @@
         label: TEXT.movedInto(t.ref.dataset.dfwId)
       });
     } else if (commit && t) {
-      const next = t.position === DROP.BEFORE ? t.ref : t.ref.nextSibling;
-      if (next !== g.el && !(t.position === DROP.BEFORE && g.el.nextElementSibling === t.ref) && !(t.position === DROP.AFTER && t.ref.nextElementSibling === g.el)) {
-        t.ref.parentElement.insertBefore(g.el, next);
+      const next2 = t.position === DROP.BEFORE ? t.ref : t.ref.nextSibling;
+      if (next2 !== g.el && !(t.position === DROP.BEFORE && g.el.nextElementSibling === t.ref) && !(t.position === DROP.AFTER && t.ref.nextElementSibling === g.el)) {
+        t.ref.parentElement.insertBefore(g.el, next2);
         post(MSG.LAYOUT_OP, {
           op: EDIT_OP.MOVE,
           id: g.el.dataset.dfwId,
@@ -1117,15 +1474,28 @@
     reportSelection();
   }
 
+  // core/studio/shared/press.js
+  var pressed = (el) => el.controls && (navigator.userActivation?.isActive ?? el.matches(":focus"));
+  var isPlayer = (e) => {
+    const el = e.composedPath()[0];
+    return el instanceof HTMLMediaElement && el.controls;
+  };
+
   // core/studio/overlay/events.js
   var capture = { capture: true };
+  var PLAYER_KEYS = [KEY.SPACE, KEY.LEFT, KEY.RIGHT, KEY.UP, KEY.DOWN, KEY.HOME, KEY.END];
   var interactive = () => st.mode === MODE.SELECT || st.mode === MODE.COMMENT;
   var inEdit = (t) => st.editing && st.editing.el.contains(
     /** @type {Node} */
     t
   );
   var exact = (e) => e.metaKey || e.ctrlKey || e.altKey;
-  var hoverPayload = (t) => ({ rect: rectOf(t), label: labelOf(t), comp: !!t.dataset.dfwComponent });
+  var takes = (x, y, only) => pickAt(x, y, only) || (st.mode === MODE.COMMENT ? wholePage() : null);
+  var hoverBox = (el) => {
+    const box = boxOf(el);
+    const word = st.marks.find((m) => m.el === el)?.word;
+    return word ? { ...box, label: `${word} · ${box.label}` } : box;
+  };
   var targetOf = (e) => {
     const t = (
       /** @type {HTMLElement} */
@@ -1142,11 +1512,11 @@
       return st.resize ? moveResize(e) : moveDrag(e);
     }
     if (!interactive() || st.editing) return;
-    const t = pick(targetOf(e), exact(e));
+    const t = takes(e.clientX, e.clientY, exact(e));
     if (t === st.hoverEl) return;
     st.hoverEl = t;
     cancelAnimationFrame(raf);
-    raf = requestAnimationFrame(() => post(MSG.HOVER, t ? hoverPayload(t) : { rect: null }));
+    raf = requestAnimationFrame(() => post(MSG.HOVER, t ? hoverBox(t) : { rect: null }));
   }
   function shiftHover({ k, dx, dy }) {
     const p = st.pointer;
@@ -1155,11 +1525,11 @@
     const y = p.y * k + dy;
     const inside = x >= 0 && y >= 0 && x < innerWidth && y < innerHeight;
     st.pointer = inside ? { ...p, x, y } : null;
-    const t = inside ? pick(document.elementFromPoint(x, y), p.exact) : null;
+    const t = inside ? takes(x, y, p.exact) : null;
     if (t === st.hoverEl) return;
     st.hoverEl = t;
     cancelAnimationFrame(raf);
-    post(MSG.HOVER, t ? hoverPayload(t) : { rect: null });
+    post(MSG.HOVER, t ? hoverBox(t) : { rect: null });
   }
   function onMouseDown(e) {
     const t = (
@@ -1173,6 +1543,7 @@
     }
     st.suppressClick = false;
     if (inEdit(t)) return;
+    if (isTool(t)) return post(MSG.FOCUS);
     if (st.editing) endEdit(true);
     if (interactive() && !isUi(t)) {
       e.preventDefault();
@@ -1186,7 +1557,8 @@
       e.stopPropagation();
       return startResize(axis, e);
     }
-    if (st.selected && st.selected.contains(t) && canMove(st.selected) && !exact(e)) armDrag(e);
+    const carrier = st.selected?.contains(t) && !exact(e) ? carrierOf(st.selected) : null;
+    if (carrier) armDrag(carrier, e);
   }
   function onMouseUp(e) {
     if (st.midPan) {
@@ -1206,15 +1578,28 @@
     }
     const at = targetOf(e);
     if (inEdit(at) || isUi(at)) return;
+    if (isTool(at) || !interactive()) {
+      if (innerLink(e)) return;
+      if (isTool(at)) return;
+    }
     if (!interactive()) return prototypeClick(e);
     e.preventDefault();
     e.stopPropagation();
-    const t = pick(at, exact(e));
-    if (!st.layerEls.length) buildLayers();
-    select(t);
+    const title = at.closest("summary");
+    if (title && st.mode === MODE.SELECT && document.querySelector("script[data-dfw-page]") && !title.closest("[data-dfw-component]"))
+      title.parentElement.open = !title.parentElement.open;
+    select(takes(e.clientX, e.clientY, exact(e)));
+  }
+  function onContextMenu(e) {
+    if (!interactive() || st.editing || isTool(e.target)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    buildLayers();
+    const items = meaningsAt(e.clientX, e.clientY).map((el) => ({ i: st.layerNode.get(el)?.node.i, label: labelOf(el) }));
+    post(MSG.STACK, { x: e.clientX, y: e.clientY, items: items.filter((it) => it.i != null) });
   }
   function onDblClick(e) {
-    if (st.mode !== MODE.SELECT || inEdit(e.target)) return;
+    if (st.mode !== MODE.SELECT || inEdit(e.target) || isTool(e.target)) return;
     e.preventDefault();
     e.stopPropagation();
     const t = (
@@ -1223,10 +1608,14 @@
     );
     if (t.dataset && t.dataset.dfwHandle && canLayout(st.selected))
       return resetLayout(st.selected, snapOptions(st.selected, t.dataset.dfwHandle).prop);
-    if (t.nodeType === 1 && !t.children.length && norm(t.textContent)) {
-      select(t, { inspectIt: true });
-      startEdit(t);
-    } else if (t.nodeType === 1) select(t);
+    const words = (
+      /** @type {HTMLElement | undefined} */
+      seenFirst(stackAt(e.clientX, e.clientY))
+    );
+    if (words && !words.children.length && norm(words.textContent)) {
+      select(words, { inspectIt: true });
+      startEdit(words);
+    } else select(takes(e.clientX, e.clientY, false));
   }
   var fwd = (e, type) => post(MSG.KEY, { phase: type, key: e.key, code: e.code, meta: e.metaKey, ctrl: e.ctrlKey, shift: e.shiftKey, alt: e.altKey });
   function onKeyDown(e) {
@@ -1249,8 +1638,10 @@
       e.target
     );
     const typing = isTypingTarget(target);
+    if (isTool(target) && (typing || e.key === KEY.TAB || e.key === KEY.ENTER)) return;
     if (st.mode === MODE.PRESENT || st.mode === MODE.INTERACT) {
       if (typing) return e.key === KEY.ESCAPE && fwd(e, PHASE.DOWN);
+      if (isPlayer(e) && PLAYER_KEYS.includes(e.key)) return;
       if (st.mode === MODE.PRESENT && (e.key === KEY.LEFT || e.key === KEY.RIGHT) && !e.metaKey && !e.ctrlKey) e.preventDefault();
       if (st.mode === MODE.INTERACT && e.key === KEY.SPACE) e.preventDefault();
       return fwd(e, PHASE.DOWN);
@@ -1263,6 +1654,31 @@
       if (!(e.metaKey && ["c", "v", "x", "a", "r", "q", "w", "t"].includes(e.key.toLowerCase()))) e.preventDefault();
     }
     fwd(e, PHASE.DOWN);
+  }
+  function innerLink(e) {
+    if (st.mode === MODE.PRESENT) return false;
+    const a = (
+      /** @type {any} */
+      e.target.closest?.('a[href^="#"]')
+    );
+    const to = a && document.getElementById(decodeURIComponent(a.hash.slice(1)));
+    if (!to) return false;
+    e.preventDefault();
+    unfold(to);
+    post(MSG.REVEAL, { rect: rectOf(to) });
+    return true;
+  }
+  function scrollsInTool(e) {
+    const target = (
+      /** @type {any} */
+      e.target
+    );
+    if (!isTool(target)) return false;
+    for (let el = target; el && isTool(el); el = el.parentElement) {
+      const room = e.deltaY < 0 ? el.scrollTop : el.scrollHeight - el.clientHeight - el.scrollTop;
+      if (room > 1 && /auto|scroll/.test(getComputedStyle(el).overflowY)) return true;
+    }
+    return false;
   }
   function prototypeClick(e) {
     const target = (
@@ -1296,11 +1712,13 @@
     document.addEventListener("auxclick", (e) => e.button === 1 && e.preventDefault(), capture);
     document.addEventListener("click", onClick, capture);
     document.addEventListener("dblclick", onDblClick, capture);
+    document.addEventListener("contextmenu", onContextMenu, capture);
     document.addEventListener("submit", (e) => e.cancelable && e.preventDefault(), capture);
     addEventListener(
       "wheel",
       (e) => {
         if (st.mode === MODE.PRESENT) return;
+        if (!e.ctrlKey && !e.metaKey && scrollsInTool(e)) return;
         e.preventDefault();
         post(MSG.WHEEL, {
           dx: e.deltaX,
@@ -1320,94 +1738,11 @@
       "scroll",
       () => {
         reportSelection();
-        if (st.pins.length) reportPins();
-        if (st.hoverEl) post(MSG.HOVER, hoverPayload(st.hoverEl));
+        if (st.pins.length) reportPins({ moved: true });
+        if (st.hoverEl) post(MSG.HOVER, hoverBox(st.hoverEl));
       },
       true
     );
-  }
-
-  // core/studio/overlay/verify.js
-  function rulesOf(rules, pick2, out = []) {
-    for (
-      const r of
-      /** @type {any[]} */
-      [...rules]
-    ) {
-      if (r.cssRules && !r.selectorText) {
-        if (!r.media || matchMedia(r.media.mediaText).matches) rulesOf(r.cssRules, pick2, out);
-      } else if (r.selectorText && pick2(r)) out.push(r);
-    }
-    return out;
-  }
-  function knownProp(prop) {
-    return Object.hasOwn(styleProp, prop);
-  }
-  function verifyLayout(d) {
-    const el = (
-      /** @type {HTMLElement | null} */
-      document.querySelector(`[data-dfw-id="${CSS.escape(d.id)}"]`)
-    );
-    const sheet = (
-      /** @type {HTMLStyleElement | null} */
-      document.querySelector("style[data-dfw-layout]")?.sheet
-    );
-    if (!el || !sheet || !knownProp(d.prop)) return;
-    const own = rulesOf(sheet.cssRules, (r) => r.style.getPropertyValue(d.prop) && el.matches(r.selectorText));
-    if (!own.length) return;
-    const read = () => (d.prop === LAYOUT_PROP.GRID_COLUMN ? ["gridColumnStart", "gridColumnEnd"] : [styleProp[d.prop]]).map((k) => getComputedStyle(el)[k]).join(" / ");
-    const prev = el.style.getPropertyValue(d.prop);
-    const prevPrio = el.style.getPropertyPriority(d.prop);
-    const now = read();
-    el.style.setProperty(d.prop, own.at(-1).style.getPropertyValue(d.prop), "important");
-    const ideal = read();
-    el.style.setProperty(d.prop, prev, prevPrio);
-    if (now === ideal) return;
-    const by = conflictFor(el, d.prop, sheet);
-    post(MSG.LAYOUT_CONFLICT, { id: d.id, prop: d.prop, selector: by });
-    post(MSG.TOAST, {
-      message: TEXT.layoutConflict(d.id, d.prop, by)
-    });
-  }
-  var LONGHANDS = {
-    [LAYOUT_PROP.GRID_COLUMN]: ["grid-column", "grid-column-start", "grid-column-end", "grid-area"],
-    [LAYOUT_PROP.WIDTH]: ["width"],
-    [LAYOUT_PROP.MIN_HEIGHT]: ["min-height"]
-  };
-  function specificity(sel) {
-    const s = sel.replace(/:where\([^)]*\)/g, "").replace(/:(?:not|is|has)\(/g, "(").replace(/"[^"]*"|'[^']*'/g, "");
-    return [
-      (s.match(/#[\w-]/g) || []).length,
-      (s.match(/\.[\w-]|\[|:(?!:)[\w-]/g) || []).length,
-      (s.replace(/[#.:][\w-]+|\[[^\]]*\]/g, " ").match(/(^|[\s>+~(,])[a-z][\w-]*/gi) || []).length
-    ];
-  }
-  function conflictFor(el, prop, dfwSheet) {
-    const names = LONGHANDS[prop];
-    if (names.some((n) => el.style.getPropertyValue(n))) return "style attribute";
-    const hits = [];
-    const matches = (x) => {
-      try {
-        return el.matches(x);
-      } catch {
-        return false;
-      }
-    };
-    for (const sh of document.styleSheets) {
-      if (sh === dfwSheet) continue;
-      let rules = [];
-      try {
-        rules = rulesOf(sh.cssRules, (r) => names.some((n) => r.style.getPropertyValue(n)));
-      } catch {
-      }
-      for (const r of rules) {
-        const sel = r.selectorText.split(",").map((x) => x.trim()).find(matches);
-        const n = names.find((x) => r.style.getPropertyValue(x));
-        if (sel) hits.push({ sel, imp: r.style.getPropertyPriority(n) === "important", sp: specificity(sel) });
-      }
-    }
-    hits.sort((a, b) => Number(b.imp) - Number(a.imp) || b.sp[0] - a.sp[0] || b.sp[1] - a.sp[1] || b.sp[2] - a.sp[2]);
-    return hits[0]?.sel || null;
   }
 
   // core/studio/overlay/morph.js
@@ -1425,14 +1760,17 @@
     }
   };
   var NO_NAMES = /* @__PURE__ */ new Set();
+  var OWN = "data-dfw-own";
+  var ownNames = (el) => el.hasAttribute(OWN) ? new Set((el.getAttribute(OWN) || "").split(" ")) : NO_NAMES;
   var ROOT_OWNED = /* @__PURE__ */ new Set(["data-theme", "data-state", "style"]);
+  var STILL = "data-dfw-still";
   var hasScript = (n) => n.nodeType === 1 && (n.nodeName === "SCRIPT" || /** @type {Element} */
   n.querySelector("script"));
-  function syncAttrs(from, to, changed, keepNames = NO_NAMES) {
+  function syncAttrs(from, to, changed, keepNames = ownNames(to)) {
     if (from.nodeName === "LINK" && sheetPath(from.getAttribute("href") || "") === sheetPath(to.getAttribute("href") || "")) return;
     let diff = false;
     for (const a of [...from.attributes]) {
-      if (a.name === "contenteditable" || keepNames.has(a.name) || to.hasAttribute(a.name)) continue;
+      if (a.name === "contenteditable" || a.name === STILL || keepNames.has(a.name) || to.hasAttribute(a.name)) continue;
       from.removeAttribute(a.name);
       diff = true;
     }
@@ -1514,9 +1852,528 @@
     }
   }
 
+  // core/studio/shared/paths.js
+  var PATH = Object.freeze({
+    /** The files of the design, its pages among them. */
+    DESIGN_BASE: "/design/",
+    /** The Design System page shown in its own frame. */
+    SYSTEM_PAGE: "/__dfw/system.html",
+    /** Server-Sent Events: `design`, `presence`, `comments`. */
+    EVENTS: "/__dfw/events",
+    MANIFEST: "/__dfw/api/manifest",
+    STATE: "/__dfw/api/state",
+    TOKENS: "/__dfw/api/tokens",
+    COMPONENTS: "/__dfw/api/components",
+    /** The addresses of the design's moving pictures (GET). */
+    MOVING: "/__dfw/api/moving",
+    COMMENTS: "/__dfw/api/comments",
+    /** Hand every draft comment to the agent (POST). */
+    COMMENTS_SEND: "/__dfw/api/comments/send",
+    /** Whether a `dfw comments wait` listens for this project (GET). */
+    LISTENING: "/__dfw/api/listening",
+    SESSIONS: "/__dfw/api/sessions",
+    SHOOT: "/__dfw/api/shoot",
+    EDIT: "/__dfw/api/edit",
+    UNDO: "/__dfw/api/undo"
+  });
+  var METHOD = Object.freeze({ GET: "GET", POST: "POST", PATCH: "PATCH" });
+
+  // core/studio/shared/still.js
+  var MOVES = "animate, animateTransform, animateMotion, animateColor, set";
+  var KEYFRAMES = /@(-webkit-)?keyframes\b/i;
+  var SVG = "http://www.w3.org/2000/svg";
+  var REACHED = /^\s*([+-]?[\d.:]+(h|min|s|ms)?|[\w-]+\.(begin|end)([+-][\d.]+(h|min|s|ms)?)?)\s*$/;
+  var ENDED = "*,*::before,*::after{animation-delay:-3600000s!important;animation-play-state:paused!important}";
+  function leave(el) {
+    const href = el.getAttribute("href") || el.getAttribute("xlink:href");
+    const target = (
+      /** @type {SVGElement | null} */
+      /** @type {Element | null} */
+      href ? el.ownerDocument.getElementById(href.slice(1)) : el.parentElement
+    );
+    const name = el.getAttribute("attributeName");
+    if (!target || !name || !(el.getAttribute("begin") || "0").split(";").some((b) => REACHED.test(b))) return;
+    const values = (el.getAttribute("values") || "").split(";").filter((v) => v.trim());
+    const endless = [el.getAttribute("repeatCount"), el.getAttribute("repeatDur")].includes("indefinite");
+    const stays = el.getAttribute("fill") === "freeze" || el.localName === "set" && !/\d/.test(el.getAttribute("dur") || "");
+    let value = null;
+    if (endless) value = el.getAttribute("from") ?? values[0];
+    else if (stays) value = el.getAttribute("to") ?? values.at(-1);
+    if (value == null) return;
+    value = value.trim();
+    if (el.localName === "animateTransform") {
+      value = `${el.getAttribute("type") || "translate"}(${value})`;
+      if (el.getAttribute("additive") === "sum") value = `${target.getAttribute(name) || ""} ${value}`.trim();
+    }
+    target.setAttribute(name, value);
+    target.style?.setProperty(name, value, "important");
+  }
+  function stillSvg(source, Parser = DOMParser) {
+    const doc = new Parser().parseFromString(source, "image/svg+xml");
+    const root = doc.documentElement;
+    if (!root || root.localName !== "svg" || doc.querySelector("parsererror")) return null;
+    const moves = [...doc.querySelectorAll(MOVES)];
+    const styled = KEYFRAMES.test(source);
+    if (!moves.length && !styled) return null;
+    for (const el of moves) leave(el);
+    for (const el of moves) el.remove();
+    if (styled) {
+      const style = doc.createElementNS(SVG, "style");
+      style.textContent = ENDED;
+      root.append(style);
+    }
+    return root.outerHTML;
+  }
+  function isOwnSvg(src) {
+    if (/^data:image\/svg/i.test(src)) return true;
+    try {
+      const url = new URL(src, location.href);
+      return url.origin === location.origin && /\.svg$/i.test(url.pathname);
+    } catch {
+      return false;
+    }
+  }
+  var textAt = (src) => new Promise((done) => {
+    const asked2 = new XMLHttpRequest();
+    asked2.timeout = 2e3;
+    asked2.onloadend = () => done(asked2.status === 200 || asked2.status === 0 ? asked2.responseText || "" : "");
+    try {
+      asked2.open(METHOD.GET, src);
+      asked2.send();
+    } catch {
+      done("");
+    }
+  });
+  async function stillCopy(src) {
+    const still = stillSvg(await textAt(src));
+    if (!still) return null;
+    const url = URL.createObjectURL(new Blob([still], { type: "image/svg+xml" }));
+    const image = new Image();
+    image.src = url;
+    try {
+      await image.decode();
+      return url;
+    } catch {
+      URL.revokeObjectURL(url);
+      return null;
+    }
+  }
+  function endOf(el) {
+    try {
+      const all = el.getStartTime() + el.getSimpleDuration() * (Number(el.getAttribute("repeatCount") || "1") || 0);
+      return Number.isFinite(all) ? all : 0;
+    } catch {
+      return 0;
+    }
+  }
+  function endSvg(svg) {
+    if (!(svg instanceof SVGSVGElement) || svg.ownerSVGElement) return;
+    const moves = (
+      /** @type {SVGAnimationElement[]} */
+      [...svg.querySelectorAll(MOVES)]
+    );
+    if (!moves.length) return;
+    svg.pauseAnimations();
+    svg.setCurrentTime(Math.max(1e-3, svg.getCurrentTime(), ...moves.map(endOf)));
+    if (svg.getCurrentTime() === 0) moves.forEach(leave);
+  }
+
+  // core/studio/shared/page.js
+  function presented() {
+    try {
+      for (let w = (
+        /** @type {Window} */
+        window
+      ); ; w = w.parent) {
+        if (w.name === PRESENTER) return true;
+        if (w === w.parent) return false;
+      }
+    } catch {
+      return false;
+    }
+  }
+  function roots() {
+    const all = [document];
+    for (const root of all) for (const el of root.querySelectorAll("*")) if (el.shadowRoot) all.push(el.shadowRoot);
+    return all;
+  }
+
+  // core/studio/overlay/media.js
+  var capture2 = { capture: true };
+  var SCRIPTED = /\bnew\s+(?:Audio|(?:webkit)?AudioContext)\b|\bspeechSynthesis\b/;
+  var CAN_MOVE = /\.(gif|a?png|webp|avif|svg)$/i;
+  var GAP = 6;
+  var layer = null;
+  var marks = [];
+  var moving = null;
+  var pathOf = (src) => {
+    try {
+      const url = new URL(src, location.href);
+      return url.origin === location.origin ? decodeURIComponent(url.pathname) : "";
+    } catch {
+      return "";
+    }
+  };
+  async function movingPictures() {
+    try {
+      const res = await fetch(PATH.MOVING, { cache: "no-store" });
+      return new Set(
+        /** @type {string[]} */
+        res.ok ? await res.json() : []
+      );
+    } catch {
+      return /* @__PURE__ */ new Set();
+    }
+  }
+  var MEDIA = "img, svg, audio, video";
+  function everything(name) {
+    return roots().flatMap((root) => (
+      /** @type {any[]} */
+      [...root.querySelectorAll(name)]
+    ));
+  }
+  async function found() {
+    const out = [];
+    const seen = (el) => el.getClientRects().length > 0;
+    let hidden = [...document.scripts].some((s) => !s.src && SCRIPTED.test(s.textContent || ""));
+    for (const el of [...everything("video"), ...everything("audio")]) {
+      if (el.nodeName === "VIDEO" && seen(el)) out.push({ el, text: TEXT.media.film });
+      else if (seen(el)) out.push({ el, text: TEXT.media.sound });
+      else hidden = true;
+    }
+    if (hidden) out.push({ el: null, text: TEXT.media.sound });
+    const pictures = everything("img").filter((i) => seen(i) && CAN_MOVE.test(pathOf(i.currentSrc || i.src)));
+    if (!pictures.length) return out;
+    const names = await (moving || (moving = movingPictures()));
+    for (const el of pictures) if (names.has(pathOf(el.currentSrc || el.src))) out.push({ el, text: TEXT.media.moving });
+    return out;
+  }
+  var stills = /* @__PURE__ */ new Map();
+  var sheet = new CSSStyleSheet();
+  var count = 0;
+  async function firstFrame(img) {
+    const canvas = document.createElement("canvas");
+    [canvas.width, canvas.height] = [img.naturalWidth, img.naturalHeight];
+    canvas.getContext("2d")?.drawImage(img, 0, 0);
+    const blob = await new Promise((done) => canvas.toBlob(done));
+    if (!blob) return "";
+    const url = URL.createObjectURL(blob);
+    const ready2 = new Image();
+    ready2.src = url;
+    await ready2.decode();
+    return url;
+  }
+  function rules() {
+    const all = [...stills.values()].filter((still) => still.url);
+    sheet.replaceSync(all.map(({ n, url }) => `img[${STILL}="${n}"]{content:url("${url}")!important}`).join("\n"));
+  }
+  function tidy() {
+    const used = new Set(everything("img").map((img) => img.getAttribute(STILL)));
+    for (const [src, still] of stills) {
+      if (!still.url || used.has(String(still.n))) continue;
+      URL.revokeObjectURL(still.url);
+      stills.delete(src);
+    }
+    rules();
+  }
+  async function hold(pictures) {
+    for (const img of pictures) {
+      const src = img.currentSrc || img.src;
+      if (!img.complete || !img.naturalWidth) {
+        img.addEventListener("load", markMedia, { once: true });
+        continue;
+      }
+      const make = () => isOwnSvg(src) ? stillCopy(src) : firstFrame(img);
+      const still = stills.get(src) || { n: ++count, copy: make().then((url) => url || "", () => ""), url: "" };
+      stills.set(src, still);
+      still.url = await still.copy;
+      if (!still.url || (img.currentSrc || img.src) !== src) continue;
+      img.setAttribute(STILL, String(still.n));
+      const root = (
+        /** @type {Document | ShadowRoot} */
+        img.getRootNode()
+      );
+      if (!root.adoptedStyleSheets.includes(sheet)) root.adoptedStyleSheets.push(sheet);
+      rules();
+    }
+    tidy();
+  }
+  function holderOf(el) {
+    let at = el;
+    for (let root = at.getRootNode(); root instanceof ShadowRoot; root = at.getRootNode()) at = root.host;
+    return (
+      /** @type {HTMLElement} */
+      at
+    );
+  }
+  var SIGNS = {
+    [TEXT.media.sound]: "M3 6v4h2.5L9 13V3L5.5 6zM11 5.5a3.5 3.5 0 0 1 0 5z",
+    [TEXT.media.film]: "M4.5 2.5v11L13 8z",
+    [TEXT.media.moving]: "M2 4h9v8H2zM12 5.5h1V12h-1zM14 7h1v4h-1z"
+  };
+  var ROOM = { width: 160, height: 90 };
+  var SIGN = 14;
+  function placeMarks() {
+    const taken = [];
+    st.marks = [];
+    for (const m of marks) {
+      const away = !!m.el && !seenOf(m.el);
+      m.mark.style.visibility = away ? "hidden" : "";
+      if (away) continue;
+      const r = m.el ? m.el.getBoundingClientRect() : null;
+      let scale = Math.min(1 / st.zoom, 2.5);
+      if (m.sign && r) scale = Math.min(scale, Math.max(0.7, Math.min(r.width, r.height) / 3 / SIGN));
+      const gap = m.sign ? 2 : GAP;
+      const box = new DOMRect((r?.left ?? 0) + gap, (r?.top ?? 0) + gap, m.width * scale, m.height * scale);
+      const meets = (o) => box.left < o.right && o.left < box.right && box.top < o.bottom && o.top < box.bottom;
+      for (let other = taken.find(meets); other; other = taken.find(meets)) box.x = other.right + 2;
+      taken.push(box);
+      if (m.el) st.marks.push({ el: holderOf(m.el), word: m.text, box });
+      m.mark.style.transform = `translate(${box.x}px, ${box.y}px) scale(${scale})`;
+    }
+  }
+  async function mark() {
+    for (const svg of everything("svg")) endSvg(svg);
+    const list = await found();
+    layer?.remove();
+    layer = null;
+    marks = [];
+    st.marks = [];
+    hold(
+      /** @type {HTMLImageElement[]} */
+      list.filter((m) => m.text === TEXT.media.moving).flatMap((m) => m.el || [])
+    );
+    if (!list.length) return;
+    layer = document.createElement("div");
+    layer.setAttribute("data-dfw-ui", "");
+    layer.style.cssText = "position:fixed;inset:0;overflow:hidden;pointer-events:none;z-index:2147483645;";
+    for (const { el, text } of list) {
+      const r = el?.getBoundingClientRect();
+      const sign = Boolean(!r || r.width < ROOM.width || r.height < ROOM.height);
+      const m = document.createElement("div");
+      m.setAttribute("data-dfw-ui", "");
+      m.dataset.dfwMedia = text;
+      m.title = text;
+      m.style.cssText = "position:fixed;left:0;top:0;transform-origin:0 0;border-radius:4px;background:rgba(20,20,20,.82);color:#fff;font:600 11px/16px system-ui,sans-serif;letter-spacing:0;text-transform:none;white-space:nowrap;" + (sign ? `width:${SIGN}px;height:${SIGN}px;` : "padding:1px 6px;");
+      if (sign)
+        m.innerHTML = `<svg viewBox="0 0 16 16" width="${SIGN}" height="${SIGN}" style="display:block"><path fill="currentColor" d="${SIGNS[text]}"/></svg>`;
+      else m.textContent = text;
+      layer.append(m);
+      marks.push({ el, text, mark: m, sign, width: 0, height: 0 });
+    }
+    document.documentElement.append(layer);
+    for (const m of marks) [m.width, m.height] = [m.mark.offsetWidth, m.mark.offsetHeight];
+    placeMarks();
+  }
+  var soon;
+  function markMedia() {
+    if (window.name === PRESENTER) return;
+    clearTimeout(soon);
+    soon = setTimeout2(mark, 120);
+  }
+  function onChange(changes) {
+    const ours = (n) => n.nodeType !== 1 || /** @type {Element} */
+    n.hasAttribute("data-dfw-ui");
+    const plays = (n) => !ours(n) && /** @type {Element} */
+    n.matches(`${MEDIA}, :has(${MEDIA})`);
+    let again = false;
+    for (const { type, target, addedNodes } of changes) {
+      if (type === "childList") again || (again = [...addedNodes].some(plays));
+      else if (target.nodeName === "IMG" || target.nodeName === "SOURCE") {
+        const holder = (
+          /** @type {Element} */
+          target
+        );
+        (target.nodeName === "IMG" ? holder : holder.parentElement?.querySelector("img"))?.removeAttribute(STILL);
+        again = true;
+      }
+    }
+    if (again) markMedia();
+  }
+  function onAct(e) {
+    if (e.isTrusted && st.mode === MODE.PRESENT) window.__dfwQuiet?.acted();
+  }
+  function listenMedia() {
+    for (const type of ["pointerdown", "keydown"]) document.addEventListener(type, onAct, capture2);
+    addEventListener("scroll", () => marks.length && placeMarks(), true);
+    for (const type of ["load", "resize"]) addEventListener(type, markMedia);
+    if (window.name === PRESENTER) return;
+    new MutationObserver(onChange).observe(document, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      attributeFilter: ["src", "srcset"]
+    });
+  }
+
+  // core/studio/overlay/motion.js
+  var ARRIVAL_MS = 2e3;
+  var RESIZE_MS = 600;
+  var LOAD_MS = 6e3;
+  var LOOK_MS = 1e3;
+  var SELDOM_MS = 5e3;
+  var SLOW_MS = 10;
+  var LONG_MS = 1e4;
+  var asked = false;
+  var free = Infinity;
+  var held = /* @__PURE__ */ new Map();
+  var look = LOOK_MS;
+  var next;
+  function isEndless(a) {
+    const rate = a.playbackRate;
+    if (!rate || a.playState !== "running" || a.timeline !== document.timeline) return false;
+    const at = Number(a.currentTime ?? 0);
+    const way = rate > 0 ? Number(a.effect?.getComputedTiming().endTime ?? 0) - at : at;
+    return way / Math.abs(rate) > LONG_MS;
+  }
+  function stand() {
+    for (const a of held.keys()) if (a.playbackRate !== 0 || a.playState === "idle") held.delete(a);
+    const from = performance.now();
+    const running = roots().flatMap((root) => root.getAnimations());
+    for (const a of running) {
+      if (held.has(a) || !isEndless(a)) continue;
+      held.set(a, a.playbackRate);
+      a.playbackRate = 0;
+    }
+    look = performance.now() - from > SLOW_MS ? SELDOM_MS : LOOK_MS;
+  }
+  function go() {
+    for (const [a, rate] of held) if (a.playbackRate === 0 && a.playState !== "idle") a.playbackRate = rate;
+    held.clear();
+  }
+  function settle() {
+    clearTimeout(next);
+    const left = free - performance.now();
+    const moves = asked || left > 0;
+    window.__dfwQuiet?.hold?.(!moves);
+    if (moves) go();
+    else stand();
+    for (let i = 0; i < window.frames.length; i++) {
+      try {
+        window.frames[i].__dfwMotion?.ask(moves);
+      } catch {
+      }
+    }
+    if (asked) return;
+    if (!moves) next = setTimeout2(settle, look);
+    else if (left < Infinity) next = setTimeout2(settle, left);
+  }
+  function letMove(ms) {
+    if (free === Infinity) return;
+    free = Math.max(free, performance.now() + ms);
+    settle();
+  }
+  var arrived = () => {
+    if (free !== Infinity) return;
+    free = performance.now() + ARRIVAL_MS;
+    try {
+      asked || (asked = Boolean(window.parent.__dfwMotion?.asked()));
+    } catch {
+    }
+    settle();
+  };
+  var updated = () => letMove(ARRIVAL_MS);
+  function ask(on) {
+    if (asked === on) return;
+    asked = on;
+    settle();
+  }
+  function listenMotion() {
+    if (presented()) return;
+    window.__dfwMotion = { ask, asked: () => asked };
+    addEventListener("resize", () => letMove(RESIZE_MS));
+    if (document.readyState === "complete") return arrived();
+    addEventListener("load", arrived);
+    setTimeout2(arrived, LOAD_MS);
+  }
+
+  // core/studio/overlay/verify.js
+  function rulesOf(rules2, pick, out = []) {
+    for (
+      const r of
+      /** @type {any[]} */
+      [...rules2]
+    ) {
+      if (r.cssRules && !r.selectorText) {
+        if (!r.media || matchMedia(r.media.mediaText).matches) rulesOf(r.cssRules, pick, out);
+      } else if (r.selectorText && pick(r)) out.push(r);
+    }
+    return out;
+  }
+  function knownProp(prop) {
+    return Object.hasOwn(styleProp, prop);
+  }
+  function verifyLayout(d) {
+    const el = (
+      /** @type {HTMLElement | null} */
+      document.querySelector(`[data-dfw-id="${CSS.escape(d.id)}"]`)
+    );
+    const sheet2 = (
+      /** @type {HTMLStyleElement | null} */
+      document.querySelector("style[data-dfw-layout]")?.sheet
+    );
+    if (!el || !sheet2 || !knownProp(d.prop)) return;
+    const own2 = rulesOf(sheet2.cssRules, (r) => r.style.getPropertyValue(d.prop) && el.matches(r.selectorText));
+    if (!own2.length) return;
+    const read = () => (d.prop === LAYOUT_PROP.GRID_COLUMN ? ["gridColumnStart", "gridColumnEnd"] : [styleProp[d.prop]]).map((k) => getComputedStyle(el)[k]).join(" / ");
+    const prev = el.style.getPropertyValue(d.prop);
+    const prevPrio = el.style.getPropertyPriority(d.prop);
+    const now = read();
+    el.style.setProperty(d.prop, own2.at(-1).style.getPropertyValue(d.prop), "important");
+    const ideal = read();
+    el.style.setProperty(d.prop, prev, prevPrio);
+    if (now === ideal) return;
+    const by = conflictFor(el, d.prop, sheet2);
+    post(MSG.LAYOUT_CONFLICT, { id: d.id, prop: d.prop, selector: by });
+    post(MSG.TOAST, {
+      message: TEXT.layoutConflict(d.id, d.prop, by)
+    });
+  }
+  var LONGHANDS = {
+    [LAYOUT_PROP.GRID_COLUMN]: ["grid-column", "grid-column-start", "grid-column-end", "grid-area"],
+    [LAYOUT_PROP.WIDTH]: ["width"],
+    [LAYOUT_PROP.MIN_HEIGHT]: ["min-height"]
+  };
+  function specificity(sel) {
+    const s = sel.replace(/:where\([^)]*\)/g, "").replace(/:(?:not|is|has)\(/g, "(").replace(/"[^"]*"|'[^']*'/g, "");
+    return [
+      (s.match(/#[\w-]/g) || []).length,
+      (s.match(/\.[\w-]|\[|:(?!:)[\w-]/g) || []).length,
+      (s.replace(/[#.:][\w-]+|\[[^\]]*\]/g, " ").match(/(^|[\s>+~(,])[a-z][\w-]*/gi) || []).length
+    ];
+  }
+  function conflictFor(el, prop, dfwSheet) {
+    const names = LONGHANDS[prop];
+    if (names.some((n) => el.style.getPropertyValue(n))) return "style attribute";
+    const hits = [];
+    const matches = (x) => {
+      try {
+        return el.matches(x);
+      } catch {
+        return false;
+      }
+    };
+    for (const sh of document.styleSheets) {
+      if (sh === dfwSheet) continue;
+      let rules2 = [];
+      try {
+        rules2 = rulesOf(sh.cssRules, (r) => names.some((n) => r.style.getPropertyValue(n)));
+      } catch {
+      }
+      for (const r of rules2) {
+        const sel = r.selectorText.split(",").map((x) => x.trim()).find(matches);
+        const n = names.find((x) => r.style.getPropertyValue(x));
+        if (sel) hits.push({ sel, imp: r.style.getPropertyPriority(n) === "important", sp: specificity(sel) });
+      }
+    }
+    hits.sort((a, b) => Number(b.imp) - Number(a.imp) || b.sp[0] - a.sp[0] || b.sp[1] - a.sp[1] || b.sp[2] - a.sp[2]);
+    return hits[0]?.sel || null;
+  }
+
   // core/studio/overlay/update.js
   var ready = (soft) => {
     reportSize();
+    markMedia();
     post(MSG.READY, { href: location.pathname + location.search, title: document.title, soft: soft === true });
   };
   function swapSheets(files) {
@@ -1527,20 +2384,21 @@
     ) {
       const p = sheetPath(link.getAttribute("href"));
       if (!files.some((f) => p.endsWith(`/${f}`))) continue;
-      const next = (
+      const next2 = (
         /** @type {HTMLLinkElement} */
         link.cloneNode()
       );
-      next.setAttribute("href", `${p}?v=${Date.now()}`);
+      next2.setAttribute("href", `${p}?v=${Date.now()}`);
       const done = () => {
         link.remove();
+        document.dispatchEvent(new CustomEvent(PAGE_EVENT.PATCHED));
         reportSize();
         reportSelection();
         if (st.pins.length) reportPins();
       };
-      next.addEventListener("load", done);
-      next.addEventListener("error", done);
-      link.after(next);
+      next2.addEventListener("load", done);
+      next2.addEventListener("error", done);
+      link.after(next2);
     }
   }
   async function softReload(d) {
@@ -1548,19 +2406,22 @@
       const res = await fetch(location.href, { cache: "no-store" });
       if (!res.ok) throw new Error(String(res.status));
       const doc = new DOMParser().parseFromString(await res.text(), "text/html");
-      if ([...doc.scripts].some((s) => !s.hasAttribute("data-dfw-overlay"))) throw new Error("page script");
+      if ([...doc.scripts].some((s) => !s.hasAttribute("data-dfw-overlay") && !s.hasAttribute("data-dfw-page")))
+        throw new Error("page script");
       const changed = /* @__PURE__ */ new Set();
       const keep = st.editing ? st.editing.el : null;
       syncAttrs(document.documentElement, doc.documentElement, changed, ROOT_OWNED);
       morph(document.head, doc.head, changed, keep);
       morph(document.body, doc.body, changed, keep);
       swapSheets(d.files || []);
+      document.dispatchEvent(new CustomEvent(PAGE_EVENT.PATCHED));
       st.hoverEl = null;
       st.layerEls = [];
       st.layerNode = /* @__PURE__ */ new Map();
       st.tokenCache = null;
       if (st.selected && !st.selected.isConnected) st.selected = null;
       ready(true);
+      updated();
       const els = (
         /** @type {HTMLElement[]} */
         [...changed].filter(
@@ -1571,25 +2432,92 @@
       post(MSG.CHANGED, {
         agent: !!d.agent,
         count: tops.length,
-        items: tops.slice(0, 4).map((el) => ({ rect: rectOf(el), label: labelOf(pick(el, false) || el) }))
+        items: tops.slice(0, 4).map((el) => ({ rect: rectOf(el), label: labelOf(meaning(el) || el) }))
       });
     } catch {
       location.reload();
     }
   }
 
-  // core/studio/overlay/messages.js
-  var interactive2 = () => st.mode === MODE.SELECT || st.mode === MODE.COMMENT;
-  function find(d) {
+  // core/studio/overlay/places.js
+  var MARK = "data-dfw-place";
+  var LABEL_MAX = 60;
+  var places = [];
+  var listening = false;
+  function leadsTo(el) {
+    const goto = el.getAttribute("data-dfw-goto");
+    if (goto !== null) return goto.trim() ? { goto } : null;
+    const href = el.getAttribute("href") || "";
+    if (el.closest("[data-dfw-goto]") || !href || href.startsWith("#") || /^(javascript|mailto|tel):/i.test(href)) return null;
     try {
-      return d.dfwId && document.querySelector(`[data-dfw-id="${CSS.escape(d.dfwId)}"]`) || d.selector && document.querySelector(d.selector) || d.component && document.querySelector(`[data-dfw-component="${CSS.escape(d.component)}"]`) || null;
+      const url = new URL(href, location.href);
+      return url.origin === location.origin ? { href: url.pathname + url.search } : null;
     } catch {
       return null;
     }
   }
+  var labelOf2 = (el) => (el.innerText || el.getAttribute("aria-label") || el.title || el.querySelector("img")?.alt || "").replace(/\s+/g, " ").trim().slice(0, LABEL_MAX);
+  function sendPlaces() {
+    const found2 = (
+      /** @type {HTMLElement[]} */
+      [...document.querySelectorAll("[data-dfw-goto], a[href]")].filter((el) => el.checkVisibility?.({ visibilityProperty: true }) ?? el.getClientRects().length > 0).flatMap((el) => {
+        const to = leadsTo(el);
+        return to ? [{ el, place: { ...to, label: labelOf2(el) } }] : [];
+      })
+    );
+    places = found2.map((f) => f.el);
+    post(MSG.PLACES, { places: found2.map((f) => f.place) });
+    if (listening) return;
+    listening = true;
+    document.addEventListener("click", () => setTimeout(sendPlaces, 250), { capture: true });
+    for (const type of ["pointerdown", "keydown"]) document.addEventListener(type, () => post(MSG.TOUCHED, {}), { capture: true });
+    const onPlayer = (e) => pressed(
+      /** @type {HTMLMediaElement} */
+      e.target
+    ) && post(MSG.TOUCHED, {});
+    for (const type of ["play", "pause", "volumechange"]) document.addEventListener(type, onPlayer, { capture: true });
+  }
+  var STYLE = `[${MARK}]{outline:2px dashed #0d99ff!important;outline-offset:0!important}
+[${MARK}=next]{outline:3px solid #0d99ff!important;outline-offset:2px!important;animation:dfw-place 1.2s ease-in-out infinite}
+@keyframes dfw-place{50%{outline-color:#0d99ff66}}
+@media(prefers-reduced-motion:reduce){[${MARK}=next]{animation:none}}`;
+  function markPlaces({ on, next: next2 }) {
+    for (const el of document.querySelectorAll(`[${MARK}]`)) el.removeAttribute(MARK);
+    for (const i of on) places[i]?.setAttribute(MARK, i === next2 ? "next" : "");
+    if (!document.getElementById("dfw-places")) {
+      const style = document.createElement("style");
+      style.id = "dfw-places";
+      style.setAttribute("data-dfw-ui", "");
+      style.textContent = STYLE;
+      document.head.append(style);
+    }
+  }
+  function showPlace({ i }) {
+    const r = places[i]?.getBoundingClientRect();
+    if (!r || r.top >= 0 && r.bottom <= innerHeight) return;
+    const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    places[i].scrollIntoView({ block: "center", behavior: still ? "auto" : "smooth" });
+  }
+
+  // core/studio/overlay/messages.js
+  var interactive2 = () => st.mode === MODE.SELECT || st.mode === MODE.COMMENT;
+  var reach = null;
+  function reachControls(on) {
+    if (!reach) {
+      reach = new CSSStyleSheet();
+      reach.replaceSync(":is(button, input, select, textarea):disabled, ::-webkit-media-controls { pointer-events: none !important; }");
+      document.adoptedStyleSheets = [...document.adoptedStyleSheets, reach];
+    }
+    reach.disabled = !on;
+  }
+  var placeOf = (d) => (
+    /** @type {HTMLElement | null} */
+    d.dfwId && document.querySelector(byId(d.dfwId)) || d.component && document.querySelector(`[data-dfw-component="${CSS.escape(d.component)}"]`) || null
+  );
   var ON = {
     [MSG.MODE]: (d) => {
       st.mode = d.mode;
+      reachControls(interactive2());
       if (!interactive2()) {
         st.hoverEl = null;
         post(MSG.HOVER, { rect: null });
@@ -1597,10 +2525,13 @@
       document.documentElement.style.cursor = st.mode === MODE.COMMENT ? "crosshair" : "";
       placeHandles();
     },
+    [MSG.MOTION]: (d) => ask(!!d.on),
     [MSG.ZOOM]: (d) => {
       st.zoom = d.z > 0 ? d.z : 1;
+      placeMarks();
       placeHandles();
     },
+    [MSG.VIEW]: (d) => document.dispatchEvent(new CustomEvent(PAGE_EVENT.VIEW, { detail: { top: d.top, height: d.height } })),
     [MSG.LAYOUT]: (d) => {
       st.layoutCfg = { enabled: !!d.enabled, scope: d.scope || "" };
       placeHandles();
@@ -1613,12 +2544,13 @@
     },
     [MSG.PINS]: (d) => {
       st.pins = d.pins || [];
+      st.pinEls.clear();
       reportPins();
     },
     [MSG.LAYERS]: () => post(MSG.LAYERS, { tree: buildLayers(), selected: st.selected ? st.layerNode.get(st.selected)?.node.i ?? null : null }),
     [MSG.LAYER_HOVER]: (d) => {
       const el = st.layerEls[d.i];
-      post(MSG.HOVER, el ? { rect: rectOf(el), label: labelOf(el), comp: !!el.dataset.dfwComponent } : { rect: null });
+      post(MSG.HOVER, el ? boxOf(el) : { rect: null });
     },
     [MSG.HOVER_SHIFT]: shiftHover,
     [MSG.LAYER_SELECT]: (d) => {
@@ -1626,12 +2558,13 @@
     },
     [MSG.SELECT_ID]: (d) => {
       if (!st.layerEls.length) buildLayers();
-      const el = (
-        /** @type {HTMLElement | null} */
-        find({ dfwId: d.dfwId, selector: d.selector })
-      );
-      if (el) select(el, { scroll: !!d.scroll });
-      else if (d.required) post(MSG.TOAST, { message: TEXT.elementNotFound(d.dfwId || d.selector) });
+      const el = d.keep && st.selected?.isConnected && st.selected || (d.keep ? foundBy(d) : meantBy(d));
+      if (el) {
+        if (!d.keep) unfold(el);
+        return select(el, { scroll: !!d.scroll });
+      }
+      if (d.required) post(MSG.TOAST, { message: TEXT.elementNotFound(d.dfwId || d.selector) });
+      if (d.keep) select(null);
     },
     [MSG.CLEAR_SELECTION]: () => {
       st.selected = null;
@@ -1639,11 +2572,12 @@
       placeHandles();
     },
     [MSG.SOFT_RELOAD]: softReload,
+    [MSG.PLACES]: sendPlaces,
+    [MSG.MARK]: markPlaces,
+    [MSG.SHOW_PLACE]: showPlace,
+    [MSG.TO_TOP]: () => scrollTo(0, 0),
     [MSG.PRESENCE]: (d) => {
-      const el = (
-        /** @type {HTMLElement | null} */
-        find({ dfwId: d.dfwId, component: d.component })
-      );
+      const el = placeOf(d);
       post(
         MSG.PRESENCE,
         el && el.getClientRects().length ? { rect: rectOf(el), label: labelOf(el) } : { rect: null, fallback: !!d.fallback }
@@ -1653,9 +2587,11 @@
       if (st.selected) startEdit(st.selected);
     },
     [MSG.NAV]: (d) => {
-      if (!st.selected) return;
-      const next = navLayer(d.dir);
-      if (next) select(next, { scroll: true });
+      if (!st.selected?.isConnected) return select(null);
+      const next2 = navLayer(d.dir);
+      if (next2) select(next2, { scroll: true });
+      else if (d.leave) select(null);
+      else if (d.tab) post(MSG.NAV, { dir: d.dir });
     }
   };
   function listenStudio() {
@@ -1682,20 +2618,22 @@
     }
     listenInput();
     listenStudio();
+    listenMedia();
+    listenMotion();
     if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", ready);
     else ready();
     addEventListener("load", reportSize);
-    if (document.fonts)
-      document.fonts.ready.then(() => {
-        reportSize();
-        reportSelection();
-        if (st.pins.length) reportPins();
-      });
+    const moved = () => {
+      reportSize();
+      reportSelection();
+      if (st.pins.length) reportPins();
+    };
+    if (document.fonts) document.fonts.ready.then(moved);
     if (window.ResizeObserver && document.documentElement) {
       let t;
       new ResizeObserver(() => {
         clearTimeout(t);
-        t = setTimeout(reportSize, 100);
+        t = setTimeout2(moved, 100);
       }).observe(document.documentElement);
     }
   }

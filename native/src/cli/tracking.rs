@@ -93,7 +93,7 @@ pub fn run(ctx: &Ctx) -> Result<i32, DfwError> {
         let rows: Vec<Value> = rows.iter().map(Row::to_json).collect();
         out(&to_json_pretty(&json!({ (field::SCREENS): rows })));
     } else {
-        out(&table(&rows).join("\n"));
+        ctx.say(&table(&rows).join("\n"));
     }
     Ok(0)
 }

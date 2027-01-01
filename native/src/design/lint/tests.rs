@@ -10,9 +10,9 @@ use serde_json::{json, Value};
 use super::tokens::COLOR_TYPE;
 use super::*;
 use crate::core::fixture::{
-    screen_page, BRAND_TOKENS, CHIP_MASTER, COMPOSED_PAGE, COMPOSED_PAGE_B, COMPOSED_PAGE_C,
-    CSS_FILE, DARK_THEME, DESIGN_PAGE_B, DIVIDER_MASTER, HTML_FILE, HTML_FILE_B, INDEX_PAGE,
-    MISSING_HTML_FILE, OTHER_CSS_FILE, OTHER_HTML_FILE, SCREEN_PAGE,
+    screen_page, BRAND_TOKENS, BUTTON_MASTER, CHIP_MASTER, COMPOSED_PAGE, COMPOSED_PAGE_B,
+    COMPOSED_PAGE_C, CSS_FILE, DARK_THEME, DESIGN_PAGE_B, DIVIDER_MASTER, HTML_FILE, HTML_FILE_B,
+    INDEX_PAGE, MISSING_HTML_FILE, OTHER_CSS_FILE, OTHER_HTML_FILE, SCREEN_PAGE,
 };
 use crate::core::paths::file;
 use crate::core::paths::{Places, Project};
@@ -1060,4 +1060,171 @@ fn a_master_that_uses_an_unknown_master_is_a_must_finding() {
         unknown_component_message(&Places::default(), Some(UNKNOWN))
     );
     assert!(message.contains(rel::COMPONENTS) && message.contains("Fix the name"));
+}
+
+/// Ideas of the direction phase style themselves; one that was set aside is not linted, unless it
+/// is named.
+#[test]
+fn ideas_of_the_direction_phase_may_style_themselves() {
+    const IDEA: &str = "sketch";
+    const ASIDE: &str = "dropped";
+    const OLD: &str = "older";
+    let root = test_dir("lint-idea-files");
+    let write = |rel: &str, text: &str| write(&root, rel, text);
+    write(
+        &rel::component(BUTTON_MASTER),
+        "<dfw-component name=\"button\"><template><button><slot></slot></button></template></dfw-component>",
+    );
+    let file = |id: &str| format!("screens/_directions/{id}.html");
+    let html = "<html lang=\"en\"><head><style>.x{ color: #ff00aa }</style></head><body><p>x</p></body></html>";
+    let ids = [IDEA, ASIDE, OLD];
+    for id in ids {
+        write(&rel::design(&file(id)), html);
+    }
+    write(
+        rel::MANIFEST,
+        &json!({ "schema": 1, "screens": [{ "id": "_directions", "variants": [
+            { "id": IDEA, "file": file(IDEA), "idea": {} },
+            { "id": ASIDE, "file": file(ASIDE), "idea": { "status": "set-aside" } },
+            { "id": OLD, "file": file(OLD) }] }] })
+        .to_string(),
+    );
+    let found = lint_design(&root, None).unwrap();
+    let rules = |id: &str| -> Vec<&str> {
+        let of = rel::design(&file(id));
+        let here = found.iter().filter(|f| f["file"] == of.as_str());
+        here.filter_map(|f| f["rule"].as_str()).collect()
+    };
+    assert!(rules(IDEA).contains(&rule::HARDCODED_COLOR));
+    assert!(!rules(IDEA).contains(&rule::VISUAL_STYLE));
+    assert!(!rules(IDEA).contains(&rule::NO_COMPONENTS));
+    assert!(rules(OLD).contains(&rule::VISUAL_STYLE));
+    assert!(rules(ASIDE).is_empty());
+    let named = [rel::design(&file(ASIDE))];
+    assert!(!lint_design(&root, Some(&named)).unwrap().is_empty());
+}
+
+/// A size by the browser window in a component is a SHOULD with its line and the way out; a page
+/// shell, a master shown in frames and a variant declared as a whole screen may have one.
+#[test]
+fn a_component_sized_by_the_window_is_named() {
+    let found = |attrs: &str| {
+        let master = format!("<dfw-component name=\"room\" {attrs}>\n<style>\n.room {{ width: 100%; }}\n.room--page {{ width: 100vw; margin-inline: calc(50% - 50vw); }}\n.room h1 {{ font-size: clamp(2rem, 5vw, 4rem); }}\n</style>\n<template><div class=\"room\"></div></template></dfw-component>");
+        let all = lint_component_file(
+            &Places::default(),
+            &rel::component(OTHER_HTML_FILE),
+            &master,
+        );
+        let ours = all
+            .into_iter()
+            .filter(|f| f["rule"] == rule::COMPONENT_WINDOW_SIZE);
+        ours.collect::<Vec<_>>()
+    };
+    let one = found("");
+    assert_eq!(lines_of(&one, rule::COMPONENT_WINDOW_SIZE), [4]);
+    assert_eq!(one[0]["level"], Level::Warn.as_str());
+    let message = one[0]["message"].as_str().unwrap();
+    assert!(
+        message.starts_with("\"width: 100vw; margin-inline: calc(50% - 50vw)\" in .room--page ")
+    );
+    assert!(
+        message.contains("<dfw-component fullscreen>"),
+        "no variants to name"
+    );
+    for screen in ["fullscreen=\"page\"", "fullscreen", "preview=\"frame\""] {
+        assert!(found(screen).is_empty(), "{screen}");
+    }
+    assert_eq!(found("fullscreen=\"other\"").len(), 1);
+    let some = found("variants=\"card page\"")[0].to_string();
+    assert!(some.contains("fullscreen=\\\"<variant>\\\""), "{some}");
+}
+
+/// What plays on a screen gets hints, never a MUST.
+#[test]
+fn a_screen_that_plays_gets_hints() {
+    let root = project();
+    let lib = load_components(&root).unwrap();
+    let media = root.join(rel::DESIGN).join(file::ASSETS).join("media");
+    fs::create_dir_all(&media).unwrap();
+    fs::write(media.join("old.mov"), "x").unwrap();
+    fs::write(media.join("poster.png"), "x").unwrap();
+    for (name, len) in [
+        ("big.mp4", 10_000_001),
+        ("full.mp4", 10_000_000),
+        ("long.mp3", 5_000_001),
+    ] {
+        let file = fs::File::create(media.join(name)).unwrap();
+        file.set_len(len).unwrap();
+    }
+    let mut gif = b"GIF89a NETSCAPE2.0".to_vec();
+    gif.resize(1_000_001, 0);
+    fs::write(media.join("wave.gif"), &gif).unwrap();
+    let named = [
+        rule::FILE_MISSING,
+        rule::MEDIA_SIZE,
+        rule::MEDIA_FORMAT,
+        rule::AUTOPLAY_SOUND,
+        rule::FILM_POSTER,
+    ];
+    let lint = |body: &str| {
+        let body = body.replace("@", "../../assets/media/");
+        let text = format!("<body>\n{body}</body>");
+        let mut found = lint_screen(&root, &rel::screen(COMPOSED_PAGE), &text, &lib).unwrap();
+        found.retain(|f| named.contains(&f["rule"].as_str().unwrap()));
+        assert!(
+            found.iter().all(|f| f["level"] == "warn" && f["line"] == 2),
+            "{found:?}"
+        );
+        rules(&found)
+    };
+    let film = |more: &str| format!("<video poster=\"@poster.png\" {more}></video>");
+    for (body, want) in [
+        (film("src=\"@full.mp4\""), vec![]),
+        (film("src=\"@big.mp4\""), vec![rule::MEDIA_SIZE]),
+        (film("src=\"@old.mov\""), vec![rule::MEDIA_FORMAT]),
+        (film("src=\"@gone.mp4\""), vec![rule::FILE_MISSING]),
+        (film("autoplay"), vec![rule::AUTOPLAY_SOUND]),
+        (film("autoplay muted"), vec![]),
+        ("<video muted></video>".into(), vec![rule::FILM_POSTER]),
+        (
+            "<audio controls src=\"@long.mp3\"></audio>".into(),
+            vec![rule::MEDIA_SIZE],
+        ),
+        (
+            "<img alt=\"\" src=\"@wave.gif\">".into(),
+            vec![rule::MEDIA_SIZE],
+        ),
+        (
+            "<img alt=\"\" src=\"@gone.png\">".into(),
+            vec![rule::FILE_MISSING],
+        ),
+        (
+            "<b data-sound=\"@gone.mp3\">x</b>".into(),
+            vec![rule::FILE_MISSING],
+        ),
+        (
+            "<script>new Audio('@gone.mp3')</script>".into(),
+            vec![rule::FILE_MISSING],
+        ),
+        ("<script>load(base + 'gone.mp3')</script>".into(), vec![]),
+        ("<i data-file=\"meeting.mp4\">x</i>".into(), vec![]),
+        (
+            "<template><video src=\"{{url}}@gone.mp4\"></video><img alt=\"\" src=\"@gone.png\"><template></template><script>new Audio('@gone.mp3')</script></template>".into(),
+            vec![],
+        ),
+        (
+            "<base href=\"@\"><img alt=\"\" src=\"poster.png\"><img alt=\"\" src=\"gone.png\">".into(),
+            vec![rule::FILE_MISSING],
+        ),
+        (
+            "<audio src=\"https://example.com/a.mp3\"></audio>".into(),
+            vec![],
+        ),
+        (
+            "<img alt=\"\" src=\"data:image/gif;base64,R0\">".into(),
+            vec![],
+        ),
+    ] {
+        assert_eq!(lint(&body), want, "{body}");
+    }
 }

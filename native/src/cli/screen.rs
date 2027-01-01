@@ -70,7 +70,7 @@ fn add(ctx: &Ctx) -> Result<i32, DfwError> {
     if ctx.args.truthy(flag_key::JSON) {
         out(&to_json_pretty(&added.to_json()));
     } else {
-        out(&report(&ctx.project()?.places, &added));
+        ctx.say(&report(&ctx.project()?.places, &added));
     }
     Ok(0)
 }

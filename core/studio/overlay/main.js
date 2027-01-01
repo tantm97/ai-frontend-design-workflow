@@ -6,6 +6,9 @@
 // Bundled into core/studio/overlay.js (one classic script) by scripts/build-overlay.mjs.
 import { info } from './target.js';
 import { listenInput } from './events.js';
+import { clearTimeout, setTimeout } from './clock.js';
+import { listenMedia } from './media.js';
+import { listenMotion } from './motion.js';
 import { listenStudio } from './messages.js';
 import { ready } from './update.js';
 import { reportPins, reportSelection, reportSize } from './select.js';
@@ -31,21 +34,24 @@ function main() {
   }
   listenInput();
   listenStudio();
+  listenMedia();
+  listenMotion();
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', ready);
   else ready();
   addEventListener('load', reportSize);
-  if (document.fonts)
-    document.fonts.ready.then(() => {
-      reportSize();
-      reportSelection();
-      if (st.pins.length) reportPins();
-    });
+  /** The page may lie another way now: a font came, or a part was folded or opened. */
+  const moved = () => {
+    reportSize();
+    reportSelection();
+    if (st.pins.length) reportPins();
+  };
+  if (document.fonts) document.fonts.ready.then(moved);
   if (window.ResizeObserver && document.documentElement) {
     /** @type {ReturnType<typeof setTimeout> | undefined} */
     let t;
     new ResizeObserver(() => {
       clearTimeout(t);
-      t = setTimeout(reportSize, 100);
+      t = setTimeout(moved, 100);
     }).observe(document.documentElement);
   }
 }

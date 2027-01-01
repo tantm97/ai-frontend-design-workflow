@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 // Bundles the scripts injected into pages (javascript.md J2): core/studio/overlay/ -> core/studio/overlay.js
 // (every design frame and the live-review proxy) and core/studio/live/ -> core/studio/live.js (the
-// live-review UI). Each stays ONE classic script (an IIFE, no import, no export), so the Studio, the
-// review proxy and the binary serve it as before.
+// live-review UI), core/studio/quiet/ -> core/studio/quiet.js (frames with sound or film) and
+// core/studio/rest/ -> core/studio/rest.js (pages that are checked or pictured). Each stays ONE classic
+// script (an IIFE, no import, no export), so the Studio, the review proxy and the binary serve it as before.
 //   node scripts/build-overlay.mjs           write the bundles, print what changed
 //   node scripts/build-overlay.mjs --check   exit 1 when a committed bundle differs from its sources
 import fs from 'node:fs';
@@ -15,15 +16,18 @@ const STUDIO = path.join(ROOT, 'core', 'studio');
 const BUNDLES = [
   { entry: 'overlay/main.js', out: 'overlay.js' },
   { entry: 'live/main.js', out: 'live.js' },
+  { entry: 'quiet/main.js', out: 'quiet.js' },
+  { entry: 'rest/main.js', out: 'rest.js', name: 'dfwRest' },
 ];
 const check = process.argv.includes('--check');
 
-async function bundle({ entry }) {
+async function bundle({ entry, name }) {
   const res = await build({
     entryPoints: [path.join(STUDIO, entry)],
     absWorkingDir: ROOT,
     bundle: true,
     format: 'iife',
+    globalName: name,
     platform: 'browser',
     target: 'es2020',
     charset: 'utf8',

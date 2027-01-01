@@ -159,6 +159,31 @@ fn what_dfw_does_comes_back_as_thread_replies_once() {
     );
 }
 
+/// An answer without a change: resolving the thread takes it, it is not dismissed.
+#[test]
+fn resolving_an_answered_thread_settles_the_comment() {
+    let (root, export) = live_project("penpot-live-answered");
+    let go = |resolved| {
+        let threads = vec![thread(1, &[LOW_STOCK], resolved)];
+        sync(&root, FILE, &export, threads, json!([]))
+    };
+    go(false);
+    let id = one(&root)["id"].as_str().unwrap().to_string();
+    let answer = crate::review::comments::Update {
+        message: Some("The badge is there from 5 pieces down.".into()),
+        ..Default::default()
+    };
+    crate::review::comments::update_comment(&root, Some(&id), &answer).unwrap();
+    let told = go(false)[wire::REPLIES][0][wire::TEXT].clone();
+    let told = told.as_str().unwrap();
+    assert!(
+        told.contains("Resolve this thread if that settles it"),
+        "{told}"
+    );
+    go(true);
+    assert_eq!(one(&root)[field::STATUS], "resolved");
+}
+
 /// penpot live: replying reopens, resolving accepts a fix or dismisses an open comment
 #[test]
 fn replying_reopens_resolving_accepts_or_dismisses() {
@@ -290,7 +315,7 @@ fn seen_working_on_it_is_posted_once_also_after_a_later_reply() {
     let next = sync(&root, FILE, &export, threads(), json!(posted))[wire::REPLIES].clone();
     assert_eq!(
         texts(&next),
-        [format!("[dfw] {id}: Which red: brand or status?")]
+        [format!("[dfw] {id}: Which red: brand or status?\nResolve this thread if that settles it, or answer here.")]
     );
 }
 

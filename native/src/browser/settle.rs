@@ -1,7 +1,8 @@
 //! When the page of an app is ready to be looked at. An app goes on after its load event: it loads
 //! a route with `import()`, asks for data, draws. It is ready when for a short time no request is
 //! under way and nothing in the document changes. "Network idle" alone would not do: a dev server
-//! keeps a socket or an event stream open for as long as the page lives.
+//! keeps a socket or an event stream open for as long as the page lives. And how a page comes to
+//! rest before it is measured: its transitions and animations at their end.
 
 use std::collections::HashMap;
 use std::fmt;
@@ -56,6 +57,47 @@ const STILL: &str = "(ms) => new Promise((done) => {
   };
   watch(document);
 })";
+
+/// Brings what moves to its end: a transition has its last value, an animation that ends has ended
+/// (with what it leaves on the element), one that never ends is taken off. The end of one can start
+/// the next, at once (an inherited colour) or in a handler, so it looks again after the next frame.
+/// What the author paused stays.
+const AT_REST: &str = "async () => {
+  const end = () => {
+    for (let round = 0; round < 50; round++) {
+      const moving = document.getAnimations().filter((a) => a.playState === 'running');
+      if (!moving.length) return round > 0;
+      for (const a of moving) {
+        const ends = a.effect ? a.effect.getComputedTiming().endTime : 0;
+        try {
+          if (Number.isFinite(ends)) a.finish();
+          else a.cancel();
+        } catch {
+          a.cancel();
+        }
+      }
+    }
+    return false;
+  };
+  const frame = () => new Promise((done) => { requestAnimationFrame(done); setTimeout(done, 100); });
+  for (let i = 0; i < 5 && end(); i++) await frame();
+}";
+
+/// Sound and film at their start, a film with its poster, and what moves inside an `<svg>` of the page
+/// or an SVG file at its end. Other animated picture files stand still by a switch of the browser
+/// (`launch.rs`). The bundle of `core/studio/rest/`, whose value is `dfwRest`.
+const MEDIA_AT_REST: &str = "rest.js";
+
+/// Bring the page to the state a person sees once nothing moves any more. Before anything is measured
+/// or pictured, after the last change of its theme or state: a colour read in the middle of a
+/// transition is none the design has.
+pub fn at_rest(page: &Page) -> Result<(), DfwError> {
+    page.evaluate(AT_REST, None)?;
+    let rest = crate::assets::studio_text(MEDIA_AT_REST)
+        .ok_or_else(|| DfwError::internal(format!("core/studio/{MEDIA_AT_REST} is missing")))?;
+    let rest = format!("async () => {{ {rest}\nawait dfwRest.atRest(); }}");
+    page.evaluate(&rest, None).map(|_| ())
+}
 
 /// How many open requests a message names.
 const NAMED: usize = 3;
@@ -263,6 +305,151 @@ impl Traffic {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A theme that changes a colour over ten seconds, an entrance from nothing that waits first, a
+    /// pulse without end, and an entrance the author paused.
+    const MOVING: &str = "<style>
+        button { background: #ffffff; transition: background 10s }
+        [data-theme=dark] button { background: #102030 }
+        @keyframes enter { from { opacity: 0 } }
+        @keyframes pulse { 50% { opacity: 0.25 } }
+        #late { animation: enter 10s 5s both }
+        #pulse { animation: pulse 2s infinite }
+        #held { opacity: 0.5; animation: enter 1s paused both }
+      </style><button>Save</button><p id=late>In</p><p id=pulse>Live</p><p id=held>Held</p>
+      <p id=next>Next</p><script>
+        late.addEventListener('animationend', () => next.animate({ opacity: [0, 1] }, 9000));
+      </script>";
+
+    /// A film that plays shows its poster again, a sound is at its start, a picture at its first frame
+    /// and a drawing that moves for ever at one moment: two pictures of the page are the same.
+    #[test]
+    #[ignore = "needs Chrome"]
+    fn media_at_rest_look_the_same_each_time() {
+        let fixtures =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures/media");
+        let dir = crate::core::util::test_dir("media-at-rest");
+        crate::core::util::copy_dir(&fixtures, &dir, &[]).unwrap();
+        let file = dir.join("page.html");
+        let html = r#"<video id=film autoplay muted loop poster=poster.png src=film.webm></video>
+            <video id=bare autoplay muted src=film.webm></video>
+            <video width=160 controls poster=poster.png src=film.webm></video><audio controls src=tone.mp3></audio><audio id=tone src=tone.mp3></audio>
+            <img src=moving.gif><img src=moving.png><img src=moving.webp><img src=moving.svg>
+            <div style="width:60px;height:40px;background:url(moving.gif)"></div>
+            <svg width=60 height=20><rect width=9 height=20><animate attributeName=x values="0;50" dur="1s"
+              repeatCount="indefinite"/></rect><rect id=in width=9 height=9 opacity=0><animate
+              attributeName=opacity from=0 to=1 dur=1s begin=1s fill=freeze /></rect></svg>"#;
+        std::fs::write(&file, html).unwrap();
+        let renderer = crate::browser::launch::open_renderer().unwrap();
+        let mut pictures = Vec::new();
+        for wait in [300, 750] {
+            let page = renderer.page(500, 400, 1.0).unwrap();
+            page.goto(&crate::core::paths::file_url(&file), 10_000)
+                .unwrap();
+            let plays = "() => new Promise((done) => { const look = () =>
+              bare.currentTime > 0 ? done(true) : setTimeout(look, 20); look(); })";
+            let moved = page.evaluate(plays, None).unwrap();
+            assert_eq!(moved, Value::Bool(true), "the film plays before");
+            page.wait_for_timeout(wait);
+            at_rest(&page).unwrap();
+            let state =
+                "() => JSON.stringify([[film, bare, tone].map((m) => m.paused && m.currentTime),
+              film.played.length, getComputedStyle(window.in).opacity])";
+            let at_start = json!("[[0,0,0],0,\"1\"]");
+            assert_eq!(page.evaluate(state, None).unwrap(), at_start);
+            let out = dir.join(format!("{wait}.png"));
+            let options = super::super::cdp::ShotOptions {
+                path: Some(&out),
+                inside: None,
+                full_page: false,
+                selector: None,
+            };
+            page.screenshot(&options).unwrap();
+            pictures.push(std::fs::read(&out).unwrap());
+            page.close();
+        }
+        renderer.close();
+        assert!(pictures[0] == pictures[1], "the two pictures differ");
+    }
+
+    /// An entrance in an SVG file has arrived in the picture, also as a background, and a page that
+    /// then shows another file shows that one.
+    #[test]
+    #[ignore = "needs Chrome"]
+    fn a_drawing_that_enters_has_arrived() {
+        const ARRIVED: &str = "arrived.svg";
+        const SMIL: &str = "enter-smil.svg";
+        const CSS: &str = "enter-css.svg";
+        let fixtures =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures/media");
+        let dir = crate::core::util::test_dir("drawing-arrived");
+        crate::core::util::copy_dir(&fixtures, &dir, &[]).unwrap();
+        let renderer = crate::browser::launch::open_renderer().unwrap();
+        let picture = |smil: &str, css: &str, then: &str| {
+            let file = dir.join("page.html");
+            let html = format!(
+                "<style>div, p::before {{ display: block; width: 60px; height: 40px; content: ''; \
+                 background: url({smil}) }}</style><img id=a src={smil}><img src={css}><div></div><p></p>"
+            );
+            std::fs::write(&file, html).unwrap();
+            let page = renderer.page(300, 300, 1.0).unwrap();
+            page.goto(&crate::core::paths::file_url(&file), 10_000)
+                .unwrap();
+            at_rest(&page).unwrap();
+            if !then.is_empty() {
+                page.evaluate(then, None).unwrap();
+                at_rest(&page).unwrap();
+            }
+            let out = dir.join("out.png");
+            let options = super::super::cdp::ShotOptions {
+                path: Some(&out),
+                inside: None,
+                full_page: false,
+                selector: None,
+            };
+            page.screenshot(&options).unwrap();
+            page.close();
+            std::fs::read(&out).unwrap()
+        };
+        let arrived = picture(ARRIVED, ARRIVED, "");
+        let entered = picture(SMIL, CSS, "");
+        let swap = "async () => { a.src = 'poster.png'; await a.decode(); }";
+        let swapped = picture(SMIL, CSS, swap);
+        let other = picture(ARRIVED, ARRIVED, swap);
+        renderer.close();
+        assert!(entered == arrived, "the drawing is not at its end");
+        assert!(swapped == other, "the picture from before stayed");
+    }
+
+    /// What is measured is the state the page comes to, whatever moves when the theme changes.
+    #[test]
+    #[ignore = "needs Chrome"]
+    fn a_page_at_rest_shows_its_last_state() {
+        let dir = crate::core::util::test_dir("at-rest");
+        let file = dir.join("moving.html");
+        std::fs::write(&file, MOVING).unwrap();
+        let renderer = crate::browser::launch::open_renderer().unwrap();
+        let page = renderer.page(320, 200, 1.0).unwrap();
+        page.goto(&crate::core::paths::file_url(&file), 10_000)
+            .unwrap();
+        let look = || {
+            let looks = "() => [getComputedStyle(document.querySelector('button')).backgroundColor,
+              ...['late', 'pulse', 'held', 'next'].map((id) => getComputedStyle(window[id]).opacity)].join(' | ')";
+            let seen = page.evaluate(looks, None).unwrap();
+            seen.as_str().unwrap_or_default().to_string()
+        };
+        let dark = "() => { document.documentElement.dataset.theme = 'dark' }";
+        page.evaluate(dark, None).unwrap();
+        assert!(
+            look().starts_with("rgb(2"),
+            "the change is under way: {}",
+            look()
+        );
+        at_rest(&page).unwrap();
+        assert_eq!(look(), "rgb(16, 32, 48) | 1 | 1 | 0 | 1");
+        page.close();
+        renderer.close();
+    }
 
     const DOC: &str = "loader-1";
     const TOP: &str = "frame-1";

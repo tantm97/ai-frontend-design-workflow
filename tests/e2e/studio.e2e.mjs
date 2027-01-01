@@ -16,6 +16,13 @@ import { createRequire } from 'node:module';
 import { setTimeout as delay } from 'node:timers/promises';
 import { STEPS as STEP_ZOOMS } from '../../core/studio/app/geometry.js';
 import { dragBench, runDragSteps } from './studio-drag.mjs';
+import { runSelectSteps } from './studio-select.mjs';
+import { runHardSelectSteps } from './studio-select-hard.mjs';
+import { runFlowSteps } from './studio-flow.mjs';
+import { runMediaSteps } from './studio-media.mjs';
+import { runIdeaSteps } from './studio-ideas.mjs';
+import { runPressSteps } from './studio-press.mjs';
+import { runStillSteps } from './studio-still.mjs';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const DFW = process.env.DFW_BIN
@@ -228,14 +235,7 @@ try {
   assert.match(pages[1], /Design System/, 'Design System is the first page');
   assert.match(pages[2], /Flow\s*2/, 'Flow page (home <-> detail links) after the Design System');
   assert.match(pages[3], /Screens\s*13/, 'Screens page with frame count');
-  // Flow page: one frame per linked screen, one labelled arrow per link.
-  await page.click('#page-list button[data-page="flow"]');
-  await page.waitForSelector('.page-canvas:not([hidden]) svg.flow path[marker-end]', { state: 'attached' });
-  assert.equal(await page.$$eval('.page-canvas:not([hidden]) svg.flow path[marker-end]', (p) => p.length), 2);
-  assert.deepEqual((await page.$$eval('.page-canvas:not([hidden]) svg.flow text', (t) => t.map((x) => x.textContent))).sort(), [
-    'Back home',
-    'Order details',
-  ]);
+  await runFlowSteps(page);
   if (shotsDir) await page.screenshot({ path: path.join(shotsDir, 'studio-0-flow.png') });
   await page.click('#page-list button[data-page="screens"]');
   // State menu: "All" off -> no state frames; pick some -> only those; "All" back on.
@@ -635,10 +635,8 @@ try {
   await page.click('#page-list button[data-page="__all"]');
   await page.waitForFunction(() => document.querySelectorAll('.page-canvas:not([hidden]) .psec').length === 2);
   assert.deepEqual(await page.$$eval('.page-canvas:not([hidden]) .psec', (s) => s.map((x) => x.dataset.page)), ['system', 'screens']);
-  await page.click('#page-list button[data-page="screens"]');
-  assert.equal(await page.getAttribute('#page-list button[data-page="__all"]', 'aria-current'), 'page', 'single click stays in All pages');
   if (shotsDir) await page.screenshot({ path: path.join(shotsDir, 'studio-7-all-pages.png') });
-  await page.dblclick('#page-list button[data-page="screens"]');
+  await page.click('#page-list button[data-page="screens"]');
   await page.waitForFunction(() => document.querySelectorAll('.page-canvas:not([hidden]) .psec').length === 1);
   await page.waitForSelector('.page-canvas:not([hidden]) iframe[name="home::a::desktop"]');
   await page.keyboard.press('Shift+1');
@@ -706,6 +704,29 @@ try {
   dfw('comments', 'ack', 'fb_002', '--message', 'On it.');
   await page.waitForSelector('.comment[data-id="fb_002"] .status[data-s="acknowledged"]');
   assert.match(await page.textContent('.comment[data-id="fb_002"] .status'), /AI is working/);
+  // An answer that changes nothing is the person's turn: it leaves Open for To verify, with its own label and notice.
+  const openCount = () => page.textContent('#open-count');
+  const openBefore = Number(await openCount());
+  dfw('comments', 'reply', 'fb_002', '--message', 'Three lines on purpose: the offer needs them. Shorter anyway?');
+  await page.waitForFunction(() => /The AI answered #002/.test(document.querySelector('#toast').textContent));
+  await page.waitForSelector('.comment[data-id="fb_002"]', { state: 'detached' });
+  if (shotsDir) await page.screenshot({ path: path.join(shotsDir, 'studio-9-answered-open-tab.png') });
+  await page.click('.tabs button[data-filter="fixed"]');
+  await page.waitForSelector('.comment[data-id="fb_002"] .status[data-s="answered"]');
+  assert.equal(await page.textContent('.comment[data-id="fb_002"] .status'), 'Answered · your turn');
+  assert.equal(Number(await openCount()), openBefore, 'the count holds what is not closed');
+  await page.waitForSelector('.comment[data-id="fb_002"] .comment-actions button.ok:has-text("That settles it")');
+  if (shotsDir) await page.screenshot({ path: path.join(shotsDir, 'studio-9-answered-verify-tab.png') });
+  assert.match(dfw('comments', 'list'), /fb_002 \[acknowledged, answered: waits for the user\]/);
+  assert.match(dfw('comments', 'inbox', '--peek'), /No new comments/, 'no open work of the agent');
+  // The person's reply brings it back to Open and to the agent.
+  await page.click('.comment[data-id="fb_002"] .comment-actions button:has-text("Reply")');
+  await page.fill('.comment[data-id="fb_002"] .comment-actions textarea', 'Yes, two lines.');
+  await page.click('.comment[data-id="fb_002"] .comment-actions textarea + button.ok');
+  await page.waitForSelector('.comment[data-id="fb_002"]', { state: 'detached' });
+  await page.click('.tabs button[data-filter="active"]');
+  await page.waitForSelector('.comment[data-id="fb_002"] .status[data-s="acknowledged"]');
+  assert.match(dfw('comments', 'inbox'), /follow-up by user: "Yes, two lines\."/);
   dfw('comments', 'fixed', 'fb_002', '--message', 'Lede shortened.');
   await page.click('.tabs button[data-filter="fixed"]');
   await page.waitForSelector('.comment[data-id="fb_002"] .status[data-s="fixed"]');
@@ -716,14 +737,14 @@ try {
   await page.keyboard.press('Shift+Tab');
   await page.waitForFunction(() => document.activeElement?.matches('.comment[data-id="fb_002"] button.open'));
   await page.keyboard.press('Space');
-  await page.waitForSelector('.comment.selected[data-id="fb_002"]');
+  // Attached, not visible: the Inspect panel takes the place of the list as soon as the frame is selected.
+  await page.waitForSelector('.comment.selected[data-id="fb_002"]', { state: 'attached' });
   await page.waitForFunction(() => window.__dfwStudio.selKey?.startsWith('home::a::'));
   assert.equal(await page.evaluate(() => document.body.classList.contains('space')), false, 'Space did not start panning');
   // The selection shows the Inspect panel: the focus moves to its tab instead of falling to the page.
   await page.waitForFunction(() => document.activeElement?.matches('.ptabs button[data-tab="inspect"]'));
   if (shotsDir) await page.screenshot({ path: path.join(shotsDir, 'studio-9a-comment-keyboard.png') });
-  // Opening the comment went to the first page with that screen (Flow): back to Screens.
-  await page.click('#page-list button[data-page="screens"]');
+  // Opening the comment stays on Screens: the Flow page shows only the top of a screen.
   await page.waitForSelector('.page-canvas:not([hidden]) iframe[name="home::a::desktop"]');
   // Going to another page and back keeps the loaded frames (no blank canvas, no reload).
   await frameReady('home::a::desktop');
@@ -757,7 +778,7 @@ try {
   assert.ok((await page.$$('.page-canvas:not([hidden]) .frame .placeholder')).length > 0, 'frames over the budget show their placeholder');
   assert.ok((await liveDocs()) <= 3, 'live documents stay within the budget');
   await page.evaluate((n) => (window.__dfwStudio.liveBudget = n), budget);
-  await page.dblclick('#page-list button[data-page="screens"]');
+  await page.click('#page-list button[data-page="screens"]');
   await page.keyboard.press('Shift+1');
   await frameReady('home::a::desktop');
 
@@ -997,6 +1018,16 @@ try {
   // Drags by an edge and sideways swipes, at several zooms (studio-drag.mjs).
   await runDragSteps(await dragBench(page, tmp));
 
+  // Sound, film and moving pictures in the canvas and the presenter (studio-media.mjs).
+  const stepShot = async (name) => {
+    if (shotsDir) await page.screenshot({ path: path.join(shotsDir, `studio-${name}.png`) });
+  };
+  await runMediaSteps(page, tmp, stepShot);
+  await runPressSteps(page, tmp, stepShot);
+
+  // Twenty screens with movement that never ends (studio-still.mjs).
+  await runStillSteps(page, tmp, stepShot);
+
   // The link the agent gives (`dfw studio start` prints it) opens the Design System page, not the
   // page the Studio would open by itself; an unknown page id is ignored.
   const link = studio('status').match(/^design system: (\S+)$/m)?.[1];
@@ -1010,6 +1041,26 @@ try {
     assert.notEqual(await linked.evaluate(() => window.__dfwStudio.page), 'nope');
   } finally {
     await linked.close();
+  }
+
+  // What a click takes and where the outline is drawn, in a project of its own (studio-select.mjs).
+  const selectProject = fs.mkdtempSync(path.join(os.tmpdir(), 'dfw-e2e-select-'));
+  const inSelect = (...a) => execFileSync(DFW, a, { cwd: selectProject, env, encoding: 'utf8' });
+  inSelect('init', '--product', 'E2E Select');
+  const selectUrl = inSelect('studio', 'start', '--port', String(port + 300)).match(/http:\/\/\S+/)[0];
+  const pick = await browser.newPage({ viewport: { width: 1600, height: 1000 } });
+  pick.on('pageerror', (e) => errors.push(e.message));
+  try {
+    await pick.goto(selectUrl);
+    await runSelectSteps(pick, selectProject, { shotsDir, dfw: inSelect });
+    await runHardSelectSteps(pick, selectProject, { shotsDir, dfw: inSelect });
+  } catch (e) {
+    if (shotsDir) await pick.screenshot({ path: path.join(shotsDir, 'select-failure.png') }).catch(() => {});
+    throw e;
+  } finally {
+    await pick.close();
+    inSelect('studio', 'stop');
+    fs.rmSync(selectProject, { recursive: true, force: true });
   }
 
   // The Design System page of a project with a style guide (palette ramps, used-token chips):
@@ -1038,9 +1089,23 @@ try {
       path.join(dsProject, `design/system/components/${longName}.html`),
       `<dfw-component name="${longName}" group="Forms" variants="plain" description="See ${address} first. plain = ${address}. Rule: ${address}."><style>.long { grid-template-columns: ${'1fr'.repeat(40)}; }</style><template><p class="long"><slot></slot></p></template></dfw-component>`,
     );
+    // More pictures than are shown at once, one that is none, and a program.
+    const pictures = path.join(dsProject, 'design/assets/pictures');
+    fs.mkdirSync(pictures, { recursive: true });
+    for (let n = 10; n < 40; n++) fs.writeFileSync(path.join(pictures, `p${n}.svg`), logo('#00aa00'));
+    fs.writeFileSync(path.join(pictures, 'broken.png'), 'no picture');
+    fs.writeFileSync(path.join(pictures, 'move.js'), 'export {};');
     inDs('build');
     await ds.reload();
-    await ds.waitForSelector('.ds-frames');
+    await ds.waitForSelector('.ds-stage--screen');
+    await ds.waitForSelector('.ds-lost');
+    const lost = await ds.$$eval('.ds-assets figure:has(.ds-lost)', (figures) =>
+      figures.map((f) => [f.textContent, f.querySelector('img').checkVisibility()]),
+    );
+    assert.deepEqual(lost, [['This file cannot be shownbroken.png', false]], 'a picture that cannot be shown says so');
+    await ds.waitForFunction(() => [...document.querySelectorAll('.ds-assets img')].every((img) => img.complete));
+    const loaded = await ds.$$eval('.ds-assets img', (all) => all.filter((img) => img.naturalWidth).length);
+    assert.equal(loaded, 30, 'the folded pictures are loaded too, for paper');
     for (const width of [320, 390, 768, 1280]) {
       await ds.setViewportSize({ width, height: 844 });
       await ds.waitForFunction((w) => innerWidth === w, width);
@@ -1048,24 +1113,296 @@ try {
       assert.equal(wide, width, `the Design System page is as wide as a window of ${width}px`);
     }
     await ds.setViewportSize({ width: 390, height: 844 });
-    const frames = await ds.$eval('.ds-frames', (box) => [box.scrollWidth > box.clientWidth, getComputedStyle(box).overflowX]);
+    const frames = await ds.$eval('.ds-stage--screen', (box) => [box.scrollWidth > box.clientWidth, getComputedStyle(box).overflowX]);
     assert.deepEqual(frames, [true, 'auto'], 'the app-shell frames scroll in their own box');
-    const upDown = await ds.$$eval('.ds-types td.ds-live', (cells) => cells.filter((c) => c.scrollHeight > c.clientHeight).length);
-    assert.equal(upDown, 0, 'no type sample scrolls up and down');
+    const upDown = await ds.$$eval('.ds-type__sample', (cells) => cells.filter((c) => getComputedStyle(c).overflow !== 'visible').length);
+    assert.equal(upDown, 0, 'no type sample is cut off or scrolls');
     if (shotsDir) await ds.screenshot({ path: path.join(shotsDir, 'studio-13-ds-phone.png') });
     // A4 is about 718px wide: paper cannot scroll, so the frames are whole there.
     await ds.setViewportSize({ width: 718, height: 1000 });
     await ds.emulateMedia({ media: 'print' });
-    const paper = await ds.$$eval('.ds-frames', (boxes) =>
-      boxes.map((box) => [getComputedStyle(box).overflowX, ...[...box.children].map((f) => f.offsetWidth)].join(' ')),
-    );
-    for (const box of paper) assert.match(box, /^visible( 61[57])+$/, 'the app-shell frames are not cut off on paper');
-    const right = await ds.$$eval('.ds-frame', (frames) => Math.max(...frames.map((f) => f.getBoundingClientRect().right)));
+    const paper = await ds.$$eval('.ds-stage--screen', (boxes) => boxes.map((box) => box.scrollWidth <= box.clientWidth));
+    assert.ok(paper.length && paper.every(Boolean), 'the app-shell frames are not cut off on paper');
+    const right = await ds.$$eval('.ds-screen', (frames) => Math.max(...frames.map((f) => f.getBoundingClientRect().right)));
     assert.ok(right <= 718, `the frames end on the paper (${right}px)`);
+    const folded = await ds.$$eval('.ds-dev__body', (parts) => parts.filter((p) => !p.checkVisibility()).length);
+    assert.equal(folded, 0, 'on paper the folded parts are open');
+    assert.equal(await ds.isVisible('.ds-nav'), false, 'and the list of contents is gone');
+    await ds.emulateMedia({ media: 'screen' });
+
+    // A link to a token opens the folded list at its row; the keyboard alone finds a component.
+    await ds.setViewportSize({ width: 1440, height: 900 });
+    await ds.goto(new URL('/__dfw/system.html#t-color-accent', dsUrl).href);
+    await ds.reload();
+    await ds.waitForFunction(() => {
+      const row = document.getElementById('t-color-accent').getBoundingClientRect();
+      return row.height > 0 && row.top >= 0 && row.bottom <= innerHeight;
+    });
+    // The native controls of the examples are those of the product, light or dark; the page has its own.
+    const schemes = () => ds.$$eval('.ds-stage, .ds-nav', (all) => [...new Set(all.map((el) => getComputedStyle(el).colorScheme))].sort());
+    assert.deepEqual(await schemes(), ['light', 'light dark']);
+    await ds.evaluate(() => (document.documentElement.style.colorScheme = 'dark'));
+    assert.deepEqual(await schemes(), ['dark', 'light dark'], 'the examples of a dark product are dark');
+    await ds.evaluate(() => (document.documentElement.style.colorScheme = ''));
+    await ds.focus('.ds-find input');
+    await ds.keyboard.type('nothing like it');
+    assert.equal(await ds.textContent('.ds-nav [role="status"]'), 'Nothing has this name.');
+    await ds.fill('.ds-find input', '');
+    await ds.keyboard.type('data tab');
+    assert.equal(await ds.textContent('.ds-nav [role="status"]'), '');
+    assert.deepEqual(await ds.$$eval('.ds-nav li a', (links) => links.filter((a) => a.checkVisibility()).map((a) => a.textContent)), [
+      'data-table',
+    ]);
+    await ds.keyboard.press('Enter');
+    await ds.waitForFunction(() => Math.abs(document.getElementById('c-data-table').getBoundingClientRect().top - 24) < 4);
+    await ds.waitForSelector('.ds-nav a[href="#c-data-table"][aria-current]');
+
+    // In the Studio the frame is as tall as the page: a link of the contents moves the canvas, the
+    // contents stay on screen, and a comment or a click lands on what is under the pointer.
+    await ds.goto(`${dsUrl}?page=system`);
+    const sys = ds.frameLocator('iframe[name="system"]');
+    const top = (selector) =>
+      sys.locator(selector).evaluate((el) => {
+        const studio = /** @type {any} */ (window.parent).__dfwStudio;
+        return el.getBoundingClientRect().top * studio.cam.z + studio.cam.y + studio.frames.get('system').y * studio.cam.z;
+      });
+    const near = async (selector, max, what) => {
+      for (let i = 0; i < 60; i++) {
+        const y = await top(selector);
+        if (y > -8 && y < max) return;
+        await ds.waitForTimeout(100);
+      }
+      if (shotsDir) await ds.screenshot({ path: path.join(shotsDir, 'studio-failure.png') });
+      assert.fail(`${what}: ${await top(selector)}px from the top of the canvas`);
+    };
+    await ds.waitForFunction(() => /** @type {any} */ (window).__dfwStudio?.frames.get('system')?.loaded);
+    await near('.ds-main > header h1', 300, 'the page opens at its top');
+    await sys.locator('.ds-nav a[href="#c-button"]').click();
+    await near('#c-button', 80, 'a link of the contents goes to the component');
+    await near('.ds-nav a[href="#c-button"]', 860, 'the contents are still there');
+    await sys.locator('.ds-nav a[href="#c-button"][aria-current]').waitFor();
+    await sys.locator('#c-button summary').click();
+    await ds.waitForFunction(() => /** @type {any} */ (window).__dfwStudio.sel?.target?.dfwId === 'system.component.button');
+    assert.equal(
+      await sys.locator('#c-button details').evaluate((d) => /** @type {any} */ (d).open),
+      true,
+      'a click opens the folded part',
+    );
+    if (shotsDir) await ds.screenshot({ path: path.join(shotsDir, 'studio-14-ds-canvas.png') });
+    await ds.keyboard.press('c');
+    await sys.locator('#c-button .ds-ex figcaption').first().click();
+    await ds.waitForSelector('#composer:not([hidden])');
+    assert.match(await ds.textContent('#composer-target'), /system\.example\.button\.1/);
+    await ds.keyboard.press('Escape');
+    // The contents are a tool: no layer, no menu of the right click, no selection.
+    assert.doesNotMatch(await ds.textContent('#layers'), /contents/i, 'the contents are no layer');
+    await sys.locator('.ds-nav a[href="#c-button"]').click({ button: 'right' });
+    assert.equal(await ds.$eval('#pick-menu', (m) => m.matches(':popover-open')), false, 'no menu of the elements under the contents');
+    // A change of a master is patched in: the folded part stays open.
+    const buttonFile = path.join(dsProject, 'design/system/components/button.html');
+    fs.writeFileSync(buttonFile, fs.readFileSync(buttonFile, 'utf8').replace(/description="/, 'description="Patched in. '));
+    await sys.locator('#c-button header', { hasText: 'Patched in.' }).waitFor();
+    assert.equal(await sys.locator('#c-button details').evaluate((d) => /** @type {any} */ (d).open), true, 'an update leaves it open');
+    // A comment made when the page was built another way is pinned to the part it lay in, and the
+    // list leads there; one whose part is gone has no pin.
+    const older = await ds.evaluate(async () => {
+      const ids = [];
+      for (const id of ['system.component.button', 'system.component.gone']) {
+        const target = { dfwId: null, selector: `[data-dfw-id="${id}"] > div:nth-of-type(9) > table > tbody > tr` };
+        const body = JSON.stringify({ screen: 'system', comment: `About ${id}`, target });
+        const res = await fetch('/__dfw/api/comments', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body });
+        ids.push((await res.json()).id);
+      }
+      return ids;
+    });
+    await ds.reload();
+    const pinned = (id) => /** @type {any} */ (window).__dfwStudio.frames.get('system')?.pinRects?.some((p) => p.id === id);
+    await ds.waitForFunction(pinned, older[0]);
+    assert.equal(await ds.evaluate(pinned, older[1]), false, 'no pin without its part');
+    // A fold above a pin moves it: the pin goes along.
+    const pinGap = () =>
+      sys.locator('#c-button').evaluate((part, id) => {
+        const { frames } = /** @type {any} */ (window.parent).__dfwStudio;
+        const pin = frames.get('system').pinRects.find((/** @type {any} */ p) => p.id === id);
+        return Math.abs(pin.rect[1] - part.getBoundingClientRect().top);
+      }, older[0]);
+    const above = sys.locator('details.ds-dev').first();
+    const was = await sys.locator('#c-button').evaluate((el) => el.getBoundingClientRect().top);
+    await above.evaluate((d) => /** @type {any} */ (d.open = !(/** @type {any} */ (d).open)));
+    for (let i = 0; i < 30 && (await pinGap()) > 2; i++) await ds.waitForTimeout(100);
+    assert.notEqual(await sys.locator('#c-button').evaluate((el) => el.getBoundingClientRect().top), was, 'the part moved');
+    assert.ok((await pinGap()) <= 2, 'and its pin with it');
+    await ds.click('#panel [role="tab"]:has-text("Comments")');
+    await ds.locator('#tab-comments li', { hasText: 'About system.component.button' }).click();
+    await ds.waitForFunction(() => /** @type {any} */ (window).__dfwStudio.sel?.target?.dfwId === 'system.component.button');
   } finally {
     inDs('studio', 'stop');
     fs.rmSync(dsProject, { recursive: true, force: true });
   }
+
+  // Ideas: side by side while there is something to choose, tried, chosen (the agent hears it at
+  // once, past the drafts), and the Idea switch beside the Theme switch.
+  const ideasProject = fs.mkdtempSync(path.join(os.tmpdir(), 'dfw-e2e-ideas-'));
+  const inIdeas = (...a) => execFileSync(DFW, a, { cwd: ideasProject, env, encoding: 'utf8' });
+  inIdeas('init', '--product', 'E2E Ideas');
+  for (const [id, more] of [
+    ['shelf', []],
+    ['letter', ['--recommended']],
+  ])
+    inIdeas('idea', 'add', id, '--name', `The ${id}`, '--sentence', 's', '--special', 's', '--cost', 'c', '--fits', 'f', ...more);
+  const ideasUrl = inIdeas('studio', 'start').match(/http:\S+/)[0];
+  try {
+    const ip = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    ip.on('pageerror', (e) => errors.push(String(e)));
+    await ip.goto(ideasUrl);
+    await ip.waitForSelector('#ideas:not([hidden]) .idea');
+    assert.equal(await ip.$$eval('.idea', (cards) => cards.length), 2, 'the ideas open side by side');
+    assert.deepEqual(
+      [await ip.isVisible('#idea'), await ip.isVisible('#theme'), await ip.isDisabled('#theme')],
+      [true, true, true],
+      'both switches are there; themes come after the idea',
+    );
+    await ip.keyboard.press('Escape');
+    assert.ok(await ip.isHidden('#ideas'), 'Escape leads to the canvas');
+    await ip.selectOption('#idea', '_directions/shelf');
+    await ip.waitForFunction(() => [...document.querySelectorAll('.frame')].every((f) => /shelf/.test(f.textContent)));
+    assert.ok(await ip.isHidden('#ideas'), 'the overview does not come back by itself');
+    // A new idea while the user writes a comment: the words and the focus stay, a mark tells of it.
+    await ip.evaluate(() => /** @type {any} */ (document.activeElement)?.blur());
+    await ip.keyboard.press('c');
+    const words = ip.frameLocator('.page-canvas:not([hidden]) .frame iframe >> nth=0').locator('[data-dfw-id="shelf.body"]');
+    await words.hover();
+    await words.click();
+    await ip.waitForSelector('#composer:not([hidden])');
+    await ip.fill('#composer-text', 'half a sentence');
+    inIdeas('idea', 'add', 'window', '--name', 'The window', '--sentence', 's', '--special', 's', '--cost', 'c', '--fits', 'f');
+    await ip.waitForFunction(() => document.querySelector('#idea-new').textContent === '1 new idea');
+    assert.deepEqual(
+      await ip.evaluate(() => [document.querySelector('#ideas').hidden, document.activeElement?.id, document.activeElement?.value]),
+      [true, 'composer-text', 'half a sentence'],
+      'the overview waits',
+    );
+    await ip.click('#composer-cancel');
+    await ip.click('#idea-new');
+    assert.ok((await ip.isVisible('#ideas')) && (await ip.isHidden('#idea-new')), 'the mark leads to the ideas');
+    await ip.selectOption('#idea', 'compare');
+    assert.equal(await ip.evaluate(() => document.activeElement?.id), 'ideas', 'the keys scroll the overview');
+    await ip.click('[data-idea="shelf"] .idea-actions [data-try]');
+    await ip.waitForSelector('#p-choose:not([hidden])');
+    await ip.click('#p-choose');
+    await ip.waitForSelector('[data-idea="shelf"] .idea-form textarea');
+    await ip.keyboard.type('calmer, please');
+    await ip.keyboard.press('ControlOrMeta+Enter');
+    await ip.waitForFunction(() => /Your choice/.test(document.querySelector('[data-idea="shelf"] .idea-sent').textContent));
+    const heard = inIdeas('comments', 'wait', '--timeout', '20');
+    assert.match(heard, /I choose the idea "The shelf"\. calmer, please/);
+    assert.match(heard, /dfw idea choose _directions\/shelf/);
+    assert.equal(JSON.parse(inIdeas('idea', 'list', '--json')).ideas[0].status, 'open', 'the Studio decides nothing');
+    // The same answer is not sent twice from the full window either.
+    await ip.click('[data-idea="shelf"] .idea-actions [data-try]');
+    await ip.waitForSelector('#p-idea-wrap:not([hidden])');
+    assert.ok(await ip.isHidden('#p-choose'), 'it is the choice already');
+    await ip.selectOption('#p-idea', 'letter');
+    await ip.waitForSelector('#p-choose:not([hidden])');
+    await ip.click('#p-close');
+    // The agent asks back: its words are on the card in full, with the way to reply, and every idea can be chosen.
+    const question = `${'Calmer can mean two things here. '.repeat(8)}\nFewer pictures, or softer colours?`;
+    const chosen = JSON.parse(inIdeas('comments', '--json')).at(-1).id;
+    inIdeas('comments', 'reply', chosen, '--message', question);
+    const shelf = ip.locator('[data-idea="shelf"]');
+    await shelf.locator('.idea-says', { hasText: 'softer colours?' }).waitFor();
+    assert.equal(await shelf.locator('.idea-says').textContent(), question);
+    assert.match(await shelf.locator('.idea-sent').textContent(), /your turn/);
+    assert.equal(await ip.locator('.idea [data-choose]:visible').count(), 3, 'every idea can still be chosen');
+    await shelf.locator('[data-reply]').click();
+    assert.equal(await ip.locator('.idea [data-choose]:visible').count(), 3, 'while a reply is written too');
+    if (shotsDir) await ip.screenshot({ path: path.join(shotsDir, 'studio-14-ideas-answer.png'), fullPage: true });
+    await ip.keyboard.type('fewer pictures');
+    await ip.keyboard.press('ControlOrMeta+Enter');
+    await shelf.locator('.idea-answer').waitFor({ state: 'hidden' });
+    assert.match(inIdeas('comments', 'wait', '--timeout', '20'), new RegExp(`${chosen} [^]*follow-up by user: "fewer pictures"`));
+    assert.equal(JSON.parse(inIdeas('comments', '--json')).length, 1, 'the reply is in the same comment');
+    inIdeas('idea', 'choose', 'shelf', '--note', 'calmer, please');
+    await ip.waitForSelector('.idea.chosen[data-idea="shelf"]');
+    assert.equal(await ip.$$eval('.idea-aside .idea', (cards) => cards.length), 2, 'the others stay to be seen');
+    // A change of the design keeps the list unfolded and the focus.
+    await ip.click('.idea-aside summary');
+    await ip.focus('.idea-aside [data-idea="letter"] button[data-try]');
+    inIdeas('idea', 'add', 'letter', '--cost', 'less');
+    await ip.waitForFunction(() => /less/.test(document.querySelector('[data-idea="letter"] dl').textContent));
+    assert.deepEqual(
+      await ip.evaluate(() => [
+        document.querySelector('.idea-aside').open,
+        document.activeElement?.closest('[data-idea]')?.dataset.idea,
+        document.activeElement?.hasAttribute('data-try'),
+      ]),
+      [true, 'letter', true],
+    );
+    inIdeas('system', 'options', 'swiss-grid', 'dark-console');
+    await ip.waitForFunction(() => !document.querySelector('#theme').disabled);
+    // A phone: nothing scrolls sideways, and the two switches are there.
+    await ip.setViewportSize({ width: 390, height: 844 });
+    assert.equal(await ip.$eval('#ideas', (el) => el.scrollWidth - el.clientWidth), 0, 'the overview fits a phone');
+    assert.ok((await ip.isVisible('#idea')) && (await ip.isVisible('#theme')));
+    if (shotsDir) await ip.screenshot({ path: path.join(shotsDir, 'studio-14-ideas-phone.png') });
+    // Without the overview a small window has its panes, as ever.
+    await ip.keyboard.press('Escape');
+    assert.ok((await ip.isVisible('.left')) && (await ip.isVisible('.right-panel')), 'the panes stay');
+    await ip.setViewportSize({ width: 1440, height: 900 });
+    // "Choose this one" after a link in Present led to the ideas of a screen on another page.
+    const file = path.join(ideasProject, 'design/design.json');
+    const design = JSON.parse(fs.readFileSync(file, 'utf8'));
+    const about = { sentence: 's', special: 's', cost: 'c', fits: 'f' };
+    const variant = (screen, id) => ({ id, label: `${screen} ${id}`, file: `screens/${screen}/${id}.html`, idea: about });
+    design.screens.push({ id: 'start', title: 'Start', variants: [{ id: 'a', file: 'screens/start/a.html' }] });
+    design.screens.push({ id: 'room', title: 'Room', variants: [variant('room', 'one'), variant('room', 'two')] });
+    design.screens.push({ id: 'plan', title: 'Plan', variants: [{ id: 'a', file: 'screens/plan/a.html' }] });
+    design.pages = [
+      { id: 'first', title: 'First', screens: ['start'] },
+      { id: 'second', title: 'Second', screens: ['room', 'plan'] },
+    ];
+    const html = (body) => `<!doctype html><html lang="en"><head><title>x</title></head><body>${body}</body></html>`;
+    for (const [name, body] of [
+      ['start/a', '<a id="go" data-dfw-id="go" href="../room/one.html">Go</a>'],
+      ['room/one', '<p>one</p>'],
+      ['plan/a', '<h1 data-dfw-id="plan.title">Plan</h1>'],
+      ['room/two', '<h1>two</h1>'],
+    ]) {
+      fs.mkdirSync(path.dirname(path.join(ideasProject, `design/screens/${name}.html`)), { recursive: true });
+      fs.writeFileSync(path.join(ideasProject, `design/screens/${name}.html`), html(body));
+    }
+    fs.writeFileSync(file, JSON.stringify(design));
+    await ip.goto(new URL('/?page=first', ideasUrl).href);
+    await ip.waitForSelector('.frame iframe');
+    await ip.keyboard.press('p');
+    await ip.frameLocator('#present iframe').locator('#go').click();
+    await ip.waitForSelector('#p-choose:not([hidden])');
+    await ip.click('#p-choose');
+    await ip.waitForSelector('[data-screen="room"][data-idea="one"] .idea-form textarea');
+    // A comment on a screen without ideas, on a page where others have some: the canvas shows it, not the overview.
+    const placed = (/** @type {string} */ dfwId, /** @type {string} */ comment) => {
+      const target = { dfwId, selector: `[data-dfw-id="${dfwId}"]` };
+      inIdeas('comments', 'add', '--json', JSON.stringify({ screen: 'plan', variant: 'a', breakpoint: 'desktop', target, comment }));
+      return JSON.parse(inIdeas('comments', '--json')).at(-1).id;
+    };
+    const there = placed('plan.title', 'Shorter');
+    const gone = placed('plan.gone', 'Where is it?');
+    await ip.goto(new URL('/?page=first', ideasUrl).href);
+    await ip.waitForSelector('.frame iframe');
+    await ip.click('.ptabs button[data-tab="comments"]');
+    await ip.click(`.comment[data-id="${there}"] button.open`);
+    await ip.waitForFunction(() => window.__dfwStudio.sel?.label === 'plan.title');
+    assert.ok(await ip.isHidden('#ideas'), 'the overview does not lie over the comment');
+    await ip.click('.ptabs button[data-tab="comments"]');
+    await ip.click(`.comment[data-id="${gone}"] button.open`);
+    await ip.getByText('Element plan.gone not found in this frame.').waitFor();
+  } finally {
+    inIdeas('studio', 'stop');
+    fs.rmSync(ideasProject, { recursive: true, force: true });
+  }
+
+  // A chosen idea on the Flow page, in Play and in the page list (studio-ideas.mjs).
+  await runIdeaSteps(browser, DFW, env);
 
   assert.deepEqual(errors, [], `no page errors: ${errors.join('; ')}`);
   console.log('PASS studio e2e');

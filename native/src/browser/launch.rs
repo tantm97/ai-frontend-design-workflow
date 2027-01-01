@@ -275,7 +275,7 @@ fn no_browser_error(libc: Libc) -> DfwError {
 
 /* ---------------------------------------------------------------- launch */
 
-const BROWSER_ARGS: [&str; 24] = [
+const BROWSER_ARGS: [&str; 25] = [
     "--no-first-run",
     "--no-default-browser-check",
     "--disable-extensions",
@@ -298,6 +298,9 @@ const BROWSER_ARGS: [&str; 24] = [
     "--use-mock-keychain",
     "--password-store=basic",
     "--mute-audio",
+    // An animated GIF, PNG, WebP or SVG file shows its first frame, also as a background: what is
+    // pictured must not depend on the moment (Blink's `ImageAnimationPolicy::kNoAnimation`).
+    "--blink-settings=imageAnimationPolicy=2",
     "--hide-scrollbars",
     "--force-color-profile=srgb",
     "--allow-file-access-from-files",
@@ -768,6 +771,13 @@ pub fn fonts_ready(page: &Page, ms: u64) -> Result<(), DfwError> {
     page.evaluate(READY, Some(&json!(ms))).map(|_| ())
 }
 
+/// Wait until the pictures of the page can be painted (bounded, like the fonts): one that is loaded
+/// but not decoded yet is an empty place in a screenshot. A broken picture is not waited for.
+pub fn images_ready(page: &Page, ms: u64) -> Result<(), DfwError> {
+    const READY: &str = "(t) => Promise.race([Promise.allSettled([...document.images].filter((i) => i.complete && i.getClientRects().length).map((i) => i.decode())).then(() => true), new Promise((r) => setTimeout(r, t))])";
+    page.evaluate(READY, Some(&json!(ms))).map(|_| ())
+}
+
 #[cfg(test)]
 mod libc_tests {
     use super::*;
@@ -859,9 +869,9 @@ mod tests {
     //! Runtime.evaluate, like a dev server that stalls or a page stuck in a loop. No Chrome needed.
     use super::*;
     use crate::browser::cdp::{ShotOptions, METHOD};
+    use crate::core::test_dir::program;
     use crate::core::util::test_dir;
     use std::net::{TcpListener, TcpStream};
-    use std::os::unix::fs::PermissionsExt;
     use tungstenite::Message;
 
     const FAKE: &str = r#"#!/bin/sh
@@ -971,8 +981,7 @@ exec sleep 300
     fn fake(mode: &str) -> Fake {
         let dir = test_dir("cdp");
         let exe = dir.join("fake-browser.sh");
-        fs::write(&exe, FAKE).unwrap();
-        fs::set_permissions(&exe, fs::Permissions::from_mode(0o755)).unwrap();
+        program(&exe, FAKE);
         let tmp = dir.join("tmp");
         fs::create_dir(&tmp).unwrap();
         let pid_file = dir.join("pid");
@@ -1192,12 +1201,10 @@ exec sleep 300
     fn a_browser_that_never_prints_its_url_times_out_and_is_killed() {
         let f = fake("ok");
         let exe = f.tmp.parent().unwrap().join("silent.sh");
-        fs::write(
+        program(
             &exe,
             "#!/bin/sh\necho $$ > \"$DFW_FAKE_BROWSER_PID\"\necho starting >&2\nexec sleep 300\n",
-        )
-        .unwrap();
-        fs::set_permissions(&exe, fs::Permissions::from_mode(0o755)).unwrap();
+        );
         let err = launch_with(&LaunchOptions {
             browser: Some(exe.clone()),
             timeout_ms: Some(300),

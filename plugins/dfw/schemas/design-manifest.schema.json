@@ -164,6 +164,37 @@
                 },
                 "description": {
                   "type": "string"
+                },
+                "idea": {
+                  "type": "object",
+                  "description": "Makes this variant an idea: how the screen works, not its look (themes). Its name is the label. \"dfw idea\" writes it",
+                  "required": ["sentence", "special", "cost", "fits"],
+                  "properties": {
+                    "kind": {
+                      "enum": ["familiar", "different", "bold"],
+                      "description": "How far it goes from what people know"
+                    },
+                    "sentence": {
+                      "type": "string",
+                      "description": "The idea in one sentence"
+                    },
+                    "special": {
+                      "type": "string",
+                      "description": "What makes it unlike the other ideas and other products"
+                    },
+                    "cost": {
+                      "type": "string",
+                      "description": "Effort to build, learning, screen size"
+                    },
+                    "fits": {
+                      "type": "string",
+                      "description": "The people and uses it suits"
+                    },
+                    "status": {
+                      "enum": ["chosen", "set-aside"],
+                      "description": "Missing while nothing is decided. An idea set aside stays on the canvas and is in no check"
+                    }
+                  }
                 }
               }
             }

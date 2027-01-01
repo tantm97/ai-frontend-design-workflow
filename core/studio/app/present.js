@@ -1,8 +1,20 @@
 // @ts-check
 // Present mode: one frame full-window as a clickable prototype (links and data-dfw-goto navigate),
 // with breakpoint, state and theme pickers, pins and comments.
-import { esc, frameSrc, primaryVariant, statesOf } from './model.js';
-import { $, ALL, P, PKEY, S, post, screenById, store, toast } from './state.js';
+import {
+  esc,
+  frameSrc,
+  ideaAnswer,
+  ideaMark,
+  ideasOf,
+  isChosen,
+  linkedVariant,
+  mainVariant,
+  pageOfScreen,
+  statesOf,
+  waitsForAgent,
+} from './model.js';
+import { $, ALL, P, PKEY, S, post, screenById, store, toast, ui, viewContext } from './state.js';
 import { selectFrame, setPage } from './frames.js';
 import { zoomToRect } from './canvas.js';
 import { updateHud } from './hud.js';
@@ -10,7 +22,7 @@ import { closePop, pinsFor, renderPins, syncPins } from './pins.js';
 import { closeComposer } from './comments.js';
 import { MSG } from '#studio/shared/protocol.js';
 import { PATH } from '#studio/shared/paths.js';
-import { MODE } from '#studio/shared/enums.js';
+import { IDEA_ASK, MODE } from '#studio/shared/enums.js';
 import { TEXT } from '#studio/shared/text.js';
 
 /** @param {string} href */
@@ -20,13 +32,17 @@ function screenForHref(href) {
   return null;
 }
 
-/** The screen and variant a link (href) or a data-dfw-goto ("screen" or "screen/variant") points at. */
-function resolveGoto(/** @type {{ href?: string, goto?: string }} */ d) {
-  if (d.href) return screenForHref(d.href);
+/**
+ * The screen and variant a link (href) or a data-dfw-goto ("screen" or "screen/variant") points at.
+ * @param {{ href?: string, goto?: string }} d
+ * @param {any} from the variant the link is in
+ */
+export function resolveGoto(d, from) {
   const [sid, vid] = String(d.goto || '').split('/');
   const s = screenById(sid);
-  if (!s) return null;
-  return { s, v: (vid && (s.variants || []).find((x) => x.id === vid)) || primaryVariant(s) };
+  const named = vid && s?.variants?.find((/** @type {any} */ x) => x.id === vid);
+  const to = d.href ? screenForHref(d.href) : s && { s, v: named || mainVariant(viewContext(), s) };
+  return to && { s: to.s, v: linkedVariant(viewContext(), to.s, to.v, from) };
 }
 
 /** Frames of the current canvas in layout order (prev/next in the presenter). */
@@ -55,9 +71,14 @@ export function closePresent() {
   if (!P.open) return;
   closeComposer();
   closePop();
+  ui.endPlay();
   P.open = false;
   P.loaded = false;
   P.pinRects = [];
+  // Its page goes: what plays in it would be heard on.
+  S.byWin.delete(P.iframe?.contentWindow);
+  P.iframe?.remove();
+  P.iframe = null;
   $('#present').hidden = true;
   document.body.classList.remove('presenting');
   if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
@@ -74,6 +95,7 @@ export function presentSrc() {
 
 /** (Re)load the presenter's iframe. */
 export function loadPresent() {
+  ui.playLoads();
   P.loaded = false;
   P.pinRects = [];
   const old = P.iframe;
@@ -135,6 +157,11 @@ function presentIndex() {
 export function renderPresentBar() {
   const list = presentList();
   const i = presentIndex();
+  // A live reload built the screens anew: what was chosen meanwhile is in the new one.
+  if (P.screen) {
+    P.screen = screenById(P.screen.id) || P.screen;
+    P.variant = P.screen.variants?.find((/** @type {any} */ v) => v.id === P.variant?.id) || P.variant;
+  }
   const s = P.screen;
   $('#p-title').textContent = P.system
     ? TEXT.label.designSystem
@@ -155,6 +182,19 @@ export function renderPresentBar() {
     `<option value="">${TEXT.label.default}</option>` +
     states.map((x) => `<option ${x === P.state ? 'selected' : ''}>${esc(x)}</option>`).join('');
   $('#p-state').disabled = !states.length || P.system;
+  const ideas = P.system ? [] : ideasOf(s);
+  $('#p-idea-wrap').hidden = ideas.length < 2;
+  $('#p-idea').innerHTML = ideas
+    .map(
+      (v) =>
+        `<option value="${esc(v.id)}" ${v.id === P.variant?.id ? 'selected' : ''}>${esc(TEXT.ideaOption(v.label || v.id, ideaMark(v)))}</option>`,
+    )
+    .join('');
+  const idea = ideas.find((v) => v.id === P.variant?.id);
+  // Sent already, and with the agent: the same answer again would say nothing new.
+  const sent = idea && ideaAnswer(S.comments, s.id);
+  const mine = sent && sent.target.idea === IDEA_ASK.CHOOSE && sent.variant === idea.id && waitsForAgent(sent);
+  $('#p-choose').hidden = !idea || isChosen(idea) || !!mine;
   const themes = S.manifest.themes || [];
   $('#p-theme-wrap').hidden = !themes.length;
   $('#p-theme').innerHTML =
@@ -207,7 +247,7 @@ export function togglePresentPins() {
  * @param {{ href?: string, goto?: string }} d
  */
 export function handleGoto(f, d) {
-  const t = resolveGoto(d);
+  const t = resolveGoto(d, f.variant);
   if (f.present) {
     if (!t) {
       if (d.href) {
@@ -230,12 +270,13 @@ export function handleGoto(f, d) {
   // On the canvas: jump to the target screen's frame (same breakpoint when possible).
   if (!t) return toast(TEXT.linkNotAScreen(d.href || d.goto));
   const pick = () => {
-    const cands = [...S.frames.values()].filter((x) => x.screen === t.s && !x.state);
-    return cands.find((x) => x.variant === t.v && x.bp?.id === f.bp?.id) || cands.find((x) => x.variant === t.v) || cands[0];
+    ui.showIdea(t.s.id, t.v.id);
+    const cands = [...S.frames.values()].filter((x) => x.screen?.id === t.s.id && !x.state);
+    return cands.find((x) => x.variant.id === t.v.id && x.bp?.id === f.bp?.id) || cands.find((x) => x.variant.id === t.v.id) || cands[0];
   };
   let target = pick();
   if (!target && S.page !== ALL) {
-    const page = S.pages.find((p) => p.screens.includes(t.s.id));
+    const page = pageOfScreen(S.pages, t.s.id);
     if (page) {
       setPage(page.id);
       target = pick();
@@ -287,6 +328,17 @@ export function initPresent() {
     P.state = e.target.value || null;
     syncPresentKey();
     loadPresent();
+  };
+  $('#p-idea').onchange = (/** @type {any} */ e) => {
+    P.variant = ideasOf(P.screen).find((v) => v.id === e.target.value) || P.variant;
+    P.file = P.variant.file;
+    syncPresentKey();
+    loadPresent();
+  };
+  $('#p-choose').onclick = () => {
+    const { screen, variant } = P;
+    closePresent();
+    ui.startChoice(screen.id, variant.id);
   };
   $('#p-theme').onchange = (/** @type {any} */ e) => {
     S.theme = e.target.value;

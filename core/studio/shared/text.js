@@ -29,11 +29,13 @@ export const TEXT = Object.freeze({
   copiedRequest: 'Copied. Paste it to the AI.',
   copyFailed: (/** @type {string} */ text) => `Could not copy. Send the AI: ${text}`,
   sentLabel: 'Sent · waiting for the AI',
+  answeredLabel: 'Answered · your turn',
   receivedLabel: 'Received by the AI',
   replyButton: 'Reply',
   replyPlaceholder: 'Your answer (sent to the AI at once)',
   agentWorking: (/** @type {string} */ n) => `The AI is working on #${n}.`,
   agentFixed: (/** @type {string} */ n) => `The AI fixed #${n}: please verify (Comments → To verify).`,
+  agentAnswered: (/** @type {string} */ n) => `The AI answered #${n}: your turn (Comments → To verify).`,
   newRound: 'New review round started.',
   screenNotOnPage: 'That screen is not on any page.',
   frameNotVisible: 'That frame is not visible (check breakpoints and States).',
@@ -46,6 +48,8 @@ export const TEXT = Object.freeze({
     [STATUS.DISMISSED]: 'Dismissed',
   }),
   resolveButton: 'Looks right · resolve',
+  settlesButton: 'That settles it · resolve',
+  settledInStudio: 'The answer settles it.',
   reopenButton: 'Not yet · reopen',
   dismissButton: 'Dismiss',
   reopenAgainButton: 'Reopen',
@@ -53,6 +57,46 @@ export const TEXT = Object.freeze({
   reasonPlaceholder: 'Why? (sent to the AI)',
   reasonSend: 'Send',
   composerTarget: (/** @type {string} */ where, /** @type {string} */ target) => `${where} → ${target}`,
+  // Ideas
+  ideasTitle: 'Which idea is the right one?',
+  ideasChosenTitle: 'The ideas',
+  ideasLead: 'Each one works in its own way. Try them, then choose one. Colours and type come after that, for the idea you choose.',
+  ideasChosenLead: 'You chose one. The others stay here, and you can still take another.',
+  ideaKind: Object.freeze({ familiar: 'Close to the usual', different: 'Another way', bold: 'Bold' }),
+  ideaRecommended: 'Recommended',
+  ideaChosen: 'Chosen',
+  ideaNotChosen: 'Not chosen',
+  ideasNotChosen: (/** @type {number} */ n) => `Not chosen (${n})`,
+  ideasNew: (/** @type {number} */ n) => (n === 1 ? '1 new idea' : `${n} new ideas`),
+  ideaSpecial: 'What is special',
+  ideaCost: 'What it costs',
+  ideaFits: 'For whom',
+  ideaChoose: 'Choose this one',
+  ideaTry: 'Try it',
+  ideaTryHint: (/** @type {string} */ name) => `Try ${name} full-window`,
+  ideaChooseHint: (/** @type {string} */ name) => `Choose ${name}`,
+  ideaNoteLabel: 'Something to change, or to take from another idea? (optional)',
+  ideaOtherTitle: 'None of them yet?',
+  ideaOtherChosenTitle: 'Something else after all?',
+  ideaOtherLead: 'Combine two, or ask for other ones.',
+  ideaOtherButton: 'Ask for something else',
+  ideaOtherLabel: 'What do you like, and what is missing?',
+  ideaOtherPlaceholder: 'The room of the first with the talk of the second. Or: three other ones, calmer.',
+  ideaSend: 'Send to AI',
+  /** The comment the AI gets; `note` is what the user wrote. */
+  ideaChoice: (/** @type {string} */ name, /** @type {string} */ note) => `I choose the idea "${name}".${note ? ` ${note}` : ''}`,
+  ideaOther: (/** @type {string} */ note) => `About the ideas: ${note}`,
+  ideaSent: (/** @type {string} */ status) => `Your choice. ${status}`,
+  ideaAsked: (/** @type {string} */ status) => `Your answer. ${status}`,
+  ideaAnswered: 'The AI answered: read it below what you sent.',
+  ideaAgentSays: 'The AI says',
+  ideaReplyLabel: 'Your reply',
+  ideaCompare: 'Side by side',
+  ideaCanvas: 'All on the canvas',
+  ideaOption: (/** @type {string} */ name, /** @type {string} */ status) => (status ? `${name} (${status})` : name),
+  themesLater: 'Themes come after the idea: looks for the one you choose',
+  ideasRow: 'Ideas',
+  ideasSub: (/** @type {string} */ at) => `The other ideas at ${at}`,
   // Canvas and toolbar
   zoom: (/** @type {number} */ z) => `${Math.round(z * 100)}%`,
   dims: (/** @type {number} */ w, /** @type {number} */ h) => `${Math.round(w)} × ${Math.round(h)}`,
@@ -64,8 +108,7 @@ export const TEXT = Object.freeze({
   /** The product name when design.json names none. */
   defaultProduct: 'Design Studio',
   // Canvas rows; `at` is a breakpoint name and width ("Desktop 1440")
-  flowRow: (/** @type {string} */ at) => `Flow at ${at}`,
-  linkCount: (/** @type {number} */ n) => `${n} link(s)`,
+  flowAt: (/** @type {string} */ at) => `Shown at ${at}.`,
   atBreakpoint: (/** @type {string} */ at) => `at ${at}`,
   variantsSub: (/** @type {string} */ at) => `Alternatives at ${at}`,
   statesRow: (/** @type {string} */ names) => `States (${names})`,
@@ -87,6 +130,31 @@ export const TEXT = Object.freeze({
   linkNotAScreen: (/** @type {string} */ to) => `Link target is not a screen in design.json: ${to}`,
   screenNotShown: (/** @type {string} */ name) => `${name} is not shown with the current breakpoints.`,
   noFullscreen: 'Fullscreen is not available here.',
+  // Flow page
+  flowGroup: 'On its own: no link from the screens above',
+  flowAlone: 'Without links',
+  /** What stands before the shared links: the screens that have them. */
+  flowShared: (/** @type {number} */ n, /** @type {number} */ of) => (n >= of ? 'From every screen' : `From ${n} of ${of} screens`),
+  flowSharedHint: (/** @type {string} */ label, /** @type {string} */ screen) =>
+    `${label ? `“${label}” leads` : 'Leads'} to ${screen}. Not drawn from each screen.`,
+  /** Under the name of a screen no line leads to. */
+  flowFromMenu: 'from the menu',
+  flowBroken: (/** @type {number} */ n) => `${n} broken link${plural(n)}`,
+  flowBrokenLink: (/** @type {string} */ label) => (label ? `“${label}” leads to` : 'leads to'),
+  flowNoScreen: 'no such screen',
+  flowLine: (/** @type {string} */ from, /** @type {string} */ to, /** @type {string[]} */ labels) =>
+    [`${from} → ${to}`, ...labels].join('\n'),
+  // Play
+  play: 'Play',
+  playHint: (/** @type {string} */ name) => `Click through the design from ${name}`,
+  playFromHere: 'Play from here',
+  playHere: 'You are here',
+  playPlaces: (/** @type {number} */ n) => `Go to (${n})`,
+  playNoPlaces: 'No link leads on',
+  playSeen: 'seen',
+  playAuto: 'Walk by itself',
+  playPause: 'Pause',
+  playEnd: 'The walk ends here: no link leads to a screen it has not seen.',
   // Screenshots
   shootCount: (/** @type {number} */ n) => `${n} frame${plural(n)} · shown breakpoints/states`,
   allScreens: 'All screens',
@@ -145,14 +213,21 @@ export const TEXT = Object.freeze({
   // Frames and pages
   frameTitleHint: (/** @type {string} */ title) => `${title} (double-click to present)`,
   openInNewTab: 'Open in new tab',
-  pageInAllHint: 'Click: go to this section · Double-click: open the page alone',
   // Layers
   layersNoSelection: 'Select a frame or an element to see its layers.',
   layersLoading: 'Loading layers…',
   layersNone: 'No layers (add data-dfw-id to elements).',
+  /** A whole page, by the name of its shell. */
+  wholePage: (/** @type {string} */ name) => (name ? `${name}, the whole page` : 'the whole page'),
+  outOfSight: (/** @type {string} */ name) => `${name} (scrolled out of sight)`,
+  commentOn: (/** @type {string} */ name, /** @type {string | undefined} */ within) => (within ? `${name}, in ${within}` : name),
+  partOf: (/** @type {string} */ name) => `part of ${name}`,
+  stackLabel: 'Select',
+  selectIt: (/** @type {string} */ name) => `Select ${name}`,
+  pathLabel: 'Where the selection is',
   // Inspector (markup: the caller puts it in innerHTML as is)
   inspectorHelpHtml:
-    'Click a frame title to select a frame, click inside a frame to select an element. Double-click text to edit it. Press <kbd>?</kbd> for shortcuts.',
+    'Click a frame title to select a frame, click inside a frame to select an element, a click on the empty ground selects nothing. Double-click text to edit it. Press <kbd>?</kbd> for shortcuts.',
   /** @type {(folder: string) => string} */
   systemFrameHtml: (folder) =>
     `Generated from ${folder}/system/ and the tokens. Edit masters in <code>${folder}/system/components/</code>.`,
@@ -169,6 +244,9 @@ export const TEXT = Object.freeze({
   goToMaster: 'Go to master',
   inside: 'inside',
   emptyValue: '(empty)',
+  /** The marks on what plays or moves in a frame (overlay/media.js). */
+  media: Object.freeze({ sound: 'Sound', film: 'Film', moving: 'Moving picture' }),
+
   /** Short labels: field names, menu rows, buttons. */
   label: Object.freeze({
     designSystem: 'Design System',
