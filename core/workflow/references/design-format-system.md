@@ -24,7 +24,9 @@ Part of the design workspace format (`references/design-format.md` has the layou
 - `<dfw-slot>` = instance content; `<dfw-slot name="actions">` is filled by `<dfw-fill slot="actions">` in the instance.
 - `replaces="button input"`: the lint warns when a screen uses those raw elements instead of the component.
 - Styles: tokens only (hard-coded colors are MUST errors in masters; raw lengths are SHOULD warnings). Cover every state in CSS: hover, focus-visible, active, disabled, loading (`aria-busy`), invalid/selected where relevant.
-- `<dfw-examples>` must show every variant, size and state; the Design System page renders them.
+- `<dfw-examples>` must show every variant, size and state; the Design System page renders them, each in its own frame with a name on it. The name is the variant, size and state of the example; to give a better one, write it in a comment before the example (`<!-- With a long name -->`) or as `data-dfw-example="With a long name"` on it. Show a panel, dialog or menu **open** and with content: an example that renders nothing is a SHOULD finding (`example-empty`).
+- A component takes its size from what holds it: `width: 100%`, a size token, or `cqw`/`cqh` in a container. `vw`, `vh`, `dvh` and the like follow the browser window, so the component breaks wherever it has less room: `dfw lint` names them (`component-window-size`, SHOULD; `clamp()` for type is fine), and an example that sticks out of its frame is a MUST in `dfw layout check` (`example-overflow`).
+- A variant that **is** a whole screen says so on the master: `<dfw-component name="room" variants="card page" fullscreen="page">` (several names with spaces; `fullscreen` alone for the whole master). The page then draws it as a scaled screen and the size rules leave it alone. `app-shell`, `page` and masters with `preview="frame"` are screens already.
 
 ## Tokens (DTCG 2025.10)
 - Colors: `{"$type":"color","$value":{"colorSpace":"srgb","components":[r,g,b],"hex":"#rrggbb"}}`.
