@@ -19,6 +19,7 @@ import {
   isUndecided,
   layerParents,
   layoutScope,
+  linkedVariant,
   own,
   pageModel,
   pageOfScreen,
@@ -333,4 +334,17 @@ test('studio-app-model: a comment is listed by the name it was written on, an ol
   assert.equal(targetName({ target: { label: 'due date, in task-item', dfwId: 'home.list' } }), 'due date, in task-item');
   assert.equal(targetName({ target: { dfwId: 'home.list', selector: 'ul' } }), 'home.list');
   assert.equal(targetName({ target: { selector: 'ul' } }), 'ul');
+});
+
+test('studio-app-model: a link to an idea set aside leads to the chosen one, but not from inside such an idea', () => {
+  const v = (id, status) => ({ id, file: `${id}.html`, idea: status ? { status } : {} });
+  const [aside, chosen, open] = [v('one', 'set-aside'), v('two', 'chosen'), v('three')];
+  const room = { id: 'room', variants: [aside, chosen, open] };
+  const plain = { id: 'a', file: 'a.html' };
+  assert.equal(linkedVariant(ctx(), room, aside, plain), chosen);
+  assert.equal(linkedVariant(ctx(), room, aside, null), chosen);
+  assert.equal(linkedVariant(ctx(), room, open, plain), open);
+  assert.equal(linkedVariant(ctx(), room, aside, v('x', 'set-aside')), aside);
+  assert.equal(linkedVariant(ctx({ ideas: { room: 'one' } }), room, aside, plain), aside, 'the user looks at that one');
+  assert.equal(linkedVariant(ctx(), { id: 'room', variants: [aside] }, aside, plain), aside, 'nothing else is left');
 });

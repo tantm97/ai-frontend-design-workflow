@@ -280,6 +280,27 @@ describe('design commands', { skip: skipReason() }, () => {
     assert.deepEqual(Object.keys(again.files), []);
     same(['idea', 'drop', 'shelf', 'letter'], { setup: three });
     same(['idea', 'open', 'window'], { setup: three });
+    // A choice names the files that still lead to the idea left behind, by file or by name.
+    const linked = (root) => {
+      const room = (id, status) => ({ ...idea(id, status), file: `screens/room/${id}.html` });
+      const screens = [
+        { id: 'home', variants: [{ id: 'a', file: 'screens/home/a.html' }] },
+        { id: 'menu', variants: [{ id: 'a', file: 'screens/menu/a.html' }] },
+        { id: 'room', variants: [room('shelf'), room('letter')] },
+      ];
+      write(root, 'design/design.json', JSON.stringify({ schema: 1, screens }));
+      write(root, 'design/screens/home/a.html', '<a href="../room/shelf.html">Rooms</a><a href="../room/shelf.html#x">Again</a>');
+      write(root, 'design/screens/menu/a.html', '<button data-dfw-goto="room/shelf">Rooms</button><a data-dfw-goto="room">Room</a>');
+      write(root, 'design/screens/room/shelf.html', '<a href="shelf.html">Itself</a>');
+      write(root, 'design/screens/room/letter.html', '<p>x</p>');
+    };
+    const left = same(['idea', 'choose', 'room/letter'], { setup: linked });
+    for (const from of ['home', 'menu'])
+      assert.match(left.stdout, new RegExp(`design/screens/${from}/a\\.html links to design/screens/room/shelf\\.html`));
+    assert.equal(left.stdout.match(/links to/g).length, 2, 'each file once, and not what the idea links to itself');
+    const told = JSON.parse(same(['idea', 'choose', 'room/letter', '--json'], { setup: linked }).stdout);
+    assert.equal(told.linksToAside.length, 2);
+    assert.doesNotMatch(same(['idea', 'choose', 'room/shelf'], { setup: linked }).stdout, /links to/);
     // The refusal for a plain variant prints a command that works, also on a screen people build.
     const plain = (root) => {
       write(

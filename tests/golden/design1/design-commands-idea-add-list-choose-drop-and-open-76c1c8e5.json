@@ -56,6 +56,33 @@
       }
     },
     {
+      "code": 0,
+      "stdout": "Idea chosen for room: \"The letter\" (letter). Not chosen: \"The shelf\" (shelf).\nRecorded as a decision; nothing is approved.\ndesign/screens/home/a.html links to design/screens/room/shelf.html, which is set aside.\ndesign/screens/menu/a.html links to design/screens/room/shelf.html, which is set aside.\nLet such a link name the screen alone (data-dfw-goto=\"<screen>\") or the file of the chosen idea.\n",
+      "stderr": "",
+      "files": {
+        ".dfw/decisions.jsonl": "{\"at\":\"2026-01-02T03:04:05.678Z\",\"level\":4,\"topic\":\"idea\",\"decision\":\"Idea chosen for room: \\\"The letter\\\" (letter). Not chosen: \\\"The shelf\\\" (shelf).\",\"by\":\"orchestrator\"}\n",
+        "design/design.json": "{\n  \"schema\": 1,\n  \"screens\": [\n    {\n      \"id\": \"home\",\n      \"variants\": [\n        {\n          \"id\": \"a\",\n          \"file\": \"screens/home/a.html\"\n        }\n      ]\n    },\n    {\n      \"id\": \"menu\",\n      \"variants\": [\n        {\n          \"id\": \"a\",\n          \"file\": \"screens/menu/a.html\"\n        }\n      ]\n    },\n    {\n      \"id\": \"room\",\n      \"variants\": [\n        {\n          \"id\": \"shelf\",\n          \"label\": \"The shelf\",\n          \"file\": \"screens/room/shelf.html\",\n          \"idea\": {\n            \"kind\": \"bold\",\n            \"sentence\": \"s\",\n            \"special\": \"s\",\n            \"cost\": \"c\",\n            \"fits\": \"f\",\n            \"status\": \"set-aside\"\n          }\n        },\n        {\n          \"id\": \"letter\",\n          \"label\": \"The letter\",\n          \"file\": \"screens/room/letter.html\",\n          \"idea\": {\n            \"kind\": \"bold\",\n            \"sentence\": \"s\",\n            \"special\": \"s\",\n            \"cost\": \"c\",\n            \"fits\": \"f\",\n            \"status\": \"chosen\"\n          }\n        }\n      ],\n      \"approvedVariant\": \"letter\"\n    }\n  ]\n}\n"
+      }
+    },
+    {
+      "code": 0,
+      "stdout": "{\n  \"at\": \"2026-01-02T03:04:05.678Z\",\n  \"level\": 4,\n  \"topic\": \"idea\",\n  \"decision\": \"Idea chosen for room: \\\"The letter\\\" (letter). Not chosen: \\\"The shelf\\\" (shelf).\",\n  \"by\": \"orchestrator\",\n  \"linksToAside\": [\n    {\n      \"from\": \"design/screens/home/a.html\",\n      \"to\": \"design/screens/room/shelf.html\"\n    },\n    {\n      \"from\": \"design/screens/menu/a.html\",\n      \"to\": \"design/screens/room/shelf.html\"\n    }\n  ]\n}\n",
+      "stderr": "",
+      "files": {
+        ".dfw/decisions.jsonl": "{\"at\":\"2026-01-02T03:04:05.678Z\",\"level\":4,\"topic\":\"idea\",\"decision\":\"Idea chosen for room: \\\"The letter\\\" (letter). Not chosen: \\\"The shelf\\\" (shelf).\",\"by\":\"orchestrator\"}\n",
+        "design/design.json": "{\n  \"schema\": 1,\n  \"screens\": [\n    {\n      \"id\": \"home\",\n      \"variants\": [\n        {\n          \"id\": \"a\",\n          \"file\": \"screens/home/a.html\"\n        }\n      ]\n    },\n    {\n      \"id\": \"menu\",\n      \"variants\": [\n        {\n          \"id\": \"a\",\n          \"file\": \"screens/menu/a.html\"\n        }\n      ]\n    },\n    {\n      \"id\": \"room\",\n      \"variants\": [\n        {\n          \"id\": \"shelf\",\n          \"label\": \"The shelf\",\n          \"file\": \"screens/room/shelf.html\",\n          \"idea\": {\n            \"kind\": \"bold\",\n            \"sentence\": \"s\",\n            \"special\": \"s\",\n            \"cost\": \"c\",\n            \"fits\": \"f\",\n            \"status\": \"set-aside\"\n          }\n        },\n        {\n          \"id\": \"letter\",\n          \"label\": \"The letter\",\n          \"file\": \"screens/room/letter.html\",\n          \"idea\": {\n            \"kind\": \"bold\",\n            \"sentence\": \"s\",\n            \"special\": \"s\",\n            \"cost\": \"c\",\n            \"fits\": \"f\",\n            \"status\": \"chosen\"\n          }\n        }\n      ],\n      \"approvedVariant\": \"letter\"\n    }\n  ]\n}\n"
+      }
+    },
+    {
+      "code": 0,
+      "stdout": "Idea chosen for room: \"The shelf\" (shelf). Not chosen: \"The letter\" (letter).\nRecorded as a decision; nothing is approved.\n",
+      "stderr": "",
+      "files": {
+        ".dfw/decisions.jsonl": "{\"at\":\"2026-01-02T03:04:05.678Z\",\"level\":4,\"topic\":\"idea\",\"decision\":\"Idea chosen for room: \\\"The shelf\\\" (shelf). Not chosen: \\\"The letter\\\" (letter).\",\"by\":\"orchestrator\"}\n",
+        "design/design.json": "{\n  \"schema\": 1,\n  \"screens\": [\n    {\n      \"id\": \"home\",\n      \"variants\": [\n        {\n          \"id\": \"a\",\n          \"file\": \"screens/home/a.html\"\n        }\n      ]\n    },\n    {\n      \"id\": \"menu\",\n      \"variants\": [\n        {\n          \"id\": \"a\",\n          \"file\": \"screens/menu/a.html\"\n        }\n      ]\n    },\n    {\n      \"id\": \"room\",\n      \"variants\": [\n        {\n          \"id\": \"shelf\",\n          \"label\": \"The shelf\",\n          \"file\": \"screens/room/shelf.html\",\n          \"idea\": {\n            \"kind\": \"bold\",\n            \"sentence\": \"s\",\n            \"special\": \"s\",\n            \"cost\": \"c\",\n            \"fits\": \"f\",\n            \"status\": \"chosen\"\n          }\n        },\n        {\n          \"id\": \"letter\",\n          \"label\": \"The letter\",\n          \"file\": \"screens/room/letter.html\",\n          \"idea\": {\n            \"kind\": \"bold\",\n            \"sentence\": \"s\",\n            \"special\": \"s\",\n            \"cost\": \"c\",\n            \"fits\": \"f\",\n            \"status\": \"set-aside\"\n          }\n        }\n      ],\n      \"approvedVariant\": \"shelf\"\n    }\n  ]\n}\n"
+      }
+    },
+    {
       "code": 1,
       "stdout": "",
       "stderr": "\"b\" is a variant and no idea yet: say what it is with \"dfw idea add home/b --sentence ... --special ... --cost ... --fits ...\" (its file stays).\n",

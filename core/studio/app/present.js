@@ -1,7 +1,19 @@
 // @ts-check
 // Present mode: one frame full-window as a clickable prototype (links and data-dfw-goto navigate),
 // with breakpoint, state and theme pickers, pins and comments.
-import { esc, frameSrc, ideaAnswer, ideaMark, ideasOf, isChosen, mainVariant, pageOfScreen, statesOf, waitsForAgent } from './model.js';
+import {
+  esc,
+  frameSrc,
+  ideaAnswer,
+  ideaMark,
+  ideasOf,
+  isChosen,
+  linkedVariant,
+  mainVariant,
+  pageOfScreen,
+  statesOf,
+  waitsForAgent,
+} from './model.js';
 import { $, ALL, P, PKEY, S, post, screenById, store, toast, ui, viewContext } from './state.js';
 import { selectFrame, setPage } from './frames.js';
 import { zoomToRect } from './canvas.js';
@@ -20,13 +32,17 @@ function screenForHref(href) {
   return null;
 }
 
-/** The screen and variant a link (href) or a data-dfw-goto ("screen" or "screen/variant") points at. */
-export function resolveGoto(/** @type {{ href?: string, goto?: string }} */ d) {
-  if (d.href) return screenForHref(d.href);
+/**
+ * The screen and variant a link (href) or a data-dfw-goto ("screen" or "screen/variant") points at.
+ * @param {{ href?: string, goto?: string }} d
+ * @param {any} from the variant the link is in
+ */
+export function resolveGoto(d, from) {
   const [sid, vid] = String(d.goto || '').split('/');
   const s = screenById(sid);
-  if (!s) return null;
-  return { s, v: (vid && (s.variants || []).find((x) => x.id === vid)) || mainVariant(viewContext(), s) };
+  const named = vid && s?.variants?.find((/** @type {any} */ x) => x.id === vid);
+  const to = d.href ? screenForHref(d.href) : s && { s, v: named || mainVariant(viewContext(), s) };
+  return to && { s: to.s, v: linkedVariant(viewContext(), to.s, to.v, from) };
 }
 
 /** Frames of the current canvas in layout order (prev/next in the presenter). */
@@ -231,7 +247,7 @@ export function togglePresentPins() {
  * @param {{ href?: string, goto?: string }} d
  */
 export function handleGoto(f, d) {
-  const t = resolveGoto(d);
+  const t = resolveGoto(d, f.variant);
   if (f.present) {
     if (!t) {
       if (d.href) {

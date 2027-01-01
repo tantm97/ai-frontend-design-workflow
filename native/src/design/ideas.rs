@@ -19,8 +19,10 @@ use crate::core::js::regex::fixed_regex;
 use crate::core::paths::{file, in_design, project_paths, resolve_inside, Project, SafeName};
 use crate::core::state::refuse_locked_file;
 use crate::core::util::{read_json, write_atomic_inside, write_json_inside};
+use crate::design::compose::load_components;
 use crate::design::edit::edit_lock;
 use crate::design::html::{attr_value, Token, Tokenizer};
+use crate::design::links::{screen_links, variant_files, Target};
 use crate::design::manifest::{file_name_of, idea, key, Manifest, Screen, Variant};
 use crate::design::screen_add::idea_skeleton;
 
@@ -43,6 +45,8 @@ pub mod out_key {
     pub const SKELETON: &str = "skeleton";
     /// `true` when the ideas were decided so before.
     pub const UNCHANGED: &str = "unchanged";
+    /// The links that still lead to an idea set aside: a list of `{ from, to }`, two files.
+    pub const LINKS_TO_ASIDE: &str = "linksToAside";
 }
 
 /// The status of an idea that has none yet, as the lists show it.
@@ -396,6 +400,43 @@ pub fn decide_ideas(
         said: lines.join(" "),
         changed,
     })
+}
+
+/// The links that still lead to an idea that was set aside: the file with the link and the file it
+/// leads to, project-relative, each pair once. An idea set aside may link to others of its kind.
+pub fn links_to_aside(root: &Project) -> Result<Vec<(String, String)>, DfwError> {
+    let m = manifest(root)?;
+    let mut aside: Vec<(String, String, &str)> = Vec::new();
+    let mut stays: Vec<&str> = Vec::new();
+    for screen in Manifest(&m).screens() {
+        for v in screen.variants() {
+            match v.file() {
+                Some(file) if v.is_set_aside() => aside.push((screen.id_text(), id_of(v), file)),
+                Some(file) => stays.push(file),
+                None => {}
+            }
+        }
+    }
+    aside.retain(|(_, _, file)| !stays.contains(file));
+    if aside.is_empty() {
+        return Ok(Vec::new());
+    }
+    let files = variant_files(&project_paths(root).design, &m)?;
+    let mut out = Vec::new();
+    for l in screen_links(root, &load_components(root)?, &m, &files)? {
+        let to = aside.iter().find(|(on, id, at)| match &l.link.target {
+            Target::Href { file, .. } => file == at,
+            Target::Goto { screen, written } => {
+                screen == on && written.split('/').nth(1) == Some(id.as_str())
+            }
+        });
+        let Some((_, _, to)) = to else { continue };
+        let pair = (root.design(&l.file), root.design(to));
+        if !out.contains(&pair) {
+            out.push(pair);
+        }
+    }
+    Ok(out)
 }
 
 fn set_status(m: &mut Value, (i, j): (usize, usize), status: Option<&str>) {

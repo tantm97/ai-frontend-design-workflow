@@ -8,7 +8,7 @@ use crate::core::error::DfwError;
 use crate::core::js;
 use crate::core::util::{out, to_json_pretty};
 use crate::design::ideas::{
-    add_idea, decide_ideas, list_ideas, out_key, Added, Decided, Decision, NewIdea,
+    add_idea, decide_ideas, links_to_aside, list_ideas, out_key, Added, Decided, Decision, NewIdea,
 };
 use crate::design::manifest::{idea, key as manifest_key};
 use crate::workflow::decisions::{decide, field};
@@ -164,6 +164,26 @@ fn line(one: &Value) -> String {
     )
 }
 
+/// The answer of a command, with the links that still lead to an idea set aside when there are any.
+fn with_links(mut answer: Value, left: &[(String, String)]) -> Value {
+    if !left.is_empty() {
+        let list = left
+            .iter()
+            .map(|(from, to)| json!({ (manifest_key::FROM): from, (manifest_key::TO): to }));
+        answer[out_key::LINKS_TO_ASIDE] = list.collect();
+    }
+    answer
+}
+
+fn say_links(left: &[(String, String)]) {
+    for (from, to) in left {
+        out(&format!("{from} links to {to}, which is set aside."));
+    }
+    if !left.is_empty() {
+        out("Let such a link name the screen alone (data-dfw-goto=\"<screen>\") or the file of the chosen idea.");
+    }
+}
+
 fn record(ctx: &Ctx, decision: Decision) -> Result<i32, DfwError> {
     let ids = ctx.args.positionals.get(2..).unwrap_or_default();
     if ids.is_empty() {
@@ -171,13 +191,15 @@ fn record(ctx: &Ctx, decision: Decision) -> Result<i32, DfwError> {
     }
     let root = ctx.project()?;
     let Decided { mut said, changed } = decide_ideas(&root, decision, ids)?;
+    // The choice stands also when a page cannot be read; "dfw lint" says what is wrong with it.
+    let left = links_to_aside(&root).unwrap_or_default();
     if !changed {
         if ctx.args.truthy(flag_key::JSON) {
-            out(&to_json_pretty(
-                &json!({ (field::DECISION): said, (out_key::UNCHANGED): true }),
-            ));
+            let answer = json!({ (field::DECISION): said, (out_key::UNCHANGED): true });
+            out(&to_json_pretty(&with_links(answer, &left)));
         } else {
             out(&format!("{said} It was so before: nothing was written."));
+            say_links(&left);
         }
         return Ok(0);
     }
@@ -186,11 +208,12 @@ fn record(ctx: &Ctx, decision: Decision) -> Result<i32, DfwError> {
     }
     let entry = decide(&root, LEVEL, Some(TOPIC.into()), Some(said.into()), None)?;
     if ctx.args.truthy(flag_key::JSON) {
-        out(&to_json_pretty(&entry));
+        out(&to_json_pretty(&with_links(entry, &left)));
         return Ok(0);
     }
     out(&js::to_string(entry.get(field::DECISION)));
     out("Recorded as a decision; nothing is approved.");
+    say_links(&left);
     // Themes follow on an exploration; the look of a screen people build is approved already.
     let in_directions = |one: &Value| {
         let screen = js::to_string(one.get(out_key::SCREEN));

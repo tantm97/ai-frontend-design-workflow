@@ -208,6 +208,5 @@ export const ui = {
   /** @type {(...args: any[]) => any} */ showIdea: notWired('showIdea'), // ideas.js
   /** @type {(...args: any[]) => any} */ startChoice: notWired('startChoice'), // ideas.js
   /** @type {(...args: any[]) => any} */ zoomToFit: notWired('zoomToFit'), // canvas.js
-  /** @type {(...args: any[]) => any} */ zoomToSection: notWired('zoomToSection'), // canvas.js
   /** @type {(...args: any[]) => any} */ zoomToSelection: notWired('zoomToSelection'), // canvas.js
 };

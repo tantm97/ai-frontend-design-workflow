@@ -213,7 +213,6 @@ export const TEXT = Object.freeze({
   // Frames and pages
   frameTitleHint: (/** @type {string} */ title) => `${title} (double-click to present)`,
   openInNewTab: 'Open in new tab',
-  pageInAllHint: 'Click: go to this section · Double-click: open the page alone',
   // Layers
   layersNoSelection: 'Select a frame or an element to see its layers.',
   layersLoading: 'Loading layers…',

@@ -172,7 +172,6 @@ kbd { border: 1px solid var(--line-strong); border-radius: 3px; padding: 0 3px; 
 .page-list button:hover { background: var(--hover); }
 .page-list button[aria-current="page"] { background: var(--accent-soft); font-weight: 600; }
 .page-list button.all { color: var(--ink-2); }
-.page-list button.focus { box-shadow: inset 2px 0 0 var(--accent); }
 .present-btn { margin-left: 2px; color: var(--ink-2); }
 
 /* Page sections on the canvas: typeset like a design file (world units, scale with zoom). */

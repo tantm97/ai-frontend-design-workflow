@@ -56,13 +56,13 @@ const isBusy = () =>
   !!document.activeElement?.matches('input, textarea, select, iframe, [contenteditable]') ||
   $$('textarea').some((t) => t.offsetParent && t.value);
 
-/** The Idea switch, the Theme switch beside it, and the overview; after every rebuild of the canvas. */
+/** The Idea switch, the Theme switch beside it, and the overview; after every rebuild of the canvas. On the Flow page, the map, the overview opens only when asked for. */
 export function renderIdeas() {
   const screens = onPage();
   const open = screens.filter(isUndecided);
   const asks = !!open.length;
   if (!screens.length) S.compare = false;
-  else if (asks && !S.compare && !open.some((s) => quiet.has(s.id))) {
+  else if (asks && !S.compare && !currentPage()?.flow && !open.some((s) => quiet.has(s.id))) {
     if (isBusy()) hush(open);
     else S.compare = true;
   }
@@ -83,7 +83,7 @@ const hush = (/** @type {import('./model.js').Screen[]} */ screens) => screens.f
 function renderNew(/** @type {import('./model.js').Screen[]} */ screens) {
   const all = screens.flatMap((s) =>
     ideasOf(s)
-      .filter((v) => !isSetAside(v))
+      .filter((v) => !isChosen(v) && !isSetAside(v))
       .map((v) => `${s.id}/${v.id}`),
   );
   if (S.compare) for (const id of all) seen.add(id);

@@ -20,6 +20,7 @@ import { runSelectSteps } from './studio-select.mjs';
 import { runHardSelectSteps } from './studio-select-hard.mjs';
 import { runFlowSteps } from './studio-flow.mjs';
 import { runMediaSteps } from './studio-media.mjs';
+import { runIdeaSteps } from './studio-ideas.mjs';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const DFW = process.env.DFW_BIN
@@ -632,10 +633,8 @@ try {
   await page.click('#page-list button[data-page="__all"]');
   await page.waitForFunction(() => document.querySelectorAll('.page-canvas:not([hidden]) .psec').length === 2);
   assert.deepEqual(await page.$$eval('.page-canvas:not([hidden]) .psec', (s) => s.map((x) => x.dataset.page)), ['system', 'screens']);
-  await page.click('#page-list button[data-page="screens"]');
-  assert.equal(await page.getAttribute('#page-list button[data-page="__all"]', 'aria-current'), 'page', 'single click stays in All pages');
   if (shotsDir) await page.screenshot({ path: path.join(shotsDir, 'studio-7-all-pages.png') });
-  await page.dblclick('#page-list button[data-page="screens"]');
+  await page.click('#page-list button[data-page="screens"]');
   await page.waitForFunction(() => document.querySelectorAll('.page-canvas:not([hidden]) .psec').length === 1);
   await page.waitForSelector('.page-canvas:not([hidden]) iframe[name="home::a::desktop"]');
   await page.keyboard.press('Shift+1');
@@ -777,7 +776,7 @@ try {
   assert.ok((await page.$$('.page-canvas:not([hidden]) .frame .placeholder')).length > 0, 'frames over the budget show their placeholder');
   assert.ok((await liveDocs()) <= 3, 'live documents stay within the budget');
   await page.evaluate((n) => (window.__dfwStudio.liveBudget = n), budget);
-  await page.dblclick('#page-list button[data-page="screens"]');
+  await page.click('#page-list button[data-page="screens"]');
   await page.keyboard.press('Shift+1');
   await frameReady('home::a::desktop');
 
@@ -1394,6 +1393,9 @@ try {
     inIdeas('studio', 'stop');
     fs.rmSync(ideasProject, { recursive: true, force: true });
   }
+
+  // A chosen idea on the Flow page, in Play and in the page list (studio-ideas.mjs).
+  await runIdeaSteps(browser, DFW, env);
 
   assert.deepEqual(errors, [], `no page errors: ${errors.join('; ')}`);
   console.log('PASS studio e2e');

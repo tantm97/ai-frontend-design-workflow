@@ -56,6 +56,16 @@ export function primaryVariant(/** @type {Screen} */ s) {
 /** The variant of a screen in the main rows: the idea picked in the toolbar, else [primaryVariant]. */
 export const mainVariant = (/** @type {ViewContext} */ ctx, /** @type {Screen} */ s) =>
   ideasOf(s).find((v) => v.id === ctx.ideas?.[s.id]) || primaryVariant(s);
+/**
+ * The variant a link to `v` leads to. Nobody builds an idea that was set aside, so a link to its file leads
+ * to what the screen shows instead, as on the Flow page; only who is in such an idea stays with its kind.
+ */
+export const linkedVariant = (
+  /** @type {ViewContext} */ ctx,
+  /** @type {Screen} */ s,
+  /** @type {Variant} */ v,
+  /** @type {Variant | null | undefined} */ from,
+) => (isSetAside(v) && !(from && isSetAside(from)) ? mainVariant(ctx, s) : v);
 /** The variants beside the main one: none when one idea was picked. */
 const otherVariants = (/** @type {ViewContext} */ ctx, /** @type {Screen} */ s) =>
   ideasOf(s).some((v) => v.id === ctx.ideas?.[s.id]) ? [] : (s.variants || []).filter((v) => v !== primaryVariant(s));

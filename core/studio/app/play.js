@@ -112,7 +112,7 @@ export function onPlaces(/** @type {{ label: string, goto?: string, href?: strin
   // As on the map: no archived screen and no exploration.
   const onMap = currentPage()?.screens || [];
   places = found.flatMap((p, i) => {
-    const to = resolveGoto(p);
+    const to = resolveGoto(p, P.variant);
     return to?.v && onMap.includes(to.s.id) && to.v.file !== P.file ? [{ ...p, i, to, shared: shared.has(key(to.s.id, p.label)) }] : [];
   });
   // What belongs to this screen before the menu that every screen has; only a screen not seen yet.

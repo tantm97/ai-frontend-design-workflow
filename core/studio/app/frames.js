@@ -414,14 +414,12 @@ export function renderPages() {
       (c) => waitsForAgent(c) && (p.system ? c.screen === SYSTEM_SCREEN : p.screens.includes(c.screen)),
     ).length;
     const li = document.createElement('li');
-    const inAll = S.page === ALL;
     const count = open ? `<span class="c" title="${TEXT.openComments}">${open}</span>` : '';
     li.innerHTML =
-      `<button type="button" data-page="${esc(p.id)}" ${p.id === S.page ? 'aria-current="page"' : ''} title="${inAll ? TEXT.pageInAllHint : ''}">` +
+      `<button type="button" data-page="${esc(p.id)}" ${p.id === S.page ? 'aria-current="page"' : ''}>` +
       `<span>${esc(p.title)}</span>${count}<span class="n">${n}</span></button>`;
     const b = $('button', li);
-    b.onclick = () => (S.page === ALL ? ui.zoomToSection(p.id) : setPage(p.id));
-    b.ondblclick = () => setPage(p.id);
+    b.onclick = () => setPage(p.id);
     list.append(li);
   }
 }
@@ -524,9 +522,4 @@ export function softReload(f, files = [], agent = Date.now() > S.selfEditUntil) 
   clearTimeout(f.softTimer);
   f.softTimer = setTimeout(() => reloadFrame(f), 4000);
   post(f, { type: MSG.SOFT_RELOAD, files, agent });
-}
-
-/** Highlight the page buttons of a section on "All pages". */
-export function markSection(/** @type {string} */ id) {
-  for (const x of $$('#page-list button')) x.classList.toggle('focus', x.dataset.page === id);
 }

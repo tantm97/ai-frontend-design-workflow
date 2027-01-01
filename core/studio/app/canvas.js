@@ -3,7 +3,7 @@
 // frame (real-size iframes). Wheel, pinch, middle-drag and the hand tool move the camera.
 import { L, fitRect, nextZoom, pointerShift, wheelCamera, zoomAtPoint } from './geometry.js';
 import { $, S, frameByKey, post, viewport, world, ui } from './state.js';
-import { clearSelection, liveFrames, markSection, noteCameraMove, pageBounds, scheduleLoads } from './frames.js';
+import { clearSelection, liveFrames, noteCameraMove, pageBounds, scheduleLoads } from './frames.js';
 import { updateHud } from './hud.js';
 import { MODE } from '#studio/shared/enums.js';
 import { placeLitLabels } from './flow.js';
@@ -194,17 +194,6 @@ export function revealSelection() {
     s >= m && s + size <= room - m ? 0 : size > room - 2 * m ? m - s : (room - size) / 2 - s;
   S.cam = { ...S.cam, x: S.cam.x + fit(sx, sw, vw), y: S.cam.y + fit(sy, sh, vh) };
   applyCam();
-}
-
-/** "All pages": bring a page's section to the top-left. */
-export function zoomToSection(/** @type {string} */ id) {
-  const b = S.secBounds.get(id);
-  if (!b) return;
-  const [vw] = vpSize();
-  const z = Math.min(1, Math.max(0.05, (vw - 96) / b[2]));
-  S.cam = { z, x: 48 - b[0] * z, y: 48 - b[1] * z };
-  applyCam();
-  markSection(id);
 }
 
 /** Wheel from the canvas or forwarded by a frame (x, y in viewport pixels). */
