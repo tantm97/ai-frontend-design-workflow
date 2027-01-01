@@ -339,7 +339,7 @@ test('texts: a refusal and an exception have a next step', () => {
   assert.match(line(skill, '- **Design system before screens.**'), /`references\/phase-direction\.md` step 7/);
   const present = line(direction, '8. **Present the ideas**');
   assert.match(present, /director's briefs/);
-  inOrder(line(direction, '- **One:** `dfw idea choose'), ['recorded as a decision', 'no check and no approval', 'not G1']);
+  inOrder(line(direction, '- **One:** `dfw idea choose'), ['recorded as a decision', 'in no check', '`--prune` deletes them', 'not G1']);
   inOrder(line(direction, '- **Other ones, or none of them:**'), ['dfw idea drop', 'step 3', 'dfw idea open']);
   // The idea comes first, its themes after it, and G1 is the user's word on both.
   inOrder(direction, [

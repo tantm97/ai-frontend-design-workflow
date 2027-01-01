@@ -192,7 +192,7 @@
                     },
                     "status": {
                       "enum": ["chosen", "set-aside"],
-                      "description": "Missing while nothing is decided. An idea set aside stays on the canvas and is in no check and no approval"
+                      "description": "Missing while nothing is decided. An idea set aside stays on the canvas and is in no check"
                     }
                   }
                 }
