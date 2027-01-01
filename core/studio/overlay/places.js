@@ -19,8 +19,12 @@ function leadsTo(/** @type {HTMLElement} */ el) {
   const href = el.getAttribute('href') || '';
   // Inside a place the outer one decides, as it does for a click.
   if (el.closest('[data-dfw-goto]') || !href || href.startsWith('#') || /^(javascript|mailto|tel):/i.test(href)) return null;
-  const url = new URL(href, location.href);
-  return url.origin === location.origin ? { href: url.pathname + url.search } : null;
+  try {
+    const url = new URL(href, location.href);
+    return url.origin === location.origin ? { href: url.pathname + url.search } : null;
+  } catch {
+    return null; // not an address, such as "http://"
+  }
 }
 
 const labelOf = (/** @type {HTMLElement} */ el) =>
@@ -42,6 +46,8 @@ export function sendPlaces() {
   if (listening) return;
   listening = true;
   document.addEventListener('click', () => setTimeout(sendPlaces, 250), { capture: true });
+  // Somebody uses the page: a walk that runs by itself waits.
+  for (const type of ['pointerdown', 'keydown']) document.addEventListener(type, () => post(MSG.TOUCHED, {}), { capture: true });
 }
 
 const STYLE = `[${MARK}]{outline:2px dashed #0d99ff!important;outline-offset:0!important}
@@ -60,7 +66,12 @@ export function markPlaces(/** @type {{ on: number[], next: number | null }} */ 
     style.textContent = STYLE;
     document.head.append(style);
   }
-  const el = next === null ? null : places[next];
-  const r = el?.getBoundingClientRect();
-  if (r && (r.top < 0 || r.bottom > innerHeight)) el?.scrollIntoView({ block: 'center' });
+}
+
+/** dfw:show-place: bring the next place of a walk into view. */
+export function showPlace(/** @type {{ i: number }} */ { i }) {
+  const r = places[i]?.getBoundingClientRect();
+  if (!r || (r.top >= 0 && r.bottom <= innerHeight)) return;
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  places[i].scrollIntoView({ block: 'center', behavior: still ? 'auto' : 'smooth' });
 }

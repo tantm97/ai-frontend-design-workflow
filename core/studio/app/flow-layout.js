@@ -12,20 +12,22 @@ import { groupScreens, splitShared } from './flow-graph.js';
  * @typedef {{ x: number, y: number, w: number, h: number, end: boolean }} Label the room of a label, and whether its text ends at the right edge
  * @typedef {{ from: string, to: string, labels: string[], back: boolean, points: Point[], d: string, label: Label | null }} Line
  * @typedef {{ x: number, y: number, group: boolean }} Heading above a group of its own (`group`), or above the screens without links
- * @typedef {{ frames: { x: number, y: number }[], lines: Line[], headings: Heading[], shared: import('./flow-graph.js').Shared, start: string | null, w: number, h: number, k: number }} FlowMap
- *   `frames` in the order of the screens; `start` is where a walk begins; `k` the part of the measures that is used
+ * @typedef {{ frames: { x: number, y: number, menu: boolean }[], lines: Line[], headings: Heading[],
+ *   shared: import('./flow-graph.js').Shared[], start: string | null, w: number, h: number, k: number }} FlowMap
+ *   `frames` in the order of the screens (`menu`: no line leads to it, only a menu does); `start` is where a walk begins; `k` the part of the measures that is used
  */
 
 /** Measures for a screen 1440 wide, in world pixels; a narrower screen takes a part of them (`k`). */
 const M = {
   TITLE: 220, // the name above a screen (app.css .frame.crop .frame-title)
+  NOTE: 95, // the line under the name of a screen that only the menu leads to
   HEADING: 190,
-  FONT: 80, // the largest a label gets (app.css .flow-label)
-  LABEL_H: 112,
+  FONT: 92, // the largest a label gets (app.css .flow-label)
+  LABEL_H: 126,
   LABEL_MIN: 170,
-  LABEL_MAX: 560,
+  LABEL_MAX: 860,
   LABEL_GAP: 40,
-  PORT: 128, // between two labelled lines at the side of a screen
+  PORT: 138, // between two labelled lines at the side of a screen
   PITCH: 48, // between two lines of a lane
   ARROW: 110,
   EDGE: 56, // between a screen and the first line beside or below it
@@ -223,6 +225,32 @@ function placeRises(/** @type {Rise[]} */ rises, /** @type {number} */ space) {
 const labelWidth = (/** @type {string[]} */ labels) =>
   labels.length ? Math.min(M.LABEL_MAX, Math.max(M.LABEL_MIN, (labelText(labels).length * 0.56 + 0.6) * M.FONT)) : 0;
 
+/**
+ * Where the texts of lit lines stand in full, at the font size `em` (world pixels): at their own place,
+ * moved down as far as another one takes the room. A line without a label of its own has its text where
+ * it leaves. In the order of `lines`.
+ * @param {Line[]} lines
+ * @param {number} em
+ * @param {number} k
+ * @returns {Label[]}
+ */
+export function spreadLabels(lines, em, k) {
+  const h = em * 1.5;
+  const boxes = lines.map(({ label, labels, points, back }) => {
+    const w = (labelText(labels).length * 0.62 + 1) * em;
+    const at = label || { x: points[0][0] + (back ? -1 : 1) * M.LABEL_GAP * k, y: points[back ? 1 : 0][1], w: 0, h: 0, end: back };
+    return { x: at.end ? at.x + at.w - w : at.x, y: at.y + (at.h - h) / 2, w, h, end: at.end };
+  });
+  /** @type {Label[]} */
+  const placed = [];
+  for (const box of [...boxes].sort((a, b) => a.y - b.y)) {
+    for (let hit; (hit = placed.find((o) => box.x < o.x + o.w && o.x < box.x + box.w && box.y < o.y + o.h && o.y < box.y + h));)
+      box.y = hit.y + hit.h;
+    placed.push(box);
+  }
+  return boxes;
+}
+
 /** An SVG path along points, with round corners. */
 function pathOf(/** @type {Point[]} */ points, /** @type {number} */ radius) {
   let d = `M${points[0][0]} ${points[0][1]}`;
@@ -263,8 +291,9 @@ function tidy(/** @type {Point[]} */ points) {
  * @param {number} w
  * @param {number} h
  * @param {number} k
+ * @param {Set<string>} noted the screens with a line under their name
  */
-function layoutGroup(g, w, h, k) {
+function layoutGroup(g, w, h, k, noted) {
   const routes = routesOf(g);
   placePorts(routes, (h / 2 - 60 * k) / (M.PORT * k));
   const lanes = placeLanes(routes, g.rows);
@@ -284,7 +313,8 @@ function layoutGroup(g, w, h, k) {
     }
     laneY.push(own);
     if (r === g.rows) return;
-    y += ((r ? M.ROW : 0) + M.TITLE) * k;
+    const note = [...g.row].some(([id, n]) => n === r && noted.has(id));
+    y += ((r ? M.ROW : 0) + M.TITLE + (note ? M.NOTE : 0)) * k;
     rowY.push(y);
     y += h;
   });
@@ -408,6 +438,8 @@ export function planFlow(screens, flows, { w, h }) {
   const { groups, alone } = groupScreens(screens, flows, links);
   /** @type {Map<string, { x: number, y: number }>} */
   const places = new Map();
+  const noted = new Set(shared.flatMap((m) => m.links.map((l) => l.to)));
+  for (const id of [...links.map((l) => l.to), ...groups.map((g) => g.start)]) noted.delete(id);
   /** @type {Line[]} */
   const lines = [];
   /** @type {Heading[]} */
@@ -420,7 +452,7 @@ export function planFlow(screens, flows, { w, h }) {
       headings.push({ x: 0, y, group: true });
       y += M.HEADING * k;
     }
-    const part = layoutGroup(g, w, h, k);
+    const part = layoutGroup(g, w, h, k, noted);
     for (const [id, p] of part.places) places.set(id, { x: p.x, y: p.y + y });
     for (const l of part.lines) lines.push(moveDown(l, y, k));
     width = Math.max(width, part.w);
@@ -442,7 +474,7 @@ export function planFlow(screens, flows, { w, h }) {
     y += Math.ceil(alone.length / perRow) * (h + (M.ROW + M.TITLE) * k) - M.ROW * k;
   }
   return {
-    frames: screens.map((s) => places.get(s.id) || { x: 0, y: 0 }),
+    frames: screens.map((s) => ({ ...(places.get(s.id) || { x: 0, y: 0 }), menu: noted.has(s.id) })),
     lines,
     headings,
     shared,

@@ -6,6 +6,7 @@ import { $, S, frameByKey, post, viewport, world, ui } from './state.js';
 import { clearSelection, liveFrames, markSection, noteCameraMove, pageBounds, scheduleLoads } from './frames.js';
 import { updateHud } from './hud.js';
 import { MODE } from '#studio/shared/enums.js';
+import { placeLitLabels } from './flow.js';
 import { MSG } from '#studio/shared/protocol.js';
 import { TEXT } from '#studio/shared/text.js';
 
@@ -66,6 +67,7 @@ function zoomStyles(/** @type {number} */ z) {
   if (z === styledZ) return;
   styledZ = z;
   world.style.setProperty('--iz', String(1 / z));
+  placeLitLabels();
   world.classList.toggle('tiny', z < TINY_Z);
   world.classList.toggle('far', z < SHADOW_MIN_Z);
   for (const f of liveFrames()) if (f.loaded) post(f, { type: MSG.ZOOM, z });

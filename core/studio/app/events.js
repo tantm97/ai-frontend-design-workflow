@@ -13,7 +13,7 @@ import { edit, layoutOp, layoutScopeOf } from './edits.js';
 import { closeComposer, loadComments, openComposer, setTab } from './comments.js';
 import { pinsFor, renderPins } from './pins.js';
 import { handleKey } from './keys.js';
-import { askPlaces, onPlaces } from './play.js';
+import { askPlaces, onPlaces, pauseWalk } from './play.js';
 import { renderToolbar } from './toolbar.js';
 import { reloadPreviews } from './ideas.js';
 import { frameHeight } from './geometry.js';
@@ -171,6 +171,7 @@ const ON = {
   [MSG.KEY]: (f, d) => handleKey(d),
   [MSG.GOTO]: handleGoto,
   [MSG.PLACES]: (f, d) => f.present && onPlaces(d.places || []),
+  [MSG.TOUCHED]: pauseWalk,
   [MSG.EDIT_TEXT]: (f, d) => edit(f, { op: EDIT_OP.TEXT, id: d.id, value: d.text }),
   [MSG.LAYOUT_OP]: layoutOp,
   [MSG.TOAST]: (f, d) => toast(d.message),

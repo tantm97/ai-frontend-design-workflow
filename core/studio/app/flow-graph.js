@@ -5,42 +5,95 @@
 // checks both.
 
 /**
- * @typedef {{ id: string, entry?: boolean }} FlowScreen
+ * @typedef {{ id: string }} FlowScreen
  * @typedef {{ from: string, to: string, label?: string, labels?: string[] }} Flow
  * @typedef {{ from: string, to: string, labels: string[] }} Link a pair of screens with the texts of its links
  * @typedef {{ to: string, label: string }} SharedLink
- * @typedef {{ links: SharedLink[], from: string[], of: number }} Shared the shared links, the screens that have them, and how many screens have links
+ * @typedef {{ links: SharedLink[], from: string[], of: number }} Shared one menu: its links, the screens that have them, and how many screens have links
  * @typedef {{ cols: string[][], col: Map<string, number>, row: Map<string, number>, rows: number, links: Link[], start: string }} Group
  *   Screens that hang together, from `start`: `cols` lists them by steps from the start.
  */
 
-/** A link on fewer screens than this is drawn from each of them. */
+/** A control on fewer screens than this is drawn from each of them. */
 const SHARED_MIN = 4;
-/** Two links are of one navigation when this part of the screens that have them is the same. */
+/** A single control is shared when this part of the screens has it, and more than `SHARED_MIN` do ("Cancel" in four steps is no menu). */
+const NEARLY_ALL = 0.8;
+/** Two controls are of one menu when this part of the screens that have them is the same. */
 const SAME_SCREENS = 0.8;
-
-/** The text of a control without counts and signs: "Orders (3)" and "Orders" are the same entry. */
-const textKey = (/** @type {string} */ label) =>
-  label
-    .toLowerCase()
-    .replace(/[^\p{L}]+/gu, ' ')
-    .trim();
-const labelsOf = (/** @type {Flow} */ f) => (f.labels?.length ? f.labels : f.label ? [f.label] : []);
+/** An entry that leads out of the menu is on this part of the screens that have the menu. */
+const ALL_BUT_ITSELF = 0.9;
+/** The letters of a text that are compared: the source gives the first 40 characters, tags as spaces. */
+const KEY_LETTERS = 24;
 
 /**
- * Take the shared navigation out of the links: a control with the same text and target on at least
- * half of the screens, or several such controls that stand together on the same screens (the menu of
- * an app, which a sign-in page or a wizard does not have). Every other link stays, also another
- * control that leads to the same screen.
+ * What two texts of one control have in common: its first letters. Counts, signs, spaces and capitals
+ * differ between the source and the page shown ("Orders (3)", text-transform).
+ */
+export const textKey = (/** @type {string} */ label) =>
+  label
+    .toLowerCase()
+    .replace(/[^\p{L}\p{M}]+/gu, '')
+    .slice(0, KEY_LETTERS);
+/** The texts of the links of a pair; a link of an icon without a name has an empty one. */
+const labelsOf = (/** @type {Flow} */ f) => (f.labels?.length ? f.labels : [f.label || '']);
+
+/** @typedef {{ to: string, label: string, from: Set<string> }} Control one text with one target, and the screens that have it */
+
+/** Whether two controls stand on the same screens. */
+function together(/** @type {Control} */ a, /** @type {Control} */ b) {
+  // The menu on "Orders" does not link to itself: a screen that is a target counts as one that has it.
+  const other = new Set([...b.from, b.to]);
+  const both = [...a.from].filter((id) => other.has(id)).length;
+  return both >= SAME_SCREENS * Math.max(a.from.size, b.from.size);
+}
+
+/**
+ * The menus of the design: controls that stand together on the same screens and lead to each other
+ * ("Add to cart" and "Back" on every product do not: neither the cart nor the list has them), or one
+ * control on nearly all screens.
+ * @param {Control[]} controls
+ * @param {number} linked how many screens have links
+ */
+function menusOf(controls, linked) {
+  const often = controls.filter((c) => c.from.size >= SHARED_MIN);
+  /** @type {Control[][]} */
+  const menus = [];
+  const rest = new Set(often);
+  for (const c of rest) {
+    // Everything that stands together with one that is already in.
+    const menu = [c];
+    rest.delete(c);
+    for (const m of menu)
+      for (const d of rest)
+        if (together(m, d)) {
+          menu.push(d);
+          rest.delete(d);
+        }
+    // The heart of a menu: entries whose screen has the menu too. Another entry ("Sign out") is on all its screens.
+    const heart = menu.filter((m) => menu.some((d) => d.to !== m.to && d.from.has(m.to)));
+    const has = new Set(heart.flatMap((m) => [...m.from]));
+    const entries = menu.filter((m) => !heart.length || heart.includes(m) || m.from.size >= ALL_BUT_ITSELF * has.size);
+    const left = menu.filter((m) => !entries.includes(m));
+    if (heart.length) menus.push(entries);
+    else left.push(...entries);
+    const everywhere = left.filter((m) => m.from.size > SHARED_MIN && m.from.size >= NEARLY_ALL * linked);
+    if (everywhere.length) menus.push(everywhere);
+  }
+  return menus;
+}
+
+/**
+ * Take the shared navigation out of the links: what the menus hold is not drawn from each screen.
+ * Every other link stays, also another control that leads to the same screen.
  * @param {FlowScreen[]} screens
  * @param {Flow[]} flows
- * @returns {{ shared: Shared, links: Link[] }}
+ * @returns {{ shared: Shared[], links: Link[] }} the menu of the most screens first
  */
 export function splitShared(screens, flows) {
   const ids = new Set(screens.map((s) => s.id));
   const known = flows.filter((f) => f.from !== f.to && ids.has(f.from) && ids.has(f.to));
   const linked = new Set(known.flatMap((f) => [f.from, f.to]));
-  /** @type {Map<string, { to: string, label: string, from: Set<string> }>} */
+  /** @type {Map<string, Control>} */
   const controls = new Map();
   const keyOf = (/** @type {string} */ to, /** @type {string} */ label) => `${textKey(label)}\n${to}`;
   for (const f of known)
@@ -49,37 +102,29 @@ export function splitShared(screens, flows) {
       const c = controls.get(k) || { to: f.to, label, from: new Set() };
       controls.set(k, c.from.add(f.from) && c);
     }
-  const often = [...controls].filter(([, c]) => c.from.size >= SHARED_MIN);
-  const together = (/** @type {{ to: string, from: Set<string> }} */ a, /** @type {{ to: string, from: Set<string> }} */ b) => {
-    // The menu on "Orders" does not link to itself: a screen that is a target counts as one that has it.
-    const other = new Set([...b.from, b.to]);
-    const both = [...a.from].filter((id) => other.has(id)).length;
-    return both >= SAME_SCREENS * Math.max(a.from.size, b.from.size);
-  };
-  const menu = new Map(
-    often.filter(([k, c]) => c.from.size * 2 >= linked.size || often.some(([j, d]) => j !== k && d.to !== c.to && together(c, d))),
-  );
+  const menus = menusOf([...controls.values()], linked.size);
+  const inMenu = new Set(menus.flat());
   const links = [];
   for (const f of known) {
-    const all = labelsOf(f);
-    const labels = all.filter((label) => !menu.has(keyOf(f.to, label)));
-    if (labels.length || !all.length) links.push({ from: f.from, to: f.to, labels });
+    const labels = labelsOf(f).filter((label) => !inMenu.has(/** @type {Control} */ (controls.get(keyOf(f.to, label)))));
+    if (labels.length) links.push({ from: f.from, to: f.to, labels: labels.filter(Boolean) });
   }
   // In the order of the menu: what stands before the other on most screens (no screen links to itself).
   /** @type {Map<string, string[]>} */
   const order = new Map();
   for (const f of known) order.set(f.from, [...(order.get(f.from) || []), f.to]);
-  const before = (/** @type {{ to: string }} */ a, /** @type {{ to: string }} */ b) =>
+  const before = (/** @type {Control} */ a, /** @type {Control} */ b) =>
     [...order.values()].reduce(
       (n, tos) => (tos.includes(a.to) && tos.includes(b.to) ? n + Math.sign(tos.indexOf(a.to) - tos.indexOf(b.to)) : n),
       0,
     );
-  const shared = [...menu.values()].sort(before);
-  const from = [...linked].filter((id) => shared.some((c) => c.from.has(id)));
-  /** @type {SharedLink[]} */
-  const out = [];
-  for (const c of shared) if (!out.some((o) => o.to === c.to)) out.push({ to: c.to, label: c.label });
-  return { shared: { links: out, from, of: linked.size }, links };
+  const shared = menus.map((menu) => {
+    /** @type {SharedLink[]} */
+    const out = [];
+    for (const c of menu.sort(before)) if (!out.some((o) => o.to === c.to)) out.push({ to: c.to, label: c.label });
+    return { links: out, from: [...linked].filter((id) => menu.some((c) => c.from.has(id))), of: linked.size };
+  });
+  return { shared: shared.sort((a, b) => b.from.length - a.from.length), links };
 }
 
 /** The steps from the start to every screen that can be reached, over `next`. */
@@ -91,22 +136,21 @@ function stepsFrom(/** @type {string} */ start, /** @type {Map<string, string[]>
 }
 
 /**
- * The screen a group starts with: one marked `entry`, else the first in the order of the design from
- * which at least half of the group can be reached (an error page that leads home is no start).
+ * The screen a group starts with: the first in the order of the design from which at least half of the
+ * group can be reached (an error page that leads home is no start). `entry` in design.json says that a
+ * screen is opened from outside, by a mail or a notification: that is no start either.
  * @param {FlowScreen[]} group
  * @param {Map<string, string[]>} next
  */
 function startOf(group, next) {
-  const marked = group.find((s) => s.entry === true);
-  if (marked) return marked.id;
   const reach = group.map((s) => stepsFrom(s.id, next).size);
   const most = Math.max(...reach);
   return group[reach.findIndex((n) => n * 2 >= most)].id;
 }
 
 /**
- * The screens that hang together, each group with the columns of its screens; the largest first when
- * none holds the start of the design. Screens without a link are not in a group.
+ * The screens that hang together, each group with the columns of its screens, the largest first.
+ * Screens without a link are not in a group.
  * @param {FlowScreen[]} screens
  * @param {Flow[]} flows every link, the shared navigation too: it says how far a screen is
  * @param {Link[]} links the links that are drawn
@@ -133,8 +177,7 @@ export function groupScreens(screens, flows, links) {
     const members = screens.filter((x) => ids.has(x.id));
     groups.push(placeGroup(members, next, links));
   }
-  const first = groups.findIndex((g) => g.cols[0].some((id) => screens.some((s) => s.id === id && s.entry === true)));
-  if (first > 0) groups.unshift(...groups.splice(first, 1));
+  groups.sort((a, b) => b.col.size - a.col.size);
   return { groups, alone };
 }
 

@@ -14,6 +14,7 @@ import { closePop, cyclePins } from './pins.js';
 import { closeCompare } from './ideas.js';
 import { closePresent, openPresent, presentStep, setPresentMode, toggleFullscreen, togglePresentPins } from './present.js';
 import { closePlaces, playFrom, playKey } from './play.js';
+import { restFlow } from './flow.js';
 import { MSG } from '#studio/shared/protocol.js';
 import { MODE, PHASE, KEY } from '#studio/shared/enums.js';
 
@@ -66,6 +67,7 @@ function escape() {
     S.sel = null;
     renderLayers();
     renderInspector();
+    restFlow();
     return updateHud();
   }
   if (S.selKey || S.walk) return clearSelection();

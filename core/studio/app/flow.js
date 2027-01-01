@@ -3,13 +3,17 @@
 // the selected screen and after a walk, and the bar above the map (Play, the links every screen shares,
 // the broken ones). Where everything stands comes from flow-layout.js.
 import { esc } from './model.js';
-import { labelText, planFlow } from './flow-layout.js';
-import { $, $$, S, currentPage, screenById, ui, view } from './state.js';
+import { labelText, planFlow, spreadLabels } from './flow-layout.js';
+import { $, $$, S, currentPage, post, screenById, ui, view } from './state.js';
+import { MSG } from '#studio/shared/protocol.js';
 import { TEXT } from '#studio/shared/text.js';
 
 const NS = 'http://www.w3.org/2000/svg';
 /** The pointer rests this long on a screen before its lines light up: moving over the map does not flicker. */
 const HOVER_MS = 70;
+/** The size of the text of a lit line: on the screen, and the most in world pixels (zoomed far out). */
+const LIT_PX = 11;
+const LIT_MAX = 280;
 
 /** @typedef {{ line: import('./flow-layout.js').Line, way: SVGGElement, label: HTMLElement | null }} Drawn */
 /** @typedef {{ screen?: string | null, line?: number }} Over what the pointer is on: a screen or one line */
@@ -17,6 +21,10 @@ const HOVER_MS = 70;
 let drawn = [];
 /** @type {Over | null} */
 let over = null;
+/** The layer of the texts of the lit lines, above the frames, and the corner of the map in the world. @type {HTMLElement | null} */
+let litBox = null;
+/** @type {number[]} */
+let corner = [0, 0];
 
 const nameOf = (/** @type {string} */ id) => screenById(id)?.title || id;
 /** The Flow section of the page shown, if it is the Flow page. */
@@ -26,7 +34,7 @@ export const shownMap = () => flowSection()?.map;
 
 /** The map of the frames of the Flow page (all of one size). */
 export function flowMap(/** @type {any[]} */ frames) {
-  const screens = frames.map((f) => ({ id: f.screen.id, entry: f.screen.entry === true }));
+  const screens = frames.map((f) => ({ id: f.screen.id }));
   return planFlow(screens, S.manifest.flows || [], { w: frames[0]?.w || 0, h: frames[0]?.h || 0 });
 }
 
@@ -60,6 +68,8 @@ function drawLine(/** @type {import('./flow-layout.js').Line} */ line, /** @type
  */
 export function drawFlow(deco, box) {
   for (const el of $$('.flow, .flow-label, .flow-heading', deco)) el.remove();
+  litBox?.remove();
+  litBox = null;
   drawn = [];
   over = null;
   const sec = flowSection();
@@ -67,7 +77,7 @@ export function drawFlow(deco, box) {
   if (!first) return;
   const { map } = sec;
   // The corner of the map: where its first frame stands, less the place of that frame on the map.
-  const corner = [first.x - map.frames[0].x, first.y - map.frames[0].y];
+  corner = [first.x - map.frames[0].x, first.y - map.frames[0].y];
   for (const el of [deco, box]) el.style.setProperty('--flow-k', String(map.k));
   const svg = document.createElementNS(NS, 'svg');
   svg.setAttribute('class', 'flow');
@@ -88,7 +98,33 @@ export function drawFlow(deco, box) {
     el.textContent = h.group ? TEXT.flowGroup : TEXT.flowAlone;
     deco.append(el);
   }
+  litBox = document.createElement('div');
+  box.after(litBox);
+  map.frames.forEach((/** @type {{ menu: boolean }} */ place, /** @type {number} */ i) => {
+    const title = $('.frame-title', sec.rows[0].frames[i].el);
+    if (place.menu) title.dataset.note = TEXT.flowFromMenu;
+    else delete title.dataset.note;
+  });
   lightFlow();
+}
+
+/** The texts of the lit lines: in full and at a size that can be read at every zoom, above the frames. */
+export function placeLitLabels() {
+  const map = shownMap();
+  if (!map || !litBox) return;
+  const on = drawn.filter((d) => d.way.classList.contains('on') && d.line.labels.length).map((d) => d.line);
+  const em = Math.min(LIT_PX / S.cam.z, LIT_MAX * map.k);
+  litBox.innerHTML = spreadLabels(on, em, map.k)
+    .map(
+      (b, i) =>
+        `<span class="flow-lit" style="left:${corner[0] + b.x}px;top:${corner[1] + b.y}px;height:${b.h}px;font-size:${em}px">${esc(labelText(on[i].labels))}</span>`,
+    )
+    .join('');
+}
+
+/** A screen that was scrolled to show what is selected in it shows its top again when that is gone. */
+export function restFlow() {
+  for (const f of S.frames.values()) if (f.crop && f.loaded && f.key !== S.sel?.key) post(f, { type: MSG.TO_TOP });
 }
 
 /** Light the lines of what the pointer is on, else of the last walk, else of the selected screen; the others fade. */
@@ -108,6 +144,7 @@ function lightFlow() {
     d.way.parentNode?.append(d.way); // above the lines it crosses
     lit.add(from).add(to);
   });
+  placeLitLabels();
   $('.page-canvas:not([hidden]) .page-deco')?.classList.toggle('lighting', !!(over || walk.length || screen));
   for (const f of S.frames.values()) {
     f.el.classList.toggle('lit', lit.has(f.screen?.id));
@@ -132,12 +169,20 @@ export function renderFlowBar() {
   const selected = S.frames.get(S.selKey)?.screen?.id;
   const play = map.start ? button(map.start, 'flow-play', TEXT.play) : '';
   const here = selected ? button(selected, 'flow-play quiet', TEXT.playFromHere) : '';
-  bar.innerHTML = `<div class="flow-plays">${play}${here}</div>${sharedHtml(map.shared)}${brokenHtml()}`;
+  const focused = bar.contains(document.activeElement) && /** @type {HTMLElement} */ (document.activeElement).dataset;
+  const broken = $('details', bar)?.open;
+  bar.innerHTML = `<div class="flow-plays">${play}${here}</div>${map.shared.map(sharedHtml).join('')}${brokenHtml()}`;
+  if (broken && $('details', bar)) $('details', bar).open = true;
+  // The button that was used is a new one now.
+  if (focused)
+    [...$$('button', bar)]
+      .find((b) => b.dataset.screen === focused.screen && b.dataset.play === focused.play)
+      ?.focus({ preventScroll: true });
+  restFlow();
   lightFlow();
 }
 
 function sharedHtml(/** @type {import('./flow-graph.js').Shared} */ shared) {
-  if (!shared.links.length) return '';
   const items = shared.links.map((l) => {
     const name = nameOf(l.to);
     return `<li><button type="button" data-screen="${esc(l.to)}" title="${esc(TEXT.flowSharedHint(l.label, name))}">${esc(name)}</button></li>`;

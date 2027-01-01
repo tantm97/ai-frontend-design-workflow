@@ -40,6 +40,10 @@ export const MSG = Object.freeze({
   EDIT: 'dfw:edit',
   /** to frame: mark places that lead on by their index, and the one a walk takes next `{ on, next }`. */
   MARK: 'dfw:mark',
+  /** to frame: scroll to the place with this index, when it is out of view `{ i }`. */
+  SHOW_PLACE: 'dfw:show-place',
+  /** to frame: scroll back to the top. */
+  TO_TOP: 'dfw:to-top',
   /** to frame: move the selection `{ dir }`. */
   NAV: 'dfw:nav',
   // both ways
@@ -72,6 +76,8 @@ export const MSG = Object.freeze({
   KEY: 'dfw:key',
   /** to studio: a prototype link `{ to }`. */
   GOTO: 'dfw:goto',
+  /** to studio: somebody clicks or types in the presented page. */
+  TOUCHED: 'dfw:touched',
   /** to studio: edited text to save `{ id, text }`. */
   EDIT_TEXT: 'dfw:edit-text',
   /** to studio: a drag/resize result to save. */

@@ -11,6 +11,7 @@ import {
   fitRect,
   frameHeight,
   frameToScreen,
+  insideFrame,
   layoutSections,
   nextZoom,
   pointerShift,
@@ -148,4 +149,12 @@ test('studio-app-geometry: a frame grows to its whole document, a design system 
   assert.equal(frameHeight(300.2, 900), 900);
   assert.equal(frameHeight(1200.4, 900), 1201);
   assert.equal(frameHeight(5e6, 900), FRAME_MAX_H, 'a page that keeps growing stops at the guard');
+});
+
+test('studio-app-geometry: a box ends with the frame that shows only the top of its screen', () => {
+  const frame = { w: 100, h: 80 };
+  assert.deepEqual(insideFrame([10, 60, 50, 50], frame), [10, 60, 50, 20]);
+  assert.deepEqual(insideFrame([-10, -5, 50, 20], frame), [0, 0, 40, 15]);
+  assert.equal(insideFrame([10, 90, 50, 50], frame), null);
+  assert.equal(insideFrame([10, -40, 50, 30], frame), null);
 });

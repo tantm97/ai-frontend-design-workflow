@@ -4,6 +4,7 @@
 // by itself. The path stays lit on the Flow page afterwards.
 import { esc, primaryVariant } from './model.js';
 import { $, P, S, post, screenById, toast } from './state.js';
+import { textKey } from './flow-graph.js';
 import { renderFlowBar, shownMap } from './flow.js';
 import { handleGoto, loadPresent, openPresent, resolveGoto } from './present.js';
 import { KEY, MODE } from '#studio/shared/enums.js';
@@ -12,6 +13,8 @@ import { TEXT } from '#studio/shared/text.js';
 
 /** How long a walk that runs by itself shows a screen, its next place marked. */
 const STEP_MS = 2000;
+/** And how long its top, before a place further down is brought into view. */
+const TOP_MS = 700;
 
 /**
  * @typedef {{ screen: any, variant: any, file: string | null }} Step
@@ -28,6 +31,12 @@ let next = null;
 let auto = false;
 /** The next screen is the walk's own step, not a click of the user. */
 let stepping = false;
+/** The next place of this screen was brought into view. */
+let showed = false;
+/** What was chosen in the bar is gone: the focus goes to the current step. */
+let refocus = false;
+/** @type {ReturnType<typeof setTimeout> | undefined} */
+let topTimer;
 /** @type {ReturnType<typeof setTimeout> | undefined} */
 let timer;
 
@@ -47,14 +56,28 @@ export function playFrom(/** @type {string | undefined} */ id) {
   $('#play-auto').focus({ preventScroll: true });
 }
 
+function stopTimers() {
+  clearTimeout(timer);
+  clearTimeout(topTimer);
+}
+
+/** The walk waits: somebody uses the page or the bar. */
+export function pauseWalk() {
+  if (!auto) return;
+  auto = false;
+  stopTimers();
+  renderPlay();
+}
+
 /** The presenter is about to load: a new screen is the next step of the path. */
 export function playLoads() {
   $('#play-bar').hidden = !P.play;
   $('#present').classList.toggle('playing', P.play);
   if (!P.play) return;
-  clearTimeout(timer);
+  stopTimers();
   places = [];
   next = null;
+  showed = false;
   if (path.at(-1)?.file !== P.file) {
     // The user went on alone: the walk waits.
     if (!stepping) auto = false;
@@ -68,7 +91,7 @@ export function playLoads() {
 /** The presenter closes: the path stays lit on the Flow page. */
 export function endPlay() {
   if (!P.play) return;
-  clearTimeout(timer);
+  stopTimers();
   P.play = false;
   auto = false;
   S.walk = path.map((s) => s.screen?.id).filter(Boolean);
@@ -84,8 +107,8 @@ export function askPlaces() {
 /** The places of the screen shown, as its overlay found them. */
 export function onPlaces(/** @type {{ label: string, goto?: string, href?: string }[]} */ found) {
   if (!P.play) return;
-  const key = (/** @type {string} */ to, /** @type {string} */ label) => `${to}\n${label.replace(/\s+/g, ' ').trim()}`;
-  const shared = new Set(shownMap()?.shared.links.map((l) => key(l.to, l.label)));
+  const key = (/** @type {string} */ to, /** @type {string} */ label) => `${to}\n${textKey(label)}`;
+  const shared = new Set(shownMap()?.shared.flatMap((m) => m.links.map((l) => key(l.to, l.label))));
   places = found.flatMap((p, i) => {
     const to = resolveGoto(p);
     return to?.v && to.v.file !== P.file ? [{ ...p, i, to, shared: shared.has(key(to.s.id, p.label)) }] : [];
@@ -102,13 +125,19 @@ const go = (/** @type {Place | null} */ p) => p && handleGoto(P, p);
 
 /** While it walks by itself: go on after a while, but not while the user writes a comment. */
 function schedule() {
-  clearTimeout(timer);
+  stopTimers();
   if (!auto) return;
   if (!next) {
     auto = false;
     renderPlay();
     return toast(TEXT.playEnd);
   }
+  const { i } = next;
+  if (!showed)
+    topTimer = setTimeout(() => {
+      showed = true;
+      post(P, { type: MSG.SHOW_PLACE, i });
+    }, TOP_MS);
   timer = setTimeout(() => {
     if (P.mode !== MODE.PRESENT || !$('#composer').hidden) return schedule();
     stepping = true;
@@ -121,6 +150,7 @@ function backTo(/** @type {number} */ i) {
   const step = path[i];
   if (!step || i === path.length - 1) return;
   auto = false;
+  refocus = true;
   path = path.slice(0, i + 1);
   // A design that was changed meanwhile has new objects for its screens.
   P.screen = step.screen && (screenById(step.screen.id) || step.screen);
@@ -154,11 +184,17 @@ function renderPlay() {
   list.innerHTML = path
     .map((s, i) =>
       i === last
-        ? `<li aria-current="step" title="${TEXT.playHere}"><b>${esc(titleOf(s))}</b></li>`
+        ? `<li aria-current="step" tabindex="-1" title="${TEXT.playHere}"><b>${esc(titleOf(s))}</b></li>`
         : `<li><button type="button" data-step="${i}">${esc(titleOf(s))}</button></li>`,
     )
     .join('');
   list.scrollLeft = list.scrollWidth;
+  const now = path[last] ? titleOf(path[last]) : '';
+  if ($('#play-now').textContent !== now) $('#play-now').textContent = now;
+  // Back keeps the focus while there is a step to go back to.
+  const held = document.activeElement?.closest('#play-back:not(:disabled)');
+  if (refocus && !held) $('[aria-current]', list).focus({ preventScroll: true });
+  refocus = false;
   const menu = $('#play-places');
   $('summary', menu).textContent = places.length ? TEXT.playPlaces(places.length) : TEXT.playNoPlaces;
   menu.classList.toggle('none', !places.length);
@@ -175,17 +211,22 @@ export function initPlay() {
   const at = (/** @type {Event} */ e, /** @type {string} */ selector) =>
     /** @type {HTMLElement | null} */ (/** @type {HTMLElement} */ (e.target).closest(selector))?.dataset;
   $('#play-back').onclick = () => backTo(path.length - 2);
-  $('#play-restart').onclick = () => backTo(0);
+  $('#play-restart').onclick = () => {
+    seen = new Set(); // a new walk sees everything again
+    backTo(0);
+  };
   $('#play-path').onclick = (/** @type {Event} */ e) => backTo(Number(at(e, '[data-step]')?.step ?? -1));
   $('#play-auto').onclick = () => {
     auto = !auto;
     renderPlay();
     schedule();
   };
+  $('#play-places').ontoggle = () => $('#play-places').open && pauseWalk();
   $('#play-places').onclick = (/** @type {Event} */ e) => {
     const i = at(e, '[data-place]')?.place;
     if (i === undefined) return;
     $('#play-places').open = false;
+    refocus = true;
     go(places.find((p) => p.i === Number(i)) || null);
   };
 }

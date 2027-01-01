@@ -178,7 +178,9 @@
     flowAlone: "Without links",
     /** What stands before the shared links: the screens that have them. */
     flowShared: (n, of) => n >= of ? "From every screen" : `From ${n} of ${of} screens`,
-    flowSharedHint: (label, screen) => `“${label}” leads to ${screen}. Not drawn from each screen.`,
+    flowSharedHint: (label, screen) => `${label ? `“${label}” leads` : "Leads"} to ${screen}. Not drawn from each screen.`,
+    /** Under the name of a screen no line leads to. */
+    flowFromMenu: "from the menu",
     flowBroken: (n) => `${n} broken link${plural(n)}`,
     flowBrokenLink: (label) => label ? `“${label}” leads to` : "leads to",
     flowNoScreen: "no such screen",
@@ -368,6 +370,10 @@
     EDIT: "dfw:edit",
     /** to frame: mark places that lead on by their index, and the one a walk takes next `{ on, next }`. */
     MARK: "dfw:mark",
+    /** to frame: scroll to the place with this index, when it is out of view `{ i }`. */
+    SHOW_PLACE: "dfw:show-place",
+    /** to frame: scroll back to the top. */
+    TO_TOP: "dfw:to-top",
     /** to frame: move the selection `{ dir }`. */
     NAV: "dfw:nav",
     // both ways
@@ -400,6 +406,8 @@
     KEY: "dfw:key",
     /** to studio: a prototype link `{ to }`. */
     GOTO: "dfw:goto",
+    /** to studio: somebody clicks or types in the presented page. */
+    TOUCHED: "dfw:touched",
     /** to studio: edited text to save `{ id, text }`. */
     EDIT_TEXT: "dfw:edit-text",
     /** to studio: a drag/resize result to save. */

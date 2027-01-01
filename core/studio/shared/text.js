@@ -128,7 +128,9 @@ export const TEXT = Object.freeze({
   /** What stands before the shared links: the screens that have them. */
   flowShared: (/** @type {number} */ n, /** @type {number} */ of) => (n >= of ? 'From every screen' : `From ${n} of ${of} screens`),
   flowSharedHint: (/** @type {string} */ label, /** @type {string} */ screen) =>
-    `“${label}” leads to ${screen}. Not drawn from each screen.`,
+    `${label ? `“${label}” leads` : 'Leads'} to ${screen}. Not drawn from each screen.`,
+  /** Under the name of a screen no line leads to. */
+  flowFromMenu: 'from the menu',
   flowBroken: (/** @type {number} */ n) => `${n} broken link${plural(n)}`,
   flowBrokenLink: (/** @type {string} */ label) => (label ? `“${label}” leads to` : 'leads to'),
   flowNoScreen: 'no such screen',

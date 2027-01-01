@@ -461,7 +461,7 @@ body.comparing:not(.presenting) .hud { display: none; }
 .p-btn.p-choose:hover { background: var(--idea-fill-hover); }
 
 /* The Flow page (flow.js). Lines and labels keep their size on the screen (--iz) up to what flow-layout.js
-   keeps free for them: 80 world pixels for a label, 220 for a name, times --flow-k on narrow screens. */
+   keeps free for them: 92 world pixels for a label, 220 for a name, times --flow-k on narrow screens. */
 .left, .right-panel { grid-row: 1 / -1; }
 .flow-bar { grid-column: 2; grid-row: 1; min-width: 0; display: flex; align-items: center; gap: 8px 16px; flex-wrap: wrap; padding: 8px 12px; background: var(--panel); border-bottom: 1px solid var(--line); font-size: var(--ui-text-md); }
 .viewport { grid-column: 2; grid-row: 2; }
@@ -496,14 +496,17 @@ svg.flow { position: absolute; overflow: visible; pointer-events: none; --flow-l
 .lighting .way:not(.on) { opacity: 0.25; }
 .flow-label { position: absolute; display: flex; align-items: center; pointer-events: none; }
 .flow-label.end { justify-content: flex-end; }
-.flow-label span { max-width: 100%; padding: 0 0.3em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: var(--sec-bg); color: var(--sec-ink-2); font-size: min(calc(11px * var(--iz)), calc(80px * var(--flow-k))); line-height: 1.35; pointer-events: auto; cursor: default; }
+.flow-label span { max-width: 100%; padding: 0 0.3em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: var(--sec-bg); color: var(--sec-ink-2); font-size: min(calc(11px * var(--iz)), calc(92px * var(--flow-k))); line-height: 1.35; pointer-events: auto; cursor: default; }
 .lighting .flow-label:not(.on) span { color: color-mix(in srgb, var(--sec-ink-2) 40%, var(--sec-bg)); }
-.flow-label.on span { color: var(--accent); font-weight: 600; }
+/* The text of a lit line stands in full above the frames (.flow-lit). */
+.flow-label.on span { visibility: hidden; }
+.flow-lit { position: absolute; display: flex; align-items: center; padding: 0 0.4em; border-radius: 0.25em; background: var(--sec-bg); color: var(--accent); font-weight: 600; white-space: nowrap; pointer-events: none; }
 .flow-heading { position: absolute; margin: 0; color: var(--sec-ink); font-weight: 600; font-size: min(calc(13px * var(--iz)), calc(140px * var(--flow-k))); line-height: 1.3; white-space: nowrap; }
 .frame.crop .frame-title { padding-bottom: min(calc(5px * var(--iz)), calc(25px * var(--flow-k))); font-size: min(calc(12px * var(--iz)), calc(125px * var(--flow-k))); font-weight: 600; color: var(--sec-ink); }
 /* The link of the name takes room only when it shows. */
 .frame.crop .frame-title:not(:hover) a:not(:focus) { position: absolute; }
 .frame.crop.selected .frame-title, .frame.crop .frame-title:hover { color: var(--accent); }
+.frame.crop .frame-title[data-note]::after { content: attr(data-note); display: block; font-size: 0.65em; font-weight: 400; color: var(--sec-ink-2); }
 .frame.crop .frame-title[data-step]::before { content: attr(data-step) " · "; color: var(--accent); }
 /* The screen goes on below: it fades into the page, its ring with it. */
 .frame.crop.cut::after { content: ""; position: absolute; inset: auto calc(-2px * var(--iz)) calc(-2px * var(--iz)); height: 22%; background: linear-gradient(transparent, var(--sec-bg) 92%); pointer-events: none; }
@@ -526,6 +529,8 @@ svg.flow { position: absolute; overflow: visible; pointer-events: none; --flow-l
 .play-path li[aria-current] { color: var(--present-ink-strong); }
 .play-path button { height: 28px; padding: 0 6px; border: 0; border-radius: 5px; background: none; color: var(--present-control-ink); }
 .play-path button:hover { background: var(--present-nav-hover); color: var(--present-ink-strong); }
+.play-path li[aria-current]:focus:not(:focus-visible) { outline: none; }
+.play-now { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .play-places { position: relative; }
 .play-places summary { list-style: none; cursor: pointer; }
 .play-places summary::-webkit-details-marker { display: none; }

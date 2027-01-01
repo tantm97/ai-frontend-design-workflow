@@ -1,7 +1,7 @@
 // @ts-check
 // HUD: the screen-space chrome drawn over the frames (hover and selection boxes, pins, the agent's
 // boxes and cursor), and agent presence (what the agent is editing or just changed).
-import { frameToScreen } from './geometry.js';
+import { frameToScreen, insideFrame } from './geometry.js';
 import { $, $$, P, S, frameByKey, hud, viewportRect, visibleFrame, ui } from './state.js';
 import { MODE, AGENT_PHASE } from '#studio/shared/enums.js';
 import { TEXT } from '#studio/shared/text.js';
@@ -36,6 +36,9 @@ export function place(el, [x, y, w, h]) {
  */
 export const pinRect = new WeakMap();
 
+/** A box in a frame; a frame of the Flow page shows only the top of its screen, so the box ends with it. */
+const shownRect = (/** @type {any} */ f, /** @type {import('./geometry.js').Rect} */ r) => (f.crop ? insideFrame(r, f) : r);
+
 /** Redraw the HUD after anything moved: camera, selection, hover, pins, agent marks. */
 export function updateHud() {
   // Clip the HUD to the canvas (or to the presenter stage).
@@ -44,17 +47,19 @@ export function updateHud() {
   const hb = $('#hover-box');
   const hf = S.hover && frameByKey(S.hover.key);
   const same = S.sel && S.hover && S.sel.key === S.hover.key && S.sel.rect && S.hover.rect && S.sel.rect.join() === S.hover.rect.join();
-  if (visibleFrame(hf) && S.hover.rect && !same && S.mode !== MODE.HAND) {
+  const hr = visibleFrame(hf) && S.hover.rect && shownRect(hf, S.hover.rect);
+  if (hr && !same && S.mode !== MODE.HAND) {
     hb.hidden = false;
     hb.classList.toggle('comp', !!S.hover.comp);
-    place(hb, toScreen(hf, S.hover.rect));
+    place(hb, toScreen(hf, hr));
   } else hb.hidden = true;
   const sb = $('#sel-box');
   const sf = S.sel && frameByKey(S.sel.key);
-  if (visibleFrame(sf) && S.sel.rect) {
+  const sr = visibleFrame(sf) && S.sel.rect && shownRect(sf, S.sel.rect);
+  if (sr) {
     sb.hidden = false;
     sb.classList.toggle('comp', !!S.sel.own?.comp);
-    const r = toScreen(sf, S.sel.rect);
+    const r = toScreen(sf, sr);
     place(sb, [r[0] - 1, r[1] - 1, r[2] + 2, r[3] + 2]);
     $('.tag', sb).textContent = S.sel.label;
     $('.dims', sb).textContent = TEXT.dims(S.sel.rect[2], S.sel.rect[3]);
@@ -62,8 +67,8 @@ export function updateHud() {
   for (const b of $$('#pins button')) {
     const f = frameByKey(b.dataset.key);
     const at = pinRect.get(b) || [0, 0, 0, 0];
-    // A frame of the Flow page shows the top of its screen: a pin below it would stand in a lane.
-    b.hidden = !visibleFrame(f) || (f.crop && at[1] > f.h);
+    // A frame of the Flow page shows the top of its screen: a pin above or below it would stand in a lane.
+    b.hidden = !visibleFrame(f) || (f.crop && (at[1] < 0 || at[1] > f.h));
     if (b.hidden) continue;
     const r = toScreen(f, at);
     b.style.left = `${r[0] + r[2]}px`;

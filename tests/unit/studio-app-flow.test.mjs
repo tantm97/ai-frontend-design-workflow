@@ -3,8 +3,8 @@
 // on each other and no two labels overlap, for generated designs up to 40 screens.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { groupScreens, splitShared } from '../../core/studio/app/flow-graph.js';
-import { labelText, planFlow } from '../../core/studio/app/flow-layout.js';
+import { groupScreens, splitShared, textKey } from '../../core/studio/app/flow-graph.js';
+import { labelText, planFlow, spreadLabels } from '../../core/studio/app/flow-layout.js';
 
 const DESKTOP = { w: 1440, h: 900 };
 const PHONE = { w: 390, h: 844 };
@@ -104,7 +104,9 @@ function faults(map, { w, h }) {
 }
 
 test('studio-app-flow: the menu of the app is shared, other links to the same screens stay', () => {
-  const { shared, links } = splitShared(SHOP, SHOP_FLOWS);
+  const { shared: menus, links } = splitShared(SHOP, SHOP_FLOWS);
+  assert.equal(menus.length, 1);
+  const [shared] = menus;
   assert.deepEqual(shared.links, [
     { to: 'home', label: 'Home' },
     { to: 'orders', label: 'Orders' },
@@ -125,9 +127,104 @@ test('studio-app-flow: the menu of the app is shared, other links to the same sc
   // Three screens that all link to each other are no menu, and a count in the text changes nothing.
   const three = ids('a', 'b', 'c');
   const all = three.flatMap((x) => three.filter((y) => y !== x).map((y) => link(x.id, y.id, y.id)));
-  assert.equal(splitShared(three, all).shared.links.length, 0);
+  assert.equal(splitShared(three, all).shared.length, 0);
   const counted = ['a', 'b', 'c', 'd', 'e'].map((id, i) => link(id, 'inbox', `Inbox (${i})`));
-  assert.deepEqual(splitShared(ids('a', 'b', 'c', 'd', 'e', 'inbox'), counted).shared.links, [{ to: 'inbox', label: 'Inbox (0)' }]);
+  assert.deepEqual(splitShared(ids('a', 'b', 'c', 'd', 'e', 'inbox'), counted).shared[0].links, [{ to: 'inbox', label: 'Inbox (0)' }]);
+});
+
+/** The control on every one of the screens. */
+const onEach = (froms, to, label) => froms.map((from) => link(from, to, label));
+
+test('studio-app-flow: a step that several screens have is no menu', () => {
+  const shared = (screens, flows) => splitShared(screens, flows).shared.flatMap((m) => m.links.map((l) => l.label));
+  const items = ['tea', 'coffee', 'cup', 'pot'];
+  const shop = [
+    link('home', 'list', 'Shop'),
+    ...items.map((i) => link('list', i, i)),
+    ...onEach(items, 'cart', 'Add to cart'),
+    link('cart', 'pay', 'Pay'),
+  ];
+  assert.deepEqual(shared(ids('home', 'list', ...items, 'cart', 'pay'), shop), []);
+  // Two such steps stand together as the controls of a menu do, but neither target has them.
+  assert.deepEqual(shared(ids('home', 'list', ...items, 'cart', 'pay'), [...shop, ...onEach(items, 'list', 'Back')]), []);
+  // Beside a real menu on the same four products: the menu is shared, the step is not; "Sign out" on all of them is.
+  const menu = [
+    ['home', 'Home'],
+    ['list', 'Teas'],
+    ['out', 'Sign out'],
+  ].flatMap(([to, label]) =>
+    onEach(
+      ['home', 'list', ...items].filter((x) => x !== to),
+      to,
+      label,
+    ),
+  );
+  assert.deepEqual(shared(ids('home', 'list', ...items, 'cart', 'pay', 'out'), [...shop, ...menu]), ['Home', 'Teas', 'Sign out']);
+  const steps = ['one', 'two', 'three', 'four'];
+  const wizard = [
+    link('home', 'one', 'New'),
+    ...steps.slice(1).map((to, i) => link(steps[i], to, 'Next')),
+    ...onEach(steps, 'home', 'Cancel'),
+  ];
+  assert.deepEqual(shared(ids('home', ...steps), wizard), []);
+  assert.equal(splitShared(ids('home', ...steps), wizard).links.length, 8);
+});
+
+test('studio-app-flow: two menus are two strips, a menu of icons without a text is one too', () => {
+  const menu = (names, label = (x) => x) =>
+    names.flatMap((from) => names.filter((to) => to !== from).map((to) => link(from, to, label(to))));
+  const [a, b] = [
+    ['a1', 'a2', 'a3', 'a4', 'a5', 'a6'],
+    ['b1', 'b2', 'b3', 'b4', 'b5'],
+  ];
+  const { shared, links } = splitShared(ids(...b, ...a), [
+    ...menu(b, (x) => `go ${x === 'b1' ? 'x' : x}`),
+    ...menu(a),
+    link('a1', 'b1', 'Admin'),
+  ]);
+  assert.deepEqual(
+    shared.map((m) => [m.links.map((l) => l.to), m.from.length]),
+    [
+      [a, 6],
+      [b, 5],
+    ],
+  );
+  assert.deepEqual(links, [{ from: 'a1', to: 'b1', labels: ['Admin'] }]);
+  const icons = splitShared(
+    ids(...b),
+    menu(b, () => undefined),
+  );
+  assert.deepEqual([icons.shared[0].links.length, icons.links.length], [5, 0]);
+});
+
+test('studio-app-flow: the text of a control is the same in the source and on the page', () => {
+  assert.equal(textKey('Inbox (3)'), textKey('INBOX'));
+  assert.equal(textKey('6 Open\njobs'), textKey('6Open jobs'));
+  const long = 'The terms and conditions of this shop, and what they mean for you';
+  assert.equal(textKey(long), textKey(long.slice(0, 40)));
+  assert.notEqual(textKey('Orders'), textKey('Order'));
+});
+
+test('studio-app-flow: the texts of lit lines stand in full and never on each other', () => {
+  const { screens, flows } = generated(40, 5);
+  const map = planFlow(screens, flows, DESKTOP);
+  for (const em of [11, 40, 11 / 0.07]) {
+    const lit = map.lines.filter((l) => l.from === 's1' || l.to === 's1');
+    const boxes = spreadLabels(lit, em, map.k);
+    assert.equal(boxes.length, lit.length, 'also a line without a label of its own');
+    boxes.forEach((x, i) => {
+      assert.ok(x.w >= labelText(lit[i].labels).length * 0.5 * em, 'not shortened');
+      for (const y of boxes.slice(i + 1)) assert.ok(!hits(x, y), `at ${em}`);
+    });
+  }
+});
+
+test('studio-app-flow: a screen that only the menu leads to is marked', () => {
+  const map = planFlow(SHOP, SHOP_FLOWS, DESKTOP);
+  assert.deepEqual(
+    SHOP.filter((_, i) => map.frames[i].menu).map((s) => s.id),
+    ['settings'],
+  );
 });
 
 test('studio-app-flow: columns are the steps from the start, groups and lonely screens stand apart', () => {
@@ -141,11 +238,14 @@ test('studio-app-flow: columns are the steps from the start, groups and lonely s
       [['help'], ['answer']],
     ],
   );
-  // An error page that leads home is no start; a screen marked `entry` is.
+  // An error page that leads home is no start, and neither is a screen reached by a deep link (`entry`).
   const flows = [link('404', 'a', 'Home'), link('a', 'b', 'On'), link('b', 'c', 'On')];
   assert.deepEqual(groupScreens(ids('a', 'b', 'c', '404'), flows, flows).groups[0].cols, [['a', '404'], ['b'], ['c']]);
-  const marked = [{ id: 'a' }, { id: 'b', entry: true }];
-  assert.deepEqual(groupScreens(marked, [link('a', 'b'), link('b', 'a')], []).groups[0].cols, [['b'], ['a']]);
+  const mail = [{ id: 'a' }, { id: 'b' }, { id: 'c', entry: true }];
+  assert.equal(groupScreens(mail, flows, flows).groups[0].start, 'a');
+  assert.equal(planFlow([mail[2], mail[0], mail[1]], flows, DESKTOP).start, 'a');
+  // The largest group comes first, also when a side group stands first in the design.
+  assert.equal(planFlow(ids('help', 'answer', 'a', 'b', 'c'), [link('help', 'answer', 'Read'), ...flows], DESKTOP).start, 'a');
 });
 
 test('studio-app-flow: a row of steps is one straight line, a link back runs below', () => {

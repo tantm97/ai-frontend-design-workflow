@@ -90,6 +90,12 @@ export function boundsOf(rects) {
   return [x0, y0, x1 - x0, y1 - y0];
 }
 
+/** The part of a rectangle inside a frame `w` x `h`, or null when it lies outside. */
+export function insideFrame(/** @type {Rect} */ [x, y, bw, bh], /** @type {{ w: number, h: number }} */ { w, h }) {
+  const [l, t, r, b] = [Math.max(0, x), Math.max(0, y), Math.min(w, x + bw), Math.min(h, y + bh)];
+  return r > l && b > t ? /** @type {Rect} */ ([l, t, r - l, b - t]) : null;
+}
+
 /**
  * The tallest a frame grows to fit its document, in world pixels: a guard against a page that keeps
  * growing, not a size limit. A design system page of about 46,000px must show whole: the canvas

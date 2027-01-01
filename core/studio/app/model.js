@@ -10,7 +10,7 @@ import { STATUS, COMMENT_FILTER, SECTION_KIND, SYSTEM_SCREEN, PIN_FILTER, IDEA_S
  * @typedef {{ id: string, label?: string, short?: string, width: number, height: number }} Breakpoint
  * @typedef {{ kind?: string, sentence?: string, special?: string, cost?: string, fits?: string, status?: string }} Idea
  * @typedef {{ id: string, label?: string, file: string, recommended?: boolean, idea?: Idea }} Variant
- * @typedef {{ id: string, title?: string, description?: string, variants?: Variant[], states?: string[], archived?: boolean, entry?: boolean }} Screen
+ * @typedef {{ id: string, title?: string, description?: string, variants?: Variant[], states?: string[], archived?: boolean }} Screen
  * @typedef {{ breakpoints: Breakpoint[], screens?: Screen[], states?: string[], flows?: import('./flow-graph.js').Flow[],
  *   brokenLinks?: { from: string, to: string, label?: string }[], themes?: string[], designFolder?: string }} Manifest
  * @typedef {{ title?: string, items?: string[] }} NoteGroup

@@ -10,7 +10,7 @@ import { shiftHover } from './events.js';
 import { layoutKey, placeHandles } from './layout.js';
 import { verifyLayout } from './verify.js';
 import { softReload } from './update.js';
-import { markPlaces, sendPlaces } from './places.js';
+import { markPlaces, sendPlaces, showPlace } from './places.js';
 import { MSG } from '#studio/shared/protocol.js';
 import { MODE } from '#studio/shared/enums.js';
 import { TEXT } from '#studio/shared/text.js';
@@ -88,6 +88,8 @@ const ON = {
   [MSG.SOFT_RELOAD]: softReload,
   [MSG.PLACES]: sendPlaces,
   [MSG.MARK]: markPlaces,
+  [MSG.SHOW_PLACE]: showPlace,
+  [MSG.TO_TOP]: () => scrollTo(0, 0),
   [MSG.PRESENCE]: (d) => {
     // The id, else the component (no selector).
     const el = /** @type {HTMLElement | null} */ (find({ dfwId: d.dfwId, component: d.component }));

@@ -431,6 +431,10 @@
     EDIT: "dfw:edit",
     /** to frame: mark places that lead on by their index, and the one a walk takes next `{ on, next }`. */
     MARK: "dfw:mark",
+    /** to frame: scroll to the place with this index, when it is out of view `{ i }`. */
+    SHOW_PLACE: "dfw:show-place",
+    /** to frame: scroll back to the top. */
+    TO_TOP: "dfw:to-top",
     /** to frame: move the selection `{ dir }`. */
     NAV: "dfw:nav",
     // both ways
@@ -463,6 +467,8 @@
     KEY: "dfw:key",
     /** to studio: a prototype link `{ to }`. */
     GOTO: "dfw:goto",
+    /** to studio: somebody clicks or types in the presented page. */
+    TOUCHED: "dfw:touched",
     /** to studio: edited text to save `{ id, text }`. */
     EDIT_TEXT: "dfw:edit-text",
     /** to studio: a drag/resize result to save. */
@@ -656,7 +662,9 @@
     flowAlone: "Without links",
     /** What stands before the shared links: the screens that have them. */
     flowShared: (n, of) => n >= of ? "From every screen" : `From ${n} of ${of} screens`,
-    flowSharedHint: (label, screen) => `“${label}” leads to ${screen}. Not drawn from each screen.`,
+    flowSharedHint: (label, screen) => `${label ? `“${label}” leads` : "Leads"} to ${screen}. Not drawn from each screen.`,
+    /** Under the name of a screen no line leads to. */
+    flowFromMenu: "from the menu",
     flowBroken: (n) => `${n} broken link${plural(n)}`,
     flowBrokenLink: (label) => label ? `“${label}” leads to` : "leads to",
     flowNoScreen: "no such screen",
@@ -1651,8 +1659,12 @@
     if (goto !== null) return goto.trim() ? { goto } : null;
     const href = el.getAttribute("href") || "";
     if (el.closest("[data-dfw-goto]") || !href || href.startsWith("#") || /^(javascript|mailto|tel):/i.test(href)) return null;
-    const url = new URL(href, location.href);
-    return url.origin === location.origin ? { href: url.pathname + url.search } : null;
+    try {
+      const url = new URL(href, location.href);
+      return url.origin === location.origin ? { href: url.pathname + url.search } : null;
+    } catch {
+      return null;
+    }
   }
   var labelOf2 = (el) => (el.innerText || el.getAttribute("aria-label") || el.title || el.querySelector("img")?.alt || "").replace(/\s+/g, " ").trim().slice(0, LABEL_MAX);
   function sendPlaces() {
@@ -1668,13 +1680,14 @@
     if (listening) return;
     listening = true;
     document.addEventListener("click", () => setTimeout(sendPlaces, 250), { capture: true });
+    for (const type of ["pointerdown", "keydown"]) document.addEventListener(type, () => post(MSG.TOUCHED, {}), { capture: true });
   }
   var STYLE = `[${MARK}]{outline:2px dashed #0d99ff!important;outline-offset:0!important}
 [${MARK}=next]{outline:3px solid #0d99ff!important;outline-offset:2px!important;animation:dfw-place 1.2s ease-in-out infinite}
 @keyframes dfw-place{50%{outline-color:#0d99ff66}}
 @media(prefers-reduced-motion:reduce){[${MARK}=next]{animation:none}}`;
   function markPlaces({ on, next }) {
-    for (const el2 of document.querySelectorAll(`[${MARK}]`)) el2.removeAttribute(MARK);
+    for (const el of document.querySelectorAll(`[${MARK}]`)) el.removeAttribute(MARK);
     for (const i of on) places[i]?.setAttribute(MARK, i === next ? "next" : "");
     if (!document.getElementById("dfw-places")) {
       const style = document.createElement("style");
@@ -1683,9 +1696,12 @@
       style.textContent = STYLE;
       document.head.append(style);
     }
-    const el = next === null ? null : places[next];
-    const r = el?.getBoundingClientRect();
-    if (r && (r.top < 0 || r.bottom > innerHeight)) el?.scrollIntoView({ block: "center" });
+  }
+  function showPlace({ i }) {
+    const r = places[i]?.getBoundingClientRect();
+    if (!r || r.top >= 0 && r.bottom <= innerHeight) return;
+    const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    places[i].scrollIntoView({ block: "center", behavior: still ? "auto" : "smooth" });
   }
 
   // core/studio/overlay/messages.js
@@ -1751,6 +1767,8 @@
     [MSG.SOFT_RELOAD]: softReload,
     [MSG.PLACES]: sendPlaces,
     [MSG.MARK]: markPlaces,
+    [MSG.SHOW_PLACE]: showPlace,
+    [MSG.TO_TOP]: () => scrollTo(0, 0),
     [MSG.PRESENCE]: (d) => {
       const el = (
         /** @type {HTMLElement | null} */
