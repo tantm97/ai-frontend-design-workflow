@@ -5,7 +5,6 @@
   .ds {
     --ds-ground: #f6f6f7; --ds-card: #fff; --ds-ink: #1b1c1f; --ds-soft: #55585f; --ds-line: #dcdde1; --ds-strong: #83868e;
     --ds-hover: #ececef; --ds-link: #0b57b8; --ds-good: #17663a; --ds-bad: #a52118; --ds-note: #fff5d9; --ds-note-ink: #5c4300;
-    color-scheme: light dark;
     margin: 0; padding: 0; min-height: 100vh; display: grid; grid-template-columns: 264px minmax(0, 1fr); align-items: start;
     background: linear-gradient(to right, var(--ds-card) 263px, var(--ds-line) 263px 264px, var(--ds-ground) 264px); color: var(--ds-ink); font: 400 15px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   }
@@ -39,7 +38,7 @@
   .ds-skip { position: absolute; left: -999px; } .ds-skip:focus { left: 16px; top: 16px; z-index: 3; padding: 8px 16px; background: var(--ds-card); }
 
   /* contents */
-  .ds-nav { position: sticky; top: 0; z-index: 2; font-size: 14px; line-height: 1.4; }
+  .ds-nav { color-scheme: light dark; position: sticky; top: 0; z-index: 2; font-size: 14px; line-height: 1.4; }
   .ds-nav summary { display: none; }
   .ds-nav__body { box-sizing: border-box; height: 100vh; overflow-y: auto; overscroll-behavior: contain; padding: 32px 16px 48px 24px; scrollbar-width: thin; }
   .ds-nav__title { margin: 0 8px 20px; font-size: 15px; font-weight: 700; }
@@ -66,7 +65,6 @@
   .ds-chapter > h2 > small, .ds-group > h3 > small { margin-left: 8px; }
   .ds-note { color: var(--ds-soft); }
   .ds-empty, .ds-missing { padding: 16px 20px; border: 1px dashed var(--ds-strong); border-radius: 10px; color: var(--ds-soft); max-width: none; } .ds-missing { padding: 10px 16px; font-size: 14px; } .ds-missing b { color: var(--ds-ink); }
-  .ds-file { display: grid; place-items: center; height: 120px; color: var(--ds-soft); font-weight: 650; }
 
   /* concept */
   .ds-lead { font-size: 18px; line-height: 1.6; }
@@ -121,6 +119,8 @@
   .ds-assets figure { margin: 0; border: 1px solid var(--ds-line); border-radius: 12px; overflow: hidden; background: var(--ds-card); }
   /* A check behind a picture shows what is transparent in it. */
   .ds-assets img { display: block; box-sizing: border-box; width: 100%; height: 136px; padding: 10px; object-fit: contain; background: repeating-conic-gradient(#e9e9ec 0 25%, #fafafa 0 50%) 0 0 / 20px 20px; }
+  .ds-assets figure:has(.ds-lost) img { display: none; }
+  .ds-lost { display: grid; place-items: center; height: 136px; padding: 10px; box-sizing: border-box; background: var(--ds-note); color: var(--ds-note-ink); font-size: 14px; font-weight: 600; text-align: center; }
   .ds-assets figcaption { padding: 8px 12px; font-size: 13px; }
 
   /* components */
@@ -129,11 +129,11 @@
   .ds-comp { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; padding: 28px 32px; border: 1px solid var(--ds-line); border-radius: 14px; background: var(--ds-card); }
   .ds-comp > header { display: grid; gap: 4px; } .ds .ds-comp > header h4 { font-size: 20px; }
   .ds-examples { display: flex; flex-wrap: wrap; gap: 16px; }
-  .ds-ex { flex: 1 1 auto; min-width: min(200px, 100%); max-width: 100%; box-sizing: border-box; display: flex; flex-direction: column; border: 1px solid var(--ds-line); border-radius: 10px; overflow: hidden; }
+  .ds-ex { flex: 0 1 auto; min-width: min(200px, 100%); max-width: 100%; box-sizing: border-box; display: flex; flex-direction: column; border: 1px solid var(--ds-line); border-radius: 10px; overflow: hidden; }
   .ds-ex--wide, .ds-ex--layer, .ds-ex--screen { flex-basis: 100%; }
-  .ds-ex > figcaption { display: flex; gap: 8px; padding: 8px 14px; border-bottom: 1px solid var(--ds-line); background: var(--ds-hover); font-size: 14px; line-height: 1.5; contain: inline-size; } .ds-ex > figcaption b { flex: none; max-width: 60%; } .ds-ex > figcaption span { color: var(--ds-soft); }
+  .ds-ex > figcaption { display: flex; gap: 8px; padding: 8px 14px; border-bottom: 1px solid var(--ds-line); background: var(--ds-hover); font-size: 14px; line-height: 1.5; contain: inline-size; } .ds-ex > figcaption b:not(:only-child) { flex: none; max-width: 60%; } .ds-ex > figcaption span { color: var(--ds-soft); }
   /* The product's own ground. What is wider than the frame is cut off, and a layer fixed to the window stays in it. */
-  .ds-stage { flex: 1; box-sizing: border-box; display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; align-content: center; min-height: 88px; padding: 24px; overflow: clip; contain: layout paint; color-scheme: light; background: var(--color-canvas, #fff); color: var(--color-ink, #111); font: var(--font-weight-regular, 400) var(--font-size-md, 16px) / 1.5 var(--font-family-body, system-ui, sans-serif); }
+  .ds-stage { flex: 1; box-sizing: border-box; display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; align-content: center; min-height: 88px; padding: 24px; overflow: clip; contain: layout paint; background: var(--color-canvas, #fff); color: var(--color-ink, #111); font: var(--font-weight-regular, 400) var(--font-size-md, 16px) / 1.5 var(--font-family-body, system-ui, sans-serif); }
   .ds-stage > :where(li) { list-style: none; }
   .ds-ex--layer .ds-stage { min-height: 420px; }
   .ds-warn { max-width: none; padding: 10px 14px; border-top: 1px solid var(--ds-line); background: var(--ds-note); color: var(--ds-note-ink); font-size: 14px; line-height: 1.5; contain: inline-size; }
@@ -191,7 +191,7 @@
   }
   /* Paper: no menu, everything open, nothing cut in two that fits on a page. */
   @media print {
-    .ds { --ds-ground: #fff; --ds-card: #fff; --ds-ink: #000; --ds-soft: #444; --ds-line: #bbb; --ds-hover: #f2f2f2; --ds-link: #0b57b8; --ds-good: #17663a; --ds-bad: #a52118; --ds-note: #fff5d9; --ds-note-ink: #5c4300; color-scheme: light; display: block; background: none; print-color-adjust: exact; }
+    .ds { --ds-ground: #fff; --ds-card: #fff; --ds-ink: #000; --ds-soft: #444; --ds-line: #bbb; --ds-hover: #f2f2f2; --ds-link: #0b57b8; --ds-good: #17663a; --ds-bad: #a52118; --ds-note: #fff5d9; --ds-note-ink: #5c4300; display: block; background: none; print-color-adjust: exact; }
     .ds-nav, .ds-skip { display: none; }
     .ds-main { max-width: none; padding: 0; gap: 32px; }
     .ds-dev::details-content { content-visibility: visible; block-size: auto; } .ds-dev > summary { list-style: none; }

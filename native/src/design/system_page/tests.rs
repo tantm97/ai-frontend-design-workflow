@@ -1,7 +1,7 @@
 //! The Design System page; a doc comment says what each test holds.
 
 use crate::core::fixture::rel;
-use crate::core::fixture::{LOGO_MASTER, OTHER_HTML_FILE};
+use crate::core::fixture::{CHIP_MASTER, LOGO_MASTER, OTHER_HTML_FILE};
 use crate::core::js;
 use std::fs;
 use std::path::Path;
@@ -295,6 +295,93 @@ fn base_in_examples() {
         "Design System page examples resolve too"
     );
     assert!(!page.contains("{{base}}"));
+}
+
+/// An example may hold several instances in a wrapper: all of them are shown, and its name says so.
+#[test]
+fn a_wrapper_with_several_instances_shows_all_their_variants() {
+    let root = project();
+    let chip = |variant: &str| format!("<dfw-use c=\"chip\" variant=\"{variant}\">x</dfw-use>");
+    let examples = format!(
+        "<div>{}{}<dfw-use c=\"chip\" variant=\"warn\" size=\"lg\">x</dfw-use></div><dfw-use c=\"chip\" variant=\"box\">{}</dfw-use>",
+        chip("ok"),
+        chip("ok"),
+        chip("ok")
+    );
+    write(
+        &root,
+        &rel::component(CHIP_MASTER),
+        &format!("<dfw-component name=\"chip\" variants=\"ok warn box rare\" sizes=\"md lg\" description=\"A chip. ok = all is well; warn = look here.\"><template><span>{{{{variant}}}}<slot></slot></span></template><dfw-examples>{examples}</dfw-examples></dfw-component>"),
+    );
+    let page = composed(&root, "../", None).html;
+    assert!(
+        page.contains("<b>ok · warn, lg</b> <span>ok: all is well; warn: look here</span>"),
+        "{page}"
+    );
+    assert!(page.contains("<b>box</b>"));
+    assert!(page.contains("No example yet: <b>rare</b>"));
+}
+
+/// The shipped banner shows its variants in wrappers; none of them is called missing.
+#[test]
+fn the_variants_of_the_kits_banner_are_shown() {
+    let root = project();
+    use_kit(&root, Some(&["banner"]));
+    let page = composed(&root, "../", None).html;
+    assert!(page.contains("<b>warn · err</b>"), "{page}");
+    let missing = page.split("No example yet: ").nth(1).unwrap_or_default();
+    let missing = missing.split("</p>").next().unwrap_or_default();
+    for shown in ["ok", "warn", "err"] {
+        assert!(!missing.contains(&format!("<b>{shown}</b>")), "{missing}");
+    }
+}
+
+/// An animation stays whole in the page: no second, empty `@keyframes` takes its place.
+#[test]
+fn the_animation_of_a_master_with_window_units_is_not_replaced() {
+    let root = project();
+    write(
+        &root,
+        &rel::component(CHIP_MASTER),
+        "<dfw-component name=\"chip\"><style>.chip{min-height:10vh;animation:chip-in 1s both}@keyframes chip-in{from{opacity:0}to{opacity:1}}</style><template><span class=\"chip\">x</span></template></dfw-component>",
+    );
+    let page = composed(&root, "../", None).html;
+    assert!(page.contains(".chip{ min-height: 76.8px }"), "{page}");
+    assert!(!page.contains("@keyframes chip-in{}"));
+    let count = page.matches("@keyframes chip-in").count();
+    assert!(count <= 1, "{count} times");
+}
+
+/// Assets: pictures are shown, any other file is only named, and nothing is decoded too late for a
+/// screenshot.
+#[test]
+fn a_program_among_the_assets_is_no_picture() {
+    let root = project();
+    for file in ["room/wall.svg", "room/move.js", "only/font.woff2"] {
+        write(&root, &format!("{}/{file}", rel::ASSETS), "x");
+    }
+    let page = composed(&root, "../", None).html;
+    assert!(page.contains("assets/room/wall.svg\""), "{page}");
+    assert!(page.contains("Other files: <code>move.js</code>"));
+    assert!(page.contains("Other files: <code>font.woff2</code>"));
+    assert!(!page.contains("assets/room/move.js\""));
+    assert!(!page.contains("<div class=\"ds-assets\"></div>"));
+    assert!(!page.contains("decoding="));
+}
+
+/// A palette colour without steps shows its value; a ramp shows its steps.
+#[test]
+fn a_colour_alone_in_its_row_says_its_value() {
+    let root = project();
+    write(
+        &root,
+        &format!("{}/palette.tokens.json", rel::TOKENS),
+        r##"{"color":{"$type":"color","palette":{"sun":{"$value":"#ffcc33"},"sea-50":{"$value":"#eeffff"},"sea-500":{"$value":"#117799"}}}}"##,
+    );
+    let page = composed(&root, "../", None).html;
+    assert!(page.contains("<span>#ffcc33</span>"), "{page}");
+    assert!(page.contains("<span>50</span>"));
+    assert!(!page.contains("<span>#117799</span>"));
 }
 
 /// The text rules the page takes from JavaScript: sentence split, bullets, headings, slices.

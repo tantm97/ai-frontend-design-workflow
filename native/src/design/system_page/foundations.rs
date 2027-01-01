@@ -135,13 +135,19 @@ pub(super) fn palette(all: &[TokenEntry], tokens: &Tokens) -> Result<String, Dfw
                 x.key,
                 used.map_or(String::new(), |roles| format!(" · {}", roles.join(", ")))
             );
+            // A colour alone has room for its value.
+            let text = match (list.len(), x.step.is_empty()) {
+                (1, true) => hex.clone(),
+                (1, false) => format!("{} {hex}", x.step),
+                _ => x.step.clone(),
+            };
             chips.push_str(&format!(
                 "<div class=\"ds-chip{}\" style=\"background:var({});color:{}\" title=\"{}\"><span>{}</span>{}</div>",
                 if used.is_some() { " is-used" } else { "" },
                 x.token.var(),
                 if dark { "#fff" } else { "#000" },
                 esc(&title),
-                esc(&x.step),
+                esc(&text),
                 if used.is_some() { "<i></i>" } else { "" }
             ));
         }
@@ -243,7 +249,7 @@ pub(super) fn status(tokens: &Tokens) -> String {
 pub(super) fn proportion(tokens: &Tokens) -> String {
     if tokens.role("canvas").is_some() && tokens.role("accent").is_some() {
         format!(
-            "<div class=\"ds-prop\" aria-label=\"Colour proportion\"><span style=\"flex:6;background:var(--color-canvas)\">60 · canvas + surfaces</span><span style=\"flex:3;background:var(--color-ink);color:var(--color-canvas)\">30 · ink + text</span><span style=\"flex:1;background:var(--color-accent);color:var(--color-on-accent)\">10 · accent</span>{}</div>",
+            "<div class=\"ds-prop\" aria-label=\"Colour proportion\"><span style=\"flex:6;background:var(--color-canvas);color:var(--color-ink)\">60 · canvas + surfaces</span><span style=\"flex:3;background:var(--color-ink);color:var(--color-canvas)\">30 · ink + text</span><span style=\"flex:1;background:var(--color-accent);color:var(--color-on-accent)\">10 · accent</span>{}</div>",
             if tokens.role("signature").is_some() {
                 "<span style=\"flex:.4;background:var(--color-signature)\" title=\"signature\"></span>"
             } else {

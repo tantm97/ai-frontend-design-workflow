@@ -1,8 +1,6 @@
 //! The card of a component: what its description says (summary, rules, the meaning of a variant),
 //! and the folded part for developers with its props, measures and tokens.
 
-use regex::Regex;
-
 use super::describe::{describe_parts, root_rule, Inline, Parts};
 use super::examples::{examples_of, figures, not_shown};
 use super::tokens::Vars;
@@ -150,6 +148,10 @@ fn names_table(title: &str, list: &[String], parts: &Parts, def: &ComponentDef) 
 /// A rule that says what not to do, in the languages the masters were seen to be written in.
 fn is_dont(rule: &str) -> bool {
     let rule = rule.to_lowercase();
+    // "Use it with a text, never colour alone" says first what to do.
+    if rule.starts_with("use ") {
+        return false;
+    }
     let starts = [
         "no ",
         "not ",
@@ -270,4 +272,27 @@ pub(super) fn comp_section(
         rules = rules(&parts.notes, inline),
         developer = developer_part(def, &parts, vars)?,
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_rule_is_sorted_by_what_it_says_first() {
+        for dont in [
+            "Never two in a row.",
+            "No shadow.",
+            "It must not move.",
+            "Tránh dùng hai lần.",
+        ] {
+            assert!(is_dont(dont), "{dont}");
+        }
+        for rule in [
+            "Use it with a text; never colour alone.",
+            "One for each view.",
+        ] {
+            assert!(!is_dont(rule), "{rule}");
+        }
+    }
 }

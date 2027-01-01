@@ -7,12 +7,16 @@ use super::describe::{auto_examples, root_rule, Inline, Parts};
 use crate::core::js;
 use crate::design::compose::{attrs_of, use_name, Attrs, ComponentDef, USE_TAG};
 use crate::design::html::{escape_html as esc, nodes, Node, Token, Tokenizer};
-use crate::design::window_size::{fixed_window_rules, is_screen_variant, uses_window};
+use crate::design::window_size::{
+    fixed_window_keyframes, fixed_window_rules, is_screen_variant, uses_window,
+};
 
 /// The attribute that names an example, on its outermost element.
 const LABEL: &str = "data-dfw-example";
 /// The longest comment before an example that is taken as its name.
 const MAX_LABEL: usize = 60;
+/// The most instances in one example that its name lists.
+const MAX_NAMED: usize = 5;
 /// The longest prop value shown to tell two examples apart.
 const MAX_VALUE: usize = 32;
 
@@ -37,31 +41,45 @@ pub(super) struct Example {
     pub(super) html: String,
     /// What it shows.
     pub(super) label: String,
-    /// The variant of the component in it; empty when the component is not in it.
-    pub(super) variant: String,
-    /// The size asked for.
-    pub(super) size: String,
+    /// The variants of the component in it, and the sizes: an example may hold several of it.
+    pub(super) variants: Vec<String>,
+    pub(super) sizes: Vec<String>,
     /// The label was written by hand.
     named: bool,
     /// The props of the instance, to tell two examples with one label apart.
     props: Vec<(String, String)>,
 }
 
-/// The first instance of `name` in `html`, else the first instance of anything.
-fn instance(html: &str, name: &str) -> Option<(bool, Attrs)> {
-    let mut first = None;
+/// The instances of `name` in `html`, in order, and the name of the first instance of anything.
+/// `outer`: the outermost element is one of `name`, and what it holds is its content.
+struct Instances {
+    own: Vec<Attrs>,
+    other: Option<String>,
+    outer: bool,
+}
+
+fn instances(html: &str, name: &str) -> Instances {
+    let mut found = Instances {
+        own: Vec::new(),
+        other: None,
+        outer: false,
+    };
+    let mut first = true;
     for token in Tokenizer::new(html) {
         let Token::Open(tag) = token else { continue };
+        let outermost = std::mem::take(&mut first);
         if !tag.is(html, USE_TAG) {
             continue;
         }
         let attrs = attrs_of(html, &tag.attrs);
         if use_name(&attrs) == Some(name) {
-            return Some((true, attrs));
+            found.outer |= outermost;
+            found.own.push(attrs);
+        } else if found.other.is_none() {
+            found.other = Some(use_name(&attrs).unwrap_or_default().to_string());
         }
-        first.get_or_insert((false, attrs));
     }
-    first
+    found
 }
 
 /// The text of a comment when it reads as a name.
@@ -80,41 +98,57 @@ fn read(def: &ComponentDef, html: &str, written: Option<String>) -> Example {
         label: written.unwrap_or_default(),
         ..Example::default()
     };
-    let Some((own, attrs)) = instance(html, def.display_name()) else {
+    let found = instances(html, def.display_name());
+    let Some(attrs) = found.own.first() else {
         if !example.named {
-            example.label = "Example".into();
+            example.label = match found.other {
+                Some(name) => format!("With {name}"),
+                None => "Example".into(),
+            };
         }
         return example;
     };
-    if !own {
-        if !example.named {
-            let name = use_name(&attrs).unwrap_or_default();
-            example.label = format!("With {name}");
+    let mut labels: Vec<String> = Vec::new();
+    for attrs in &found.own {
+        let or = |name: &str, default: &str| attrs.nonempty(name).unwrap_or(default).to_string();
+        let variant = or("variant", &def.default_variant);
+        let size = or("size", &def.default_size);
+        let mut words = Vec::new();
+        if !variant.is_empty() {
+            words.push(variant.clone());
         }
-        return example;
-    }
-    let or = |name: &str, default: &str| attrs.nonempty(name).unwrap_or(default).to_string();
-    example.variant = or("variant", &def.default_variant);
-    example.size = or("size", &def.default_size);
-    let mut words = Vec::new();
-    if !example.variant.is_empty() {
-        words.push(example.variant.clone());
-    }
-    if attrs.nonempty("size").is_some() && def.sizes.len() > 1 {
-        words.push(example.size.clone());
-    }
-    for (name, state) in STATES {
-        let on = attrs.get(name).is_some_and(|v| v != "false");
-        if on && !words.iter().any(|w| w == state) {
-            words.push(state.to_string());
+        if attrs.nonempty("size").is_some() && def.sizes.len() > 1 {
+            words.push(size.clone());
+        }
+        for (name, state) in STATES {
+            let on = attrs.get(name).is_some_and(|v| v != "false");
+            if on && !words.iter().any(|w| w == state) {
+                words.push(state.to_string());
+            }
+        }
+        let label = match words.is_empty() {
+            true => "default".to_string(),
+            false => words.join(", "),
+        };
+        for (list, word) in [
+            (&mut example.variants, variant),
+            (&mut example.sizes, size),
+            (&mut labels, label),
+        ] {
+            if !word.is_empty() && !list.contains(&word) {
+                list.push(word);
+            }
         }
     }
     if !example.named {
-        example.label = if words.is_empty() {
-            "default".into()
+        let shown = if found.outer { 1 } else { MAX_NAMED };
+        let more = if !found.outer && labels.len() > MAX_NAMED {
+            " …"
         } else {
-            words.join(", ")
+            ""
         };
+        labels.truncate(shown);
+        example.label = labels.join(" · ") + more;
     }
     example.props = def
         .props
@@ -205,7 +239,11 @@ pub(super) fn not_shown<'a>(def: &'a ComponentDef, examples: &[Example]) -> Vec<
     def.variants
         .iter()
         .map(String::as_str)
-        .filter(|v| !examples.iter().any(|e| e.variant == *v))
+        .filter(|v| {
+            !examples
+                .iter()
+                .any(|e| e.variants.iter().any(|shown| shown == v))
+        })
         .collect()
 }
 
@@ -233,13 +271,23 @@ pub(super) fn figures(
     let mut explained: HashSet<&str> = HashSet::new();
     let mut out = String::from("<div class=\"ds-examples\">");
     for (i, example) in examples.iter().enumerate() {
-        let screen = is_screen_variant(def, &example.variant);
+        let screen = match example.variants.as_slice() {
+            [] => is_screen_variant(def, ""),
+            shown => shown.iter().any(|v| is_screen_variant(def, v)),
+        };
         // What a variant or a size is for, at the first example that shows it.
-        let names = [&example.variant, &example.size];
-        let meanings: Vec<&str> = names
-            .into_iter()
-            .filter(|n| !n.is_empty() && explained.insert(n.as_str()))
-            .filter_map(|n| parts.meaning_of(n))
+        let names = example.variants.iter().chain(&example.sizes);
+        // With several in one example each meaning says which it is of.
+        let several = example.variants.len() > 1 || example.sizes.len() > 1;
+        let meanings: Vec<String> = names
+            .filter(|n| explained.insert(n.as_str()))
+            .filter_map(|n| {
+                let meaning = parts.meaning_of(n)?;
+                Some(match several {
+                    true => format!("{n}: {meaning}"),
+                    false => meaning.to_string(),
+                })
+            })
             .collect();
         let meaning = if meanings.is_empty() {
             String::new()
@@ -260,7 +308,7 @@ pub(super) fn figures(
         };
         let name = esc(def.display_name());
         out.push_str(&format!(
-            "<figure class=\"ds-ex{class}\" data-dfw-id=\"system.example.{name}.{n}\" data-ds-name=\"{label}\"><figcaption><b>{label}</b>{meaning}</figcaption>{stage}</figure>",
+            "<figure class=\"ds-ex{class}\" data-dfw-own=\"style\" data-dfw-id=\"system.example.{name}.{n}\" data-ds-name=\"{label}\"><figcaption><b>{label}</b>{meaning}</figcaption>{stage}</figure>",
             n = i + 1,
             label = esc(&example.label),
         ));
@@ -287,8 +335,10 @@ pub(super) fn window_styles<'a>(masters: impl Iterator<Item = &'a ComponentDef>)
             .collect();
         rules.join("\n")
     };
+    let frames: Vec<String> = css.iter().map(|css| fixed_window_keyframes(css)).collect();
     format!(
-        "<style>\n@scope (.ds-live) {{\n{}\n}}\n@scope (.ds-screen__inner) {{\n{}\n}}\n</style>\n",
+        "<style>\n{}\n@scope (.ds-live) {{\n{}\n}}\n@scope (.ds-screen__inner) {{\n{}\n}}\n</style>\n",
+        frames.join("\n").trim(),
         rules(false),
         rules(true)
     )

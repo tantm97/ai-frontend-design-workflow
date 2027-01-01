@@ -36,11 +36,11 @@ pub(super) fn contents(
     }
     format!(
         "<nav class=\"ds-nav\" id=\"contents\" aria-label=\"Contents\" data-dfw-tool data-dfw-own=\"style\">
-  <details data-dfw-own=\"open\"><summary><b>Contents</b> <span data-ds-here></span></summary>
+  <details open data-dfw-own=\"open\"><summary><b>Contents</b> <span data-ds-here></span></summary>
   <div class=\"ds-nav__body\" data-dfw-own=\"style\">
   <p class=\"ds-nav__title\">{}</p>
   <label class=\"ds-find\"><span>Find by name</span><input type=\"search\" autocomplete=\"off\" spellcheck=\"false\"></label>
-  <p class=\"ds-nav__none\" data-dfw-own=\"hidden\" hidden>Nothing has this name.</p>
+  <p class=\"ds-nav__none\" role=\"status\"></p>
   <div data-dfw-own=\"hidden\"><a class=\"ds-nav__group\" href=\"#foundations\" data-dfw-own=\"aria-current\">Foundations</a><ul>{foundations}</ul></div>
   {components}
   </div></details>

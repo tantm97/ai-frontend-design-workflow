@@ -40,7 +40,8 @@ pub(super) fn assets_html(places: &Places, files: &[String], design_base: &str) 
         }
     }
     let mut out = String::from("<p class=\"ds-note\">Brand assets are used as supplied: never redrawn, recoloured or cropped into new marks.</p>");
-    for (folder, names) in &folders {
+    for (folder, files) in &folders {
+        let (names, others): (Vec<&str>, Vec<&str>) = files.iter().partition(|f| is_picture(f));
         if !folder.is_empty() {
             out.push_str(&format!("<h3>{}</h3>", esc(folder)));
         }
@@ -48,7 +49,9 @@ pub(super) fn assets_html(places: &Places, files: &[String], design_base: &str) 
         let figure = |name: &&str| figure(design_base, folder, name, "");
         let (first, rest) = names.split_at(names.len().min(SHOWN));
         let shown: String = first.iter().map(figure).collect();
-        out.push_str(&format!("<div class=\"ds-assets\">{shown}</div>"));
+        if !shown.is_empty() {
+            out.push_str(&format!("<div class=\"ds-assets\">{shown}</div>"));
+        }
         if !rest.is_empty() {
             let rest_html: String = rest
                 .iter()
@@ -56,30 +59,37 @@ pub(super) fn assets_html(places: &Places, files: &[String], design_base: &str) 
                 .collect();
             out.push_str(&format!("<details class=\"ds-dev\" data-dfw-own=\"open\"><summary><b>{} more</b></summary><div class=\"ds-assets\">{rest_html}</div></details>", rest.len()));
         }
+        // A program, a font or a film is no picture: only its name.
+        if !others.is_empty() {
+            let list: Vec<String> = others
+                .iter()
+                .map(|name| format!("<code>{}</code>", esc(name)))
+                .collect();
+            out.push_str(&format!(
+                "<p class=\"ds-note\">Other files: {}</p>",
+                list.join(", ")
+            ));
+        }
     }
     out
 }
 
-/// One asset: its picture, or the kind of file it is.
-fn figure(design_base: &str, folder: &str, name: &str, load: &str) -> String {
+fn is_picture(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
-    let sign = if PICTURES.iter().any(|ext| lower.ends_with(ext)) {
-        let path = if folder.is_empty() {
-            name.to_string()
-        } else {
-            format!("{folder}/{name}")
-        };
-        format!(
-            "<img src=\"{design_base}{}/{}\" alt=\"\"{load} decoding=\"async\">",
-            in_design::ASSETS,
-            encode_uri(&path)
-        )
+    PICTURES.iter().any(|ext| lower.ends_with(ext))
+}
+
+/// One picture with its name.
+fn figure(design_base: &str, folder: &str, name: &str, load: &str) -> String {
+    let path = if folder.is_empty() {
+        name.to_string()
     } else {
-        let kind = name.rsplit_once('.').map_or("file", |(_, ext)| ext);
-        format!("<span class=\"ds-file\">{}</span>", esc(kind))
+        format!("{folder}/{name}")
     };
     format!(
-        "<figure>{sign}<figcaption>{}</figcaption></figure>",
+        "<figure><img src=\"{design_base}{}/{}\" alt=\"\"{load}><figcaption>{}</figcaption></figure>",
+        in_design::ASSETS,
+        encode_uri(&path),
         esc(name)
     )
 }
