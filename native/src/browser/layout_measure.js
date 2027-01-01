@@ -20,7 +20,9 @@ function measure(opts) {
       while (list.children.length < target) list.appendChild(kids[i++ % kids.length].cloneNode(true));
     }
   }
-  const out = { vw, vh, overlaps: [], clipped: [], spill: [], anchors: [], hOverflow: 0, blocks: [], components: [], content: null };
+  const out = { vw, vh, overlaps: [], clipped: [], spill: [], anchors: [], hOverflow: 0, blocks: [], components: [], content: null, examples: [] };
+  // The Design System page looks at its own examples: what sticks out of its frame, what shows nothing.
+  if (typeof window.dfwExamples === 'function') out.examples = window.dfwExamples().filter((x) => x.out > 1 || x.empty).slice(0, 60);
   out.hOverflow = Math.max(0, document.documentElement.scrollWidth - vw);
   const label = (el) => el.getAttribute('data-dfw-id') || (el.getAttribute('data-dfw-component') ? `${el.getAttribute('data-dfw-component')}${el.getAttribute('data-dfw-variant') ? `/${el.getAttribute('data-dfw-variant')}` : ''}` : el.tagName.toLowerCase() + (el.className && typeof el.className === 'string' ? '.' + el.className.split(' ')[0] : ''));
 
@@ -126,6 +128,39 @@ function measure(opts) {
     // With the page at another place something else lies under a bar; see below.
     return layer.kind === 'bottom' || layer.kind === 'cover' || isAbove(layer, other.el, a.r, b.r);
   };
+  // A picture of a component that lies under something inside that component is its background: the
+  // wall of a room behind the note that hangs on it. Over it, it covers it, and between two
+  // components that do not hold each other it is an overlap like any other. What lies over what is
+  // asked of the browser, at points the two share, scrolled into the window; an element that takes
+  // no pointer is not in its answer, so for the question every element takes it.
+  const PICTURE = /^(IMG|SVG|CANVAS|VIDEO)$/i;
+  const background = (pic, other) => {
+    const holder = PICTURE.test(pic.el.tagName) && pic.el.closest('[data-dfw-component]');
+    if (!holder || !holder.contains(other.el)) return false;
+    const all = document.createElement('style');
+    all.textContent = '* { pointer-events: auto !important }';
+    document.head.append(all);
+    const from = [scrollX, scrollY];
+    const shared = () => {
+      const [a, b] = [pic.el.getBoundingClientRect(), other.el.getBoundingClientRect()];
+      return { left: Math.max(a.left, b.left), top: Math.max(a.top, b.top), right: Math.min(a.right, b.right), bottom: Math.min(a.bottom, b.bottom) };
+    };
+    let under = 0;
+    let over = 0;
+    for (const [fx, fy] of [[0.5, 0.5], [0.15, 0.15], [0.85, 0.15], [0.15, 0.85], [0.85, 0.85]]) {
+      const at = shared();
+      scrollTo({ left: from[0], top: scrollY + at.top + (at.bottom - at.top) * fy - vh / 2, behavior: 'instant' });
+      const r = shared();
+      const stack = document.elementsFromPoint(r.left + (r.right - r.left) * fx, r.top + (r.bottom - r.top) * fy);
+      const [p, o] = [stack.indexOf(pic.el), stack.findIndex((hit) => other.el.contains(hit))];
+      if (p < 0 || o < 0) continue;
+      if (o < p) under++;
+      else over++;
+    }
+    scrollTo({ left: from[0], top: from[1], behavior: 'instant' });
+    all.remove();
+    return under > 0 && !over;
+  };
   const leaves = painted.filter((p) => (p.hasText || p.replaced) && p.cs.position !== 'fixed' && !decor(p.el));
   for (let i = 0; i < leaves.length; i++) {
     for (let j = i + 1; j < leaves.length; j++) {
@@ -137,7 +172,7 @@ function measure(opts) {
       if (ra && ra === b.el.closest('[data-dfw-component]')) continue;
       const x = Math.min(a.r.right, b.r.right) - Math.max(a.r.left, b.r.left);
       const y = Math.min(a.r.bottom, b.r.bottom) - Math.max(a.r.top, b.r.top);
-      if (x > 2 && y > 2 && x * y > 0.15 * Math.min(a.r.width * a.r.height, b.r.width * b.r.height) && !onPurpose(a, b)) {
+      if (x > 2 && y > 2 && x * y > 0.15 * Math.min(a.r.width * a.r.height, b.r.width * b.r.height) && !onPurpose(a, b) && !background(a, b) && !background(b, a)) {
         if (out.overlaps.length < 20) out.overlaps.push({ a: label(a.el.closest('[data-dfw-id],[data-dfw-component]') || a.el), b: label(b.el.closest('[data-dfw-id],[data-dfw-component]') || b.el), area: Math.round(x * y) });
       }
     }

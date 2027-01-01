@@ -1,8 +1,8 @@
 //! The rendered layout check (`layout_check`, `find_voids`). What a reviewer sees, not what the
 //! HTML says: every screen is rendered (composed, CSS inlined) at each breakpoint and state in
 //! headless Chrome and measured for
-//!   overlap, h-overflow, anchor (MUST); clipped, overflow (a part past its component's box),
-//!   void, consistency, reflow, variant-cosmetic, touch-target (SHOULD).
+//!   overlap, h-overflow, anchor, example-overflow (MUST); clipped, overflow (a part past its component's box),
+//!   example-empty, void, consistency, reflow, variant-cosmetic, touch-target (SHOULD).
 //! The measuring itself is JavaScript that runs in the page: `layout_measure.js`. Thresholds are
 //! applied here.
 // Over 800 lines with its tests: each rule sits next to its message text and the cases that prove
@@ -35,6 +35,7 @@ use crate::design::layout_cache::{Covered, Snapshot, SystemPage};
 use crate::design::manifest::{self, key};
 use crate::design::system_page::render_system_page;
 use crate::design::tokens::relative_path;
+use crate::design::window_size::FULLSCREEN;
 
 /// Runs in the page and returns raw measurements.
 const MEASURE: &str = include_str!("layout_measure.js");
@@ -59,6 +60,10 @@ pub mod rule {
     pub const CLIPPED: &str = "clipped";
     /// A part of a component that sticks out of its box.
     pub const OVERFLOW: &str = "overflow";
+    /// An example that sticks out of its frame on the Design System page.
+    pub const EXAMPLE_OVERFLOW: &str = "example-overflow";
+    /// An example there that shows nothing.
+    pub const EXAMPLE_EMPTY: &str = "example-empty";
     /// The SHOULD rules that block the Stop hook once.
     pub const STOP: [&str; 4] = [VOID, CONSISTENCY, CLIPPED, OVERFLOW];
 }
@@ -102,6 +107,21 @@ pub struct Measure {
     pub components: Vec<ComponentSig>,
     pub content: Option<Content>,
     pub small: Vec<Small>,
+    pub examples: Vec<Example>,
+}
+
+/// An example on the Design System page that does not fit its frame or shows nothing.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct Example {
+    /// The component it is an example of, and the name written on it.
+    pub component: String,
+    pub name: String,
+    /// How far it sticks out, in CSS pixels; 0 when it fits.
+    pub out: f64,
+    /// The component instance that does.
+    pub part: String,
+    pub empty: bool,
 }
 
 /// Two elements painting over each other.
@@ -780,6 +800,14 @@ fn findings_of(places: &Places, results: &[(RenderJob, Result<Measure, String>)]
         }
         for (o, more) in spill_by_master(&mm.spill).into_iter().take(3) {
             add(Level::Warn.as_str(), rule::OVERFLOW, format!("\"{}\" sticks out of \"{}\" by {}px{}. Let the parts shrink with the box: minmax(0, 1fr) grid tracks, min-width: 0 on flex and grid items, wrapping text.", o.part, o.el, n(o.px), more_instances(more)));
+        }
+        for e in mm.examples.iter().filter(|e| e.out > 1.0) {
+            let part = if e.part.is_empty() { String::new() } else { format!(" (\"{}\")", e.part) };
+            add(Level::Error.as_str(), rule::EXAMPLE_OVERFLOW, format!("the example \"{}\" of \"{}\" sticks out of its frame by {}px{part}, so a part of it is cut off. Size the component by what holds it: width: 100% or max-width: 100%, no 100vw and no negative margin. Is it a whole screen? Say so on the master, <dfw-component {FULLSCREEN}=\"<variant>\">, and the page draws it as a scaled screen.", e.name, e.component, n(e.out)));
+        }
+        let empty: Vec<String> = mm.examples.iter().filter(|e| e.empty).map(|e| format!("\"{}\" of \"{}\"", e.name, e.component)).collect();
+        if !empty.is_empty() {
+            add(Level::Warn.as_str(), rule::EXAMPLE_EMPTY, format!("{} example(s) show nothing: {}. Write each with its content and open (a panel, a dialog), in <dfw-examples> of the master.", empty.len(), empty.join(", ")));
         }
         if !mm.small.is_empty() {
             // `new Map(small.map((x) => [x.el, x]))`: the place of the first, the sizes of the last.
