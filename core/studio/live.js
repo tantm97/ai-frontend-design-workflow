@@ -115,6 +115,7 @@
     ideaChosen: "Chosen",
     ideaNotChosen: "Not chosen",
     ideasNotChosen: (n) => `Not chosen (${n})`,
+    ideasNew: (n) => n === 1 ? "1 new idea" : `${n} new ideas`,
     ideaSpecial: "What is special",
     ideaCost: "What it costs",
     ideaFits: "For whom",

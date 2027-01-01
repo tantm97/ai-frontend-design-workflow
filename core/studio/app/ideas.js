@@ -19,15 +19,17 @@ import {
   own,
 } from './model.js';
 import { $, $$, P, S, currentPage, screenById, viewContext, ui } from './state.js';
-import { rebuildKeepCam } from './frames.js';
+import { rebuildKeepCam, setPage } from './frames.js';
 import { sendComment } from './comments.js';
 import { IDEA_ASK, IDEA_VIEW, KEY } from '#studio/shared/enums.js';
 import { TEXT } from '#studio/shared/text.js';
 
 /** From this window width down the Studio is one column, and a preview shows the phone only (app.css). */
 const NARROW = 600;
-/** The answers of the overview the user closed, so that it opens by itself once for each set of open ideas. */
-const closed = new Set();
+/** The screens whose ideas do not open by themselves (again): the user closed them, or was writing when they came. */
+const quiet = new Set();
+/** The ideas the user had before them, as `<screen>/<idea>`: the mark beside the switch counts the others. */
+const seen = new Set();
 /** The form that is open: the idea it chooses (or '' for "something else") of a screen, and its text. */
 let form = /** @type {{ screen: string, idea: string, text: string } | null} */ (null);
 /** What the overview shows now, to leave it alone (and its previews loaded) while nothing changed. */
@@ -39,26 +41,23 @@ const onPage = () => {
   return S.manifest && page ? ideaScreens(S.manifest, page.all ? null : page.screens) : [];
 };
 
-/** The open ideas of a page: another set is a new question. */
-const question = (/** @type {import('./model.js').Screen[]} */ screens) =>
-  screens
-    .filter(isUndecided)
-    .map((s) =>
-      [
-        s.id,
-        ...ideasOf(s)
-          .filter((v) => !isSetAside(v))
-          .map((v) => v.id),
-      ].join('/'),
-    )
-    .join(' ');
+/** Is the user writing? A comment, a reply, a field of the inspector, text on the canvas (focus in a frame), or Present. */
+const isBusy = () =>
+  P.open ||
+  !$('#composer').hidden ||
+  !!document.activeElement?.matches('input, textarea, select, iframe, [contenteditable]') ||
+  $$('textarea').some((t) => t.offsetParent && t.value);
 
 /** The Idea switch, the Theme switch beside it, and the overview; after every rebuild of the canvas. */
 export function renderIdeas() {
   const screens = onPage();
-  const asks = question(screens);
+  const open = screens.filter(isUndecided);
+  const asks = !!open.length;
   if (!screens.length) S.compare = false;
-  else if (asks && !closed.has(asks)) S.compare = true;
+  else if (asks && !S.compare && !open.some((s) => quiet.has(s.id))) {
+    if (isBusy()) hush(open);
+    else S.compare = true;
+  }
   $('#idea-wrap').hidden = !screens.length;
   const themes = S.manifest?.themes || [];
   // While the ideas are open both switches are there, so that the user sees what comes next.
@@ -67,6 +66,25 @@ export function renderIdeas() {
   $('#theme-wrap').title = themes.length ? '' : TEXT.themesLater;
   renderSwitch(screens);
   renderCompare(screens, asks);
+  renderNew(screens);
+}
+
+const hush = (/** @type {import('./model.js').Screen[]} */ screens) => screens.forEach((s) => quiet.add(s.id));
+
+/** The mark beside the switch: ideas that came while the overview was closed. */
+function renderNew(/** @type {import('./model.js').Screen[]} */ screens) {
+  const all = screens.flatMap((s) =>
+    ideasOf(s)
+      .filter((v) => !isSetAside(v))
+      .map((v) => `${s.id}/${v.id}`),
+  );
+  if (S.compare) for (const id of all) seen.add(id);
+  const count = all.filter((id) => !seen.has(id)).length;
+  const mark = $('#idea-new');
+  mark.hidden = !count;
+  // Written on a change only: it is a live region.
+  const text = count ? TEXT.ideasNew(count) : '';
+  if (mark.textContent !== text) mark.textContent = text;
 }
 
 function renderSwitch(/** @type {import('./model.js').Screen[]} */ screens) {
@@ -86,7 +104,6 @@ function renderSwitch(/** @type {import('./model.js').Screen[]} */ screens) {
 /** A choice in the switch. */
 function pick(/** @type {string} */ value) {
   if (value === IDEA_VIEW.COMPARE) {
-    closed.delete(question(onPage()));
     S.compare = true;
     return renderIdeas();
   }
@@ -98,9 +115,9 @@ function pick(/** @type {string} */ value) {
   ui.zoomToFit({ initial: true });
 }
 
-/** The overview closes and does not open again by itself for the same ideas. */
+/** The overview closes and does not open again by itself; the mark beside the switch tells of new ideas. */
 function leave() {
-  closed.add(question(onPage()));
+  hush(onPage());
   S.compare = false;
 }
 
@@ -178,14 +195,14 @@ function screenHtml(/** @type {import('./model.js').Screen} */ s, /** @type {boo
   const aside = ideas.filter(isSetAside);
   const otherTitle = ideas.some(isChosen) ? TEXT.ideaOtherChosenTitle : TEXT.ideaOtherTitle;
   return (
-    `<section class="idea-screen">${titled ? `<h2>${esc(s.title || s.id)}</h2>` : ''}${list(ideas.filter((v) => !isSetAside(v)))}` +
+    `<section class="idea-screen" data-screen="${esc(s.id)}">${titled ? `<h2>${esc(s.title || s.id)}</h2>` : ''}${list(ideas.filter((v) => !isSetAside(v)))}` +
     `<div class="idea-other" data-screen="${esc(s.id)}" data-idea=""><div class="idea-text"><h3>${otherTitle}</h3><p>${TEXT.ideaOtherLead}</p></div>` +
     `<p class="idea-sent" role="status"></p><div class="idea-actions"><button type="button" class="ghost" data-choose>${TEXT.ideaOtherButton}</button></div></div>` +
     `${aside.length ? `<details class="idea-aside"><summary>${TEXT.ideasNotChosen(aside.length)}</summary>${list(aside)}</details>` : ''}</section>`
   );
 }
 
-function renderCompare(/** @type {import('./model.js').Screen[]} */ screens, /** @type {string} */ asks) {
+function renderCompare(/** @type {import('./model.js').Screen[]} */ screens, /** @type {boolean} */ asks) {
   const opens = S.compare && $('#ideas').hidden;
   $('#ideas').hidden = !S.compare;
   document.body.classList.toggle('comparing', S.compare);
@@ -200,14 +217,48 @@ function renderCompare(/** @type {import('./model.js').Screen[]} */ screens, /**
   const html = screens.map((s) => screenHtml(s, screens.length > 1)).join('');
   if (html !== shown) {
     shown = html;
+    const restore = keepPlace();
     $('#ideas-body').innerHTML = html;
-    if (form && !boxOf(form)) form = null;
-    if (form) openForm(form);
+    restore();
     for (const el of $$('.idea-frame', $('#ideas-body'))) sizes.observe(el);
   }
   for (const s of screens) renderAnswer(s);
   // The keys scroll it from now on (not behind Present, which closes onto it).
   if (opens && !P.open) $('#ideas').focus({ preventScroll: true });
+}
+
+/**
+ * Before the cards are written again: what puts back the lists that were unfolded, the form, the focus and
+ * the place on the page.
+ */
+function keepPlace() {
+  const body = $('#ideas-body');
+  const place = $('#ideas').scrollTop;
+  const unfolded = $$('.idea-screen', body).map((el) => !!$('.idea-aside[open]', el) && el.dataset.screen);
+  const el = /** @type {HTMLElement | null} */ (body.contains(document.activeElement) ? document.activeElement : null);
+  const box = /** @type {HTMLElement | null} */ (el?.closest('[data-idea]') || null);
+  const at = { screen: box?.dataset.screen || '', idea: box?.dataset.idea || '' };
+  const list = /** @type {HTMLElement | null} */ (el?.closest('.idea-screen') || null)?.dataset.screen;
+  const text = el instanceof HTMLTextAreaElement ? [el.selectionStart, el.selectionEnd] : null;
+  const which = ['[data-choose]', 'button[data-try]', '[type="submit"]', '.idea-form .ghost', 'summary'].find((css) => el?.matches(css));
+  return () => {
+    for (const s of $$('.idea-screen', body)) {
+      const aside = $('.idea-aside', s);
+      if (aside && unfolded.includes(s.dataset.screen)) aside.open = true;
+      if (which === 'summary' && s.dataset.screen === list) $('summary', s)?.focus({ preventScroll: true });
+    }
+    if (form && !boxOf(form)) form = null;
+    if (form) openForm(form, false);
+    const card = box && boxOf(at);
+    if (text && card) {
+      const field = $('textarea', card);
+      field?.focus({ preventScroll: true });
+      field?.setSelectionRange(text[0], text[1]);
+    } else if (which && card) ($(which, card) || $('button[data-try]', card))?.focus({ preventScroll: true });
+    // The element is gone (its idea was taken away): the keys stay in the overview.
+    if (el && !body.contains(document.activeElement)) $('#ideas').focus({ preventScroll: true });
+    $('#ideas').scrollTop = place;
+  };
 }
 
 /** A preview is the real page at its real width, scaled to its box. */
@@ -238,7 +289,7 @@ const boxOf = (/** @type {{ screen: string, idea: string }} */ at) =>
   $$('[data-idea]', $('#ideas-body')).find((el) => el.dataset.screen === at.screen && el.dataset.idea === at.idea);
 
 /** The form of an answer in the place of the buttons of its card. */
-function openForm(/** @type {{ screen: string, idea: string, text: string }} */ at) {
+function openForm(/** @type {{ screen: string, idea: string, text: string }} */ at, focus = true) {
   closeForm(false);
   const box = boxOf(at);
   if (!box) return;
@@ -266,6 +317,7 @@ function openForm(/** @type {{ screen: string, idea: string, text: string }} */ 
   };
   $('.idea-actions', box).hidden = true;
   box.append(el);
+  if (!focus) return;
   box.scrollIntoView({ block: 'nearest' });
   text.focus({ preventScroll: true });
 }
@@ -304,7 +356,9 @@ async function send(/** @type {{ screen: string, idea: string, text: string }} *
 
 /** Open the overview with the answer for one idea begun (the presenter's "Choose this one"). */
 export function startChoice(/** @type {string} */ screen, /** @type {string} */ idea) {
-  closed.delete(question(onPage()));
+  // A link in Present can lead to a screen of another page.
+  const page = S.pages.find((p) => !p.flow && p.screens?.includes(screen));
+  if (page && !onPage().some((s) => s.id === screen)) setPage(page.id);
   S.compare = true;
   renderIdeas();
   const aside = boxOf({ screen, idea })?.closest('details');
@@ -333,6 +387,7 @@ export function reloadPreviews(/** @type {string[] | null} */ files) {
 
 export function initIdeas() {
   $('#idea').onchange = (/** @type {any} */ e) => pick(e.target.value);
+  $('#idea-new').onclick = () => pick(IDEA_VIEW.COMPARE);
   $('#ideas-close').onclick = () => {
     form = null;
     closeCompare();

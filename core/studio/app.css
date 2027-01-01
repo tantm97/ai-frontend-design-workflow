@@ -420,6 +420,9 @@ body.comparing:not(.presenting) .hud { display: none; }
 .ideas .primary:hover { background: var(--idea-fill-hover); }
 .ideas .ghost:hover { background: var(--hover); }
 .ideas :focus-visible { outline-offset: 2px; }
+.idea-new { height: 22px; padding: 0 8px; border: 0; border-radius: 11px; background: var(--idea-fill); color: var(--on-fill); font-weight: 600; white-space: nowrap; flex-shrink: 0; }
+.idea-new:hover { background: var(--idea-fill-hover); }
+.idea-new[hidden] { display: none; }
 .idea-screen { max-width: 1680px; margin: 0 auto 32px; }
 .idea-screen > h2 { margin: 0 0 12px; font-size: 18px; }
 .idea-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(360px, 100%), 1fr)); gap: 20px; }
@@ -469,31 +472,31 @@ body.comparing:not(.presenting) .hud { display: none; }
   .topbar { grid-template-columns: auto minmax(0, 1fr) auto; }
   .tools { overflow-x: auto; scrollbar-width: none; }
   .tools > * { flex-shrink: 0; }
-  .tools .select { order: -1; }
+  .tools .select, .tools .idea-new { order: -1; }
   .select select { max-width: 130px; }
 }
 
-/* A small window (ideas.js NARROW): one column. The panes have no room; what stays is looking, trying and choosing. */
+/* A small window (ideas.js NARROW): the overview is one column, with the top bar down to what it needs. */
 @media (max-width: 600px) {
-  .topbar { grid-template-columns: auto minmax(0, 1fr); }
-  .topbar .seg, .topbar .sep, .topbar .ms, .topbar .chip, .topbar .right, .brand strong, .brand #meta { display: none; }
-  .tools { min-width: 0; }
-  .tools .select { flex: 0 1 auto; min-width: 0; }
-  .select select { width: 100%; max-width: none; min-width: 0; height: 30px; }
+  body.comparing .topbar { grid-template-columns: auto minmax(0, 1fr); }
+  body.comparing .topbar :is(.seg, .sep, .ms, .chip, .right), body.comparing .brand :is(strong, #meta) { display: none; }
+  body.comparing .tools .select { flex: 0 1 auto; min-width: 0; }
+  body.comparing .select select { width: 100%; max-width: none; min-width: 0; height: 30px; }
+  body.comparing .layout { grid-template-columns: minmax(0, 1fr); }
+  body.comparing :is(.left, .right-panel) { display: none; }
   .idea-other { flex-direction: column; align-items: stretch; }
-  .layout { grid-template-columns: minmax(0, 1fr); }
-  .left, .right-panel { display: none; }
   .ideas { padding: 20px 14px 32px; }
   .ideas-head { flex-wrap: wrap; gap: 12px; }
   .ideas .ghost, .ideas .primary { height: 44px; }
   .idea-shots { justify-content: center; }
   .idea-frame { flex: 0 1 62%; max-height: 300px; }
   .idea-frame[data-i="0"]:not(:only-child) { display: none; }
-  .p-bar { height: auto; display: flex; flex-wrap: wrap; gap: 6px; padding: 6px 8px; }
-  .p-bar .p-nav, #p-pins, #p-comment, #p-shoot, #p-open { display: none; }
-  .p-title { flex: 1; }
-  .p-group:has(#p-close) { order: 1; }
-  .p-group:has(#p-bp) { order: 2; flex-basis: 100%; }
-  .p-sel { flex: 1; min-width: 0; }
-  .p-sel select { width: 100%; }
+  /* Present, opened from the overview by "Try it". */
+  body.comparing .p-bar { height: auto; display: flex; flex-wrap: wrap; gap: 6px; padding: 6px 8px; }
+  body.comparing .p-bar :is(.p-nav, #p-pins, #p-comment, #p-shoot, #p-open) { display: none; }
+  body.comparing .p-title { flex: 1; }
+  body.comparing .p-group:has(#p-close) { order: 1; }
+  body.comparing .p-group:has(#p-bp) { order: 2; flex-basis: 100%; }
+  body.comparing .p-sel { flex: 1; min-width: 0; }
+  body.comparing .p-sel select { width: 100%; }
 }

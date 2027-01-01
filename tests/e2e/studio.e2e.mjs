@@ -716,7 +716,8 @@ try {
   await page.keyboard.press('Shift+Tab');
   await page.waitForFunction(() => document.activeElement?.matches('.comment[data-id="fb_002"] button.open'));
   await page.keyboard.press('Space');
-  await page.waitForSelector('.comment.selected[data-id="fb_002"]');
+  // Attached, not visible: the Inspect panel takes the place of the list as soon as the frame is selected.
+  await page.waitForSelector('.comment.selected[data-id="fb_002"]', { state: 'attached' });
   await page.waitForFunction(() => window.__dfwStudio.selKey?.startsWith('home::a::'));
   assert.equal(await page.evaluate(() => document.body.classList.contains('space')), false, 'Space did not start panning');
   // The selection shows the Inspect panel: the focus moves to its tab instead of falling to the page.
@@ -1094,6 +1095,24 @@ try {
     await ip.selectOption('#idea', '_directions/shelf');
     await ip.waitForFunction(() => [...document.querySelectorAll('.frame')].every((f) => /shelf/.test(f.textContent)));
     assert.ok(await ip.isHidden('#ideas'), 'the overview does not come back by itself');
+    // A new idea while the user writes a comment: the words and the focus stay, a mark tells of it.
+    await ip.evaluate(() => /** @type {any} */ (document.activeElement)?.blur());
+    await ip.keyboard.press('c');
+    const words = ip.frameLocator('.page-canvas:not([hidden]) .frame iframe >> nth=0').locator('[data-dfw-id="shelf.body"]');
+    await words.hover();
+    await words.click();
+    await ip.waitForSelector('#composer:not([hidden])');
+    await ip.fill('#composer-text', 'half a sentence');
+    inIdeas('idea', 'add', 'window', '--name', 'The window', '--sentence', 's', '--special', 's', '--cost', 'c', '--fits', 'f');
+    await ip.waitForFunction(() => document.querySelector('#idea-new').textContent === '1 new idea');
+    assert.deepEqual(
+      await ip.evaluate(() => [document.querySelector('#ideas').hidden, document.activeElement?.id, document.activeElement?.value]),
+      [true, 'composer-text', 'half a sentence'],
+      'the overview waits',
+    );
+    await ip.click('#composer-cancel');
+    await ip.click('#idea-new');
+    assert.ok((await ip.isVisible('#ideas')) && (await ip.isHidden('#idea-new')), 'the mark leads to the ideas');
     await ip.selectOption('#idea', 'compare');
     assert.equal(await ip.evaluate(() => document.activeElement?.id), 'ideas', 'the keys scroll the overview');
     await ip.click('[data-idea="shelf"] .idea-actions [data-try]');
@@ -1109,7 +1128,20 @@ try {
     assert.equal(JSON.parse(inIdeas('idea', 'list', '--json')).ideas[0].status, 'open', 'the Studio decides nothing');
     inIdeas('idea', 'choose', 'shelf', '--note', 'calmer, please');
     await ip.waitForSelector('.idea.chosen[data-idea="shelf"]');
-    assert.equal(await ip.$$eval('.idea-aside .idea', (cards) => cards.length), 1, 'the other one stays to be seen');
+    assert.equal(await ip.$$eval('.idea-aside .idea', (cards) => cards.length), 2, 'the others stay to be seen');
+    // A change of the design keeps the list unfolded and the focus.
+    await ip.click('.idea-aside summary');
+    await ip.focus('.idea-aside [data-idea="letter"] button[data-try]');
+    inIdeas('idea', 'add', 'letter', '--cost', 'less');
+    await ip.waitForFunction(() => /less/.test(document.querySelector('[data-idea="letter"] dl').textContent));
+    assert.deepEqual(
+      await ip.evaluate(() => [
+        document.querySelector('.idea-aside').open,
+        document.activeElement?.closest('[data-idea]')?.dataset.idea,
+        document.activeElement?.hasAttribute('data-try'),
+      ]),
+      [true, 'letter', true],
+    );
     inIdeas('system', 'options', 'swiss-grid', 'dark-console');
     await ip.waitForFunction(() => !document.querySelector('#theme').disabled);
     // A phone: nothing scrolls sideways, and the two switches are there.
@@ -1117,6 +1149,38 @@ try {
     assert.equal(await ip.$eval('#ideas', (el) => el.scrollWidth - el.clientWidth), 0, 'the overview fits a phone');
     assert.ok((await ip.isVisible('#idea')) && (await ip.isVisible('#theme')));
     if (shotsDir) await ip.screenshot({ path: path.join(shotsDir, 'studio-14-ideas-phone.png') });
+    // Without the overview a small window has its panes, as ever.
+    await ip.keyboard.press('Escape');
+    assert.ok((await ip.isVisible('.left')) && (await ip.isVisible('.right-panel')), 'the panes stay');
+    await ip.setViewportSize({ width: 1440, height: 900 });
+    // "Choose this one" after a link in Present led to the ideas of a screen on another page.
+    const file = path.join(ideasProject, 'design/design.json');
+    const design = JSON.parse(fs.readFileSync(file, 'utf8'));
+    const about = { sentence: 's', special: 's', cost: 'c', fits: 'f' };
+    const variant = (screen, id) => ({ id, label: `${screen} ${id}`, file: `screens/${screen}/${id}.html`, idea: about });
+    design.screens.push({ id: 'start', title: 'Start', variants: [{ id: 'a', file: 'screens/start/a.html' }] });
+    design.screens.push({ id: 'room', title: 'Room', variants: [variant('room', 'one'), variant('room', 'two')] });
+    design.pages = [
+      { id: 'first', title: 'First', screens: ['start'] },
+      { id: 'second', title: 'Second', screens: ['room'] },
+    ];
+    const html = (body) => `<!doctype html><html lang="en"><head><title>x</title></head><body>${body}</body></html>`;
+    for (const [name, body] of [
+      ['start/a', '<a id="go" data-dfw-id="go" href="../room/one.html">Go</a>'],
+      ['room/one', '<p>one</p>'],
+      ['room/two', '<h1>two</h1>'],
+    ]) {
+      fs.mkdirSync(path.dirname(path.join(ideasProject, `design/screens/${name}.html`)), { recursive: true });
+      fs.writeFileSync(path.join(ideasProject, `design/screens/${name}.html`), html(body));
+    }
+    fs.writeFileSync(file, JSON.stringify(design));
+    await ip.goto(new URL('/?page=first', ideasUrl).href);
+    await ip.waitForSelector('.frame iframe');
+    await ip.keyboard.press('p');
+    await ip.frameLocator('#present iframe').locator('#go').click();
+    await ip.waitForSelector('#p-choose:not([hidden])');
+    await ip.click('#p-choose');
+    await ip.waitForSelector('[data-screen="room"][data-idea="one"] .idea-form textarea');
   } finally {
     inIdeas('studio', 'stop');
     fs.rmSync(ideasProject, { recursive: true, force: true });

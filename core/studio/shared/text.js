@@ -63,6 +63,7 @@ export const TEXT = Object.freeze({
   ideaChosen: 'Chosen',
   ideaNotChosen: 'Not chosen',
   ideasNotChosen: (/** @type {number} */ n) => `Not chosen (${n})`,
+  ideasNew: (/** @type {number} */ n) => (n === 1 ? '1 new idea' : `${n} new ideas`),
   ideaSpecial: 'What is special',
   ideaCost: 'What it costs',
   ideaFits: 'For whom',
