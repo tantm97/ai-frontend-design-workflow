@@ -41,6 +41,8 @@ pub mod out_key {
     pub const NAME: &str = "name";
     /// `true` when `dfw idea add` wrote a skeleton for the idea.
     pub const SKELETON: &str = "skeleton";
+    /// `true` when the ideas were decided so before.
+    pub const UNCHANGED: &str = "unchanged";
 }
 
 /// The status of an idea that has none yet, as the lists show it.
@@ -316,14 +318,24 @@ fn find(root: &Project, m: &Value, wanted: &str) -> Result<(usize, usize), DfwEr
     }
 }
 
+/// What [`decide_ideas`] did.
+#[derive(Debug)]
+pub struct Decided {
+    /// It in words, for the record of decisions.
+    pub said: String,
+    /// False when the ideas were decided so before: nothing was written.
+    pub changed: bool,
+}
+
 /// Record what the user decided about the ideas `ids`. Returns the sentence for the decisions.
 pub fn decide_ideas(
     root: &Project,
     decision: Decision,
     ids: &[String],
-) -> Result<String, DfwError> {
+) -> Result<Decided, DfwError> {
     let _held = edit_lock(root)?;
     let mut m = manifest(root)?;
+    let before = m.clone();
     let mut named: Vec<(usize, usize)> = Vec::new();
     for id in ids {
         let at = find(root, &m, id)?;
@@ -376,8 +388,14 @@ pub fn decide_ideas(
         mark_approved_variant(&mut m[key::SCREENS][at.0]);
         lines.push(line);
     }
-    write_json_inside(root, &project_paths(root).manifest, &m)?;
-    Ok(lines.join(" "))
+    let changed = m != before;
+    if changed {
+        write_json_inside(root, &project_paths(root).manifest, &m)?;
+    }
+    Ok(Decided {
+        said: lines.join(" "),
+        changed,
+    })
 }
 
 fn set_status(m: &mut Value, (i, j): (usize, usize), status: Option<&str>) {
@@ -531,11 +549,15 @@ mod tests {
             .collect();
         assert_eq!(recommended, [false, false, true], "one recommendation");
 
-        let text = decide_ideas(&root, Decision::Drop, &ids(&[LETTER])).unwrap();
+        let text = decide_ideas(&root, Decision::Drop, &ids(&[LETTER]))
+            .unwrap()
+            .said;
         assert!(text.contains("set aside") && text.contains("\"LETTER\" (letter)"));
         let two = [(SHELF, OPEN), (DIARY, OPEN), (LETTER, idea::SET_ASIDE)];
         assert_eq!(statuses(&root), pairs(&two));
-        let text = decide_ideas(&root, Decision::Choose, &ids(&[DIARY])).unwrap();
+        let chosen = decide_ideas(&root, Decision::Choose, &ids(&[DIARY])).unwrap();
+        assert!(chosen.changed);
+        let text = chosen.said;
         assert!(text.contains("chosen for _directions: \"DIARY\" (diary). Not chosen: \"SHELF\""));
         let one = [
             (SHELF, idea::SET_ASIDE),
@@ -543,6 +565,8 @@ mod tests {
             (LETTER, idea::SET_ASIDE),
         ];
         assert_eq!(statuses(&root), pairs(&one));
+        let again = decide_ideas(&root, Decision::Choose, &ids(&[DIARY])).unwrap();
+        assert!(!again.changed, "the same choice twice is one");
         // The user thinks again: another choice replaces the first.
         decide_ideas(&root, Decision::Choose, &ids(&["_directions/shelf"])).unwrap();
         assert_eq!(statuses(&root)[1].1, idea::SET_ASIDE);

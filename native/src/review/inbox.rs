@@ -176,6 +176,33 @@ pub fn format_for_claude(comments: &[Value], background: Option<&str>) -> String
     format!("{list}\n{next}")
 }
 
+/// The element a comment is about, in words that tell it from the others: its id, and for one that
+/// has none of its own or shares it also which one it is, its selector and its text.
+pub fn target_words(c: &Value) -> String {
+    let word = |k: &str| {
+        js::truthy_value(c.get(field::TARGET).and_then(|t| t.get(k)))
+            .map(|v| js::to_string(Some(v)))
+    };
+    let target = word(field::DFW_ID)
+        .or_else(|| word(field::SELECTOR))
+        .unwrap_or_else(|| "?".to_string());
+    if word(field::WHOLE).is_some() {
+        return format!("the whole page, {target}");
+    }
+    // An element without an id of its own: the id is that of the one around it.
+    let Some(selector) = word(field::EXACT).and(word(field::SELECTOR)) else {
+        return target;
+    };
+    let text = word(field::TEXT).map_or(String::new(), |text| {
+        format!(" \"{}\"", text.chars().take(TEXT_SHOWN).collect::<String>())
+    });
+    match word(field::INSTANCE) {
+        Some(nth) => format!("{target}, instance {nth}, at {selector}{text}"),
+        None if selector == target => format!("{target}{text}"),
+        None => format!("{target}, in it {selector}{text}"),
+    }
+}
+
 /// The two parts of [`format_for_claude`]: the comments with the user's words, and dfw's own words
 /// on what to do with them.
 pub fn comments_and_next(comments: &[Value], background: Option<&str>) -> (String, String) {
@@ -209,28 +236,7 @@ pub fn comments_and_next(comments: &[Value], background: Option<&str>) -> (Strin
             };
             let of_target = |k: &str| js::truthy_value(c.get(field::TARGET).and_then(|t| t.get(k)));
             let word = |k: &str| of_target(k).map(|v| js::to_string(Some(v)));
-            let target = word(field::DFW_ID)
-                .or_else(|| word(field::SELECTOR))
-                .unwrap_or_else(|| "?".to_string());
-            // An element without an id of its own: the id is that of the one around it.
-            let whole = of_target(field::WHOLE).is_some();
-            let target = if whole {
-                format!("the whole page, {target}")
-            } else {
-                target
-            };
-            let inner = of_target(field::EXACT).and(word(field::SELECTOR));
-            let inner = inner.filter(|_| !whole);
-            let inner = inner.map_or(String::new(), |selector| {
-                let text = word(field::TEXT).map_or(String::new(), |text| {
-                    format!(" \"{}\"", text.chars().take(TEXT_SHOWN).collect::<String>())
-                });
-                match word(field::INSTANCE) {
-                    Some(nth) => format!(", instance {nth}, at {selector}{text}"),
-                    None if selector == target => text,
-                    None => format!(", in it {selector}{text}"),
-                }
-            });
+            let target = target_words(c);
             let variant = word(field::VARIANT).map_or(String::new(), |v| format!("/{v}"));
             let last = last_of_thread(c);
             let said = |l: &Value| js::to_string(l.get(field::MESSAGE));
@@ -248,7 +254,7 @@ pub fn comments_and_next(comments: &[Value], background: Option<&str>) -> (Strin
                 _ => String::new(),
             };
             format!(
-                "- {} [{}] {place} -> {target}{inner}{}{}\n    \"{}\"{reopened}",
+                "- {} [{}] {place} -> {target}{}{}\n    \"{}\"{reopened}",
                 js::to_string(c.get(field::ID)),
                 js::to_string(c.get(field::STATUS)),
                 of_target(field::SOURCE)
@@ -289,6 +295,20 @@ fn about_ideas(comments: &[Value]) -> String {
     for c in comments {
         let id = js::to_string(c.get(field::ID));
         let ask = c.get(field::TARGET).and_then(|t| t.get(field::IDEA));
+        // What the button said may not hold any more: the user wrote again.
+        let again = status::of(c) == Some(Status::Reopened)
+            || last_of_thread(c).and_then(|l| l.get(field::BY)) == Some(&json!(by::USER));
+        if again
+            && matches!(
+                ask.and_then(Value::as_str),
+                Some(idea_ask::CHOOSE | idea_ask::OTHER)
+            )
+        {
+            out.push_str(&format!(
+                "{id} is about the ideas, and the user answered: read the follow-up, and record a choice only if it still names one (\"dfw idea choose <idea> --note \\\"<the user's words>\\\"\"). It approves nothing: G1 is asked in the chat.\n"
+            ));
+            continue;
+        }
         match ask.and_then(Value::as_str) {
             Some(idea_ask::CHOOSE) => {
                 let of = |k: &str| js::to_string(c.get(k));
@@ -781,6 +801,23 @@ mod tests {
         let text = format_for_claude(&[of("fb_002", idea_ask::OTHER)], None);
         assert!(text.contains("fb_002 asks for something else") && !text.contains("idea choose"));
         assert!(!format_for_claude(&[of("fb_003", "x")], None).contains("dfw idea"));
+    }
+
+    /// The user's later words count, not the button pressed before them.
+    #[test]
+    fn a_follow_up_to_a_choice_is_read_before_anything_is_recorded() {
+        const RECORD: &str = "idea choose _directions/shelf";
+        let chose = |status: Status, by: &str| json!({ "id": "fb_001", "status": status.as_str(), "screen": "_directions", "variant": "shelf", "target": { "idea": idea_ask::CHOOSE }, "comment": "I choose it", "thread": [{ "by": by, "message": "No wait, I want Board instead" }] });
+        for c in [
+            chose(Status::Acknowledged, by::USER),
+            chose(Status::Reopened, by::USER),
+        ] {
+            let text = format_for_claude(&[c], None);
+            assert!(text.contains("the user answered: read the follow-up, and record a choice only if it still names one"), "{text}");
+            assert!(!text.contains(RECORD), "{text}");
+        }
+        let text = format_for_claude(&[chose(Status::Open, by::CLAUDE)], None);
+        assert!(text.contains(RECORD), "{text}");
     }
 
     /// A comment on the Design System page is placed as "design system", and the host's words

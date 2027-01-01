@@ -7,7 +7,9 @@ use super::{flag_key, Ctx, Handler};
 use crate::core::error::DfwError;
 use crate::core::js;
 use crate::core::util::{out, to_json_pretty};
-use crate::design::ideas::{add_idea, decide_ideas, list_ideas, out_key, Added, Decision, NewIdea};
+use crate::design::ideas::{
+    add_idea, decide_ideas, list_ideas, out_key, Added, Decided, Decision, NewIdea,
+};
 use crate::design::manifest::{idea, key as manifest_key};
 use crate::workflow::decisions::{decide, field};
 
@@ -168,7 +170,17 @@ fn record(ctx: &Ctx, decision: Decision) -> Result<i32, DfwError> {
         return Err(DfwError::new(USAGE));
     }
     let root = ctx.project()?;
-    let mut said = decide_ideas(&root, decision, ids)?;
+    let Decided { mut said, changed } = decide_ideas(&root, decision, ids)?;
+    if !changed {
+        if ctx.args.truthy(flag_key::JSON) {
+            out(&to_json_pretty(
+                &json!({ (field::DECISION): said, (out_key::UNCHANGED): true }),
+            ));
+        } else {
+            out(&format!("{said} It was so before: nothing was written."));
+        }
+        return Ok(0);
+    }
     if let Some(note) = text(ctx, key::NOTE) {
         said.push_str(&format!(" In the user's words: \"{note}\""));
     }

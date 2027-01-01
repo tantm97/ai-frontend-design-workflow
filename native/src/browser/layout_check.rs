@@ -36,7 +36,7 @@ use crate::design::layout_cache::{Covered, Snapshot, SystemPage};
 use crate::design::manifest::{self, key, Screen, Variant};
 use crate::design::system_page::render_system_page;
 use crate::design::tokens::relative_path;
-use crate::design::window_size::FULLSCREEN;
+use crate::design::window_size::fullscreen_tag;
 
 /// Runs in the page and returns raw measurements.
 const MEASURE: &str = include_str!("layout_measure.js");
@@ -124,6 +124,8 @@ pub struct Example {
     pub part: String,
     /// That part is laid over the example (a tooltip, a dialog), not of its flow.
     pub layer: bool,
+    /// The component has variants: only some of them may be a whole screen.
+    pub variants: bool,
     pub empty: bool,
 }
 
@@ -765,7 +767,7 @@ fn of_examples(examples: &[Example]) -> Vec<(Level, &'static str, String)> {
         let advice = if e.layer {
             "This part is laid over the example: give it a greatest width, width: min(560px, 100%), or open it to the side that has room.".to_string()
         } else {
-            format!("Size the component by what holds it: width: 100% or max-width: 100%, no 100vw and no negative margin. Is it a whole screen? Say so on the master, <dfw-component {FULLSCREEN}=\"<variant>\">, and the page draws it as a scaled screen.")
+            format!("Size the component by what holds it: width: 100% or max-width: 100%, no 100vw and no negative margin. Is it a whole screen? Say so on the master, {}, and the page draws it as a scaled screen.", fullscreen_tag(e.variants))
         };
         let part = if e.part.is_empty() {
             String::new()
@@ -933,6 +935,21 @@ mod tests {
 
     fn measured(value: Value) -> Result<Measure, String> {
         Ok(serde_json::from_value(value).unwrap())
+    }
+
+    /// The way out for a whole screen is one that can be written as it stands.
+    #[test]
+    fn an_example_without_variants_is_told_the_bare_attribute() {
+        let told = |variants: bool| {
+            let e = Example {
+                out: 40.0,
+                variants,
+                ..Example::default()
+            };
+            of_examples(&[e]).remove(0).2
+        };
+        assert!(told(false).contains("the master, <dfw-component fullscreen>, and"));
+        assert!(told(true).contains("the master, <dfw-component fullscreen=\"<variant>\">, and"));
     }
 
     fn lines(results: &[(RenderJob, Result<Measure, String>)]) -> Vec<String> {

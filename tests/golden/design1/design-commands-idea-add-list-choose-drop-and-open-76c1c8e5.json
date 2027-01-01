@@ -33,6 +33,12 @@
     },
     {
       "code": 0,
+      "stdout": "Idea chosen for _directions: \"The letter\" (letter). Not chosen: \"The shelf\" (shelf), \"The window\" (window). It was so before: nothing was written.\n",
+      "stderr": "",
+      "files": {}
+    },
+    {
+      "code": 0,
       "stdout": "Idea set aside for _directions: \"The shelf\" (shelf). Idea set aside for _directions: \"The letter\" (letter).\nRecorded as a decision; nothing is approved.\n",
       "stderr": "",
       "files": {

@@ -272,6 +272,12 @@ describe('design commands', { skip: skipReason() }, () => {
     same(['idea', 'list', '--json'], { setup: three });
     const chosen = same(['idea', 'choose', 'letter', '--note', 'with the shelf as a second page'], { setup: three });
     assert.match(chosen.stdout, /Idea chosen for _directions: "The letter" \(letter\)\. Not chosen: "The shelf" \(shelf\), "The window"/);
+    // The same choice again is no second decision.
+    const again = same(['idea', 'choose', 'letter', '--note', 'yes'], {
+      setup: (root) => (three(root), write(root, 'design/design.json', chosen.files['design/design.json'])),
+    });
+    assert.match(again.stdout, /nothing was written/);
+    assert.deepEqual(Object.keys(again.files), []);
     same(['idea', 'drop', 'shelf', 'letter'], { setup: three });
     same(['idea', 'open', 'window'], { setup: three });
     // The refusal for a plain variant prints a command that works, also on a screen people build.

@@ -14,6 +14,12 @@ use crate::core::js::regex::{blank_css_comments, js_re};
 /// The attribute of `<dfw-component>` that names the variants which are a whole screen; without a
 /// value the whole component is one.
 pub const FULLSCREEN: &str = "fullscreen";
+/// How a master says that it is a whole screen: all of it, or with `variants` one of them.
+pub fn fullscreen_tag(variants: bool) -> String {
+    let named = if variants { "=\"<variant>\"" } else { "" };
+    format!("<dfw-component {FULLSCREEN}{named}>")
+}
+
 /// The value of `preview` that draws the examples as screens.
 pub const PREVIEW_FRAME: &str = "frame";
 /// The masters that are page shells whatever they declare, as in the layout check.

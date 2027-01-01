@@ -320,6 +320,7 @@
         const at = r.part?.closest('[data-dfw-component]');
         fact.part = at ? at.dataset.dfwComponent + (at.dataset.dfwVariant ? `/${at.dataset.dfwVariant}` : '') : '';
         fact.layer = fact.out > 1 && isLaid(r.part, stage);
+        fact.variants = !!stage.querySelector(`[data-dfw-component="${CSS.escape(fact.component)}"][data-dfw-variant]`);
         if (scrolls) kind = 'scroll';
         else if (fact.out > 1) kind = fact.layer ? 'layer' : 'out';
         else if (r.top > 1 || r.bottom > 1) kind = 'tall';

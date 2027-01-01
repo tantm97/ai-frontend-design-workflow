@@ -1127,9 +1127,14 @@ fn a_component_sized_by_the_window_is_named() {
     assert!(
         message.starts_with("\"width: 100vw; margin-inline: calc(50% - 50vw)\" in .room--page ")
     );
-    assert!(message.contains("fullscreen=\"<variant>\""));
+    assert!(
+        message.contains("<dfw-component fullscreen>"),
+        "no variants to name"
+    );
     for screen in ["fullscreen=\"page\"", "fullscreen", "preview=\"frame\""] {
         assert!(found(screen).is_empty(), "{screen}");
     }
     assert_eq!(found("fullscreen=\"other\"").len(), 1);
+    let some = found("variants=\"card page\"")[0].to_string();
+    assert!(some.contains("fullscreen=\\\"<variant>\\\""), "{some}");
 }

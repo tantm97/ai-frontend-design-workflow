@@ -37,7 +37,7 @@ use crate::core::paths::{self, in_design, project_paths, resolve, to_posix, Plac
 use crate::core::util::{design_files, list_files, read_json};
 use crate::design::compose::key;
 use crate::design::manifest::{key as manifest_key, Manifest};
-use crate::design::window_size::{is_screen, window_sizes, FULLSCREEN};
+use crate::design::window_size::{fullscreen_tag, is_screen, window_sizes, FULLSCREEN};
 
 /// The rule ids of the findings a test names, as the lint reports them.
 pub(crate) mod rule {
@@ -621,6 +621,8 @@ fn window_size_rules(text: &str, add: &mut Add) {
             continue;
         }
         let screens = js::words(fullscreen.unwrap_or_default());
+        let variants = attrs.get(key::VARIANTS).unwrap_or_default();
+        let way = fullscreen_tag(!js::words(variants).is_empty());
         let inner = &text[el.inner.clone()];
         for block in style_blocks(inner) {
             for size in window_sizes(block.css, &screens) {
@@ -628,7 +630,7 @@ fn window_size_rules(text: &str, add: &mut Add) {
                     Level::Warn.as_str(),
                     rule::COMPONENT_WINDOW_SIZE,
                     Some(el.inner.start + block.offset + size.at),
-                    format!("\"{}\" in {} sizes a component by the browser window: it is too large wherever it stands in less, a column, a dialog or its example on the Design System page. Use 100% of what holds it, a size token or container units (cqw, cqh). Is this variant a whole screen? Say so on the master: <dfw-component {FULLSCREEN}=\"<variant>\">.", size.declarations.join("; "), size.selector),
+                    format!("\"{}\" in {} sizes a component by the browser window: it is too large wherever it stands in less, a column, a dialog or its example on the Design System page. Use 100% of what holds it, a size token or container units (cqw, cqh). Is it a whole screen? Say so on the master: {way}.", size.declarations.join("; "), size.selector),
                 );
             }
         }

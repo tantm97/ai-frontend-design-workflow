@@ -14,8 +14,8 @@ use crate::review::comments::{
     add_comment, all_comments, new_session, update_comment, with_paths, Update,
 };
 use crate::review::inbox::{
-    comments_and_next, in_background, take_undelivered, undelivered, wait_for_comments,
-    WaitOptions, WAIT_COMMAND, WAIT_SECONDS,
+    comments_and_next, in_background, take_undelivered, target_words, undelivered,
+    wait_for_comments, WaitOptions, WAIT_COMMAND, WAIT_SECONDS,
 };
 use crate::review::status::{self, field, Status};
 
@@ -224,9 +224,7 @@ fn list(ctx: &Ctx) -> Result<i32, DfwError> {
                 .map(|v| js::to_string(Some(v)))
                 .collect();
             let of_target = |k: &str| js::truthy_value(c.get(field::TARGET).and_then(|t| t.get(k)));
-            let target = of_target(field::DFW_ID)
-                .or(of_target(field::SELECTOR))
-                .map_or("?".to_string(), |t| js::to_string(Some(t)));
+            let target = target_words(c);
             let source = of_target(field::SOURCE)
                 .map_or(String::new(), |s| format!(" ({})", js::to_string(Some(s))));
             let last = c
