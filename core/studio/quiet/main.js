@@ -8,6 +8,7 @@
 // Bundled into core/studio/quiet.js (one classic script) by scripts/build-overlay.mjs.
 import { PRESENTER } from '#studio/shared/enums.js';
 import { PATH } from '#studio/shared/paths.js';
+import { pressed } from '#studio/shared/press.js';
 
 const AUTOPLAY = 'autoplay';
 const presents = window.name === PRESENTER;
@@ -22,10 +23,17 @@ const refused = () => Promise.reject(new DOMException('dfw Studio: nothing plays
 /** Elements that are listened to, and shadow roots that are watched. */
 const known = new WeakSet();
 
+/** How many changes of its sound by a script an element has still to tell: no press on the controls. */
+const scripted = new WeakMap();
+
 /** What no call of the page starts: the browser's own controls, a silent film that is given its sound. */
 function stop(/** @type {Event} */ e) {
   const el = /** @type {HTMLMediaElement} */ (e.currentTarget);
+  const told = e.type === 'volumechange' ? scripted.get(el) || 0 : 0;
+  if (told) scripted.set(el, told - 1);
   if (el.paused || mayPlay(el)) return;
+  // No script starts a sound here, and an autoplay is taken away: this was the person.
+  if (presents && !told && pressed(el)) return window.__dfwQuiet?.acted();
   el.pause();
   if (!presents && el instanceof HTMLVideoElement) el.load(); // shows its poster again
 }
@@ -84,6 +92,18 @@ function quietElements() {
       own?.set?.call(this, on && mayStart(this));
     },
   });
+  for (const name of ['muted', 'volume']) {
+    const sound = Object.getOwnPropertyDescriptor(media, name);
+    Object.defineProperty(media, name, {
+      ...sound,
+      set(/** @type {any} */ value) {
+        listen(this);
+        const before = sound?.get?.call(this);
+        sound?.set?.call(this, value);
+        if (sound?.get?.call(this) !== before) scripted.set(this, (scripted.get(this) || 0) + 1);
+      },
+    });
+  }
   element.setAttribute = function (name, value) {
     if (!isAutoplay(name) || mayStart(this)) setAttribute.call(this, name, value);
   };

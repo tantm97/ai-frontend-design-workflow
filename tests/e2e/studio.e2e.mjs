@@ -20,6 +20,7 @@ import { runSelectSteps } from './studio-select.mjs';
 import { runHardSelectSteps } from './studio-select-hard.mjs';
 import { runFlowSteps } from './studio-flow.mjs';
 import { runMediaSteps } from './studio-media.mjs';
+import { runPressSteps } from './studio-press.mjs';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const DFW = process.env.DFW_BIN
@@ -1018,9 +1019,11 @@ try {
   await runDragSteps(await dragBench(page, tmp));
 
   // Sound, film and moving pictures in the canvas and the presenter (studio-media.mjs).
-  await runMediaSteps(page, tmp, async (name) => {
+  const stepShot = async (name) => {
     if (shotsDir) await page.screenshot({ path: path.join(shotsDir, `studio-${name}.png`) });
-  });
+  };
+  await runMediaSteps(page, tmp, stepShot);
+  await runPressSteps(page, tmp, stepShot);
 
   // The link the agent gives (`dfw studio start` prints it) opens the Design System page, not the
   // page the Studio would open by itself; an unknown page id is ignored.

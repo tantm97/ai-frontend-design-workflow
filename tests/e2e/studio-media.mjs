@@ -88,7 +88,7 @@ async function runOddSteps(page, shot) {
   await page.waitForSelector(title, { state: 'attached' });
   await page.dispatchEvent(title, 'mousedown');
   await page.keyboard.press('Shift+2');
-  await page.waitForFunction((k) => document.querySelector(`.page-canvas:not([hidden]) iframe[name="${k}"]`), ODD_KEY);
+  await page.waitForFunction((k) => window.__dfwStudio.frames.get(k)?.loaded, ODD_KEY);
   const canvas = page.frames().find((f) => f.name() === ODD_KEY);
   await canvas.waitForSelector('[data-dfw-media]', { state: 'attached' });
   const wrong = [];
@@ -165,7 +165,7 @@ export async function runMediaSteps(page, dir, shot) {
   await page.dispatchEvent(title, 'mousedown');
   await page.keyboard.press('Shift+2');
   const frameOf = (name) => page.frames().find((f) => f.name() === name);
-  await page.waitForFunction((k) => document.querySelector(`.page-canvas:not([hidden]) iframe[name="${k}"]`), KEY);
+  await page.waitForFunction((k) => window.__dfwStudio.frames.get(k)?.loaded, KEY);
   const canvas = frameOf(KEY);
   await canvas.waitForSelector('[data-dfw-media]', { state: 'attached' });
   const marks = await canvas.$$eval('[data-dfw-media]', (all) => all.map((m) => m.title).sort());

@@ -91,6 +91,9 @@
   });
   var METHOD = Object.freeze({ GET: "GET", POST: "POST", PATCH: "PATCH" });
 
+  // core/studio/shared/press.js
+  var pressed = (el) => el.controls && (navigator.userActivation?.isActive ?? el.matches(":focus"));
+
   // core/studio/quiet/main.js
   var AUTOPLAY = "autoplay";
   var presents = window.name === PRESENTER;
@@ -99,12 +102,16 @@
   var mayPlay = (el) => loud() || presents && (el.muted || el.volume === 0);
   var refused = () => Promise.reject(new DOMException("dfw Studio: nothing plays here before a click.", "NotAllowedError"));
   var known = /* @__PURE__ */ new WeakSet();
+  var scripted = /* @__PURE__ */ new WeakMap();
   function stop(e) {
     const el = (
       /** @type {HTMLMediaElement} */
       e.currentTarget
     );
+    const told = e.type === "volumechange" ? scripted.get(el) || 0 : 0;
+    if (told) scripted.set(el, told - 1);
     if (el.paused || mayPlay(el)) return;
+    if (presents && !told && pressed(el)) return window.__dfwQuiet?.acted();
     el.pause();
     if (!presents && el instanceof HTMLVideoElement) el.load();
   }
@@ -157,6 +164,18 @@
         own?.set?.call(this, on && mayStart(this));
       }
     });
+    for (const name of ["muted", "volume"]) {
+      const sound = Object.getOwnPropertyDescriptor(media, name);
+      Object.defineProperty(media, name, {
+        ...sound,
+        set(value) {
+          listen(this);
+          const before = sound?.get?.call(this);
+          sound?.set?.call(this, value);
+          if (sound?.get?.call(this) !== before) scripted.set(this, (scripted.get(this) || 0) + 1);
+        }
+      });
+    }
     element.setAttribute = function(name, value) {
       if (!isAutoplay(name) || mayStart(this)) setAttribute.call(this, name, value);
     };

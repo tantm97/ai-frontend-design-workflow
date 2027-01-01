@@ -1466,8 +1466,16 @@
     reportSelection();
   }
 
+  // core/studio/shared/press.js
+  var pressed = (el) => el.controls && (navigator.userActivation?.isActive ?? el.matches(":focus"));
+  var isPlayer = (e) => {
+    const el = e.composedPath()[0];
+    return el instanceof HTMLMediaElement && el.controls;
+  };
+
   // core/studio/overlay/events.js
   var capture = { capture: true };
+  var PLAYER_KEYS = [KEY.SPACE, KEY.LEFT, KEY.RIGHT, KEY.UP, KEY.DOWN, KEY.HOME, KEY.END];
   var interactive = () => st.mode === MODE.SELECT || st.mode === MODE.COMMENT;
   var inEdit = (t) => st.editing && st.editing.el.contains(
     /** @type {Node} */
@@ -1625,6 +1633,7 @@
     if (isTool(target) && (typing || e.key === KEY.TAB || e.key === KEY.ENTER)) return;
     if (st.mode === MODE.PRESENT || st.mode === MODE.INTERACT) {
       if (typing) return e.key === KEY.ESCAPE && fwd(e, PHASE.DOWN);
+      if (isPlayer(e) && PLAYER_KEYS.includes(e.key)) return;
       if (st.mode === MODE.PRESENT && (e.key === KEY.LEFT || e.key === KEY.RIGHT) && !e.metaKey && !e.ctrlKey) e.preventDefault();
       if (st.mode === MODE.INTERACT && e.key === KEY.SPACE) e.preventDefault();
       return fwd(e, PHASE.DOWN);
@@ -2354,6 +2363,11 @@
     listening = true;
     document.addEventListener("click", () => setTimeout(sendPlaces, 250), { capture: true });
     for (const type of ["pointerdown", "keydown"]) document.addEventListener(type, () => post(MSG.TOUCHED, {}), { capture: true });
+    const onPlayer = (e) => pressed(
+      /** @type {HTMLMediaElement} */
+      e.target
+    ) && post(MSG.TOUCHED, {});
+    for (const type of ["play", "pause", "volumechange"]) document.addEventListener(type, onPlayer, { capture: true });
   }
   var STYLE = `[${MARK}]{outline:2px dashed #0d99ff!important;outline-offset:0!important}
 [${MARK}=next]{outline:3px solid #0d99ff!important;outline-offset:2px!important;animation:dfw-place 1.2s ease-in-out infinite}
