@@ -10,6 +10,7 @@ import { shiftHover } from './events.js';
 import { layoutKey, placeHandles } from './layout.js';
 import { verifyLayout } from './verify.js';
 import { softReload } from './update.js';
+import { placeMarks } from './media.js';
 import { markPlaces, sendPlaces, showPlace } from './places.js';
 import { MSG, PAGE_EVENT } from '#studio/shared/protocol.js';
 import { MODE } from '#studio/shared/enums.js';
@@ -21,13 +22,14 @@ const interactive = () => st.mode === MODE.SELECT || st.mode === MODE.COMMENT;
 let reach = null;
 
 /**
- * The browser sends no click for a disabled control. Without a pointer of its own the click goes to what
- * holds it, and the control is found by its box (target.js mutedControl). Only while a click selects.
+ * While a click selects, every control is in its reach. The browser sends no click for a disabled one:
+ * without a pointer of its own the click goes to what holds it, and the control is found by its box
+ * (target.js mutedControl). And its own controls on a film or a sound keep each press to themselves.
  */
-function reachDisabled(/** @type {boolean} */ on) {
+function reachControls(/** @type {boolean} */ on) {
   if (!reach) {
     reach = new CSSStyleSheet();
-    reach.replaceSync(':is(button, input, select, textarea):disabled { pointer-events: none !important; }');
+    reach.replaceSync(':is(button, input, select, textarea):disabled, ::-webkit-media-controls { pointer-events: none !important; }');
     // Not a <style>: a soft update would take it out of the head.
     document.adoptedStyleSheets = [...document.adoptedStyleSheets, reach];
   }
@@ -49,7 +51,7 @@ const placeOf = (/** @type {{ dfwId?: string, component?: string }} */ d) =>
 const ON = {
   [MSG.MODE]: (d) => {
     st.mode = d.mode;
-    reachDisabled(interactive());
+    reachControls(interactive());
     if (!interactive()) {
       st.hoverEl = null;
       post(MSG.HOVER, { rect: null });
@@ -59,6 +61,7 @@ const ON = {
   },
   [MSG.ZOOM]: (d) => {
     st.zoom = d.z > 0 ? d.z : 1;
+    placeMarks();
     placeHandles();
   },
   [MSG.VIEW]: (d) => document.dispatchEvent(new CustomEvent(PAGE_EVENT.VIEW, { detail: { top: d.top, height: d.height } })),

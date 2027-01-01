@@ -5,11 +5,13 @@ import { post, st } from './state.js';
 import { isUi, labelOf, meaning, rectOf } from './target.js';
 import { reportPins, reportSelection, reportSize } from './select.js';
 import { ROOT_OWNED, morph, sheetPath, syncAttrs } from './morph.js';
+import { markMedia } from './media.js';
 import { MSG, PAGE_EVENT } from '#studio/shared/protocol.js';
 
 /** Tell the Studio the overlay is ready (soft: after an in-place update). */
 export const ready = (/** @type {unknown} */ soft) => {
   reportSize();
+  markMedia();
   post(MSG.READY, { href: location.pathname + location.search, title: document.title, soft: soft === true });
 };
 

@@ -286,6 +286,8 @@
     goToMaster: "Go to master",
     inside: "inside",
     emptyValue: "(empty)",
+    /** The marks on what plays or moves in a frame (overlay/media.js). */
+    media: Object.freeze({ sound: "Sound", film: "Film", moving: "Moving picture" }),
     /** Short labels: field names, menu rows, buttons. */
     label: Object.freeze({
       designSystem: "Design System",
@@ -336,6 +338,8 @@
 
   // core/studio/shared/paths.js
   var PATH = Object.freeze({
+    /** The files of the design, its pages among them. */
+    DESIGN_BASE: "/design/",
     /** The Design System page shown in its own frame. */
     SYSTEM_PAGE: "/__dfw/system.html",
     /** Server-Sent Events: `design`, `presence`, `comments`. */
@@ -344,6 +348,8 @@
     STATE: "/__dfw/api/state",
     TOKENS: "/__dfw/api/tokens",
     COMPONENTS: "/__dfw/api/components",
+    /** The addresses of the design's moving pictures (GET). */
+    MOVING: "/__dfw/api/moving",
     COMMENTS: "/__dfw/api/comments",
     /** Hand every draft comment to the agent (POST). */
     COMMENTS_SEND: "/__dfw/api/comments/send",

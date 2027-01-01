@@ -245,6 +245,9 @@ export const TEXT = Object.freeze({
   goToMaster: 'Go to master',
   inside: 'inside',
   emptyValue: '(empty)',
+  /** The marks on what plays or moves in a frame (overlay/media.js). */
+  media: Object.freeze({ sound: 'Sound', film: 'Film', moving: 'Moving picture' }),
+
   /** Short labels: field names, menu rows, buttons. */
   label: Object.freeze({
     designSystem: 'Design System',

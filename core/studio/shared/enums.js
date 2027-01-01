@@ -13,6 +13,9 @@ export const MODE = Object.freeze({
   PRESENT: 'present',
 });
 
+/** The name of the presenter's window (`window.name`), and its key among the frames. */
+export const PRESENTER = '__present';
+
 /** @typedef {typeof MODE[keyof typeof MODE]} Mode */
 
 /** A review comment's status (the server's feedback contract). */

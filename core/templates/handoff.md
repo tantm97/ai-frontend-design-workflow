@@ -29,7 +29,7 @@
 TODO: what changes between breakpoints (navigation, tables, density).
 
 ## 6. Assets
-TODO: logos, icons (library + license), images, fonts (license, hosting).
+TODO: logos, icons (library + license), images, fonts (license, hosting).{{media}}
 
 ## 7. Acceptance criteria
 - Visual: each screen at each breakpoint matches design {{version}} in `design/` (`dfw verify --screens <ids> --url <address of the app>` compares them and changes no phase).

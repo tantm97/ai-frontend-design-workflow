@@ -33,6 +33,8 @@ export const st = {
   pins: [],
   /** @type {Map<string, HTMLElement | null>} the element of each pin, as it was last looked up */
   pinEls: new Map(),
+  /** @type {{ el: HTMLElement, word: string, box: DOMRect }[]} the marks on films, sounds and moving pictures (media.js), and what each is about */
+  marks: [],
   /** Layout edits on (a design file) and the breakpoint scope they apply at. */
   layoutCfg: { enabled: false, scope: '' },
   /** @type {any} drag to reorder in progress: { el, x, y, active, drop, prevOpacity, prevPointer } */

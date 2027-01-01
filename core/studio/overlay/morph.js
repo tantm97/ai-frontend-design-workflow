@@ -28,6 +28,8 @@ const ownNames = (/** @type {Element} */ el) => (el.hasAttribute(OWN) ? new Set(
  * and the tool's cursor. The source's own <html> attributes (lang, dir, class, data-*) follow it.
  */
 export const ROOT_OWNED = new Set(['data-theme', 'data-state', 'style']);
+/** The mark on a picture the overlay holds still (overlay/media.js): no source has it. */
+export const STILL = 'data-dfw-still';
 const hasScript = (/** @type {Node} */ n) =>
   n.nodeType === 1 && (n.nodeName === 'SCRIPT' || /** @type {Element} */ (n).querySelector('script'));
 
@@ -44,7 +46,7 @@ export function syncAttrs(from, to, changed, keepNames = ownNames(to)) {
   if (from.nodeName === 'LINK' && sheetPath(from.getAttribute('href') || '') === sheetPath(to.getAttribute('href') || '')) return;
   let diff = false;
   for (const a of [...from.attributes]) {
-    if (a.name === 'contenteditable' || keepNames.has(a.name) || to.hasAttribute(a.name)) continue;
+    if (a.name === 'contenteditable' || a.name === STILL || keepNames.has(a.name) || to.hasAttribute(a.name)) continue;
     from.removeAttribute(a.name);
     diff = true;
   }

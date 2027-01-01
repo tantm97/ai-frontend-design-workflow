@@ -6,6 +6,7 @@
 // Bundled into core/studio/overlay.js (one classic script) by scripts/build-overlay.mjs.
 import { info } from './target.js';
 import { listenInput } from './events.js';
+import { listenMedia } from './media.js';
 import { listenStudio } from './messages.js';
 import { ready } from './update.js';
 import { reportPins, reportSelection, reportSize } from './select.js';
@@ -31,6 +32,7 @@ function main() {
   }
   listenInput();
   listenStudio();
+  listenMedia();
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', ready);
   else ready();
   addEventListener('load', reportSize);

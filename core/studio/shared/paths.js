@@ -4,6 +4,8 @@
 // side of each route is native/src/studio/server.rs.
 
 export const PATH = Object.freeze({
+  /** The files of the design, its pages among them. */
+  DESIGN_BASE: '/design/',
   /** The Design System page shown in its own frame. */
   SYSTEM_PAGE: '/__dfw/system.html',
   /** Server-Sent Events: `design`, `presence`, `comments`. */
@@ -12,6 +14,8 @@ export const PATH = Object.freeze({
   STATE: '/__dfw/api/state',
   TOKENS: '/__dfw/api/tokens',
   COMPONENTS: '/__dfw/api/components',
+  /** The addresses of the design's moving pictures (GET). */
+  MOVING: '/__dfw/api/moving',
   COMMENTS: '/__dfw/api/comments',
   /** Hand every draft comment to the agent (POST). */
   COMMENTS_SEND: '/__dfw/api/comments/send',

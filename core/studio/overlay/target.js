@@ -2,6 +2,7 @@
 // What an element is, for the Studio: the element a click picks, its label, the part of it that is
 // seen, and the comment target info of the feedback contract (selector, role and name, text, styles).
 // Also shared with live.js in a running app (window.__dfwTargetInfo).
+import { st } from './state.js';
 import { TEXT } from '#studio/shared/text.js';
 
 /** What a master or a screen names: an id or a component instance. */
@@ -220,6 +221,10 @@ function mutedControl(/** @type {Element} */ root, /** @type {number} */ x, /** 
   return /** @type {HTMLElement | null} */ ([...root.querySelectorAll(`${CONTROL},${FIELD}`)].findLast(holds) || null);
 }
 
+/** The film, sound or moving picture whose mark lies at a point, or null: the mark stands for it. */
+const markedAt = (/** @type {number} */ x, /** @type {number} */ y) =>
+  st.marks.find(({ box }) => x >= box.left && x < box.right && y >= box.top && y < box.bottom)?.el || null;
+
 /**
  * The element a click or a hover at a point means: the innermost one a person sees there, or with
  * `exact` the DOM element itself. Null on the page's ground and on a tool of the page.
@@ -230,6 +235,8 @@ function mutedControl(/** @type {Element} */ root, /** @type {number} */ x, /** 
  */
 export function pickAt(x, y, exact) {
   if (isTool(document.elementFromPoint(x, y))) return null;
+  const marked = markedAt(x, y);
+  if (marked) return marked;
   const stack = stackAt(x, y);
   if (exact) return mutedControl(stack[0] || document.body, x, y) || /** @type {HTMLElement | null} */ (stack[0] || null);
   const top = seenFirst(stack);
@@ -239,7 +246,7 @@ export function pickAt(x, y, exact) {
 
 /** What lies at a point, top first: each element a click could mean there. */
 export function meaningsAt(/** @type {number} */ x, /** @type {number} */ y) {
-  const all = [mutedControl(document.body, x, y), ...stackAt(x, y).map(meaning)];
+  const all = [markedAt(x, y), mutedControl(document.body, x, y), ...stackAt(x, y).map(meaning)];
   return [...new Set(all.filter((el) => el !== null))];
 }
 

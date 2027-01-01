@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const STUDIO = path.join(REPO, 'core/studio');
-const SKIP = new Set(['overlay.js', 'live.js']);
+const SKIP = new Set(['overlay.js', 'live.js', 'quiet.js', 'rest.js']);
 
 /** Every module of the Studio code, as paths relative to core/studio. */
 function modules() {

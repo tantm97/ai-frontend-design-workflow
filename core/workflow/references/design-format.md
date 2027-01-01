@@ -20,7 +20,7 @@ design/
   styles/base.css             base styles from tokens and the .when-<state> switches (dfw template)
   styles/*.css                optional shared layout helpers (no visual styling)
   screens/<screen>/<variant>.html
-  assets/                     user-supplied brand assets (unaltered) and placeholders
+  assets/                     user-supplied brand assets (unaltered) and placeholders; media/ for sound, film and moving pictures
   approval.lock.json          the approved version: every file with its sha256 (dfw writes it)
   CHANGELOG.md                an entry per approval and reopening (dfw writes it)
   tracking.json               tickets, implementation status and last comparison per screen, no part of the approval (dfw screen link, mark; dfw verify)
@@ -35,7 +35,8 @@ The hook regenerates `tokens.css` and `components.css` after every edit; `dfw bu
 The format is split by job; load the part the phase needs:
 - this file: the workspace layout and `design.json` (pages, screens, variants, prototype links);
 - `references/design-format-system.md`: component masters and DTCG tokens with the token contract (design system phase, masters);
-- `references/design-format-screens.md`: screen files, instances, layout-only styling, states (concepts, adding a screen).
+- `references/design-format-screens.md`: screen files, instances, layout-only styling, states (concepts, adding a screen);
+- `references/design-format-media.md`: sound, film and moving pictures (only when a screen has some).
 
 ## Pages (design.json)
 ```json

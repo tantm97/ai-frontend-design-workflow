@@ -59,7 +59,7 @@ const LEFT_OUT: [(&str, &str); 2] = [
 ];
 
 /// The routes that only read (or stream): the GET routes, pages and files.
-const READ_ONLY: [&str; 18] = [
+const READ_ONLY: [&str; 19] = [
     "ROOT",
     "INDEX",
     "FAVICON",
@@ -78,6 +78,7 @@ const READ_ONLY: [&str; 18] = [
     "TOKENS",
     "COMPONENTS",
     "LISTENING",
+    "MOVING",
 ];
 
 /// How many requests are in flight at once on each route.

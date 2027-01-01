@@ -125,6 +125,8 @@ function snapshotPage() {
       const c = color(cs.color);
       return { ...node, kind: 'svg', svg: clone.outerHTML.replace(/currentColor/g, c ? c.hex : '#000000'), icon: el.getAttribute('data-dfw-icon') || null, style: {}, children: undefined };
     }
+    // Penpot has no film: its poster stands for it.
+    if (tag === 'video' && el.poster) return { ...node, kind: 'image', src: el.poster, alt: el.getAttribute('aria-label') || '', children: undefined };
     if (tag === 'img') return { ...node, kind: 'image', src: el.currentSrc || el.src || null, alt: el.alt || '', children: undefined };
     if (/^(input|textarea|select)$/.test(tag)) {
       const value = tag === 'select' ? el.options[el.selectedIndex]?.text || '' : el.type === 'checkbox' || el.type === 'radio' ? '' : el.value || el.placeholder || '';

@@ -17,6 +17,7 @@ Review loop: the agent starts the Studio (`dfw studio start`, default http://127
 | Follow the flow | the **Flow** page: the screens from left to right, the start first, then by the number of clicks. A line is a link with the text of its control; links back run dashed below the screens. What a menu on many screens links to is one strip above the map, not a line from each; a screen that only the menu leads to says so under its name. Screens that hang together without a link from the others stand in a row of their own, screens without links at the end. Point at a screen or a line, or select a screen, to light its lines. A link to a screen that does not exist is listed at the top right |
 | Walk through the design | **Play** on the Flow page, or **Play from here** on a selected screen (Shift+P): the places that lead on are marked, a bar shows the path so far (click a step to go back to it, ← for the last one), **Go to** lists where you can go (→ takes the marked place), **Walk by itself** goes on every two seconds and stops where no link leads to a screen it has not seen yet, or when you click or type in the design. Esc returns to the map, where the path you walked is lit. A walk reads the links in the page, so a place that a script opens later is marked only once it shows |
 | Clickable preview | **P** (or double-click a frame title) for full-window Present; **I** to interact on the canvas; ← → between screens. Present hides comment pins unless you press **Pins** (Shift+C) or comment |
+| Sound, film, moving pictures | nothing plays in the canvas: a film shows its poster, an animated picture its first frame, an SVG drawing the end of its movement. A small mark says **Sound**, **Film** or **Moving picture**; over something small it is a sign, and the word comes up under the pointer. A click on it selects what it stands for. They play in Present; sound only after you click in the page. MP3, M4A, AAC, Ogg/Opus, WAV, MP4, WebM and WebVTT captions, and animated GIF, PNG, WebP and SVG ([more](#sound-and-film)) |
 | Comment | **C**, click an element at any depth (or the empty ground for the whole page), write (Cmd/Ctrl+Enter), then **Send to AI** when you are done (the agent gets the drafts at once; with nobody listening they wait in a queue). Each comment shows its status (sent, received, fixed); fixed comments appear under **To verify**, where you resolve or reopen them, and so do comments the agent answered without changing the design or asked you about (**Answered · your turn**): **That settles it** resolves one, **Reply** sends it back to the agent and to **Open** |
 | Breakpoints and states | top-bar menus with checkboxes and **All** (default: all shown); only checked breakpoints/states get frames |
 | Screenshot | top-bar camera: pick the screens to shoot (grouped by page, all checked by default, choice remembered), at the shown breakpoints/states and theme, to PNG in `.dfw/shots/studio/<time>/`; **Screenshot** in Present (also fullscreen): the screen being shown, saved and downloaded |
@@ -40,6 +41,20 @@ The page is made from your tokens and masters, so it is always what the screens 
 - **For developers**, folded: props, the tokens it uses with their values, and its file. A link to a token opens the list of tokens at its row; on paper everything is open.
 
 The list and its links work in every tool of the Studio; everywhere else a click selects or comments, as on a screen.
+
+## Sound and film
+
+Put the files into `design/assets/` (the agent does it when you give it one) and ask for the screen that plays them. In the canvas nothing plays, in no tool: many frames show the same page at once. Open **Present** (P) to see and hear a screen. A film without sound may start there by itself; everything else waits until you click in the page, and closing Present ends it. Opened in a tab of its own, a page follows the rules of your browser.
+
+- **A page inside the page** (an `<iframe>` of the design, or one that names a sound or film) stays silent in Present too; open it in a tab to hear it. A page from another server, or one written into `srcdoc`, is not held back at all.
+- **An animated picture** stands at its first frame in the canvas, an SVG drawing at the end of its movement, and both move in Present. One set as a CSS background, and movement made with CSS in the page, move in the canvas too while the frame is near the view.
+- **Comment on a film or a sound** by clicking it, its controls too: with the comment tool a click plays nothing.
+
+The pictures dfw takes and the checks are the same each time: a film at its poster (or its first frame), a sound not started, an animated picture at its first frame, and an SVG drawing at the end of its movement, also as a CSS background; one that runs for ever is at its start. An SVG file from another server stays at its beginning, so a drawing there that fades in is not seen. So in the running app, too, `dfw verify` and `dfw shoot` show a film at its start, also after a step that clicked on play.
+
+`dfw lint` gives a hint, and never refuses, for a file the page names and that is not there, a sound above 5 MB, a film above 10 MB, a moving picture above 1 MB (git keeps every version for good), a film without a poster, sound that starts by itself, and a `.mov` (only some browsers play it, and the Studio does not serve it). The handoff lists what plays with its size and, when the file says it, its length. In Penpot a film is its poster, and a sound is an empty box.
+
+Movement that a script draws (a canvas, a Lottie player) is not held still in the checks.
 
 ## What you can move and resize
 

@@ -13,6 +13,7 @@
 
 mod flow;
 mod manifest;
+mod media;
 mod slop;
 #[cfg(test)]
 mod tests;
@@ -73,6 +74,16 @@ pub(crate) mod rule {
     pub(crate) const LINK_TEXT: &str = "link-text";
     /// An external placeholder image host.
     pub(crate) const PLACEHOLDER_IMAGE_HOST: &str = "placeholder-image-host";
+    /// A picture, sound or film that is not there.
+    pub(crate) const FILE_MISSING: &str = "file-missing";
+    /// A sound, film or moving picture above the size a page should load.
+    pub(crate) const MEDIA_SIZE: &str = "media-size";
+    /// A film not every browser plays.
+    pub(crate) const MEDIA_FORMAT: &str = "media-format";
+    /// Sound that starts by itself.
+    pub(crate) const AUTOPLAY_SOUND: &str = "autoplay-sound";
+    /// A film without a picture to show before it plays.
+    pub(crate) const FILM_POSTER: &str = "film-poster";
     /// A tokens file without tokens.
     pub(crate) const TOKEN_EMPTY: &str = "token-empty";
     /// No readable design.json.
@@ -378,12 +389,8 @@ pub fn lint_screen(
         },
     )?;
     for issue in &composed.issues {
-        add(
-            issue.level,
-            issue.rule,
-            usize::try_from(issue.line).unwrap_or(0),
-            issue.message.clone(),
-        );
+        let line = usize::try_from(issue.line).unwrap_or(0);
+        add(issue.level, issue.rule, line, issue.message.clone());
     }
     if !lib.is_empty() {
         for block in style_blocks(text) {
@@ -484,6 +491,7 @@ pub fn lint_screen(
         }
     }
     out.extend(state_coverage(root, rel, text)?);
+    out.extend(media::lint_media(root, rel, text, &composed.html));
     Ok(out)
 }
 
@@ -945,6 +953,7 @@ fn patterns() -> Vec<&'static regex::Regex> {
         &CUSTOM_PROPERTY_START,
         &TRANSITION_ALL,
     ];
+    all.extend(media::patterns());
     all.extend(slop::patterns());
     all.extend(tokens::patterns());
     all

@@ -13,6 +13,7 @@ pub mod layout_cache;
 pub mod links;
 pub mod lint;
 pub mod manifest;
+pub mod media;
 pub mod pages;
 pub mod screen_add;
 pub mod screen_files;

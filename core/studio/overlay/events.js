@@ -31,6 +31,13 @@ const exact = (/** @type {MouseEvent} */ e) => e.metaKey || e.ctrlKey || e.altKe
 const takes = (/** @type {number} */ x, /** @type {number} */ y, /** @type {boolean} */ only) =>
   pickAt(x, y, only) || (st.mode === MODE.COMMENT ? wholePage() : null);
 
+/** What is drawn for a hovered element; what plays or moves also says so, as its mark may be a sign only. */
+const hoverBox = (/** @type {HTMLElement} */ el) => {
+  const box = boxOf(el);
+  const word = st.marks.find((m) => m.el === el)?.word;
+  return word ? { ...box, label: `${word} · ${box.label}` } : box;
+};
+
 /**
  * The element an event means. The resize edges (layout.js) take drags only: a click, a double click
  * or a hover on one goes to what lies under it, so a neighbour next to the selection stays reachable.
@@ -55,7 +62,7 @@ function onMouseMove(/** @type {MouseEvent} */ e) {
   if (t === st.hoverEl) return;
   st.hoverEl = t;
   cancelAnimationFrame(raf);
-  raf = requestAnimationFrame(() => post(MSG.HOVER, t ? boxOf(t) : { rect: null }));
+  raf = requestAnimationFrame(() => post(MSG.HOVER, t ? hoverBox(t) : { rect: null }));
 }
 
 /**
@@ -74,7 +81,7 @@ export function shiftHover({ k, dx, dy }) {
   if (t === st.hoverEl) return;
   st.hoverEl = t;
   cancelAnimationFrame(raf);
-  post(MSG.HOVER, t ? boxOf(t) : { rect: null });
+  post(MSG.HOVER, t ? hoverBox(t) : { rect: null });
 }
 
 function onMouseDown(/** @type {MouseEvent} */ e) {
@@ -284,7 +291,7 @@ export function listenInput() {
     () => {
       reportSelection();
       if (st.pins.length) reportPins({ moved: true });
-      if (st.hoverEl) post(MSG.HOVER, boxOf(st.hoverEl));
+      if (st.hoverEl) post(MSG.HOVER, hoverBox(st.hoverEl));
     },
     true,
   );
