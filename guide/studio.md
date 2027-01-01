@@ -48,7 +48,7 @@ Put the files into `design/assets/` (the agent does it when you give it one) and
 
 - **A page inside the page** (an `<iframe>` of the design, or one that names a sound or film) stays silent in Present too; open it in a tab to hear it. A page from another server, or one written into `srcdoc`, is not held back at all.
 - **An animated picture** stands at its first frame in the canvas, an SVG drawing at the end of its movement, and both move in Present. One set as a CSS background moves in the canvas too while the frame is near the view.
-- **Movement without an end** (CSS, a canvas that a script draws) rests in the canvas about two seconds after a frame has loaded, so that many screens stay quick: only the frame you point at and the one you selected move, and in Present everything does.
+- **Movement without an end** (CSS, a canvas that a script draws) rests in the canvas about two seconds after a frame has loaded, so that many screens stay quick: only the frame you point at and the one you selected move, and in Present everything does. An animation that runs once but has more than 10 seconds to go rests too.
 - **Comment on a film or a sound** by clicking it, its controls too: with the comment tool a click plays nothing.
 
 The pictures dfw takes and the checks are the same each time: a film at its poster (or its first frame), a sound not started, an animated picture at its first frame, and an SVG drawing at the end of its movement, also as a CSS background; one that runs for ever is at its start. An SVG file from another server stays at its beginning, so a drawing there that fades in is not seen. So in the running app, too, `dfw verify` and `dfw shoot` show a film at its start, also after a step that clicked on play.
