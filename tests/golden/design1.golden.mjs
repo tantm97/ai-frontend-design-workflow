@@ -246,6 +246,50 @@ describe('design commands', { skip: skipReason() }, () => {
     assert.equal(same(['system', 'init', '--style', 'editorial-luxe', '--fonts', 'latin'], { setup: placeholder }).code, 0);
   });
 
+  test('idea add, list, choose, drop and open', () => {
+    const texts = ['--sentence', 'One shelf', '--special', 'No list', '--cost', 'Small', '--fits', 'Few plants'];
+    const added = same(['idea', 'add', 'shelf', '--name', 'The Shelf', ...texts, '--kind', 'familiar', '--recommended']);
+    assert.equal(added.code, 0);
+    assert.ok(added.files['design/screens/_directions/shelf.html'], 'the skeleton');
+    const idea = (id, status) => ({
+      id,
+      label: `The ${id}`,
+      file: `screens/_directions/${id}.html`,
+      idea: { kind: 'bold', sentence: 's', special: 's', cost: 'c', fits: 'f', ...(status ? { status } : {}) },
+    });
+    const three = (root) => {
+      write(
+        root,
+        'design/design.json',
+        JSON.stringify({
+          schema: 1,
+          screens: [{ id: '_directions', variants: [idea('shelf'), idea('letter'), idea('window', 'set-aside')] }],
+        }),
+      );
+      for (const id of ['shelf', 'letter', 'window']) write(root, `design/screens/_directions/${id}.html`, '<p>x</p>');
+    };
+    same(['idea', 'list'], { setup: three });
+    same(['idea', 'list', '--json'], { setup: three });
+    const chosen = same(['idea', 'choose', 'letter', '--note', 'with the shelf as a second page'], { setup: three });
+    assert.match(chosen.stdout, /Idea chosen for _directions: "The letter" \(letter\)\. Not chosen: "The shelf" \(shelf\), "The window"/);
+    same(['idea', 'drop', 'shelf', 'letter'], { setup: three });
+    same(['idea', 'open', 'window'], { setup: three });
+    for (const argv of [
+      ['idea', 'add', 'room', '--name', 'The Room'],
+      ['idea', 'add', 'Shelf', ...texts],
+      ['idea', 'add', 'shelf', '--name', 'x', ...texts, '--kind', 'wild'],
+      ['idea', 'add', 'shelf', '--cost'],
+      ['idea', 'choose'],
+      ['idea', 'choose', 'gone'],
+      ['idea', 'choose', 'shelf', 'letter'],
+      ['idea', 'pick', 'shelf'],
+    ]) {
+      const r = run(argv, { setup: three });
+      assert.equal(r.native.code, 1, argv.join(' '));
+      assertSame(r, { stderr: true });
+    }
+  });
+
   test('system options and choose (presets and style guides)', () => {
     const o = same(['system', 'options', 'crisp', 'soft', 'industrial-utility']);
     assert.equal(

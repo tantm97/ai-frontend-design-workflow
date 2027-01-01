@@ -63,6 +63,8 @@ pub mod key {
     pub const APPROVED_VARIANT: &str = "approvedVariant";
     /// A variant the agent recommends.
     pub const RECOMMENDED: &str = "recommended";
+    /// What makes a variant an idea: one answer to "how does this screen work?" ([`super::idea`]).
+    pub const IDEA: &str = "idea";
     /// The app route a screen becomes.
     pub const ROUTE: &str = "route";
     /// Added by the Studio's manifest API: the states a variant designs.
@@ -102,6 +104,31 @@ pub mod blueprint {
     pub const DATA: &str = "data";
     /// How the screen answers the user's actions.
     pub const FEEDBACK: &str = "feedback";
+}
+
+/// The keys and values of a variant's [`key::IDEA`]; its name is the variant's label.
+pub mod idea {
+    /// How far it goes from what people know: one of [`KINDS`].
+    pub const KIND: &str = "kind";
+    /// The idea in one sentence.
+    pub const SENTENCE: &str = "sentence";
+    /// What makes it unlike the other ideas and other products.
+    pub const SPECIAL: &str = "special";
+    /// What it asks for: effort to build, learning, screen size.
+    pub const COST: &str = "cost";
+    /// The people and uses it suits.
+    pub const FITS: &str = "fits";
+    /// The texts every idea has.
+    pub const TEXTS: [&str; 4] = [SENTENCE, SPECIAL, COST, FITS];
+    /// Close to what people know, another way to the same goal, or bold.
+    pub const KINDS: [&str; 3] = ["familiar", "different", "bold"];
+    /// Missing while nothing is decided, else one of [`STATUSES`].
+    pub const STATUS: &str = "status";
+    /// The user chose it.
+    pub const CHOSEN: &str = "chosen";
+    /// The user did not choose it: it stays to be seen, and no check and no approval counts it.
+    pub const SET_ASIDE: &str = "set-aside";
+    pub const STATUSES: [&str; 2] = [CHOSEN, SET_ASIDE];
 }
 
 /// A `design.json` value of the wrong type, as `dfw lint` reports it.
@@ -256,6 +283,12 @@ impl<'a> Manifest<'a> {
                 let at = path_of(&path_of(&at, key::VARIANTS), &j.to_string());
                 field(variant, key::ID, Kind::Text, &at)?;
                 field(variant, key::FILE, Kind::Text, &at)?;
+                if let Some(idea) = field(variant, key::IDEA, Kind::Object, &at)? {
+                    let at = path_of(&at, key::IDEA);
+                    for text in idea::TEXTS.iter().chain([&idea::KIND, &idea::STATUS]) {
+                        field(idea, text, Kind::Text, &at)?;
+                    }
+                }
             }
         }
         Ok(())
@@ -263,6 +296,31 @@ impl<'a> Manifest<'a> {
     /// The screens (skipping a value of the wrong type).
     pub fn screens(self) -> impl Iterator<Item = Screen<'a>> {
         items(self.0.get(key::SCREENS)).iter().map(Screen)
+    }
+    /// The files, relative to `design/`, that only ideas set aside use: a check of the whole design
+    /// leaves them out.
+    pub fn set_aside_files(self) -> Vec<&'a str> {
+        let counted: Vec<&str> = self
+            .screens()
+            .flat_map(Screen::counted_variants)
+            .filter_map(Variant::file)
+            .collect();
+        self.screens()
+            .flat_map(Screen::variants)
+            .filter(|v| v.is_set_aside())
+            .filter_map(Variant::file)
+            .filter(|file| !counted.contains(file))
+            .collect()
+    }
+    /// The files of ideas on explorations. They show how something would work before there is a
+    /// design system, so they may style themselves: masters are built for the chosen idea only.
+    pub fn sketch_files(self) -> Vec<&'a str> {
+        self.screens()
+            .filter(|s| s.is_private())
+            .flat_map(Screen::variants)
+            .filter(|v| v.idea().is_some())
+            .filter_map(Variant::file)
+            .collect()
     }
     /// `(m?.screens || []).find((s) => (s.variants || []).some((v) => v.file === file))`: the
     /// screen that owns a file. Like `find` and `some`, it stops at the first match, so only what
@@ -315,6 +373,11 @@ impl<'a> Screen<'a> {
     pub fn variants(self) -> impl Iterator<Item = Variant<'a>> {
         items(self.0.get(key::VARIANTS)).iter().map(Variant)
     }
+    /// The variants that count in the checks and the approval: all but the ideas that were set
+    /// aside.
+    pub fn counted_variants(self) -> impl Iterator<Item = Variant<'a>> {
+        self.variants().filter(|v| !v.is_set_aside())
+    }
     /// `sc.states?.length ? sc.states : m.states || []` (the reporting way): its own non-empty
     /// list, else the manifest's.
     pub fn declared_states_checked(
@@ -348,6 +411,21 @@ impl<'a> Variant<'a> {
     /// empty name is returned as is.
     pub fn file(self) -> Option<&'a str> {
         self.0.get(key::FILE).and_then(Value::as_str)
+    }
+    /// What makes it an idea, when it is one.
+    pub fn idea(self) -> Option<&'a Value> {
+        self.0.get(key::IDEA).filter(|idea| idea.is_object())
+    }
+    /// Whether it is an idea with this status.
+    pub fn has_status(self, status: &str) -> bool {
+        self.idea()
+            .and_then(|idea| idea.get(idea::STATUS))
+            .and_then(Value::as_str)
+            == Some(status)
+    }
+    /// An idea the user did not choose.
+    pub fn is_set_aside(self) -> bool {
+        self.has_status(idea::SET_ASIDE)
     }
 }
 
@@ -396,7 +474,7 @@ fn is_plain_name(name: &str) -> bool {
 mod tests {
     use super::*;
     use crate::core::fixture::rel;
-    use crate::core::fixture::{screen_page, HTML_FILE, SCREEN};
+    use crate::core::fixture::{screen_page, HTML_FILE, HTML_FILE_B, SCREEN};
     use crate::core::paths::file;
     use serde_json::json;
 
@@ -542,6 +620,51 @@ mod tests {
         let v = json!({ "screens": [{ "id": SCREEN }, { "id": 2 }] });
         let err = Manifest(&v).shape_checked(&Places::default()).unwrap_err();
         assert!(err.message().contains("\"screens.1.id\" must be text"));
+    }
+
+    #[test]
+    fn an_idea_set_aside_stays_in_the_list_and_does_not_count() {
+        const SHARED: &str = "shared.html";
+        const OPEN: &str = "open.html";
+        let of = |id: &str, file: &str, status: Option<&str>| {
+            let mut idea = json!({ "sentence": "s" });
+            if let Some(status) = status {
+                idea[idea::STATUS] = status.into();
+            }
+            json!({ "id": id, "file": file, "idea": idea })
+        };
+        let v = json!({ "screens": [{ "id": EXPLORATION, "variants": [
+            of("a", HTML_FILE, Some(idea::CHOSEN)),
+            of("b", HTML_FILE_B, Some(idea::SET_ASIDE)),
+            of("c", SHARED, Some(idea::SET_ASIDE)),
+            { "id": "old", "file": SHARED },
+            of("d", OPEN, None),
+        ] }] });
+        let m = Manifest(&v);
+        m.shape_checked(&Places::default()).unwrap();
+        let screen = m.screens().next().unwrap();
+        assert_eq!(screen.variants().count(), 5);
+        let counted: Vec<_> = screen
+            .counted_variants()
+            .filter_map(Variant::file)
+            .collect();
+        assert_eq!(counted, [HTML_FILE, SHARED, OPEN]);
+        assert_eq!(
+            m.set_aside_files(),
+            [HTML_FILE_B],
+            "a file another variant uses counts"
+        );
+        for (value, path) in [
+            (json!("x"), "screens.0.variants.0.idea"),
+            (json!({ "status": 1 }), "screens.0.variants.0.idea.status"),
+            (json!({ "cost": null }), "screens.0.variants.0.idea.cost"),
+        ] {
+            let wrong = json!({ "screens": [{ "variants": [{ "idea": value }] }] });
+            let err = Manifest(&wrong)
+                .shape_checked(&Places::default())
+                .unwrap_err();
+            assert!(err.message().contains(&format!("\"{path}\" must be ")));
+        }
     }
 
     #[test]

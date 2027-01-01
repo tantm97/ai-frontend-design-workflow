@@ -16,7 +16,7 @@ use crate::core::error::DfwError;
 use crate::core::js;
 use crate::core::paths::{in_design, project_paths, rel, Places, Project};
 use crate::core::util::{get_path, list_files, read_json, write_atomic_inside};
-use crate::design::manifest::key;
+use crate::design::manifest::{key, Variant};
 use crate::review::comments::all_comments;
 use crate::review::status::{self, field as comment, Status};
 use crate::workflow::approved_tree::{approved_tree, ApprovedTree};
@@ -123,8 +123,10 @@ fn screen_rows(places: &Places, m: &Value) -> Result<Vec<String>, DfwError> {
             .or_else(|| {
                 variants
                     .iter()
+                    .filter(|v| !Variant(v).is_set_aside())
                     .find(|v| js::truthy_value(v.get(key::RECOMMENDED)).is_some())
             })
+            .or_else(|| variants.iter().find(|v| !Variant(v).is_set_aside()))
             .or_else(|| variants.first());
         screens.push(format!(
             "| `{}` | {} | `{}` (`{}/{}`) | {} |",

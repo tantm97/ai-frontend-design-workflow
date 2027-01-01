@@ -7,6 +7,7 @@ pub mod edit;
 pub mod fonts;
 pub mod html;
 pub mod icons;
+pub mod ideas;
 pub mod inventory;
 pub mod layout_cache;
 pub mod links;

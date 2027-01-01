@@ -10,9 +10,9 @@ use serde_json::{json, Value};
 use super::tokens::COLOR_TYPE;
 use super::*;
 use crate::core::fixture::{
-    screen_page, BRAND_TOKENS, CHIP_MASTER, COMPOSED_PAGE, COMPOSED_PAGE_B, COMPOSED_PAGE_C,
-    CSS_FILE, DARK_THEME, DESIGN_PAGE_B, DIVIDER_MASTER, HTML_FILE, HTML_FILE_B, INDEX_PAGE,
-    MISSING_HTML_FILE, OTHER_CSS_FILE, OTHER_HTML_FILE, SCREEN_PAGE,
+    screen_page, BRAND_TOKENS, BUTTON_MASTER, CHIP_MASTER, COMPOSED_PAGE, COMPOSED_PAGE_B,
+    COMPOSED_PAGE_C, CSS_FILE, DARK_THEME, DESIGN_PAGE_B, DIVIDER_MASTER, HTML_FILE, HTML_FILE_B,
+    INDEX_PAGE, MISSING_HTML_FILE, OTHER_CSS_FILE, OTHER_HTML_FILE, SCREEN_PAGE,
 };
 use crate::core::paths::file;
 use crate::core::paths::{Places, Project};
@@ -1060,4 +1060,46 @@ fn a_master_that_uses_an_unknown_master_is_a_must_finding() {
         unknown_component_message(&Places::default(), Some(UNKNOWN))
     );
     assert!(message.contains(rel::COMPONENTS) && message.contains("Fix the name"));
+}
+
+/// Ideas of the direction phase style themselves; one that was set aside is not linted, unless it
+/// is named.
+#[test]
+fn ideas_of_the_direction_phase_may_style_themselves() {
+    const IDEA: &str = "sketch";
+    const ASIDE: &str = "dropped";
+    const OLD: &str = "older";
+    let root = test_dir("lint-idea-files");
+    let write = |rel: &str, text: &str| write(&root, rel, text);
+    write(
+        &rel::component(BUTTON_MASTER),
+        "<dfw-component name=\"button\"><template><button><slot></slot></button></template></dfw-component>",
+    );
+    let file = |id: &str| format!("screens/_directions/{id}.html");
+    let html = "<html lang=\"en\"><head><style>.x{ color: #ff00aa }</style></head><body><p>x</p></body></html>";
+    let ids = [IDEA, ASIDE, OLD];
+    for id in ids {
+        write(&rel::design(&file(id)), html);
+    }
+    write(
+        rel::MANIFEST,
+        &json!({ "schema": 1, "screens": [{ "id": "_directions", "variants": [
+            { "id": IDEA, "file": file(IDEA), "idea": {} },
+            { "id": ASIDE, "file": file(ASIDE), "idea": { "status": "set-aside" } },
+            { "id": OLD, "file": file(OLD) }] }] })
+        .to_string(),
+    );
+    let found = lint_design(&root, None).unwrap();
+    let rules = |id: &str| -> Vec<&str> {
+        let of = rel::design(&file(id));
+        let here = found.iter().filter(|f| f["file"] == of.as_str());
+        here.filter_map(|f| f["rule"].as_str()).collect()
+    };
+    assert!(rules(IDEA).contains(&rule::HARDCODED_COLOR));
+    assert!(!rules(IDEA).contains(&rule::VISUAL_STYLE));
+    assert!(!rules(IDEA).contains(&rule::NO_COMPONENTS));
+    assert!(rules(OLD).contains(&rule::VISUAL_STYLE));
+    assert!(rules(ASIDE).is_empty());
+    let named = [rel::design(&file(ASIDE))];
+    assert!(!lint_design(&root, Some(&named)).unwrap().is_empty());
 }

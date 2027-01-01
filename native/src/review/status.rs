@@ -133,6 +133,8 @@ pub mod field {
     pub const SELECTOR: &str = "selector";
     /// The component master the element is an instance of.
     pub const COMPONENT: &str = "component";
+    /// The user answers the Studio's question which idea it shall be ([`super::idea_ask`]).
+    pub const IDEA: &str = "idea";
 
     /* one line of [`THREAD`], and the [`RESOLUTION`] */
     pub const AT: &str = "at";
@@ -163,6 +165,14 @@ pub mod listening {
     pub const SINCE: &str = "since";
     /// Which wait of its process this is (`<pid>.<n>`): a wait removes only its own entry.
     pub const TOKEN: &str = "token";
+}
+
+/// What an answer about the ideas of a screen asks for (`target.idea`).
+pub mod idea_ask {
+    /// The idea of the comment's variant is the one.
+    pub const CHOOSE: &str = "choose";
+    /// None of them as they are: combine two, or draw other ones.
+    pub const OTHER: &str = "other";
 }
 
 /// Who changes a comment (`by` of a thread line). Only [`by::USER`] resolves.

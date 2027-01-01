@@ -47,6 +47,8 @@ pub(crate) mod rule {
     pub(crate) const DFW_ID_MISSING: &str = "dfw-id-missing";
     /// A colour written out instead of a token.
     pub(crate) const HARDCODED_COLOR: &str = "hardcoded-color";
+    /// Colour, type, border or shadow set in a screen.
+    pub(crate) const VISUAL_STYLE: &str = "screen-visual-style";
     /// A screen that uses no component.
     pub(crate) const NO_COMPONENTS: &str = "no-components";
     /// A screen not framed by the shared app-shell.
@@ -390,7 +392,7 @@ pub fn lint_screen(
                 if prop.starts_with("--") || !VISUAL_PROPS.is_match(prop) {
                     continue;
                 }
-                add(error, "screen-visual-style", line_of(text, block.offset + whole.start()), format!("\"{prop}\" set in a screen. Visual styling lives in the design system: use or extend a component variant ({}/) or a token; screens only handle layout.", root.design(in_design::COMPONENTS)));
+                add(error, rule::VISUAL_STYLE, line_of(text, block.offset + whole.start()), format!("\"{prop}\" set in a screen. Visual styling lives in the design system: use or extend a component variant ({}/) or a token; screens only handle layout.", root.design(in_design::COMPONENTS)));
             }
         }
         for c in INLINE_STYLE.captures_iter(text) {
@@ -401,7 +403,7 @@ pub fn lint_screen(
                 let name = declaration.split(':').next().unwrap_or_default();
                 let prop = js::trim(name).to_lowercase();
                 if !prop.is_empty() && !prop.starts_with("--") && VISUAL_PROPS.is_match(&prop) {
-                    add(error, "screen-visual-style", line_of(text, whole.start()), format!("Inline \"{prop}\" in a screen; visual styling belongs to the design system."));
+                    add(error, rule::VISUAL_STYLE, line_of(text, whole.start()), format!("Inline \"{prop}\" in a screen; visual styling belongs to the design system."));
                 }
             }
         }
@@ -761,8 +763,16 @@ fn is_token_file(rel: &str) -> bool {
 /// path itself otherwise.
 fn lint_targets(root: &Project, files: Option<&[String]>) -> Result<Vec<String>, DfwError> {
     let Some(files) = files else {
-        let all = design_files(&project_paths(root).design)?;
-        return Ok(all.into_iter().map(|r| root.design(&r)).collect());
+        let p = project_paths(root);
+        let all = design_files(&p.design)?;
+        // A design.json that is not JSON is reported by lint_manifest (manifest-json).
+        let manifest = read_json(&p.manifest, Some(Value::Null)).unwrap_or_default();
+        let aside = Manifest(&manifest).set_aside_files();
+        return Ok(all
+            .into_iter()
+            .filter(|r| !aside.contains(&r.as_str()))
+            .map(|r| root.design(&r))
+            .collect());
     };
     let mut targets = Vec::new();
     for f in files {
@@ -792,6 +802,9 @@ pub fn lint_design(root: &Project, files: Option<&[String]>) -> Result<Vec<Value
         out.extend(lint_manifest(root)?);
     }
     let lib = load_components(root)?;
+    // A design.json that is not JSON is reported by lint_manifest (manifest-json).
+    let manifest = read_json(&p.manifest, Some(Value::Null)).unwrap_or_default();
+    let sketches = Manifest(&manifest).sketch_files();
     for rel in &targets {
         if !root.places.is_content_or_elsewhere(rel) {
             continue;
@@ -811,7 +824,14 @@ pub fn lint_design(root: &Project, files: Option<&[String]>) -> Result<Vec<Value
         } else if rel.ends_with(".html") {
             out.extend(lint_html(&root.places, rel, &text));
             if root.places.under(in_design::SCREENS, rel) {
-                out.extend(lint_screen(root, rel, &text, &lib)?);
+                let mut found = lint_screen(root, rel, &text, &lib)?;
+                if sketches.iter().any(|f| &root.design(f) == rel) {
+                    found.retain(|f| {
+                        let id = f.get(finding::RULE).and_then(Value::as_str);
+                        ![Some(rule::VISUAL_STYLE), Some(rule::NO_COMPONENTS)].contains(&id)
+                    });
+                }
+                out.extend(found);
             }
         } else if rel == &root.design(in_design::COMPONENTS_CSS) {
             continue;

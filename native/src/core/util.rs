@@ -905,7 +905,7 @@ pub fn wants_help(argv: &[String], args: &Args) -> bool {
 
 /// Flags that take a value. Given without one they would read as `true`: a level 1 decision, a 1
 /// second timeout, an approval note "true", a file named "true".
-pub const VALUE_FLAGS: [&str; 64] = [
+pub const VALUE_FLAGS: [&str; 70] = [
     "root",
     "from",
     "app",
@@ -970,6 +970,12 @@ pub const VALUE_FLAGS: [&str; 64] = [
     "requirement",
     "ticket",
     "change",
+    "name",
+    "sentence",
+    "special",
+    "cost",
+    "fits",
+    "kind",
 ];
 
 /// The first flag of [`VALUE_FLAGS`] given without a value is an error.

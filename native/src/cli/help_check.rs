@@ -21,7 +21,7 @@ struct Group {
 }
 
 /// Every group file with commands of the help.
-const GROUPS: [Group; 10] = [
+const GROUPS: [Group; 11] = [
     Group {
         name: "workflow.rs",
         source: include_str!("workflow.rs"),
@@ -41,6 +41,11 @@ const GROUPS: [Group; 10] = [
         name: "screen.rs",
         source: include_str!("screen.rs"),
         commands: super::screen::commands,
+    },
+    Group {
+        name: "idea.rs",
+        source: include_str!("idea.rs"),
+        commands: super::idea::commands,
     },
     Group {
         name: "studio.rs",

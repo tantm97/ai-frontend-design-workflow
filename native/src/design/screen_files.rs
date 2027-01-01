@@ -216,7 +216,12 @@ impl Design {
             |v: &Value| approved.is_some_and(|id| !id.is_null() && v.get(key::ID) == Some(id));
         let marked = screen.variants().any(|v| is_approved(v.value()));
         for variant in screen.variants() {
-            if marked && !all && !is_approved(variant.value()) {
+            let counts = if marked {
+                is_approved(variant.value())
+            } else {
+                !variant.is_set_aside()
+            };
+            if !all && !counts {
                 continue;
             }
             if let Some(page) = variant.file() {

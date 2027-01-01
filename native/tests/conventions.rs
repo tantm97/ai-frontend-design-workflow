@@ -1680,6 +1680,7 @@ fn file_names_from_ids_go_through_the_file_helpers() {
         "src/core/paths/layout.rs: fn icon(",
         "src/core/paths/layout.rs: fn theme(",
         "src/core/paths/layout.rs: fn master(",
+        "src/design/ideas.rs: fn idea_file(",
     ];
     // Known exceptions, outside review-rows-wave2 area P: a name from a constant list, a key
     // of dfw's own, or a sanitised id; each still to move behind a helper.

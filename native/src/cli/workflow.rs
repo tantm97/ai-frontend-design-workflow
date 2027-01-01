@@ -592,7 +592,7 @@ fn next_step(
     let step = match state.get(field::PHASE).and_then(Value::as_str)? {
         "discovery" => return Some(format!("finish discovery ({}), then \"dfw phase direction\"", places.doc(doc::PRODUCT))),
         "direction" if g1 => "\"dfw phase system\"",
-        "direction" => "present directions; record the choice with \"dfw approve G1 --note ...\"",
+        "direction" => "present the ideas, then the looks of the chosen one (\"dfw idea\", \"dfw system options\"); record the choice with \"dfw approve G1 --note ...\"",
         "system" if ds => "\"dfw phase concepts\"",
         "system" if components > 0 => return Some(format!("review the Design System page in the studio: write its link in your reply (\"dfw studio start\" prints it) and start \"{WAIT_COMMAND}\" in the background; when the user approves: \"dfw approve DS --note ...\"")),
         "system" => return Some(format!("build the design system: \"dfw system init --style <id>\", list the components the product needs in {}, then design each master", places.design(in_design::INVENTORY))),

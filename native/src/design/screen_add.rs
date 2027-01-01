@@ -611,6 +611,27 @@ struct Skeleton<'a> {
     frame: &'a Frame,
 }
 
+/// The first file of the idea `id` named `title`: the skeleton of a screen that no other screen
+/// frames.
+pub(super) fn idea_skeleton(
+    root: &Project,
+    manifest: &Value,
+    id: &str,
+    title: &str,
+) -> Result<String, DfwError> {
+    let frame = own_words(new_frame(None, &load_components(root)?, None), title);
+    Ok(skeleton(
+        &crate::assets::template_text(&root.places, TEMPLATE)?,
+        id,
+        &Skeleton {
+            title,
+            product: manifest.get(key::PRODUCT).and_then(Value::as_str),
+            lang: manifest.get(key::LANG).and_then(Value::as_str),
+            frame: &frame,
+        },
+    ))
+}
+
 /// The screen template with the new screen's title, language and frame, by byte splices of the
 /// parts found with the tokenizer; every other byte as in the template. The template's frame
 /// (its first `<dfw-use>` in the body) is replaced by [`Skeleton::frame`], and its style (the
