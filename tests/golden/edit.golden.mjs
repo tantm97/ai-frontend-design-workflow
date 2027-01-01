@@ -823,7 +823,7 @@ Second paragraph is not shown.
       assert.match(r.ok, /A <b>calm<\/b> ledger for <code>stock<\/code> counts, &lt;not&gt; a dashboard\.\nSecond line/);
       assert.match(r.ok, /class="ds-ramp"/);
       assert.match(r.ok, /class="ds-roles"/);
-      assert.match(r.ok, /<img src="\.\.\/assets\/logo%20mark%20\(1\)\.svg" alt="" decoding="async">/);
+      assert.match(r.ok, /<img src="\.\.\/assets\/logo%20mark%20\(1\)\.svg" alt="">/);
       assert.match(r.ok, /<h2>Icons <small>3 icons, from Lucide<\/small><\/h2>/);
       page(root, '/design/');
       // Without DESIGN.md the style guide's own reasons are shown.
