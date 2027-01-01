@@ -14,7 +14,7 @@ js_re!(FONT_TAIL, r#""[^"]*",.*$"#);
 
 /// Every constant expression of this file, for the test that compiles them.
 #[cfg(test)]
-pub(super) fn patterns() -> Vec<&'static Regex> {
+pub(super) fn patterns() -> Vec<&'static regex::Regex> {
     vec![&SPACE, &FONT_TAIL]
 }
 

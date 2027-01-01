@@ -335,10 +335,14 @@ pub(super) fn window_styles<'a>(masters: impl Iterator<Item = &'a ComponentDef>)
             .collect();
         rules.join("\n")
     };
-    let frames: Vec<String> = css.iter().map(|css| fixed_window_keyframes(css)).collect();
+    let frames: String = css
+        .iter()
+        .map(|css| fixed_window_keyframes(css))
+        .filter(|frames| !frames.is_empty())
+        .map(|frames| frames + "\n")
+        .collect();
     format!(
-        "<style>\n{}\n@scope (.ds-live) {{\n{}\n}}\n@scope (.ds-screen__inner) {{\n{}\n}}\n</style>\n",
-        frames.join("\n").trim(),
+        "<style>\n{frames}@scope (.ds-live) {{\n{}\n}}\n@scope (.ds-screen__inner) {{\n{}\n}}\n</style>\n",
         rules(false),
         rules(true)
     )
