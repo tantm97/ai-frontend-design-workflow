@@ -7,7 +7,7 @@ Comment threads in Penpot become dfw comments, and the agent's answers come back
 - a new thread becomes one dfw comment (`provider: "penpot"`), and the agent is notified at once;
 - what the agent does comes back as replies in the same thread, prefixed `[dfw]`: seen (`dfw comments ack`), fixed with the note, dismissed, or a question (`dfw comments reply`);
 - a new message from the designer in the thread is added to the same dfw comment, and reopens it when it was fixed, resolved or dismissed;
-- resolving the thread in Penpot accepts a fix (`resolved`, by the user), or dismisses a comment that was not fixed yet; un-resolving it reopens.
+- resolving the thread in Penpot accepts a fix or an answer (`resolved`, by the user), or dismisses a comment that has neither yet; un-resolving it reopens.
 
 Threads elsewhere in the file are ignored. Replies are posted by the plugin as the Penpot user who has the panel open (Penpot has no bot identity), hence the `[dfw]` prefix. The link between a thread and its comment is kept in `.dfw/penpot/threads.json` (`<file id>#<thread number>`).
 

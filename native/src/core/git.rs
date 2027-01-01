@@ -899,6 +899,8 @@ pub mod tests {
     use super::*;
     use crate::core::fixture::rel;
     use crate::core::fixture::{HTML_FILE, HTML_FILE_B};
+    #[cfg(unix)]
+    use crate::core::test_dir::program;
     use crate::core::test_dir::TestDir;
     use crate::core::util::test_dir;
 
@@ -1036,11 +1038,9 @@ pub mod tests {
     #[test]
     #[cfg(unix)]
     fn a_git_that_does_not_answer_is_given_up() {
-        use std::os::unix::fs::PermissionsExt;
         let root = test_dir("git-slow");
         let exe = root.join("slow");
-        fs::write(&exe, "#!/bin/sh\nsleep 20\n").unwrap();
-        fs::set_permissions(&exe, fs::Permissions::from_mode(0o755)).unwrap();
+        program(&exe, "#!/bin/sh\nsleep 20\n");
         let open = Git::with(exe, &root, Duration::from_millis(200));
         assert_eq!(open.err(), Some(GitError::OutOfTime));
     }

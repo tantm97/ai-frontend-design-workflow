@@ -47,7 +47,7 @@ use crate::review::locate::impeccable_engine;
 use crate::telemetry;
 use crate::telemetry::events::{CheckCount, CheckTool, Event};
 use crate::tools::check::{
-    check_exit_code, format_report, launch, run_checks, setup_engine, CheckOptions,
+    check_exit_code, format_report, launch, missing_files, run_checks, setup_engine, CheckOptions,
 };
 use crate::tools::lighthouse::run_lighthouse;
 
@@ -223,7 +223,7 @@ fn tokens_extract(ctx: &Ctx) -> Result<i32, DfwError> {
             crate::core::platform::system_libc(),
         )));
     }
-    out(&crate::browser::extract::extract_tokens_to_file(
+    ctx.say(&crate::browser::extract::extract_tokens_to_file(
         &ctx.project()?,
         url,
         file,
@@ -260,7 +260,7 @@ fn build(ctx: &Ctx) -> Result<i32, DfwError> {
     } else {
         String::new()
     };
-    out(&format!(
+    ctx.say(&format!(
         "Wrote {}{themes}{components}",
         relative_path(&root, &built.out)
     ));
@@ -268,14 +268,15 @@ fn build(ctx: &Ctx) -> Result<i32, DfwError> {
 }
 
 /// `dfw system audit [--json]`: the senior review of tokens, DESIGN.md and the inventory.
-fn system_audit(root: &Project, a: &Args) -> Result<i32, DfwError> {
+fn system_audit(ctx: &Ctx, root: &Project) -> Result<i32, DfwError> {
+    let a = &ctx.args;
     let findings = audit_design_system(root)?;
     if a.truthy("json") {
         out(&to_json_pretty(&Value::Array(findings)));
         return Ok(0);
     }
     if findings.is_empty() {
-        out("Design system audit: no findings.");
+        ctx.say("Design system audit: no findings.");
         return Ok(0);
     }
     let lines: Vec<String> = findings
@@ -289,7 +290,7 @@ fn system_audit(root: &Project, a: &Args) -> Result<i32, DfwError> {
             )
         })
         .collect();
-    out(&lines.join("\n"));
+    ctx.say(&lines.join("\n"));
     Ok(if has_error(&findings) {
         exit::PROBLEMS
     } else {
@@ -302,6 +303,19 @@ fn system_audit(root: &Project, a: &Args) -> Result<i32, DfwError> {
 /// The page `dfw check --setup` hands to the upstream launcher so it has something to detect.
 const SETUP_PAGE: &str = "<!doctype html><html lang=\"en\"><title>x</title><p>x</p></html>";
 
+/// A file named on the command line that does not exist: nothing was checked, so it must not look
+/// like a pass.
+fn no_missing_file(root: &Path, targets: &[String]) -> Result<(), DfwError> {
+    let missing = missing_files(root, targets);
+    if missing.is_empty() {
+        return Ok(());
+    }
+    Err(DfwError::new(format!(
+        "No such file: {}. Nothing was checked.",
+        missing.join(", ")
+    )))
+}
+
 /// `dfw lint [files...]` (dfw's own lint only) and `dfw check [files...|--url <u>]` (every tool).
 fn check(ctx: &Ctx) -> Result<i32, DfwError> {
     let a = &ctx.args;
@@ -313,6 +327,9 @@ fn check(ctx: &Ctx) -> Result<i32, DfwError> {
     // "--strict <file>": the file is a target, not the flag's value.
     if let Some(ArgValue::Text(file)) = a.get(flag_key::STRICT) {
         files.push(file.clone());
+    }
+    if url.is_none() {
+        no_missing_file(&root, &files)?;
     }
     let targets: Option<Vec<String>> = match url.clone() {
         Some(u) => Some(vec![u]),
@@ -334,7 +351,7 @@ fn check(ctx: &Ctx) -> Result<i32, DfwError> {
         if !done.ok {
             return Err(DfwError::new(done.text));
         }
-        out(&done.text);
+        ctx.say(&done.text);
         return Ok(0);
     }
     let opts = CheckOptions {
@@ -365,7 +382,7 @@ fn check(ctx: &Ctx) -> Result<i32, DfwError> {
             &json!({ (check_key::RESULTS): results, (check_key::TALLY): report.tally(), (check_key::UNVERIFIED): report.unverified }),
         ));
     } else {
-        out(&report.text);
+        ctx.say(&report.text);
     }
     Ok(check_exit_code(&report, a.truthy("strict")))
 }
@@ -433,33 +450,33 @@ fn system(ctx: &Ctx) -> Result<i32, DfwError> {
     let root = ctx.project()?;
     let a = &ctx.args;
     match sub(ctx, "list").as_str() {
-        "presets" => system_presets(),
-        sub::INIT => system_init_cmd(&root, a),
-        "ref" => system_ref(a),
-        sub::INVENTORY => system_inventory(&root, a),
+        "presets" => system_presets(ctx),
+        sub::INIT => system_init_cmd(ctx, &root),
+        "ref" => system_ref(ctx),
+        sub::INVENTORY => system_inventory(ctx, &root),
         "options" => {
             let kept = kept_fonts(&root, &rest(ctx), a);
             let themes = system_options(&root, &rest(ctx), fonts_arg(a))?;
-            kept.iter().for_each(|line| out(line));
-            out(&format!("Option themes: {}. Compare them in the studio (theme menu / \"Themes\" toggle), then: dfw system choose <preset>.", themes.join(", ")));
+            kept.iter().for_each(|line| ctx.say(line));
+            ctx.say(&format!("Option themes: {}. Compare them in the studio (theme menu / \"Themes\" toggle), then: dfw system choose <preset>.", themes.join(", ")));
             Ok(0)
         }
         "choose" => {
             let name = a.pos(2).unwrap_or("undefined");
             let kept = kept_fonts(&root, &[name.to_string()], a);
             let chosen = system_choose(&root, name, fonts_arg(a), a.truthy("force"))?;
-            kept.iter().for_each(|line| out(line));
-            out(&format!("Tokens now come from \"{chosen}\". Adapt {} to the direction, then review the Design System page.", root.design(in_design::TOKENS_JSON)));
+            kept.iter().for_each(|line| ctx.say(line));
+            ctx.say(&format!("Tokens now come from \"{chosen}\". Adapt {} to the direction, then review the Design System page.", root.design(in_design::TOKENS_JSON)));
             Ok(0)
         }
-        "audit" => system_audit(&root, a),
-        "list" => system_list(&root, a),
+        "audit" => system_audit(ctx, &root),
+        "list" => system_list(ctx, &root),
         _ => usage("Usage: dfw system init|inventory|ref|presets|options|choose|audit|list"),
     }
 }
 
 /// `dfw system presets`: each preset with its short description.
-fn system_presets() -> Result<i32, DfwError> {
+fn system_presets(ctx: &Ctx) -> Result<i32, DfwError> {
     let lines: Vec<String> = list_presets()?
         .iter()
         .map(|(name, description)| {
@@ -470,12 +487,13 @@ fn system_presets() -> Result<i32, DfwError> {
             )
         })
         .collect();
-    out(&lines.join("\n"));
+    ctx.say(&lines.join("\n"));
     Ok(0)
 }
 
 /// `dfw system init [--preset <p>] [--style <s>] [--fonts ...] [--force]`.
-fn system_init_cmd(root: &Project, a: &Args) -> Result<i32, DfwError> {
+fn system_init_cmd(ctx: &Ctx, root: &Project) -> Result<i32, DfwError> {
+    let a = &ctx.args;
     if a.truthy("only") {
         return usage(&format!("--only was removed: components are no longer copied from the kit. List what the product needs in {} and design each master; read a kit master for its states with \"dfw system ref <name>\".", root.design(in_design::INVENTORY)));
     }
@@ -488,7 +506,7 @@ fn system_init_cmd(root: &Project, a: &Args) -> Result<i32, DfwError> {
             force: a.truthy("force"),
         },
     )?;
-    out(&format!("Design system from \"{}\": tokens {}; {}. No components were copied. Next: list every component the product needs (name, purpose, usedBy, states) in {}, then design each master for this product (\"dfw system ref <name>\" shows a kit master as a states checklist).",
+    ctx.say(&format!("Design system from \"{}\": tokens {}; {}. No components were copied. Next: list every component the product needs (name, purpose, usedBy, states) in {}, then design each master for this product (\"dfw system ref <name>\" shows a kit master as a states checklist).",
         r.preset,
         if r.tokens_written { "written" } else { "kept (pass --force to replace)" },
         if r.inventory_created { format!("{} created", root.design(in_design::INVENTORY)) } else { "inventory kept".to_string() },
@@ -497,9 +515,10 @@ fn system_init_cmd(root: &Project, a: &Args) -> Result<i32, DfwError> {
 }
 
 /// `dfw system ref [<name>] [--json]`: one kit master, or the list of them.
-fn system_ref(a: &Args) -> Result<i32, DfwError> {
+fn system_ref(ctx: &Ctx) -> Result<i32, DfwError> {
+    let a = &ctx.args;
     if let Some(name) = a.pos(2).filter(|n| !n.is_empty()) {
-        out(&kit_ref(name)?);
+        ctx.say(&kit_ref(name)?);
         return Ok(0);
     }
     let refs = kit_refs()?;
@@ -525,12 +544,13 @@ fn system_ref(a: &Args) -> Result<i32, DfwError> {
             format!("{} {}", js::pad_end(&r.name, 14), parts.join("  "))
         })
         .collect();
-    out(&format!("Starter-kit references (read-only; design your own master, never copy):\n{}\nRead one: dfw system ref <name>", lines.join("\n")));
+    ctx.say(&format!("Starter-kit references (read-only; design your own master, never copy):\n{}\nRead one: dfw system ref <name>", lines.join("\n")));
     Ok(0)
 }
 
 /// `dfw system list [--json]`: the components and their variants, sizes and props.
-fn system_list(root: &Project, a: &Args) -> Result<i32, DfwError> {
+fn system_list(ctx: &Ctx, root: &Project) -> Result<i32, DfwError> {
+    let a = &ctx.args;
     let summary = system_summary(root)?;
     if a.truthy("json") {
         out(&to_json_pretty(&summary));
@@ -566,7 +586,7 @@ fn system_list(root: &Project, a: &Args) -> Result<i32, DfwError> {
         })
         .collect();
     let text = lines.join("\n");
-    out(if text.is_empty() {
+    ctx.say(if text.is_empty() {
         "No components yet (dfw system init)."
     } else {
         &text
@@ -590,7 +610,8 @@ fn short_description(description: &str) -> &str {
     }
 }
 
-fn system_inventory(root: &Project, a: &Args) -> Result<i32, DfwError> {
+fn system_inventory(ctx: &Ctx, root: &Project) -> Result<i32, DfwError> {
+    let a = &ctx.args;
     let inv = load_inventory(root)?;
     let findings = inventory_findings(root)?;
     if a.truthy("json") {
@@ -645,7 +666,7 @@ fn system_inventory(root: &Project, a: &Args) -> Result<i32, DfwError> {
             .collect();
         format!("\n\n{}", lines.join("\n"))
     };
-    out(&format!("{table}{notes}"));
+    ctx.say(&format!("{table}{notes}"));
     Ok(if has_error(&findings) {
         exit::PROBLEMS
     } else {
@@ -669,7 +690,7 @@ fn style(ctx: &Ctx) -> Result<i32, DfwError> {
                 .iter()
                 .map(|g| format!("{} {}", js::pad_end(&text(g, "id"), 20), text(g, "concept")))
                 .collect();
-            out(&lines.join("\n"));
+            ctx.say(&lines.join("\n"));
         }
         "search" => {
             let lines: Vec<String> = limit(search_styles(&rest(ctx).join(" "))?)
@@ -684,15 +705,15 @@ fn style(ctx: &Ctx) -> Result<i32, DfwError> {
                 })
                 .collect();
             let found = lines.join("\n");
-            out(if found.is_empty() { "No match." } else { &found });
+            ctx.say(if found.is_empty() { "No match." } else { &found });
         }
         "show" => {
             let g = get_style(a.pos(2).unwrap_or("undefined"))?;
-            out(&if a.truthy("json") {
-                to_json_pretty(&g)
+            if a.truthy("json") {
+                out(&to_json_pretty(&g));
             } else {
-                format_style(&g)
-            });
+                ctx.say(&format_style(&g));
+            }
         }
         "match" => {
             let brief_arg = flag(a, "brief").unwrap_or_else(|| root.design(in_design::BRIEF));
@@ -741,7 +762,7 @@ fn style(ctx: &Ctx) -> Result<i32, DfwError> {
                 }
                 lines.push(line);
             }
-            out(&lines.join("\n"));
+            ctx.say(&lines.join("\n"));
         }
         "apply" => {
             let id = a.pos(2).unwrap_or("undefined");
@@ -753,7 +774,7 @@ fn style(ctx: &Ctx) -> Result<i32, DfwError> {
                 .get(style_key::MOTIFS)
                 .and_then(Value::as_array)
                 .is_some_and(|m| !m.is_empty());
-            out(&format!("Applied style \"{}\" (fonts: {} / {} / {}). Wrote {}, {}, {}{}.",
+            ctx.say(&format!("Applied style \"{}\" (fonts: {} / {} / {}). Wrote {}, {}, {}{}.",
                 r.id, text(&r.fonts, "display"), text(&r.fonts, "body"), text(&r.fonts, "mono"),
                 root.design(in_design::TOKENS_JSON), root.design(in_design::HEAD), root.design(in_design::STYLE),
                 if has_motifs { format!(", {}", root.places.component(MOTIF_FILE)) } else { String::new() }));
@@ -833,7 +854,7 @@ fn type_scale(ctx: &Ctx) -> Result<i32, DfwError> {
             .collect();
         parts.join(" · ")
     };
-    out(&format!(
+    ctx.say(&format!(
         "UI: {}\nDisplay: {}{}",
         row(&ts.ui),
         row(&ts.display),
@@ -925,7 +946,7 @@ fn palette(ctx: &Ctx) -> Result<i32, DfwError> {
         lines.push(format!("Note: {}", js::to_string(Some(n))));
     }
     lines.push("Next: put the ramps in color.palette.* with usage rules, roles as aliases, then \"dfw system audit\".".into());
-    out(&lines.join("\n"));
+    ctx.say(&lines.join("\n"));
     Ok(0)
 }
 
@@ -966,7 +987,7 @@ fn blueprint(ctx: &Ctx) -> Result<i32, DfwError> {
     }
     let blocks: Vec<String> = screens.iter().map(|x| blueprint_text(x)).collect();
     let text = blocks.join("\n\n");
-    out(if text.is_empty() {
+    ctx.say(if text.is_empty() {
         "No screens."
     } else {
         &text
@@ -1068,7 +1089,7 @@ fn icons(ctx: &Ctx) -> Result<i32, DfwError> {
                 .map(|i| format!("{} {}", js::pad_end(&i.name, 24), i.tags.join(", ")))
                 .collect();
             let text = lines.join("\n");
-            out(if text.is_empty() { "No match." } else { &text });
+            ctx.say(if text.is_empty() { "No match." } else { &text });
         }
         "add" => {
             let r = add_icons(&root, &rest(ctx))?;
@@ -1089,7 +1110,7 @@ fn icons(ctx: &Ctx) -> Result<i32, DfwError> {
                     similar.map_or(String::new(), |names| format!(" (try: {names})"))
                 ));
             }
-            out(&lines.join("\n"));
+            ctx.say(&lines.join("\n"));
             if !r.missing.is_empty() {
                 return Ok(exit::PROBLEMS);
             }
@@ -1101,7 +1122,7 @@ fn icons(ctx: &Ctx) -> Result<i32, DfwError> {
                 .filter_map(|f| f.strip_suffix(".svg").map(str::to_string))
                 .collect();
             let text = names.join(" ");
-            out(if text.is_empty() { "(none)" } else { &text });
+            ctx.say(if text.is_empty() { "(none)" } else { &text });
         }
         _ => return usage("Usage: dfw icons search <words> | add <names...> | list"),
     }
@@ -1148,7 +1169,7 @@ fn fonts(ctx: &Ctx) -> Result<i32, DfwError> {
             }
         })
         .collect();
-    out(&lines.join("\n"));
+    ctx.say(&lines.join("\n"));
     Ok(0)
 }
 

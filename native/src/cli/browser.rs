@@ -108,7 +108,7 @@ fn shoot(ctx: &Ctx) -> Result<i32, DfwError> {
             )
         })
         .collect();
-    out(&lines.join("\n"));
+    ctx.say(&lines.join("\n"));
     Ok(if results.iter().all(|r| r.ok) {
         exit::OK
     } else {
@@ -130,7 +130,7 @@ fn layout(ctx: &Ctx) -> Result<i32, DfwError> {
     if a.truthy("changed") {
         let ch = changed_screens(&root)?;
         if ch.is_empty() {
-            out("Layout: nothing changed since the last check.");
+            ctx.say("Layout: nothing changed since the last check.");
             return Ok(0);
         }
         system = system && ch.system_page();
@@ -145,7 +145,7 @@ fn layout(ctx: &Ctx) -> Result<i32, DfwError> {
     };
     let (findings, renders, covered) = match layout_check(&root, &opts)? {
         LayoutResult::Unavailable { detail } => {
-            out(&format!("Layout check unavailable: {detail}"));
+            ctx.say(&format!("Layout check unavailable: {detail}"));
             return Ok(0);
         }
         LayoutResult::Ran {
@@ -177,7 +177,7 @@ fn layout(ctx: &Ctx) -> Result<i32, DfwError> {
         let label = Level::parse(f.level).unwrap_or(Level::Info).label();
         lines.push(format!("- [{label}] ({}) {}", f.rule, f.message));
     }
-    out(&lines.join("\n"));
+    ctx.say(&lines.join("\n"));
     Ok(code)
 }
 
@@ -224,7 +224,7 @@ fn diff(ctx: &Ctx) -> Result<i32, DfwError> {
             )
         })
         .collect();
-    out(&lines.join("\n"));
+    ctx.say(&lines.join("\n"));
     Ok(0)
 }
 
@@ -272,7 +272,7 @@ fn verify(ctx: &Ctx) -> Result<i32, DfwError> {
         let all: Vec<Value> = all.iter().map(Compared::to_json).collect();
         out(&to_json_pretty(&json!({ (tracking_key::SCREENS): all })));
     } else {
-        out(&verify_report(&root.places, &all).join("\n"));
+        ctx.say(&verify_report(&root.places, &all).join("\n"));
     }
     Ok(if all.iter().all(Compared::is_kept) {
         exit::OK

@@ -4,7 +4,7 @@
 // tests/unit/studio-app-model.test.mjs imports them in Node.
 import { PATH } from '#studio/shared/paths.js';
 import { TEXT } from '#studio/shared/text.js';
-import { STATUS, COMMENT_FILTER, SECTION_KIND, SYSTEM_SCREEN, PIN_FILTER, IDEA_STATUS } from '#studio/shared/enums.js';
+import { BY_AGENT, SHOWN, STATUS, COMMENT_FILTER, SECTION_KIND, SYSTEM_SCREEN, PIN_FILTER, IDEA_STATUS } from '#studio/shared/enums.js';
 
 /**
  * @typedef {{ id: string, label?: string, short?: string, width: number, height: number }} Breakpoint
@@ -102,8 +102,8 @@ export const ideaScreens = (/** @type {Manifest} */ manifest, /** @type {string[
   (manifest.screens || []).filter((s) => ideasOf(s).length && !s.archived && (!ids || ids.includes(s.id)));
 
 /**
- * The newest comment a user sent from the overview of the ideas for one screen (`target.idea`) that is still
- * with the agent: a later answer replaces an earlier one.
+ * The newest comment a user sent from the overview of the ideas for one screen (`target.idea`) that is not
+ * settled yet, answered by the agent or not: a later answer replaces an earlier one.
  * @param {any[]} comments
  * @param {string} screen
  */
@@ -319,6 +319,28 @@ const STATUS_LABEL = TEXT.statusLabel;
 /** A Studio comment not sent to the agent yet (the user sends the drafts with one button). */
 export const isDraft = (/** @type {any} */ c) => c?.draft === true;
 
+/**
+ * Did the agent answer (or ask) and has the person said nothing since? An active comment whose last
+ * thread line is the agent's and changed no status. It waits for the person, as a fixed one does.
+ * `is_answered` in native/src/review/status.rs is the same rule (tests/fixtures/answered-comments.json).
+ */
+export function isAnswered(/** @type {any} */ c) {
+  const last = Array.isArray(c?.thread) ? c.thread.at(-1) : null;
+  return ACTIVE.includes(c?.status) && !isDraft(c) && last?.by === BY_AGENT && !last.status;
+}
+
+/** Is the next move the agent's? */
+export const waitsForAgent = (/** @type {any} */ c) => ACTIVE.includes(c?.status) && !isAnswered(c);
+
+/** Is it the person's turn: a fix to look at, or an answer? */
+export const waitsForPerson = (/** @type {any} */ c) => c?.status === STATUS.FIXED || isAnswered(c);
+
+/** What a comment is shown as: its status, or one of the two that are derived. */
+export const shownStatus = (/** @type {any} */ c) => (isDraft(c) ? SHOWN.DRAFT : isAnswered(c) ? SHOWN.ANSWERED : c?.status);
+
+/** The person's reply on a comment that the agent has and was not given yet. */
+const replyOnItsWay = (/** @type {any} */ c) => c?.status === STATUS.ACKNOWLEDGED && !isAnswered(c) && c.delivered === false;
+
 /** Waiting for the agent to pick it up: sent, open or reopened (acknowledged means it has). */
 const WAITING = [STATUS.OPEN, STATUS.REOPENED];
 
@@ -329,6 +351,8 @@ const WAITING = [STATUS.OPEN, STATUS.REOPENED];
  */
 export function commentLabel(/** @type {any} */ c) {
   if (isDraft(c)) return TEXT.draftLabel;
+  if (isAnswered(c)) return TEXT.answeredLabel;
+  if (replyOnItsWay(c)) return TEXT.sentLabel;
   if (WAITING.includes(c?.status) && typeof c?.delivered === 'boolean') return c.delivered ? TEXT.receivedLabel : TEXT.sentLabel;
   return statusLabel(c?.status);
 }
@@ -344,9 +368,9 @@ export function statusLabel(/** @type {unknown} */ s) {
 /** Does a comment show under a filter tab ("active", "fixed", "closed", "all")? */
 export const inFilter = (/** @type {string} */ filter, /** @type {{ status: string }} */ c) =>
   filter === COMMENT_FILTER.ACTIVE
-    ? ACTIVE.includes(c.status)
+    ? waitsForAgent(c)
     : filter === COMMENT_FILTER.FIXED
-      ? c.status === STATUS.FIXED
+      ? waitsForPerson(c)
       : filter === COMMENT_FILTER.CLOSED
         ? /** @type {string[]} */ ([STATUS.RESOLVED, STATUS.DISMISSED]).includes(c.status)
         : true;
@@ -357,6 +381,18 @@ export const PIN_STATUSES = {
   [PIN_FILTER.ALL]: [...ACTIVE, STATUS.FIXED, STATUS.RESOLVED],
   [PIN_FILTER.OFF]: [],
 };
+
+/**
+ * The nearest step around a selected element that has a name: the component or the element with an id
+ * it is part of. Null when the element has a name itself, or nothing around it has.
+ * @param {{ own?: any, path?: { i: number | null, label: string, comp: string | null, id?: string | null }[] }} sel
+ */
+export const partOf = (sel) =>
+  sel.own?.id || sel.own?.comp ? null : (sel.path || []).slice(0, -1).findLast((s) => s.comp || s.id) || null;
+
+/** What a comment is on, as the Studio named it when it was written. */
+export const targetName = (/** @type {{ target?: Record<string, any> }} */ { target: t }) =>
+  t?.label || t?.dfwId || t?.selector || TEXT.areaTarget;
 
 /**
  * The comments pinned on a frame, as the overlay needs them to place pins.

@@ -57,7 +57,7 @@ fn run(ctx: &Ctx) -> Result<i32, DfwError> {
     match ctx.args.pos(1) {
         Some(sub::EXPORT) => export(ctx, &root),
         Some(sub::IMPORT) => import(ctx, &root),
-        Some(sub::PLUGIN) => plugin(&root),
+        Some(sub::PLUGIN) => plugin(ctx, &root),
         _ => Err(DfwError::new(
             "Usage: dfw penpot export [--page <id>] [--bp <ids>] | plugin | import <changes.json> [--dry-run]",
         )),
@@ -81,7 +81,7 @@ fn export(ctx: &Ctx, root: &Project) -> Result<i32, DfwError> {
             (wire::ERRORS): errors,
         })));
     } else {
-        out(&export_summary(&doc, &file, root));
+        ctx.say(&export_summary(&doc, &file, root));
     }
     let failed = errors.as_array().is_some_and(|e| !e.is_empty());
     Ok(if failed { exit::PROBLEMS } else { exit::OK })
@@ -112,13 +112,13 @@ fn import(ctx: &Ctx, root: &Project) -> Result<i32, DfwError> {
     if ctx.args.truthy("json") {
         out(&to_json_pretty(&r.to_json()));
     } else {
-        out(&format_import_changes(&root.places, &r, dry_run));
+        ctx.say(&format_import_changes(&root.places, &r, dry_run));
     }
     Ok(0)
 }
 
 /// `dfw penpot plugin`: the manifest URL to install in Penpot, and what the plugin does.
-fn plugin(root: &Path) -> Result<i32, DfwError> {
+fn plugin(ctx: &Ctx, root: &Path) -> Result<i32, DfwError> {
     let info = read_json(&dfw_paths(root).studio, Some(Value::Null))?;
     let url = info
         .get(record::URL)
@@ -146,7 +146,7 @@ fn plugin(root: &Path) -> Result<i32, DfwError> {
     } else {
         origins.join(", ")
     };
-    out(&format!(
+    ctx.say(&format!(
         "{hint}Penpot plugin manifest: {base}__dfw/penpot/manifest.json
 In Penpot: open a file, Plugins (Ctrl+Alt+P), paste the URL, Install, then open \"dfw bridge\".
   Build boards: pulls the latest \"dfw penpot export\" from the Studio and creates pages, boards, components.
@@ -175,7 +175,7 @@ pub(super) fn tokens_export(ctx: &Ctx) -> Result<i32, DfwError> {
             (out_key::REPORT): r.report.to_json(),
         })));
     } else {
-        out(&format_export(&r, &root));
+        ctx.say(&format_export(&r, &root));
     }
     Ok(0)
 }
@@ -209,7 +209,7 @@ pub(super) fn tokens_import(ctx: &Ctx) -> Result<i32, DfwError> {
     if ctx.args.truthy("json") {
         out(&to_json_pretty(&r.to_json()));
     } else {
-        out(&format_import(&r, dry_run));
+        ctx.say(&format_import(&r, dry_run));
     }
     Ok(0)
 }

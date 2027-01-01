@@ -41,9 +41,11 @@ const onPage = () => {
   return S.manifest && page ? ideaScreens(S.manifest, page.all ? null : page.screens) : [];
 };
 
-/** Is the user writing? A comment, a reply, a field of the inspector, text on the canvas (focus in a frame), or Present. */
+/** Is the user reading or writing? The box of a pin, the menu of what lies under the pointer, a comment, a reply, a field of the inspector, text on the canvas (focus in a frame), or Present. */
 const isBusy = () =>
   P.open ||
+  !!S.pop ||
+  $('#pick-menu').matches(':popover-open') ||
   !$('#composer').hidden ||
   !!document.activeElement?.matches('input, textarea, select, iframe, [contenteditable]') ||
   $$('textarea').some((t) => t.offsetParent && t.value);
@@ -347,7 +349,12 @@ async function send(/** @type {{ screen: string, idea: string, text: string }} *
     variant: v?.id || null,
     file: v?.file || null,
     theme: S.theme || null,
-    target: { selector: 'body', idea: v ? IDEA_ASK.CHOOSE : IDEA_ASK.OTHER },
+    target: {
+      selector: 'body',
+      whole: true,
+      label: v ? v.label || v.id : TEXT.ideasChosenTitle,
+      idea: v ? IDEA_ASK.CHOOSE : IDEA_ASK.OTHER,
+    },
     comment: v ? TEXT.ideaChoice(v.label || v.id, note) : TEXT.ideaOther(note),
   });
   button.disabled = false;

@@ -7,11 +7,11 @@ use serde_json::Value;
 
 use super::word::{command, flag};
 use crate::core::error::DfwError;
+use crate::core::process::quoted;
 use crate::core::shown::is_unseen;
 use crate::core::state::{design_lock, design_name, OpenPart};
 use crate::tools::tracking::plain;
 use crate::workflow::decisions::{actor, by};
-use crate::workflow::gate_command::quoted;
 
 /// Refuse the command `argv` when it came over MCP and the design is locked, paused or not. The
 /// server says so in `DFW_HOST`; a `--host` in the call changes nothing.

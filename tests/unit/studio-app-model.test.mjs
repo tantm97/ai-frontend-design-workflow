@@ -2,6 +2,7 @@
 // for the toolbar's breakpoint and state choices; and the small filters around comments and pins.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
   canReply,
   commentLabel,
@@ -13,15 +14,18 @@ import {
   ideaScreens,
   ideasOf,
   inFilter,
+  isAnswered,
   isUndecided,
   layerParents,
   layoutScope,
   own,
   pageModel,
+  partOf,
   pinsOf,
   primaryVariant,
   shotName,
   statusLabel,
+  targetName,
 } from '../../core/studio/app/model.js';
 
 const manifest = {
@@ -245,6 +249,19 @@ test('studio-app-model: a sent comment says whether the agent received it; a dra
   assert.equal(commentLabel({ status: 'open', delivered: 'yes' }), 'Open · waiting for the AI', 'only a boolean counts');
 });
 
+test('studio-app-model: an answered comment is the person’s turn, by the same cases as the Rust rule', () => {
+  const cases = JSON.parse(readFileSync(new URL('../fixtures/answered-comments.json', import.meta.url), 'utf8'));
+  for (const { why, answered, comment } of cases) {
+    assert.equal(isAnswered(comment), answered, why);
+    assert.equal(inFilter('fixed', comment), answered || comment.status === 'fixed', why);
+    assert.equal(inFilter('active', comment), !answered && ['open', 'acknowledged', 'reopened'].includes(comment.status), why);
+    assert.equal(commentLabel(comment) === 'Answered · your turn', answered, why);
+  }
+  const replied = { status: 'acknowledged', thread: [{ by: 'user', message: 'The dark one.' }] };
+  assert.equal(commentLabel({ ...replied, delivered: false }), 'Sent · waiting for the AI');
+  assert.equal(commentLabel({ ...replied, delivered: true }), 'AI is working');
+});
+
 test('studio-app-model: the user can reply on sent comments still with the agent', () => {
   assert.equal(canReply({ status: 'open' }), true);
   assert.equal(canReply({ status: 'acknowledged' }), true);
@@ -278,4 +295,17 @@ test("the page names files below the project's design folder, and asks for them 
   const page = pageModel(ctx({ manifest: moved }), { id: 'system', title: 'System', system: true });
   assert.match(page.description, /from ui\/design\/tokens and ui\/design\/system\/components/);
   assert.equal(frameSrc('screens/home/a.html', null, ''), '/design/screens/home/a.html');
+});
+
+test('studio-app-model: an element without an id is part of the nearest step that has one or is a component', () => {
+  const path = [{ label: 'app-shell', comp: true }, { label: 'task-item', comp: true }, { label: 'div' }, { label: 'due date' }];
+  assert.equal(partOf({ own: {}, path })?.label, 'task-item');
+  assert.equal(partOf({ own: { id: 'home.due' }, path }), null, 'it stands for itself');
+  assert.equal(partOf({ own: {}, path: [{ label: 'body' }] }), null);
+});
+
+test('studio-app-model: a comment is listed by the name it was written on, an older one by its id or selector', () => {
+  assert.equal(targetName({ target: { label: 'due date, in task-item', dfwId: 'home.list' } }), 'due date, in task-item');
+  assert.equal(targetName({ target: { dfwId: 'home.list', selector: 'ul' } }), 'home.list');
+  assert.equal(targetName({ target: { selector: 'ul' } }), 'ul');
 });

@@ -7,6 +7,7 @@ mod comments;
 mod debug;
 mod design;
 mod edit;
+mod from_here;
 #[cfg(test)]
 mod help_check;
 mod hook;
@@ -21,15 +22,18 @@ mod tracking;
 pub use crate::core::word;
 mod workflow;
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 
 use crate::core::error::DfwError;
 use crate::core::link::{self, Nearest};
-use crate::core::paths::{find_project_root, rel, search_start, Project};
+use crate::core::paths::project_paths;
+use crate::core::paths::{file, find_project_root, rel, search_start, Project};
 use crate::core::platform::{unreleased, PROGRAM_VERSION};
 use crate::core::project;
 use crate::core::util::{out, Args};
+use crate::workflow::state::{no_workflow, projects_below};
+use from_here::FromHere;
 use word::{command, sub};
 
 /// The flags by the key the commands read them with: the name without its dashes.
@@ -57,6 +61,8 @@ pub struct Ctx {
     pub args: Args,
     /// The command asked for a project that has no state of its own.
     without_state: Cell<bool>,
+    /// The commands dfw prints, seen from the current folder: known with the project.
+    from_here: RefCell<FromHere>,
 }
 
 impl Ctx {
@@ -65,6 +71,7 @@ impl Ctx {
             argv,
             args,
             without_state: Cell::new(false),
+            from_here: RefCell::default(),
         }
     }
 
@@ -78,7 +85,18 @@ impl Ctx {
     pub fn root(&self) -> PathBuf {
         let root = find_project_root(self.given());
         self.without_state.set(!root.join(rel::STATE).exists());
+        *self.from_here.borrow_mut() = FromHere::to(&root);
         root
+    }
+
+    /// `text`, a text of dfw, with its commands as they work from where the person stands.
+    pub fn runnable(&self, text: &str) -> String {
+        self.from_here.borrow().say(text)
+    }
+
+    /// Print `text` as [`Self::runnable`] gives it. Data and JSON go through `out`.
+    pub fn say(&self, text: &str) {
+        out(&self.runnable(text));
     }
 
     /// [`Self::project`] for a command that only reads the design: from a code repository, the
@@ -94,6 +112,7 @@ impl Ctx {
         };
         let root = link::target(&folder)?;
         eprintln!("design project: {} (from {})", root.display(), rel::LINK);
+        *self.from_here.borrow_mut() = FromHere::to(&root);
         Ok(root)
     }
 
@@ -286,6 +305,58 @@ fn strict_form(args: &Args) -> Option<(&'static [&'static str], usize)> {
         _ => return None,
     };
     Some(form)
+}
+
+/// The commands that would begin a project's records in a folder that is none.
+fn needs(args: &Args) -> Option<Need> {
+    match (args.pos(0)?, args.pos(1)) {
+        (command::COMMENTS, _) => Some(Need::Comments),
+        (command::STUDIO | command::REVIEW, Some(sub::START))
+        | (command::SYSTEM, Some(sub::INIT)) => Some(Need::NoneBelow),
+        (command::LAYOUT, Some(sub::CHECK))
+        | (command::SCREEN, Some(sub::ADD))
+        | (command::IDEA, _)
+        | (command::PENPOT, Some(sub::EXPORT))
+        | (command::SYSTEM, Some("options" | "choose"))
+        | (command::STYLE, Some("apply"))
+        | (command::ICONS, Some(sub::ADD)) => Some(Need::Design),
+        _ => None,
+    }
+}
+
+/// What [`needs`] says a command needs to be there.
+enum Need {
+    /// What holds comments: the state, a design, or a review that runs or ran there.
+    Comments,
+    /// A design, with or without the state.
+    Design,
+    /// Any folder will do, but one above a project is there by mistake.
+    NoneBelow,
+}
+
+/// Refuse a command in a folder without the project it works on, before it writes anything: one
+/// that forgot `--root` would leave files there and look as if it had nothing to do.
+pub fn check_project(ctx: &Ctx) -> Result<(), DfwError> {
+    let Some(need) = needs(&ctx.args) else {
+        return Ok(());
+    };
+    let root = ctx.root();
+    if root.join(rel::STATE).exists() {
+        return Ok(());
+    }
+    match need {
+        _ if project_paths(&ctx.project()?).manifest.exists() => Ok(()),
+        Need::Comments if reviewed(&root) => Ok(()),
+        Need::NoneBelow if projects_below(&root).is_empty() => Ok(()),
+        _ => Err(no_workflow(&root)),
+    }
+}
+
+/// Whether a Studio or a review of the running app runs in `root`, or comments were written there.
+fn reviewed(root: &Path) -> bool {
+    let dfw = root.join(file::DFW);
+    let records = [file::STUDIO, file::REVIEW, file::REVIEWS];
+    records.iter().any(|name| dfw.join(name).exists())
 }
 
 /// The names of the flags as typed (`--k`, `--k=v`, `--k v`), read as `parse_args` reads them.

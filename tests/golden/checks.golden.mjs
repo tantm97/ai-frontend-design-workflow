@@ -272,14 +272,17 @@ describe('checks: lint', { skip: skipReason() }, () => {
       ['design/styles/site.css', SCREEN, 'design/styles/site.css'],
       ['design/approved/v1/screens/items/a.html'],
       ['design/system/head.html'],
-      ['design/missing.html'],
       ['README.md'],
-      ['../outside.html'],
       ['https://example.com/page.html'],
       ['design/screens/items'],
     ]) {
       same(['lint', ...targets], { setup: messy });
       sameJson(['lint', ...targets, '--json'], { setup: messy });
+    }
+    // A file that is not there, here or outside the project: nothing was checked, so it is no pass.
+    for (const gone of ['design/missing.html', '../outside.html']) {
+      const r = sameWithStderr(['lint', SCREEN, gone], { setup: messy });
+      assert.deepEqual([r.code, r.stdout, r.stderr], [1, '', `No such file: ${gone}. Nothing was checked.\n`]);
     }
     // "--json <file>": the parser takes the file for the flag's value, so the whole design is linted (as in Node).
     assert.equal(sameJson(['lint', '--json', SCREEN], { setup: messy }).results.length, 2);
@@ -732,7 +735,11 @@ const plainPage = (root) =>
 
 describe('checks: check', { skip: skipReason() || POSIX_ONLY }, () => {
   test('files with the dfw tool only (external tools switched off)', () => {
-    const off = (root) => write(root, '.dfw/config.json', { checks: { impeccable: false, sloplint: false } });
+    const off = (root) => {
+      write(root, '.dfw/config.json', { checks: { impeccable: false, sloplint: false } });
+      write(root, 'design/styles/site.css', '');
+      write(root, 'README.md', '# Shop\n');
+    };
     for (const targets of [[SCREEN], ['design/tokens/tokens.json'], [SCREEN, 'design/styles/site.css', 'README.md']]) {
       for (const setup of [off, all(off, messy)]) {
         const text = same(['check', ...targets], withTools({}, { setup }));
@@ -747,7 +754,7 @@ describe('checks: check', { skip: skipReason() || POSIX_ONLY }, () => {
   });
 
   test('stand-in external tools: composed copies go in, findings come back on the sources', () => {
-    const setup = all(tasteOn, plainPage);
+    const setup = all(tasteOn, plainPage, (root) => write(root, 'design/notes.md', 'Notes\n'));
     const r = same(['check', SCREEN, PLAIN, 'design/notes.md'], withTools(ALL_TOOLS, { setup }));
     assert.match(r.stdout, /Tools: dfw-lint=ran, impeccable=ran, sloplint=ran, taste-copy-lint=ran\n/);
     // The screen was handed over as .dfw/build/..., and every finding names the design file.
@@ -805,7 +812,7 @@ describe('checks: check', { skip: skipReason() || POSIX_ONLY }, () => {
       'sloplint',
     ]);
     // Nothing for a tool to read: skipped, which is not "did not run".
-    assert.match(same(['check', 'README.md'], withTools(ALL_TOOLS)).stdout, /impeccable=skipped, sloplint=skipped\n$/);
+    assert.match(same(['check', 'README.md'], withTools(ALL_TOOLS, { setup: messy })).stdout, /impeccable=skipped, sloplint=skipped\n$/);
   });
 
   test('--setup: a verified engine is ready', () => {

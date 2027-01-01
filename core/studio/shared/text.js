@@ -29,11 +29,13 @@ export const TEXT = Object.freeze({
   copiedRequest: 'Copied. Paste it to the AI.',
   copyFailed: (/** @type {string} */ text) => `Could not copy. Send the AI: ${text}`,
   sentLabel: 'Sent · waiting for the AI',
+  answeredLabel: 'Answered · your turn',
   receivedLabel: 'Received by the AI',
   replyButton: 'Reply',
   replyPlaceholder: 'Your answer (sent to the AI at once)',
   agentWorking: (/** @type {string} */ n) => `The AI is working on #${n}.`,
   agentFixed: (/** @type {string} */ n) => `The AI fixed #${n}: please verify (Comments → To verify).`,
+  agentAnswered: (/** @type {string} */ n) => `The AI answered #${n}: your turn (Comments → To verify).`,
   newRound: 'New review round started.',
   screenNotOnPage: 'That screen is not on any page.',
   frameNotVisible: 'That frame is not visible (check breakpoints and States).',
@@ -46,6 +48,8 @@ export const TEXT = Object.freeze({
     [STATUS.DISMISSED]: 'Dismissed',
   }),
   resolveButton: 'Looks right · resolve',
+  settlesButton: 'That settles it · resolve',
+  settledInStudio: 'The answer settles it.',
   reopenButton: 'Not yet · reopen',
   dismissButton: 'Dismiss',
   reopenAgainButton: 'Reopen',
@@ -187,9 +191,17 @@ export const TEXT = Object.freeze({
   layersNoSelection: 'Select a frame or an element to see its layers.',
   layersLoading: 'Loading layers…',
   layersNone: 'No layers (add data-dfw-id to elements).',
+  /** A whole page, by the name of its shell. */
+  wholePage: (/** @type {string} */ name) => (name ? `${name}, the whole page` : 'the whole page'),
+  outOfSight: (/** @type {string} */ name) => `${name} (scrolled out of sight)`,
+  commentOn: (/** @type {string} */ name, /** @type {string | undefined} */ within) => (within ? `${name}, in ${within}` : name),
+  partOf: (/** @type {string} */ name) => `part of ${name}`,
+  stackLabel: 'Select',
+  selectIt: (/** @type {string} */ name) => `Select ${name}`,
+  pathLabel: 'Where the selection is',
   // Inspector (markup: the caller puts it in innerHTML as is)
   inspectorHelpHtml:
-    'Click a frame title to select a frame, click inside a frame to select an element. Double-click text to edit it. Press <kbd>?</kbd> for shortcuts.',
+    'Click a frame title to select a frame, click inside a frame to select an element, a click on the empty ground selects nothing. Double-click text to edit it. Press <kbd>?</kbd> for shortcuts.',
   /** @type {(folder: string) => string} */
   systemFrameHtml: (folder) =>
     `Generated from ${folder}/system/ and the tokens. Edit masters in <code>${folder}/system/components/</code>.`,

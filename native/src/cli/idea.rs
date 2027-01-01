@@ -125,7 +125,7 @@ fn list(ctx: &Ctx) -> Result<i32, DfwError> {
         return Ok(0);
     }
     if ideas.is_empty() {
-        out("No ideas yet (\"dfw help idea\").");
+        ctx.say("No ideas yet (\"dfw help idea\").");
         return Ok(0);
     }
     let lines: Vec<String> = ideas.iter().map(line).collect();
@@ -186,7 +186,7 @@ fn record(ctx: &Ctx, decision: Decision) -> Result<i32, DfwError> {
         screen.starts_with('_') && (ids[0] == id || ids[0] == format!("{screen}/{id}"))
     };
     if decision == Decision::Choose && list_ideas(&root)?.iter().any(in_directions) {
-        out("Next in the direction phase: looks for this idea with \"dfw system options <a> <b> <c>\", then G1 with the user's words.");
+        ctx.say("Next in the direction phase: looks for this idea with \"dfw system options <a> <b> <c>\", then G1 with the user's words.");
     }
     Ok(0)
 }

@@ -4,11 +4,22 @@
 // interact and present tools links navigate the prototype.
 import { post, st } from './state.js';
 import { isTypingTarget } from './fields.js';
-import { isUi, labelOf, pick, rectOf } from './target.js';
+import { boxOf, isUi, labelOf, meaningsAt, pickAt, seenFirst, stackAt, wholePage } from './target.js';
 import { buildLayers } from './layers.js';
 import { endEdit, norm, startEdit } from './edit.js';
 import { reportPins, reportSelection, select } from './select.js';
-import { armDrag, canLayout, canMove, endDrag, endResize, moveDrag, moveResize, resetLayout, snapOptions, startResize } from './layout.js';
+import {
+  armDrag,
+  canLayout,
+  carrierOf,
+  endDrag,
+  endResize,
+  moveDrag,
+  moveResize,
+  resetLayout,
+  snapOptions,
+  startResize,
+} from './layout.js';
 import { MSG } from '#studio/shared/protocol.js';
 import { MODE, PHASE, KEY } from '#studio/shared/enums.js';
 
@@ -16,7 +27,9 @@ const capture = { capture: true };
 const interactive = () => st.mode === MODE.SELECT || st.mode === MODE.COMMENT;
 const inEdit = (/** @type {EventTarget} */ t) => st.editing && st.editing.el.contains(/** @type {Node} */ (t));
 const exact = (/** @type {MouseEvent} */ e) => e.metaKey || e.ctrlKey || e.altKey;
-const hoverPayload = (/** @type {HTMLElement} */ t) => ({ rect: rectOf(t), label: labelOf(t), comp: !!t.dataset.dfwComponent });
+/** The element a click at a point takes, and a hover shows. A comment on the ground is about the whole page. */
+const takes = (/** @type {number} */ x, /** @type {number} */ y, /** @type {boolean} */ only) =>
+  pickAt(x, y, only) || (st.mode === MODE.COMMENT ? wholePage() : null);
 
 /**
  * The element an event means. The resize edges (layout.js) take drags only: a click, a double click
@@ -38,11 +51,11 @@ function onMouseMove(/** @type {MouseEvent} */ e) {
     return st.resize ? moveResize(e) : moveDrag(e);
   }
   if (!interactive() || st.editing) return;
-  const t = pick(targetOf(e), exact(e));
+  const t = takes(e.clientX, e.clientY, exact(e));
   if (t === st.hoverEl) return;
   st.hoverEl = t;
   cancelAnimationFrame(raf);
-  raf = requestAnimationFrame(() => post(MSG.HOVER, t ? hoverPayload(t) : { rect: null }));
+  raf = requestAnimationFrame(() => post(MSG.HOVER, t ? boxOf(t) : { rect: null }));
 }
 
 /**
@@ -57,11 +70,11 @@ export function shiftHover({ k, dx, dy }) {
   const y = p.y * k + dy;
   const inside = x >= 0 && y >= 0 && x < innerWidth && y < innerHeight;
   st.pointer = inside ? { ...p, x, y } : null;
-  const t = inside ? pick(document.elementFromPoint(x, y), p.exact) : null;
+  const t = inside ? takes(x, y, p.exact) : null;
   if (t === st.hoverEl) return;
   st.hoverEl = t;
   cancelAnimationFrame(raf);
-  post(MSG.HOVER, t ? hoverPayload(t) : { rect: null });
+  post(MSG.HOVER, t ? boxOf(t) : { rect: null });
 }
 
 function onMouseDown(/** @type {MouseEvent} */ e) {
@@ -86,7 +99,8 @@ function onMouseDown(/** @type {MouseEvent} */ e) {
     e.stopPropagation();
     return startResize(axis, e);
   }
-  if (st.selected && st.selected.contains(t) && canMove(st.selected) && !exact(e)) armDrag(e);
+  const carrier = st.selected?.contains(t) && !exact(e) ? carrierOf(st.selected) : null;
+  if (carrier) armDrag(carrier, e);
 }
 
 function onMouseUp(/** @type {MouseEvent} */ e) {
@@ -111,9 +125,17 @@ function onClick(/** @type {MouseEvent} */ e) {
   if (!interactive()) return prototypeClick(e);
   e.preventDefault();
   e.stopPropagation();
-  const t = pick(at, exact(e));
-  if (!st.layerEls.length) buildLayers();
-  select(t);
+  select(takes(e.clientX, e.clientY, exact(e)));
+}
+
+/** Right click, or a long press: choose among the elements that lie over each other here. */
+function onContextMenu(/** @type {MouseEvent} */ e) {
+  if (!interactive() || st.editing) return;
+  e.preventDefault();
+  e.stopPropagation();
+  buildLayers();
+  const items = meaningsAt(e.clientX, e.clientY).map((el) => ({ i: st.layerNode.get(el)?.node.i, label: labelOf(el) }));
+  post(MSG.STACK, { x: e.clientX, y: e.clientY, items: items.filter((it) => it.i != null) });
 }
 
 function onDblClick(/** @type {MouseEvent} */ e) {
@@ -123,10 +145,12 @@ function onDblClick(/** @type {MouseEvent} */ e) {
   const t = /** @type {HTMLElement} */ (targetOf(e));
   if (t.dataset && t.dataset.dfwHandle && canLayout(st.selected))
     return resetLayout(st.selected, snapOptions(st.selected, t.dataset.dfwHandle).prop);
-  if (t.nodeType === 1 && !t.children.length && norm(t.textContent)) {
-    select(t, { inspectIt: true });
-    startEdit(t);
-  } else if (t.nodeType === 1) select(t);
+  // The text a person sees there: that of a button too, and under a decoration, as a click takes it.
+  const words = /** @type {HTMLElement | undefined} */ (seenFirst(stackAt(e.clientX, e.clientY)));
+  if (words && !words.children.length && norm(words.textContent)) {
+    select(words, { inspectIt: true });
+    startEdit(words);
+  } else select(takes(e.clientX, e.clientY, false));
 }
 
 const fwd = (/** @type {KeyboardEvent} */ e, /** @type {string} */ type) =>
@@ -195,6 +219,7 @@ export function listenInput() {
   document.addEventListener('auxclick', (e) => e.button === 1 && e.preventDefault(), capture);
   document.addEventListener('click', onClick, capture);
   document.addEventListener('dblclick', onDblClick, capture);
+  document.addEventListener('contextmenu', onContextMenu, capture);
   // Prototype forms have no backend: never submit (and never navigate the frame away).
   document.addEventListener('submit', (e) => e.cancelable && e.preventDefault(), capture);
   addEventListener(
@@ -221,7 +246,7 @@ export function listenInput() {
     () => {
       reportSelection();
       if (st.pins.length) reportPins();
-      if (st.hoverEl) post(MSG.HOVER, hoverPayload(st.hoverEl));
+      if (st.hoverEl) post(MSG.HOVER, boxOf(st.hoverEl));
     },
     true,
   );

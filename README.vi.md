@@ -72,7 +72,7 @@ gates: G1=approved DS=approved G2=approved G4=open
 https://github.com/user-attachments/assets/b8194797-c974-44a4-acbb-0dbb81580b12
 
 - **Một khung vẽ** có mọi màn hình, ở mọi breakpoint và mọi trạng thái. **P** mở chúng toàn cửa sổ để bấm thử như app thật.
-- **Bấm** vào một phần tử để thấy component và các token của nó. **Bấm đúp** vào chữ để sửa: thay đổi được lưu vào file thiết kế, và bạn hoàn tác được.
+- **Bấm** vào bất kỳ phần tử nào, cả phần tử nhỏ nằm trong một component, để thấy component và các token của nó. **Bấm đúp** vào chữ để sửa: thay đổi được lưu vào file thiết kế, và bạn hoàn tác được.
 - **Góp ý** là bản nháp cho tới khi bạn nhấn **Send to AI**. Agent nhận được ngay, báo lại khi đã sửa, và bạn quyết định sửa vậy đã đúng chưa.
 
 [Toàn bộ về Studio](guide/studio.md): phím tắt, kéo và đổi kích thước, chụp màn hình, góp ý trên app đang chạy, và [Penpot](guide/studio.md#penpot) như một nơi khác để xem thiết kế.

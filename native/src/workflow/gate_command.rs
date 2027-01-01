@@ -14,6 +14,7 @@ use crate::core::js;
 use crate::core::paths::{
     env_nonempty, file, find_project_root, plugin_root, project_env, real_path, resolve,
 };
+use crate::core::process::quoted;
 use crate::core::state::catching_up;
 use crate::core::util::{listed, parse_args, require_flag_values, wants_help, Args};
 use crate::core::word::command;
@@ -597,16 +598,6 @@ fn with_root(words: &[String], start: &Path) -> Vec<String> {
         }
     }
     out
-}
-
-/// `word` as a POSIX shell reads it back: one argument, and nothing in it runs.
-pub fn quoted(word: &str) -> String {
-    let plain = |c: char| c.is_ascii_alphanumeric() || "_-./:=,@%+".contains(c);
-    if !word.is_empty() && word.chars().all(plain) {
-        word.to_string()
-    } else {
-        format!("'{}'", word.replace('\'', r"'\''"))
-    }
 }
 
 /// The command line as a POSIX shell reads it back: pasting it runs the same arguments.

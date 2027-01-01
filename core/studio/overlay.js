@@ -1,57 +1,512 @@
 // GENERATED from core/studio/overlay/ by scripts/build-overlay.mjs: edit the modules there, then run npm run build:overlay.
 (() => {
+  // core/studio/shared/enums.js
+  var MODE = Object.freeze({
+    SELECT: "select",
+    HAND: "hand",
+    COMMENT: "comment",
+    INTERACT: "interact",
+    /** Presenter only: click through the prototype. */
+    PRESENT: "present"
+  });
+  var STATUS = Object.freeze({
+    OPEN: "open",
+    ACKNOWLEDGED: "acknowledged",
+    REOPENED: "reopened",
+    FIXED: "fixed",
+    RESOLVED: "resolved",
+    DISMISSED: "dismissed"
+  });
+  var SHOWN = Object.freeze({ DRAFT: "draft", ANSWERED: "answered" });
+  var COMMENT_FILTER = Object.freeze({ ACTIVE: "active", FIXED: "fixed", CLOSED: "closed", ALL: "all" });
+  var PIN_FILTER = Object.freeze({ ACTIVE: "active", ALL: "all", OFF: "off" });
+  var TAB = Object.freeze({ INSPECT: "inspect", COMMENTS: "comments" });
+  var SECTION_KIND = Object.freeze({ BREAKPOINT: "breakpoint", VARIANTS: "variants", STATES: "states", CUSTOM: "custom" });
+  var IDEA_STATUS = Object.freeze({ CHOSEN: "chosen", SET_ASIDE: "set-aside" });
+  var IDEA_ASK = Object.freeze({ CHOOSE: "choose", OTHER: "other" });
+  var IDEA_VIEW = Object.freeze({ COMPARE: "compare", CANVAS: "canvas" });
+  var UI_ACTION = Object.freeze({
+    MASTER: "master",
+    EDIT_TEXT: "edit-text",
+    LAYOUT_RESET: "layout-reset",
+    COMMENT: "comment",
+    /** Select a step of the path, or the component an element is part of (`data-i`: its layer). */
+    STEP: "step"
+  });
+  var INSTANCE_FIELD = Object.freeze({ VARIANT: "variant", SIZE: "size", PROP: "prop" });
+  var EDIT_OP = Object.freeze({
+    TEXT: "text",
+    PROP: "prop",
+    VARIANT: "variant",
+    SIZE: "size",
+    SPACING: "spacing",
+    LAYOUT: "layout",
+    MOVE: "move"
+  });
+  var LAYOUT_PROP = Object.freeze({ GRID_COLUMN: "grid-column", WIDTH: "width", MIN_HEIGHT: "min-height" });
+  var LAYOUT_KEY = Object.freeze({ RESET: "reset" });
+  var DROP = Object.freeze({ BEFORE: "before", AFTER: "after", INSIDE: "inside" });
+  var PHASE = Object.freeze({ START: "start", MOVE: "move", END: "end", DOWN: "down", UP: "up" });
+  var AGENT_PHASE = Object.freeze({ EDITING: "editing", CHANGED: "changed" });
+  var NAV_DIR = Object.freeze({ UP: "up", DOWN: "down", LEFT: "left", RIGHT: "right" });
+  var LISTENER = Object.freeze({ LISTENING: "listening", WORKING: "working", OFF: "off" });
+  var KEY = Object.freeze({
+    ESCAPE: "Escape",
+    ENTER: "Enter",
+    SPACE: " ",
+    UP: "ArrowUp",
+    DOWN: "ArrowDown",
+    LEFT: "ArrowLeft",
+    RIGHT: "ArrowRight",
+    HOME: "Home",
+    END: "End",
+    HELP: "?",
+    TAB: "Tab"
+  });
+
+  // core/studio/shared/text.js
+  var plural = (n) => n === 1 ? "" : "s";
+  var TEXT = Object.freeze({
+    // Comments
+    draftSaved: (n) => `Draft #${n} saved · press Send to AI when you are done.`,
+    draftLabel: "Draft · not sent yet",
+    sendButton: (drafts) => drafts ? `Send to AI (${drafts})` : "Send to AI",
+    sentListening: (n) => `Sent ${n} comment${plural(n)} to the AI.`,
+    sentWorking: (n) => `Sent ${n} comment${plural(n)}. The AI is still working on earlier comments; it gets these when it is done.`,
+    sentQueued: "Saved and queued. The AI is not listening right now; it gets them with your next message.",
+    noDrafts: "No drafts to send.",
+    /** Markup: `<b>` names the state (studio-ui.md U1). */
+    listeningHtml: "<b>The AI is listening.</b> Sent comments wake it at once.",
+    workingHtml: "<b>The AI is working on your comments.</b> It listens again when it is done; new comments wait for it.",
+    notListeningHtml: "<b>The AI is not listening.</b> Your comments are saved. Ask the AI to listen to Studio comments (or send any message) and they reach it at once.",
+    /** What the Copy button puts on the clipboard, for the user to paste to the agent. */
+    listenRequest: "Listen to my Studio comments.",
+    copiedRequest: "Copied. Paste it to the AI.",
+    copyFailed: (text) => `Could not copy. Send the AI: ${text}`,
+    sentLabel: "Sent · waiting for the AI",
+    answeredLabel: "Answered · your turn",
+    receivedLabel: "Received by the AI",
+    replyButton: "Reply",
+    replyPlaceholder: "Your answer (sent to the AI at once)",
+    agentWorking: (n) => `The AI is working on #${n}.`,
+    agentFixed: (n) => `The AI fixed #${n}: please verify (Comments → To verify).`,
+    agentAnswered: (n) => `The AI answered #${n}: your turn (Comments → To verify).`,
+    newRound: "New review round started.",
+    screenNotOnPage: "That screen is not on any page.",
+    frameNotVisible: "That frame is not visible (check breakpoints and States).",
+    statusLabel: Object.freeze({
+      [STATUS.OPEN]: "Open · waiting for the AI",
+      [STATUS.ACKNOWLEDGED]: "AI is working",
+      [STATUS.REOPENED]: "Reopened · waiting for the AI",
+      [STATUS.FIXED]: "Fixed · please verify",
+      [STATUS.RESOLVED]: "Resolved",
+      [STATUS.DISMISSED]: "Dismissed"
+    }),
+    resolveButton: "Looks right · resolve",
+    settlesButton: "That settles it · resolve",
+    settledInStudio: "The answer settles it.",
+    reopenButton: "Not yet · reopen",
+    dismissButton: "Dismiss",
+    reopenAgainButton: "Reopen",
+    verifiedInStudio: "Verified in studio.",
+    reasonPlaceholder: "Why? (sent to the AI)",
+    reasonSend: "Send",
+    composerTarget: (where, target) => `${where} → ${target}`,
+    // Ideas
+    ideasTitle: "Which idea is the right one?",
+    ideasChosenTitle: "The ideas",
+    ideasLead: "Each one works in its own way. Try them, then choose one. Colours and type come after that, for the idea you choose.",
+    ideasChosenLead: "You chose one. The others stay here, and you can still take another.",
+    ideaKind: Object.freeze({ familiar: "Close to the usual", different: "Another way", bold: "Bold" }),
+    ideaRecommended: "Recommended",
+    ideaChosen: "Chosen",
+    ideaNotChosen: "Not chosen",
+    ideasNotChosen: (n) => `Not chosen (${n})`,
+    ideasNew: (n) => n === 1 ? "1 new idea" : `${n} new ideas`,
+    ideaSpecial: "What is special",
+    ideaCost: "What it costs",
+    ideaFits: "For whom",
+    ideaChoose: "Choose this one",
+    ideaTry: "Try it",
+    ideaTryHint: (name) => `Try ${name} full-window`,
+    ideaChooseHint: (name) => `Choose ${name}`,
+    ideaNoteLabel: "Something to change, or to take from another idea? (optional)",
+    ideaOtherTitle: "None of them yet?",
+    ideaOtherChosenTitle: "Something else after all?",
+    ideaOtherLead: "Combine two, or ask for other ones.",
+    ideaOtherButton: "Ask for something else",
+    ideaOtherLabel: "What do you like, and what is missing?",
+    ideaOtherPlaceholder: "The room of the first with the talk of the second. Or: three other ones, calmer.",
+    ideaSend: "Send to AI",
+    /** The comment the AI gets; `note` is what the user wrote. */
+    ideaChoice: (name, note) => `I choose the idea "${name}".${note ? ` ${note}` : ""}`,
+    ideaOther: (note) => `About the ideas: ${note}`,
+    ideaSent: (status) => `Your choice. ${status}`,
+    ideaAsked: (status) => `Your answer. ${status}`,
+    ideaCompare: "Side by side",
+    ideaCanvas: "All on the canvas",
+    ideaOption: (name, status) => status ? `${name} (${status})` : name,
+    themesLater: "Themes come after the idea: looks for the one you choose",
+    ideasRow: "Ideas",
+    ideasSub: (at) => `The other ideas at ${at}`,
+    // Canvas and toolbar
+    zoom: (z) => `${Math.round(z * 100)}%`,
+    dims: (w, h) => `${Math.round(w)} × ${Math.round(h)}`,
+    /** @param {boolean} all @param {string[]} on */
+    fitWidth: "Fit width",
+    allBreakpoints: "All breakpoints",
+    breakpointCount: (n) => `${n} breakpoints`,
+    manifestInferred: "manifest inferred",
+    /** The product name when design.json names none. */
+    defaultProduct: "Design Studio",
+    // Canvas rows; `at` is a breakpoint name and width ("Desktop 1440")
+    flowRow: (at) => `Flow at ${at}`,
+    linkCount: (n) => `${n} link(s)`,
+    atBreakpoint: (at) => `at ${at}`,
+    variantsSub: (at) => `Alternatives at ${at}`,
+    statesRow: (names) => `States (${names})`,
+    statesSummary: (all, on) => `States: ${all ? "all" : !on.length ? "off" : on.length <= 2 ? on.join(", ") : on.length}`,
+    // Pins
+    pinTitle: (n, status) => `Comment #${n} · ${status}`,
+    pinLabel: (n, text) => `Comment ${n}: ${text}`,
+    pinsHidden: "Comment pins hidden (Shift+C shows them).",
+    pinsAll: "Showing every pin, closed comments too.",
+    pinsActive: "Showing pins of open and to-verify comments.",
+    pinsMenu: Object.freeze({ active: "Pins: open", all: "Pins: all", off: "Pins: off" }),
+    // Agent presence
+    agentLabel: (editing, what, more) => `AI ${editing ? "is editing" : "changed"} ${what}${more}`.trim(),
+    agentWholeFrame: "this frame",
+    // Present
+    nothingToPresent: "Nothing to present on this page.",
+    noScreen: (id) => `No screen "${id}".`,
+    linkNotAScreen: (to) => `Link target is not a screen in design.json: ${to}`,
+    screenNotShown: (name) => `${name} is not shown with the current breakpoints.`,
+    noFullscreen: "Fullscreen is not available here.",
+    // Screenshots
+    shootCount: (n) => `${n} frame${plural(n)} · shown breakpoints/states`,
+    allScreens: "All screens",
+    shootButton: (n) => `Screenshot ${n}`,
+    noScreenToShoot: "No screen to screenshot.",
+    shooting: (n) => `Screenshotting ${n} screen${plural(n)}…`,
+    shot: (ok, all, dir, failed) => `${ok}/${all} PNG saved${dir ? ` in ${dir}` : ""}${failed ? ` · failed: ${failed}` : ""}`,
+    shootNeedsNewServer: 'Screenshot needs a newer Studio server: run "dfw studio stop" then "dfw studio start", and reload.',
+    shootFailed: (why) => `Screenshot failed: ${why}`,
+    // Edits
+    saved: (label, file, line) => `${label ? `${label}. ` : ""}Saved to ${file}:${line}  (⌘Z to undo)`,
+    noChange: "No change.",
+    undid: (op, file) => `Undid ${op} edit in ${file}.`,
+    onlyTextOnly: "Only text-only elements can be edited in place.",
+    noText: "This element has no text to edit.",
+    needsIdToEdit: "Give this element a data-dfw-id to edit it in place, or leave a comment.",
+    // Layout edits (inside a frame)
+    widthHandle: "Drag to resize the width (snaps to grid columns, size tokens or percentages). Alt+Shift+Left/Right. Double-click: back to auto",
+    minHeightHandle: "Drag to set a min-height (snaps to spacing/size tokens). Alt+Shift+Up/Down. Double-click: back to auto",
+    noSizeTokens: "No size tokens to snap to.",
+    needsIdToMove: "Select an element with a data-dfw-id to move or resize it.",
+    onlyFlexGridChildren: "Only children of a flex or grid container can be reordered.",
+    alreadyFirst: "Already the first item.",
+    alreadyLast: "Already the last item.",
+    spanOf: (span, of) => `span ${span} / ${of}`,
+    tokenSize: (name, px) => `${name} · ${px}px`,
+    movedInto: (id) => `Moved into ${id}`,
+    moved: (position, id) => `Moved ${position} ${id}`,
+    resetToAuto: (prop) => prop ? `${prop} reset to auto` : "Size reset to auto",
+    alreadyAt: (label) => `Already ${label}.`,
+    elementNotFound: (what) => `Element ${what} not found in this frame.`,
+    layoutConflict: (id, prop, by) => `Saved, but ${id} did not change: ${by ? `"${by}"` : "another rule"} still sets ${prop}${by === "style attribute" ? "" : " with higher priority"}. Remove ${prop} there (or ask the AI), then resize again.`,
+    // Live review (in the running app)
+    liveToggleTitle: (shortcut) => `Comment on an element${shortcut ? ` (${shortcut})` : ""}`,
+    liveSent: (n) => `Sent to AI · comment #${n}`,
+    liveNotSent: (why) => `Not sent: ${why}`,
+    liveBarLabel: "dfw review",
+    liveCommentLabel: "Comment for the AI",
+    liveCommentPlaceholder: "What should change?",
+    noSourceMap: (tag) => `${tag} (no source map: dfw inspector setup)`,
+    /** Modifier key names of a shortcut label, on a Mac and elsewhere. */
+    keyNames: Object.freeze({
+      mac: Object.freeze({ ctrl: "Ctrl", alt: "Option", shift: "Shift", meta: "Cmd" }),
+      other: Object.freeze({ ctrl: "Ctrl", alt: "Alt", shift: "Shift", meta: "Meta" })
+    }),
+    // Comments list and pins
+    nothingHere: "Nothing here.",
+    showOnCanvas: (n) => `Show comment #${n} on the canvas`,
+    areaTarget: "(area)",
+    openComments: "Open comments",
+    // Frames and pages
+    frameTitleHint: (title) => `${title} (double-click to present)`,
+    openInNewTab: "Open in new tab",
+    pageInAllHint: "Click: go to this section · Double-click: open the page alone",
+    // Layers
+    layersNoSelection: "Select a frame or an element to see its layers.",
+    layersLoading: "Loading layers…",
+    layersNone: "No layers (add data-dfw-id to elements).",
+    /** A whole page, by the name of its shell. */
+    wholePage: (name) => name ? `${name}, the whole page` : "the whole page",
+    outOfSight: (name) => `${name} (scrolled out of sight)`,
+    commentOn: (name, within) => within ? `${name}, in ${within}` : name,
+    partOf: (name) => `part of ${name}`,
+    stackLabel: "Select",
+    selectIt: (name) => `Select ${name}`,
+    pathLabel: "Where the selection is",
+    // Inspector (markup: the caller puts it in innerHTML as is)
+    inspectorHelpHtml: "Click a frame title to select a frame, click inside a frame to select an element, a click on the empty ground selects nothing. Double-click text to edit it. Press <kbd>?</kbd> for shortcuts.",
+    /** @type {(folder: string) => string} */
+    systemFrameHtml: (folder) => `Generated from ${folder}/system/ and the tokens. Edit masters in <code>${folder}/system/components/</code>.`,
+    /** @param {string} scopeHtml the breakpoint scope, already escaped, or '' */
+    layoutHelpHtml: (scopeHtml) => `Layout: drag to reorder among flex/grid siblings or into an empty flex/grid container (<kbd>Alt</kbd>+arrows); drag the handles to resize (<kbd>Alt</kbd><kbd>Shift</kbd>+arrows), snapped to grid columns or tokens${scopeHtml ? `. Resizes here apply at ${scopeHtml}` : ""}. Double-click a handle or press <kbd>Alt</kbd><kbd>Shift</kbd><kbd>0</kbd> to reset.`,
+    layoutResetTitle: (scope) => `Remove this element's Studio layout rule${scope ? ` at ${scope}` : ""} (back to the screen's own layout)`,
+    layoutReset: (scope) => `Reset size to auto${scope ? ` (${scope})` : ""}`,
+    editText: "Edit text",
+    orDoubleClick: "or double-click it",
+    goToMaster: "Go to master",
+    inside: "inside",
+    emptyValue: "(empty)",
+    /** Short labels: field names, menu rows, buttons. */
+    label: Object.freeze({
+      designSystem: "Design System",
+      prototype: "Prototype",
+      variants: "Variants",
+      states: "States",
+      frame: "Frame",
+      screen: "Screen",
+      variant: "Variant",
+      breakpoint: "Breakpoint",
+      state: "State",
+      file: "File",
+      element: "Element",
+      tag: "Tag",
+      size: "Size",
+      role: "Role",
+      component: "Component",
+      none: "none",
+      default: "default",
+      all: "All",
+      allPages: "All pages",
+      close: "Close",
+      comment: "Comment",
+      cancel: "Cancel"
+    })
+  });
+
   // core/studio/overlay/target.js
-  var LANDMARK_TAGS = /* @__PURE__ */ new Set(["HEADER", "NAV", "MAIN", "ASIDE", "FOOTER", "FORM", "DIALOG"]);
-  var LANDMARK_ROLES = /* @__PURE__ */ new Set([
-    "banner",
-    "navigation",
-    "main",
-    "complementary",
-    "contentinfo",
-    "region",
-    "search",
-    "form",
-    "dialog",
-    "alertdialog",
-    "toolbar",
-    "tablist"
+  var NAMED = "[data-dfw-id],[data-dfw-component]";
+  var CONTROL = 'button,a[href],summary,[role="button"],[role="link"],[role="tab"],[role="menuitem"],[role="option"],[role="switch"]';
+  var FIELD = "input,select,textarea";
+  var WORDS = "span,b,i,em,strong,small,br,svg,svg *";
+  var PLAIN = /* @__PURE__ */ new Set(["DIV", "SPAN", "B", "I", "EM", "STRONG", "SMALL"]);
+  var CONTENT = /* @__PURE__ */ new Set([
+    "IMG",
+    "PICTURE",
+    "VIDEO",
+    "CANVAS",
+    "IFRAME",
+    "INPUT",
+    "TEXTAREA",
+    "SELECT",
+    "BUTTON",
+    "PROGRESS",
+    "METER",
+    "HR",
+    "svg"
   ]);
+  var REGION = /* @__PURE__ */ new Set(["HEADER", "NAV", "MAIN", "ASIDE", "FOOTER", "SECTION", "ARTICLE"]);
   var isUi = (el) => el && el.closest && el.closest("[data-dfw-ui]");
-  var isLayer = (el) => el.hasAttribute("data-dfw-id") || el.hasAttribute("data-dfw-component") || LANDMARK_TAGS.has(el.tagName) || LANDMARK_ROLES.has(el.getAttribute("role")) || el.tagName === "SECTION" && (el.hasAttribute("aria-label") || el.hasAttribute("aria-labelledby"));
+  var OUT_OF_FLOW = /absolute|fixed/;
+  var isNamed = (el) => el.matches(NAMED);
+  var isPage = (el) => el === document.body || el === document.documentElement;
+  var ownText = (el) => [...el.childNodes].some((n) => n.nodeType === 3 && /\S/.test(n.nodeValue || ""));
+  var isPainted = (el) => {
+    const cs = getComputedStyle(el);
+    const clear = /^(transparent|rgba\(.*, 0\))$/.test(cs.backgroundColor);
+    return !clear || cs.backgroundImage !== "none" || cs.boxShadow !== "none" || parseFloat(cs.borderTopWidth) + parseFloat(cs.borderLeftWidth) > 0;
+  };
+  function controlOf(el) {
+    const control = el.parentElement?.closest(CONTROL);
+    if (!control || control.querySelector(`:not(${WORDS})`)) return null;
+    const named = el.closest(NAMED);
+    return named && named !== control && control.contains(named) ? null : control;
+  }
+  function isLayer(el) {
+    if (isNamed(el)) return true;
+    if (
+      /** @type {any} */
+      el.ownerSVGElement || controlOf(el)
+    ) return false;
+    return !PLAIN.has(el.tagName) || el.hasAttribute("role") || ownText(el) || isPainted(el);
+  }
+  function meaning(el) {
+    let n = el;
+    while (n && !isPage(n) && !isLayer(n)) n = n.parentElement;
+    return n && !isPage(n) ? (
+      /** @type {HTMLElement} */
+      n
+    ) : null;
+  }
+  function isOpaque(el, top) {
+    let filled = false;
+    for (let n = (
+      /** @type {Element | null} */
+      el
+    ); n; n = n === top ? null : n.parentElement) {
+      const cs = getComputedStyle(n);
+      if (cs.opacity !== "1" || cs.mixBlendMode !== "normal") return false;
+      filled || (filled = !/^(transparent|rgba)|\//.test(cs.backgroundColor));
+    }
+    return filled;
+  }
+  var isLarge = (r) => r.width > 1 && r.height > 1;
+  function showsNothing(el) {
+    if (isPainted(el) || CONTENT.has(el.tagName) && el.tagName !== "BUTTON") return false;
+    const shown = (n) => {
+      const cs = getComputedStyle(n);
+      return cs.visibility === "visible" && cs.opacity !== "0" && cs.clipPath === "none" && isLarge(n.getBoundingClientRect());
+    };
+    const holds = (n) => [...n.children].some((c) => shown(c) && (CONTENT.has(c.tagName) || isPainted(c) || ownText(c) || holds(c)));
+    if (holds(el)) return false;
+    const box = el.getBoundingClientRect();
+    return [...el.childNodes].every((n) => {
+      if (n.nodeType !== 3 || !/\S/.test(n.nodeValue || "")) return true;
+      const range = document.createRange();
+      range.selectNode(n);
+      const r = range.getBoundingClientRect();
+      return !isLarge(r) || r.right <= box.left || r.left >= box.right || r.bottom <= box.top || r.top >= box.bottom;
+    });
+  }
+  function isStretched(el) {
+    if (!el.matches(CONTROL) || !el.parentElement || !OUT_OF_FLOW.test(getComputedStyle(el).position)) return false;
+    const [a, b] = [el, el.parentElement].map((n) => n.getBoundingClientRect());
+    return a.width >= b.width * 0.9 && a.height >= b.height * 0.9 && showsNothing(el);
+  }
+  function isVeil(el, below) {
+    if (isStretched(el)) return below.some((b) => !!meant(b));
+    if (PLAIN.has(el.tagName) && !isLayer(el) && !controlOf(el))
+      return below.some((b) => !b.contains(el) && (CONTENT.has(b.tagName) || ownText(b) || isPainted(b)));
+    const hidden = el.closest('[aria-hidden="true"]');
+    const decoration = hidden && OUT_OF_FLOW.test(getComputedStyle(hidden).position) ? hidden : null;
+    const empty = !el.childElementCount && !ownText(el) && !CONTENT.has(el.tagName) && !/** @type {any} */
+    el.ownerSVGElement;
+    const veil = decoration || (empty && !isNamed(el) ? el : null);
+    return !!veil && !isOpaque(el, veil) && below.some((b) => !b.contains(veil) && !veil.contains(b));
+  }
+  var coversPage = (el) => {
+    const r = el.getBoundingClientRect();
+    const fills = r.width >= innerWidth - 1 && r.height >= Math.max(innerHeight, document.documentElement.scrollHeight) - 1;
+    return fills && !OUT_OF_FLOW.test(getComputedStyle(el).position);
+  };
+  var isWhole = (el) => isPage(el) || coversPage(el);
+  function isGround(el) {
+    if (isWhole(el)) return true;
+    if (!REGION.has(el.tagName) || isNamed(el) || ownText(el) || isPainted(el)) return false;
+    const around = meaning(el.parentElement);
+    return !around || isGround(around);
+  }
+  var wholePage = () => (
+    /** @type {HTMLElement} */
+    [...document.body.querySelectorAll(NAMED)].find(coversPage) || document.body
+  );
   var rectOf = (el) => {
     const r = el.getBoundingClientRect();
     return [r.left, r.top, r.width, r.height];
   };
-  function pick(el, exact2) {
-    if (!el || el.nodeType !== 1 || el === document.documentElement || el === document.body || isUi(el)) return null;
-    if (exact2) return el;
-    return el.closest("[data-dfw-id],[data-dfw-component]") || el;
+  function seenOf(el) {
+    const b = el.getBoundingClientRect();
+    let [x0, y0, x1, y1] = [Math.max(0, b.left), Math.max(0, b.top), Math.min(innerWidth, b.right), Math.min(innerHeight, b.bottom)];
+    let position = getComputedStyle(el).position;
+    for (let a = el.parentElement; a && !isPage(a); a = a.parentElement) {
+      const cs = getComputedStyle(a);
+      if (cs.display === "contents") continue;
+      const holds = cs.transform !== "none" || cs.filter !== "none" || /paint|layout|strict|content/.test(cs.contain);
+      if (!holds && OUT_OF_FLOW.test(position) && (/fixed/.test(position) || cs.position === "static")) continue;
+      position = cs.position;
+      const r = a.getBoundingClientRect();
+      if (cs.overflowX !== "visible") [x0, x1] = [Math.max(x0, r.left + a.clientLeft), Math.min(x1, r.left + a.clientLeft + a.clientWidth)];
+      if (cs.overflowY !== "visible") [y0, y1] = [Math.max(y0, r.top + a.clientTop), Math.min(y1, r.top + a.clientTop + a.clientHeight)];
+    }
+    return x1 > x0 && y1 > y0 ? [x0, y0, x1 - x0, y1 - y0] : null;
   }
+  var spotOf = (el) => {
+    const [x, y] = rectOf(el);
+    return seenOf(el) || [Math.min(Math.max(0, x), innerWidth), Math.min(Math.max(0, y), innerHeight), 0, 0];
+  };
+  var stackAt = (x, y) => document.elementsFromPoint(x, y).filter((n) => !isUi(n) && !isPage(n));
+  var meant = (el) => {
+    const layer = meaning(el);
+    return layer && !isGround(layer) ? layer : null;
+  };
+  var seenFirst = (stack) => stack.find((n, i) => !isVeil(n, stack.slice(i + 1)));
+  function mutedControl(root, x, y) {
+    const holds = (c) => {
+      const r = c.getBoundingClientRect();
+      if (x < r.left || x >= r.right || y < r.top || y >= r.bottom) return false;
+      const cs = getComputedStyle(c);
+      return cs.pointerEvents === "none" && cs.visibility === "visible" && cs.opacity !== "0";
+    };
+    return (
+      /** @type {HTMLElement | null} */
+      [...root.querySelectorAll(`${CONTROL},${FIELD}`)].findLast(holds) || null
+    );
+  }
+  function pickAt(x, y, exact2) {
+    const stack = stackAt(x, y);
+    if (exact2) return (
+      /** @type {HTMLElement | null} */
+      stack[0] || null
+    );
+    const top = seenFirst(stack);
+    const el = top ? meant(top) : null;
+    return mutedControl(el || document.body, x, y) || el;
+  }
+  function meaningsAt(x, y) {
+    const all = [mutedControl(document.body, x, y), ...stackAt(x, y).map(meaning)];
+    return [...new Set(all.filter((el) => el !== null))];
+  }
+  var short = (s, max = 24) => s.length > max ? `${s.slice(0, max - 1).trimEnd()}…` : s;
   function labelOf(el) {
     if (el.dataset.dfwComponent) return `${el.dataset.dfwComponent}${el.dataset.dfwVariant ? ` · ${el.dataset.dfwVariant}` : ""}`;
-    return el.dataset.dfwId || el.tagName.toLowerCase();
+    if (el.dataset.dfwId) return el.dataset.dfwId;
+    const part = /__([a-z][a-z0-9]*(?:-[a-z0-9]+)*)(?=\s|--|$)/i.exec(el.getAttribute("class") || "");
+    if (part) return part[1].replace(/-/g, " ");
+    const tag = el.tagName.toLowerCase();
+    const words = el.getAttribute("aria-label") || el.getAttribute("alt") || (el.childElementCount ? "" : el.textContent) || "";
+    return /\S/.test(words) ? `${tag} “${short(words.replace(/\s+/g, " ").trim())}”` : tag;
+  }
+  var nameOf = (el) => isWhole(el) ? TEXT.wholePage(isPage(el) ? "" : labelOf(el)) : labelOf(el);
+  var boxOf = (el) => ({
+    rect: rectOf(el),
+    seen: seenOf(el),
+    label: nameOf(el),
+    comp: !!el.dataset.dfwComponent
+  });
+  var byId = (id) => `[data-dfw-id="${id.replace(/["\\]/g, "\\$&")}"]`;
+  function onlyOne(selector) {
+    try {
+      const found = selector ? document.querySelectorAll(selector) : [];
+      return found.length === 1 ? (
+        /** @type {HTMLElement} */
+        found[0]
+      ) : null;
+    } catch {
+      return null;
+    }
+  }
+  function ownSelector(el) {
+    const ids = [el.dataset?.dfwId && byId(el.dataset.dfwId), el.id && `#${CSS.escape(el.id)}`];
+    return ids.find((s) => s && onlyOne(s) === el) || null;
   }
   function cssPath(el) {
-    if (el.dataset && el.dataset.dfwId) return `[data-dfw-id="${el.dataset.dfwId}"]`;
     const parts2 = [];
-    let n = el;
-    while (n && n.nodeType === 1 && n !== document.body) {
-      if (n.id) {
-        parts2.unshift(`#${CSS.escape(n.id)}`);
-        break;
-      }
-      const anc = n.parentElement && n.parentElement.closest("[data-dfw-id]");
-      let sel = n.tagName.toLowerCase();
-      const sibs = n.parentElement ? [...n.parentElement.children].filter((c) => c.tagName === n.tagName) : [];
-      if (sibs.length > 1) sel += `:nth-of-type(${sibs.indexOf(n) + 1})`;
-      parts2.unshift(sel);
-      if (anc && n.parentElement === anc) {
-        parts2.unshift(`[data-dfw-id="${anc.dataset.dfwId}"]`);
-        break;
-      }
-      n = n.parentElement;
+    for (let n = el; n; n = n.parentElement) {
+      const start = isPage(n) ? n.localName : ownSelector(n);
+      if (start) return [start, ...parts2].join(" > ");
+      const same = n.parentElement ? [...n.parentElement.children].filter((c) => c.localName === n.localName) : [];
+      parts2.unshift(CSS.escape(n.localName) + (same.length > 1 ? `:nth-of-type(${same.indexOf(n) + 1})` : ""));
     }
     return parts2.join(" > ");
+  }
+  function instanceOf(el) {
+    const named = el.closest("[data-dfw-id]");
+    const all = named ? [...document.querySelectorAll(byId(named.dataset.dfwId))] : [];
+    return all.length > 1 ? `${all.indexOf(named) + 1} of ${all.length}` : null;
   }
   var IMPLICIT_ROLE = {
     BUTTON: "button",
@@ -94,12 +549,17 @@
   function info(el) {
     const r = el.getBoundingClientRect();
     const cs = getComputedStyle(el);
+    const instance = el.closest("[data-dfw-component]");
+    const selector = cssPath(el);
     return {
       dfwId: el.dataset?.dfwId || el.closest("[data-dfw-id]")?.dataset.dfwId || null,
-      exact: !el.dataset?.dfwId,
-      selector: cssPath(el),
+      exact: !el.dataset?.dfwId || selector !== byId(el.dataset.dfwId),
+      instance: instanceOf(el),
+      whole: isWhole(el),
+      selector,
       tag: el.tagName.toLowerCase(),
-      component: el.dataset.dfwComponent || null,
+      component: instance?.dataset.dfwComponent || null,
+      variant: instance?.dataset.dfwVariant || null,
       bbox: [Math.round(r.left + scrollX), Math.round(r.top + scrollY), Math.round(r.width), Math.round(r.height)],
       viewportBbox: [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)],
       a11y: a11y(el),
@@ -114,67 +574,6 @@
       scroll: [Math.round(scrollX), Math.round(scrollY)]
     };
   }
-
-  // core/studio/shared/enums.js
-  var MODE = Object.freeze({
-    SELECT: "select",
-    HAND: "hand",
-    COMMENT: "comment",
-    INTERACT: "interact",
-    /** Presenter only: click through the prototype. */
-    PRESENT: "present"
-  });
-  var STATUS = Object.freeze({
-    OPEN: "open",
-    ACKNOWLEDGED: "acknowledged",
-    REOPENED: "reopened",
-    FIXED: "fixed",
-    RESOLVED: "resolved",
-    DISMISSED: "dismissed"
-  });
-  var COMMENT_FILTER = Object.freeze({ ACTIVE: "active", FIXED: "fixed", CLOSED: "closed", ALL: "all" });
-  var PIN_FILTER = Object.freeze({ ACTIVE: "active", ALL: "all", OFF: "off" });
-  var TAB = Object.freeze({ INSPECT: "inspect", COMMENTS: "comments" });
-  var SECTION_KIND = Object.freeze({ BREAKPOINT: "breakpoint", VARIANTS: "variants", STATES: "states", CUSTOM: "custom" });
-  var IDEA_STATUS = Object.freeze({ CHOSEN: "chosen", SET_ASIDE: "set-aside" });
-  var IDEA_ASK = Object.freeze({ CHOOSE: "choose", OTHER: "other" });
-  var IDEA_VIEW = Object.freeze({ COMPARE: "compare", CANVAS: "canvas" });
-  var UI_ACTION = Object.freeze({
-    MASTER: "master",
-    EDIT_TEXT: "edit-text",
-    LAYOUT_RESET: "layout-reset",
-    COMMENT: "comment"
-  });
-  var INSTANCE_FIELD = Object.freeze({ VARIANT: "variant", SIZE: "size", PROP: "prop" });
-  var EDIT_OP = Object.freeze({
-    TEXT: "text",
-    PROP: "prop",
-    VARIANT: "variant",
-    SIZE: "size",
-    SPACING: "spacing",
-    LAYOUT: "layout",
-    MOVE: "move"
-  });
-  var LAYOUT_PROP = Object.freeze({ GRID_COLUMN: "grid-column", WIDTH: "width", MIN_HEIGHT: "min-height" });
-  var LAYOUT_KEY = Object.freeze({ RESET: "reset" });
-  var DROP = Object.freeze({ BEFORE: "before", AFTER: "after", INSIDE: "inside" });
-  var PHASE = Object.freeze({ START: "start", MOVE: "move", END: "end", DOWN: "down", UP: "up" });
-  var AGENT_PHASE = Object.freeze({ EDITING: "editing", CHANGED: "changed" });
-  var NAV_DIR = Object.freeze({ UP: "up", DOWN: "down", LEFT: "left", RIGHT: "right" });
-  var LISTENER = Object.freeze({ LISTENING: "listening", WORKING: "working", OFF: "off" });
-  var KEY = Object.freeze({
-    ESCAPE: "Escape",
-    ENTER: "Enter",
-    SPACE: " ",
-    UP: "ArrowUp",
-    DOWN: "ArrowDown",
-    LEFT: "ArrowLeft",
-    RIGHT: "ArrowRight",
-    HOME: "Home",
-    END: "End",
-    HELP: "?",
-    TAB: "Tab"
-  });
 
   // core/studio/overlay/state.js
   var st = {
@@ -234,6 +633,7 @@
   var isTypingTarget = (t) => !!t && (t.isContentEditable === true || typeof t.closest === "function" && !!t.closest(EDITABLE_FIELD));
 
   // core/studio/overlay/layers.js
+  var MAX_LAYERS = 8e3;
   function buildLayers() {
     st.layerEls = [];
     st.layerNode = /* @__PURE__ */ new Map();
@@ -244,7 +644,7 @@
         el.children
       ) {
         if (c.hasAttribute("data-dfw-ui") || /^(SCRIPT|STYLE|TEMPLATE|LINK|META|NOSCRIPT)$/.test(c.tagName)) continue;
-        if (st.layerEls.length > 3e3) return;
+        if (st.layerEls.length > MAX_LAYERS) return;
         if (isLayer(c)) {
           const node = {
             i: st.layerEls.length,
@@ -253,14 +653,14 @@
             variant: c.dataset.dfwVariant || null,
             size: c.dataset.dfwSize || null,
             tag: c.tagName.toLowerCase(),
-            name: c.getAttribute("aria-label") || null,
+            name: labelOf(c),
             hidden: c.getClientRects().length === 0,
             children: []
           };
           st.layerEls.push(c);
           st.layerNode.set(c, { node, parent: parentNode });
           out.push(node);
-          walk(c, node.children, c);
+          if (node.tag !== "svg") walk(c, node.children, c);
         } else walk(c, out, parentNode);
       }
     };
@@ -268,13 +668,24 @@
     if (document.body) walk(document.body, tree, null);
     return tree;
   }
+  function needLayers(el) {
+    if (!st.layerEls.length || !st.layerNode.has(el) && isLayer(el)) buildLayers();
+  }
+  function pathTo(el) {
+    needLayers(el);
+    const steps = [];
+    for (let n = st.layerNode.has(el) ? el : layerAncestor(el); n; n = st.layerNode.get(n).parent)
+      steps.unshift({ i: st.layerNode.get(n).node.i, label: labelOf(n), comp: n.dataset.dfwComponent || null, id: n.dataset.dfwId || null });
+    if (!st.layerNode.has(el) && el !== document.body) steps.push({ i: null, label: labelOf(el), comp: null, id: null });
+    return steps;
+  }
   function layerAncestor(el) {
     for (let n = el.parentElement; n && n !== document.body; n = n.parentElement) if (st.layerNode.has(n)) return n;
     return null;
   }
   function navLayer(dir) {
     const selected = st.selected;
-    if (!st.layerEls.length || !st.layerNode.has(selected)) buildLayers();
+    needLayers(selected);
     const cur = st.layerNode.has(selected) ? selected : layerAncestor(selected);
     if (!cur) return null;
     const meta = st.layerNode.get(cur);
@@ -421,7 +832,7 @@
     ZOOM: "dfw:zoom",
     /** to frame: select the layer at index `{ i }`. */
     LAYER_SELECT: "dfw:layer-select",
-    /** to frame: select an element `{ dfwId, selector }`. */
+    /** to frame: select an element `{ dfwId, selector, keep }`; `keep`: the one selected now while it is there, and nothing when it is gone. */
     SELECT_ID: "dfw:select-id",
     /** to frame: drop the selection. */
     CLEAR_SELECTION: "dfw:clear-selection",
@@ -429,9 +840,12 @@
     SOFT_RELOAD: "dfw:soft-reload",
     /** to frame: start editing the selected text. */
     EDIT: "dfw:edit",
-    /** to frame: move the selection `{ dir }`. */
-    NAV: "dfw:nav",
     // both ways
+    /**
+     * to frame: move the selection `{ dir, leave, tab }`; with `leave`, nothing is selected when there is no way on.
+     * To studio, after a `tab`: there is no sibling that way `{ dir }`, so the focus leaves the canvas.
+     */
+    NAV: "dfw:nav",
     /** to frame: send the layer tree; to studio: the tree `{ tree, selected }`. */
     LAYERS: "dfw:layers",
     /** to frame: where the agent is about to edit `{ dfwId | component, fallback }`; to studio: its box `{ rect, label }`. */
@@ -443,11 +857,13 @@
     SIZE: "dfw:size",
     /** to studio: what a soft reload changed `{ agent, count, items }`. */
     CHANGED: "dfw:changed",
-    /** to studio: the hovered element `{ rect, label, comp }`. */
+    /** to studio: the hovered element `{ rect, seen, label, comp }`; `seen` is the part of `rect` that is not scrolled or cut away (null: none). */
     HOVER: "dfw:hover",
-    /** to studio: an element was clicked `{ target, rect, own, comment, ... }`. */
+    /** to studio: an element was clicked `{ target, rect, seen, label, path, whole, own, comment, ... }`; `target` is null on the page's ground. */
     SELECT: "dfw:select",
-    /** to studio: the selected element moved `{ rect }`. */
+    /** to studio: a right click `{ x, y, items }`: the elements that lie over each other there, top first, by layer index. */
+    STACK: "dfw:stack",
+    /** to studio: the selected element moved `{ rect, seen, label }`. */
     SEL_RECT: "dfw:sel-rect",
     /** to studio: where the pins are drawn `{ pins }`. */
     PIN_RECTS: "dfw:pin-rects",
@@ -491,10 +907,12 @@
   }
   function selPayload(el, withInspect) {
     const t = ui.editTarget(el);
+    const path = pathTo(el);
     return {
       target: info(el),
-      rect: rectOf(el),
-      label: labelOf(el),
+      ...boxOf(el),
+      path,
+      whole: isWhole(el),
       layer: st.layerNode.get(el)?.node.i ?? null,
       own: {
         id: el.dataset.dfwId || null,
@@ -515,18 +933,14 @@
     post(MSG.SELECT, { comment: st.mode === MODE.COMMENT, ...selPayload(el, inspectIt && st.mode !== MODE.COMMENT) });
   }
   function reportSelection() {
-    if (st.selected && st.selected.isConnected) post(MSG.SEL_RECT, { rect: rectOf(st.selected) });
+    if (st.selected && st.selected.isConnected) post(MSG.SEL_RECT, boxOf(st.selected));
     ui.placeHandles();
   }
   function reportPins() {
     const out = [];
     for (const p of st.pins) {
-      let el = null;
-      try {
-        el = p.selector && document.querySelector(p.selector) || p.dfwId && document.querySelector(`[data-dfw-id="${CSS.escape(p.dfwId)}"]`) || null;
-      } catch {
-      }
-      if (el && el.getClientRects().length) out.push({ id: p.id, rect: rectOf(el) });
+      const el = onlyOne(p.selector) || (p.dfwId ? onlyOne(byId(p.dfwId)) : null);
+      if (el && el.getClientRects().length) out.push({ id: p.id, rect: spotOf(el) });
     }
     post(MSG.PIN_RECTS, { pins: out });
   }
@@ -534,218 +948,6 @@
     const d = document.documentElement;
     post(MSG.SIZE, { h: Math.max(d.scrollHeight, document.body ? document.body.scrollHeight : 0), title: document.title });
   }
-
-  // core/studio/shared/text.js
-  var plural = (n) => n === 1 ? "" : "s";
-  var TEXT = Object.freeze({
-    // Comments
-    draftSaved: (n) => `Draft #${n} saved · press Send to AI when you are done.`,
-    draftLabel: "Draft · not sent yet",
-    sendButton: (drafts) => drafts ? `Send to AI (${drafts})` : "Send to AI",
-    sentListening: (n) => `Sent ${n} comment${plural(n)} to the AI.`,
-    sentWorking: (n) => `Sent ${n} comment${plural(n)}. The AI is still working on earlier comments; it gets these when it is done.`,
-    sentQueued: "Saved and queued. The AI is not listening right now; it gets them with your next message.",
-    noDrafts: "No drafts to send.",
-    /** Markup: `<b>` names the state (studio-ui.md U1). */
-    listeningHtml: "<b>The AI is listening.</b> Sent comments wake it at once.",
-    workingHtml: "<b>The AI is working on your comments.</b> It listens again when it is done; new comments wait for it.",
-    notListeningHtml: "<b>The AI is not listening.</b> Your comments are saved. Ask the AI to listen to Studio comments (or send any message) and they reach it at once.",
-    /** What the Copy button puts on the clipboard, for the user to paste to the agent. */
-    listenRequest: "Listen to my Studio comments.",
-    copiedRequest: "Copied. Paste it to the AI.",
-    copyFailed: (text) => `Could not copy. Send the AI: ${text}`,
-    sentLabel: "Sent · waiting for the AI",
-    receivedLabel: "Received by the AI",
-    replyButton: "Reply",
-    replyPlaceholder: "Your answer (sent to the AI at once)",
-    agentWorking: (n) => `The AI is working on #${n}.`,
-    agentFixed: (n) => `The AI fixed #${n}: please verify (Comments → To verify).`,
-    newRound: "New review round started.",
-    screenNotOnPage: "That screen is not on any page.",
-    frameNotVisible: "That frame is not visible (check breakpoints and States).",
-    statusLabel: Object.freeze({
-      [STATUS.OPEN]: "Open · waiting for the AI",
-      [STATUS.ACKNOWLEDGED]: "AI is working",
-      [STATUS.REOPENED]: "Reopened · waiting for the AI",
-      [STATUS.FIXED]: "Fixed · please verify",
-      [STATUS.RESOLVED]: "Resolved",
-      [STATUS.DISMISSED]: "Dismissed"
-    }),
-    resolveButton: "Looks right · resolve",
-    reopenButton: "Not yet · reopen",
-    dismissButton: "Dismiss",
-    reopenAgainButton: "Reopen",
-    verifiedInStudio: "Verified in studio.",
-    reasonPlaceholder: "Why? (sent to the AI)",
-    reasonSend: "Send",
-    composerTarget: (where, target) => `${where} → ${target}`,
-    // Ideas
-    ideasTitle: "Which idea is the right one?",
-    ideasChosenTitle: "The ideas",
-    ideasLead: "Each one works in its own way. Try them, then choose one. Colours and type come after that, for the idea you choose.",
-    ideasChosenLead: "You chose one. The others stay here, and you can still take another.",
-    ideaKind: Object.freeze({ familiar: "Close to the usual", different: "Another way", bold: "Bold" }),
-    ideaRecommended: "Recommended",
-    ideaChosen: "Chosen",
-    ideaNotChosen: "Not chosen",
-    ideasNotChosen: (n) => `Not chosen (${n})`,
-    ideasNew: (n) => n === 1 ? "1 new idea" : `${n} new ideas`,
-    ideaSpecial: "What is special",
-    ideaCost: "What it costs",
-    ideaFits: "For whom",
-    ideaChoose: "Choose this one",
-    ideaTry: "Try it",
-    ideaTryHint: (name) => `Try ${name} full-window`,
-    ideaChooseHint: (name) => `Choose ${name}`,
-    ideaNoteLabel: "Something to change, or to take from another idea? (optional)",
-    ideaOtherTitle: "None of them yet?",
-    ideaOtherChosenTitle: "Something else after all?",
-    ideaOtherLead: "Combine two, or ask for other ones.",
-    ideaOtherButton: "Ask for something else",
-    ideaOtherLabel: "What do you like, and what is missing?",
-    ideaOtherPlaceholder: "The room of the first with the talk of the second. Or: three other ones, calmer.",
-    ideaSend: "Send to AI",
-    /** The comment the AI gets; `note` is what the user wrote. */
-    ideaChoice: (name, note) => `I choose the idea "${name}".${note ? ` ${note}` : ""}`,
-    ideaOther: (note) => `About the ideas: ${note}`,
-    ideaSent: (status) => `Your choice. ${status}`,
-    ideaAsked: (status) => `Your answer. ${status}`,
-    ideaCompare: "Side by side",
-    ideaCanvas: "All on the canvas",
-    ideaOption: (name, status) => status ? `${name} (${status})` : name,
-    themesLater: "Themes come after the idea: looks for the one you choose",
-    ideasRow: "Ideas",
-    ideasSub: (at) => `The other ideas at ${at}`,
-    // Canvas and toolbar
-    zoom: (z) => `${Math.round(z * 100)}%`,
-    dims: (w, h) => `${Math.round(w)} × ${Math.round(h)}`,
-    /** @param {boolean} all @param {string[]} on */
-    fitWidth: "Fit width",
-    allBreakpoints: "All breakpoints",
-    breakpointCount: (n) => `${n} breakpoints`,
-    manifestInferred: "manifest inferred",
-    /** The product name when design.json names none. */
-    defaultProduct: "Design Studio",
-    // Canvas rows; `at` is a breakpoint name and width ("Desktop 1440")
-    flowRow: (at) => `Flow at ${at}`,
-    linkCount: (n) => `${n} link(s)`,
-    atBreakpoint: (at) => `at ${at}`,
-    variantsSub: (at) => `Alternatives at ${at}`,
-    statesRow: (names) => `States (${names})`,
-    statesSummary: (all, on) => `States: ${all ? "all" : !on.length ? "off" : on.length <= 2 ? on.join(", ") : on.length}`,
-    // Pins
-    pinTitle: (n, status) => `Comment #${n} · ${status}`,
-    pinLabel: (n, text) => `Comment ${n}: ${text}`,
-    pinsHidden: "Comment pins hidden (Shift+C shows them).",
-    pinsAll: "Showing every pin, closed comments too.",
-    pinsActive: "Showing pins of open and to-verify comments.",
-    pinsMenu: Object.freeze({ active: "Pins: open", all: "Pins: all", off: "Pins: off" }),
-    // Agent presence
-    agentLabel: (editing, what, more) => `AI ${editing ? "is editing" : "changed"} ${what}${more}`.trim(),
-    agentWholeFrame: "this frame",
-    // Present
-    nothingToPresent: "Nothing to present on this page.",
-    noScreen: (id) => `No screen "${id}".`,
-    linkNotAScreen: (to) => `Link target is not a screen in design.json: ${to}`,
-    screenNotShown: (name) => `${name} is not shown with the current breakpoints.`,
-    noFullscreen: "Fullscreen is not available here.",
-    // Screenshots
-    shootCount: (n) => `${n} frame${plural(n)} · shown breakpoints/states`,
-    allScreens: "All screens",
-    shootButton: (n) => `Screenshot ${n}`,
-    noScreenToShoot: "No screen to screenshot.",
-    shooting: (n) => `Screenshotting ${n} screen${plural(n)}…`,
-    shot: (ok, all, dir, failed) => `${ok}/${all} PNG saved${dir ? ` in ${dir}` : ""}${failed ? ` · failed: ${failed}` : ""}`,
-    shootNeedsNewServer: 'Screenshot needs a newer Studio server: run "dfw studio stop" then "dfw studio start", and reload.',
-    shootFailed: (why) => `Screenshot failed: ${why}`,
-    // Edits
-    saved: (label, file, line) => `${label ? `${label}. ` : ""}Saved to ${file}:${line}  (⌘Z to undo)`,
-    noChange: "No change.",
-    undid: (op, file) => `Undid ${op} edit in ${file}.`,
-    onlyTextOnly: "Only text-only elements can be edited in place.",
-    noText: "This element has no text to edit.",
-    needsIdToEdit: "Give this element a data-dfw-id to edit it in place, or leave a comment.",
-    // Layout edits (inside a frame)
-    widthHandle: "Drag to resize the width (snaps to grid columns, size tokens or percentages). Alt+Shift+Left/Right. Double-click: back to auto",
-    minHeightHandle: "Drag to set a min-height (snaps to spacing/size tokens). Alt+Shift+Up/Down. Double-click: back to auto",
-    noSizeTokens: "No size tokens to snap to.",
-    needsIdToMove: "Select an element with a data-dfw-id to move or resize it.",
-    onlyFlexGridChildren: "Only children of a flex or grid container can be reordered.",
-    alreadyFirst: "Already the first item.",
-    alreadyLast: "Already the last item.",
-    spanOf: (span, of) => `span ${span} / ${of}`,
-    tokenSize: (name, px) => `${name} · ${px}px`,
-    movedInto: (id) => `Moved into ${id}`,
-    moved: (position, id) => `Moved ${position} ${id}`,
-    resetToAuto: (prop) => prop ? `${prop} reset to auto` : "Size reset to auto",
-    alreadyAt: (label) => `Already ${label}.`,
-    elementNotFound: (what) => `Element ${what} not found in this frame.`,
-    layoutConflict: (id, prop, by) => `Saved, but ${id} did not change: ${by ? `"${by}"` : "another rule"} still sets ${prop}${by === "style attribute" ? "" : " with higher priority"}. Remove ${prop} there (or ask the AI), then resize again.`,
-    // Live review (in the running app)
-    liveToggleTitle: (shortcut) => `Comment on an element${shortcut ? ` (${shortcut})` : ""}`,
-    liveSent: (n) => `Sent to AI · comment #${n}`,
-    liveNotSent: (why) => `Not sent: ${why}`,
-    liveBarLabel: "dfw review",
-    liveCommentLabel: "Comment for the AI",
-    liveCommentPlaceholder: "What should change?",
-    noSourceMap: (tag) => `${tag} (no source map: dfw inspector setup)`,
-    /** Modifier key names of a shortcut label, on a Mac and elsewhere. */
-    keyNames: Object.freeze({
-      mac: Object.freeze({ ctrl: "Ctrl", alt: "Option", shift: "Shift", meta: "Cmd" }),
-      other: Object.freeze({ ctrl: "Ctrl", alt: "Alt", shift: "Shift", meta: "Meta" })
-    }),
-    // Comments list and pins
-    nothingHere: "Nothing here.",
-    showOnCanvas: (n) => `Show comment #${n} on the canvas`,
-    areaTarget: "(area)",
-    openComments: "Open comments",
-    // Frames and pages
-    frameTitleHint: (title) => `${title} (double-click to present)`,
-    openInNewTab: "Open in new tab",
-    pageInAllHint: "Click: go to this section · Double-click: open the page alone",
-    // Layers
-    layersNoSelection: "Select a frame or an element to see its layers.",
-    layersLoading: "Loading layers…",
-    layersNone: "No layers (add data-dfw-id to elements).",
-    // Inspector (markup: the caller puts it in innerHTML as is)
-    inspectorHelpHtml: "Click a frame title to select a frame, click inside a frame to select an element. Double-click text to edit it. Press <kbd>?</kbd> for shortcuts.",
-    /** @type {(folder: string) => string} */
-    systemFrameHtml: (folder) => `Generated from ${folder}/system/ and the tokens. Edit masters in <code>${folder}/system/components/</code>.`,
-    /** @param {string} scopeHtml the breakpoint scope, already escaped, or '' */
-    layoutHelpHtml: (scopeHtml) => `Layout: drag to reorder among flex/grid siblings or into an empty flex/grid container (<kbd>Alt</kbd>+arrows); drag the handles to resize (<kbd>Alt</kbd><kbd>Shift</kbd>+arrows), snapped to grid columns or tokens${scopeHtml ? `. Resizes here apply at ${scopeHtml}` : ""}. Double-click a handle or press <kbd>Alt</kbd><kbd>Shift</kbd><kbd>0</kbd> to reset.`,
-    layoutResetTitle: (scope) => `Remove this element's Studio layout rule${scope ? ` at ${scope}` : ""} (back to the screen's own layout)`,
-    layoutReset: (scope) => `Reset size to auto${scope ? ` (${scope})` : ""}`,
-    editText: "Edit text",
-    orDoubleClick: "or double-click it",
-    goToMaster: "Go to master",
-    inside: "inside",
-    emptyValue: "(empty)",
-    /** Short labels: field names, menu rows, buttons. */
-    label: Object.freeze({
-      designSystem: "Design System",
-      prototype: "Prototype",
-      variants: "Variants",
-      states: "States",
-      frame: "Frame",
-      screen: "Screen",
-      variant: "Variant",
-      breakpoint: "Breakpoint",
-      state: "State",
-      file: "File",
-      element: "Element",
-      tag: "Tag",
-      size: "Size",
-      role: "Role",
-      component: "Component",
-      none: "none",
-      default: "default",
-      all: "All",
-      allPages: "All pages",
-      close: "Close",
-      comment: "Comment",
-      cancel: "Cancel"
-    })
-  });
 
   // core/studio/overlay/layout.js
   var FLOW = /^(inline-)?(flex|grid)$/;
@@ -759,6 +961,13 @@
   );
   var canLayout = (el) => st.layoutCfg.enabled && st.mode === MODE.SELECT && !st.editing && el && el.isConnected && !!el.dataset.dfwId && el !== document.body;
   var canMove = (el) => canLayout(el) && isFlow(el.parentElement);
+  var carrierOf = (el) => {
+    const carrier = (
+      /** @type {HTMLElement | null} */
+      el.closest("[data-dfw-id]")
+    );
+    return canMove(carrier) ? carrier : null;
+  };
   var PERCENTS = [25, 33.333, 50, 66.667, 75, 100];
   var HANDLE = "background:#fff;border:0 solid #0d99ff;pointer-events:auto;";
   var HANDLE_PX = 10;
@@ -823,13 +1032,19 @@
     if (!showX && !showY) return;
     mountUi();
     const r = st.selected.getBoundingClientRect();
+    const seen = seenOf(st.selected);
+    if (!seen) return void (hX.style.display = hY.style.display = eX.style.display = eY.style.display = "none");
+    const [left, top, width, height] = seen;
+    const [right, bottom] = [left + width, top + height];
+    const maxX = right < r.right ? right : innerWidth;
+    const maxY = bottom < r.bottom ? bottom : innerHeight;
     const h = HANDLE_PX / st.zoom;
     const band = EDGE_PX / st.zoom;
     for (const el of [hX, hY]) el.style.borderWidth = el.style.borderRadius = `${2 / st.zoom}px`;
-    setBox(hX, [gripStart(r.right, r.width, h, innerWidth), r.top + r.height / 2 - h / 2, h, h]);
-    setBox(hY, [r.left + r.width / 2 - h / 2, gripStart(r.bottom, r.height, h, innerHeight), h, h]);
-    setBox(eX, [gripStart(r.right, r.width, band, innerWidth), r.top, band, r.height]);
-    setBox(eY, [r.left, gripStart(r.bottom, r.height, band, innerHeight), r.width, band]);
+    setBox(hX, [gripStart(right, width, h, maxX), top + height / 2 - h / 2, h, h]);
+    setBox(hY, [left + width / 2 - h / 2, gripStart(bottom, height, h, maxY), h, h]);
+    setBox(eX, [gripStart(right, width, band, maxX), top, band, height]);
+    setBox(eY, [left, gripStart(bottom, height, band, maxY), width, band]);
   }
   function showBadge(text, x, y) {
     const { badge } = ui2();
@@ -985,8 +1200,8 @@
     const before = horizontal ? x < r.left + r.width / 2 : y < r.top + r.height / 2;
     return { ref: k, position: before ? DROP.BEFORE : DROP.AFTER, vertical: horizontal, r };
   }
-  function armDrag(e) {
-    st.drag = { el: st.selected, x: e.clientX, y: e.clientY, active: false };
+  function armDrag(el, e) {
+    st.drag = { el, x: e.clientX, y: e.clientY, active: false };
   }
   function moveDrag(e) {
     const drag = st.drag;
@@ -999,7 +1214,7 @@
       drag.el.style.opacity = "0.4";
       drag.el.style.pointerEvents = "none";
       placeHandles();
-      post(MSG.HOVER, { rect: null });
+      post(MSG.HOVER, boxOf(drag.el));
     }
     const t = drag.drop = dropAt(e.clientX, e.clientY);
     mountUi();
@@ -1037,6 +1252,8 @@
     if (!g?.active) return placeHandles();
     g.el.style.opacity = g.prevOpacity;
     g.el.style.pointerEvents = g.prevPointer;
+    st.hoverEl = null;
+    post(MSG.HOVER, { rect: null });
     st.suppressClick = true;
     const t = g.drop;
     if (commit && t && t.position === DROP.INSIDE) {
@@ -1165,7 +1382,7 @@
     t
   );
   var exact = (e) => e.metaKey || e.ctrlKey || e.altKey;
-  var hoverPayload = (t) => ({ rect: rectOf(t), label: labelOf(t), comp: !!t.dataset.dfwComponent });
+  var takes = (x, y, only) => pickAt(x, y, only) || (st.mode === MODE.COMMENT ? wholePage() : null);
   var targetOf = (e) => {
     const t = (
       /** @type {HTMLElement} */
@@ -1182,11 +1399,11 @@
       return st.resize ? moveResize(e) : moveDrag(e);
     }
     if (!interactive() || st.editing) return;
-    const t = pick(targetOf(e), exact(e));
+    const t = takes(e.clientX, e.clientY, exact(e));
     if (t === st.hoverEl) return;
     st.hoverEl = t;
     cancelAnimationFrame(raf);
-    raf = requestAnimationFrame(() => post(MSG.HOVER, t ? hoverPayload(t) : { rect: null }));
+    raf = requestAnimationFrame(() => post(MSG.HOVER, t ? boxOf(t) : { rect: null }));
   }
   function shiftHover({ k, dx, dy }) {
     const p = st.pointer;
@@ -1195,11 +1412,11 @@
     const y = p.y * k + dy;
     const inside = x >= 0 && y >= 0 && x < innerWidth && y < innerHeight;
     st.pointer = inside ? { ...p, x, y } : null;
-    const t = inside ? pick(document.elementFromPoint(x, y), p.exact) : null;
+    const t = inside ? takes(x, y, p.exact) : null;
     if (t === st.hoverEl) return;
     st.hoverEl = t;
     cancelAnimationFrame(raf);
-    post(MSG.HOVER, t ? hoverPayload(t) : { rect: null });
+    post(MSG.HOVER, t ? boxOf(t) : { rect: null });
   }
   function onMouseDown(e) {
     const t = (
@@ -1226,7 +1443,8 @@
       e.stopPropagation();
       return startResize(axis, e);
     }
-    if (st.selected && st.selected.contains(t) && canMove(st.selected) && !exact(e)) armDrag(e);
+    const carrier = st.selected?.contains(t) && !exact(e) ? carrierOf(st.selected) : null;
+    if (carrier) armDrag(carrier, e);
   }
   function onMouseUp(e) {
     if (st.midPan) {
@@ -1249,9 +1467,15 @@
     if (!interactive()) return prototypeClick(e);
     e.preventDefault();
     e.stopPropagation();
-    const t = pick(at, exact(e));
-    if (!st.layerEls.length) buildLayers();
-    select(t);
+    select(takes(e.clientX, e.clientY, exact(e)));
+  }
+  function onContextMenu(e) {
+    if (!interactive() || st.editing) return;
+    e.preventDefault();
+    e.stopPropagation();
+    buildLayers();
+    const items = meaningsAt(e.clientX, e.clientY).map((el) => ({ i: st.layerNode.get(el)?.node.i, label: labelOf(el) }));
+    post(MSG.STACK, { x: e.clientX, y: e.clientY, items: items.filter((it) => it.i != null) });
   }
   function onDblClick(e) {
     if (st.mode !== MODE.SELECT || inEdit(e.target)) return;
@@ -1263,10 +1487,14 @@
     );
     if (t.dataset && t.dataset.dfwHandle && canLayout(st.selected))
       return resetLayout(st.selected, snapOptions(st.selected, t.dataset.dfwHandle).prop);
-    if (t.nodeType === 1 && !t.children.length && norm(t.textContent)) {
-      select(t, { inspectIt: true });
-      startEdit(t);
-    } else if (t.nodeType === 1) select(t);
+    const words = (
+      /** @type {HTMLElement | undefined} */
+      seenFirst(stackAt(e.clientX, e.clientY))
+    );
+    if (words && !words.children.length && norm(words.textContent)) {
+      select(words, { inspectIt: true });
+      startEdit(words);
+    } else select(takes(e.clientX, e.clientY, false));
   }
   var fwd = (e, type) => post(MSG.KEY, { phase: type, key: e.key, code: e.code, meta: e.metaKey, ctrl: e.ctrlKey, shift: e.shiftKey, alt: e.altKey });
   function onKeyDown(e) {
@@ -1336,6 +1564,7 @@
     document.addEventListener("auxclick", (e) => e.button === 1 && e.preventDefault(), capture);
     document.addEventListener("click", onClick, capture);
     document.addEventListener("dblclick", onDblClick, capture);
+    document.addEventListener("contextmenu", onContextMenu, capture);
     document.addEventListener("submit", (e) => e.cancelable && e.preventDefault(), capture);
     addEventListener(
       "wheel",
@@ -1361,22 +1590,22 @@
       () => {
         reportSelection();
         if (st.pins.length) reportPins();
-        if (st.hoverEl) post(MSG.HOVER, hoverPayload(st.hoverEl));
+        if (st.hoverEl) post(MSG.HOVER, boxOf(st.hoverEl));
       },
       true
     );
   }
 
   // core/studio/overlay/verify.js
-  function rulesOf(rules, pick2, out = []) {
+  function rulesOf(rules, pick, out = []) {
     for (
       const r of
       /** @type {any[]} */
       [...rules]
     ) {
       if (r.cssRules && !r.selectorText) {
-        if (!r.media || matchMedia(r.media.mediaText).matches) rulesOf(r.cssRules, pick2, out);
-      } else if (r.selectorText && pick2(r)) out.push(r);
+        if (!r.media || matchMedia(r.media.mediaText).matches) rulesOf(r.cssRules, pick, out);
+      } else if (r.selectorText && pick(r)) out.push(r);
     }
     return out;
   }
@@ -1611,7 +1840,7 @@
       post(MSG.CHANGED, {
         agent: !!d.agent,
         count: tops.length,
-        items: tops.slice(0, 4).map((el) => ({ rect: rectOf(el), label: labelOf(pick(el, false) || el) }))
+        items: tops.slice(0, 4).map((el) => ({ rect: rectOf(el), label: labelOf(meaning(el) || el) }))
       });
     } catch {
       location.reload();
@@ -1620,13 +1849,11 @@
 
   // core/studio/overlay/messages.js
   var interactive2 = () => st.mode === MODE.SELECT || st.mode === MODE.COMMENT;
-  function find(d) {
-    try {
-      return d.dfwId && document.querySelector(`[data-dfw-id="${CSS.escape(d.dfwId)}"]`) || d.selector && document.querySelector(d.selector) || d.component && document.querySelector(`[data-dfw-component="${CSS.escape(d.component)}"]`) || null;
-    } catch {
-      return null;
-    }
-  }
+  var find = (d) => onlyOne(d.selector) || (d.dfwId ? onlyOne(byId(d.dfwId)) : null);
+  var placeOf = (d) => (
+    /** @type {HTMLElement | null} */
+    d.dfwId && document.querySelector(byId(d.dfwId)) || d.component && document.querySelector(`[data-dfw-component="${CSS.escape(d.component)}"]`) || null
+  );
   var ON = {
     [MSG.MODE]: (d) => {
       st.mode = d.mode;
@@ -1658,7 +1885,7 @@
     [MSG.LAYERS]: () => post(MSG.LAYERS, { tree: buildLayers(), selected: st.selected ? st.layerNode.get(st.selected)?.node.i ?? null : null }),
     [MSG.LAYER_HOVER]: (d) => {
       const el = st.layerEls[d.i];
-      post(MSG.HOVER, el ? { rect: rectOf(el), label: labelOf(el), comp: !!el.dataset.dfwComponent } : { rect: null });
+      post(MSG.HOVER, el ? boxOf(el) : { rect: null });
     },
     [MSG.HOVER_SHIFT]: shiftHover,
     [MSG.LAYER_SELECT]: (d) => {
@@ -1666,12 +1893,10 @@
     },
     [MSG.SELECT_ID]: (d) => {
       if (!st.layerEls.length) buildLayers();
-      const el = (
-        /** @type {HTMLElement | null} */
-        find({ dfwId: d.dfwId, selector: d.selector })
-      );
-      if (el) select(el, { scroll: !!d.scroll });
-      else if (d.required) post(MSG.TOAST, { message: TEXT.elementNotFound(d.dfwId || d.selector) });
+      const el = d.keep && st.selected?.isConnected && st.selected || find(d);
+      if (el) return select(el, { scroll: !!d.scroll });
+      if (d.required) post(MSG.TOAST, { message: TEXT.elementNotFound(d.dfwId || d.selector) });
+      if (d.keep) select(null);
     },
     [MSG.CLEAR_SELECTION]: () => {
       st.selected = null;
@@ -1680,10 +1905,7 @@
     },
     [MSG.SOFT_RELOAD]: softReload,
     [MSG.PRESENCE]: (d) => {
-      const el = (
-        /** @type {HTMLElement | null} */
-        find({ dfwId: d.dfwId, component: d.component })
-      );
+      const el = placeOf(d);
       post(
         MSG.PRESENCE,
         el && el.getClientRects().length ? { rect: rectOf(el), label: labelOf(el) } : { rect: null, fallback: !!d.fallback }
@@ -1693,9 +1915,11 @@
       if (st.selected) startEdit(st.selected);
     },
     [MSG.NAV]: (d) => {
-      if (!st.selected) return;
+      if (!st.selected?.isConnected) return select(null);
       const next = navLayer(d.dir);
       if (next) select(next, { scroll: true });
+      else if (d.leave) select(null);
+      else if (d.tab) post(MSG.NAV, { dir: d.dir });
     }
   };
   function listenStudio() {

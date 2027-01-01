@@ -13,8 +13,8 @@ use serde_json::Value;
 use crate::core::config::{load_config, load_readable_config, merged_places};
 use crate::core::error::DfwError;
 use crate::core::paths::{file, is_there, real_path, resolve, to_posix, Places, Protected};
+use crate::core::process::quoted;
 use crate::core::state::approved_places;
-use crate::workflow::gate_command::quoted;
 use crate::workflow::gates::message;
 use crate::workflow::state::{design_lock, field, load_gate_state, GateState};
 

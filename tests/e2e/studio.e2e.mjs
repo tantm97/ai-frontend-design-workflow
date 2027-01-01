@@ -16,6 +16,8 @@ import { createRequire } from 'node:module';
 import { setTimeout as delay } from 'node:timers/promises';
 import { STEPS as STEP_ZOOMS } from '../../core/studio/app/geometry.js';
 import { dragBench, runDragSteps } from './studio-drag.mjs';
+import { runSelectSteps } from './studio-select.mjs';
+import { runHardSelectSteps } from './studio-select-hard.mjs';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const DFW = process.env.DFW_BIN
@@ -706,6 +708,29 @@ try {
   dfw('comments', 'ack', 'fb_002', '--message', 'On it.');
   await page.waitForSelector('.comment[data-id="fb_002"] .status[data-s="acknowledged"]');
   assert.match(await page.textContent('.comment[data-id="fb_002"] .status'), /AI is working/);
+  // An answer that changes nothing is the person's turn: it leaves Open for To verify, with its own label and notice.
+  const openCount = () => page.textContent('#open-count');
+  const openBefore = Number(await openCount());
+  dfw('comments', 'reply', 'fb_002', '--message', 'Three lines on purpose: the offer needs them. Shorter anyway?');
+  await page.waitForFunction(() => /The AI answered #002/.test(document.querySelector('#toast').textContent));
+  await page.waitForSelector('.comment[data-id="fb_002"]', { state: 'detached' });
+  if (shotsDir) await page.screenshot({ path: path.join(shotsDir, 'studio-9-answered-open-tab.png') });
+  await page.click('.tabs button[data-filter="fixed"]');
+  await page.waitForSelector('.comment[data-id="fb_002"] .status[data-s="answered"]');
+  assert.equal(await page.textContent('.comment[data-id="fb_002"] .status'), 'Answered · your turn');
+  assert.equal(Number(await openCount()), openBefore, 'the count holds what is not closed');
+  await page.waitForSelector('.comment[data-id="fb_002"] .comment-actions button.ok:has-text("That settles it")');
+  if (shotsDir) await page.screenshot({ path: path.join(shotsDir, 'studio-9-answered-verify-tab.png') });
+  assert.match(dfw('comments', 'list'), /fb_002 \[acknowledged, answered: waits for the user\]/);
+  assert.match(dfw('comments', 'inbox', '--peek'), /No new comments/, 'no open work of the agent');
+  // The person's reply brings it back to Open and to the agent.
+  await page.click('.comment[data-id="fb_002"] .comment-actions button:has-text("Reply")');
+  await page.fill('.comment[data-id="fb_002"] .comment-actions textarea', 'Yes, two lines.');
+  await page.click('.comment[data-id="fb_002"] .comment-actions textarea + button.ok');
+  await page.waitForSelector('.comment[data-id="fb_002"]', { state: 'detached' });
+  await page.click('.tabs button[data-filter="active"]');
+  await page.waitForSelector('.comment[data-id="fb_002"] .status[data-s="acknowledged"]');
+  assert.match(dfw('comments', 'inbox'), /follow-up by user: "Yes, two lines\."/);
   dfw('comments', 'fixed', 'fb_002', '--message', 'Lede shortened.');
   await page.click('.tabs button[data-filter="fixed"]');
   await page.waitForSelector('.comment[data-id="fb_002"] .status[data-s="fixed"]');
@@ -1011,6 +1036,26 @@ try {
     assert.notEqual(await linked.evaluate(() => window.__dfwStudio.page), 'nope');
   } finally {
     await linked.close();
+  }
+
+  // What a click takes and where the outline is drawn, in a project of its own (studio-select.mjs).
+  const selectProject = fs.mkdtempSync(path.join(os.tmpdir(), 'dfw-e2e-select-'));
+  const inSelect = (...a) => execFileSync(DFW, a, { cwd: selectProject, env, encoding: 'utf8' });
+  inSelect('init', '--product', 'E2E Select');
+  const selectUrl = inSelect('studio', 'start', '--port', String(port + 300)).match(/http:\/\/\S+/)[0];
+  const pick = await browser.newPage({ viewport: { width: 1600, height: 1000 } });
+  pick.on('pageerror', (e) => errors.push(e.message));
+  try {
+    await pick.goto(selectUrl);
+    await runSelectSteps(pick, selectProject, { shotsDir, dfw: inSelect });
+    await runHardSelectSteps(pick, selectProject, { shotsDir, dfw: inSelect });
+  } catch (e) {
+    if (shotsDir) await pick.screenshot({ path: path.join(shotsDir, 'select-failure.png') }).catch(() => {});
+    throw e;
+  } finally {
+    await pick.close();
+    inSelect('studio', 'stop');
+    fs.rmSync(selectProject, { recursive: true, force: true });
   }
 
   // The Design System page of a project with a style guide (palette ramps, used-token chips):

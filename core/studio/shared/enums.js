@@ -26,6 +26,12 @@ export const STATUS = Object.freeze({
 });
 
 /** The filter tabs of the comment list. */
+/** What a comment is shown as beside its status; derived, never stored. */
+export const SHOWN = Object.freeze({ DRAFT: 'draft', ANSWERED: 'answered' });
+
+/** Who wrote a thread line: the agent. */
+export const BY_AGENT = 'claude';
+
 export const COMMENT_FILTER = Object.freeze({ ACTIVE: 'active', FIXED: 'fixed', CLOSED: 'closed', ALL: 'all' });
 
 /** Which comment pins the canvas shows. */
@@ -52,6 +58,8 @@ export const UI_ACTION = Object.freeze({
   EDIT_TEXT: 'edit-text',
   LAYOUT_RESET: 'layout-reset',
   COMMENT: 'comment',
+  /** Select a step of the path, or the component an element is part of (`data-i`: its layer). */
+  STEP: 'step',
 });
 
 /** The fields of the inspector that edit an instance (`data-edit`). */

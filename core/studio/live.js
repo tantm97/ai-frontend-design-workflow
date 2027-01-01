@@ -17,6 +17,7 @@
     RESOLVED: "resolved",
     DISMISSED: "dismissed"
   });
+  var SHOWN = Object.freeze({ DRAFT: "draft", ANSWERED: "answered" });
   var COMMENT_FILTER = Object.freeze({ ACTIVE: "active", FIXED: "fixed", CLOSED: "closed", ALL: "all" });
   var PIN_FILTER = Object.freeze({ ACTIVE: "active", ALL: "all", OFF: "off" });
   var TAB = Object.freeze({ INSPECT: "inspect", COMMENTS: "comments" });
@@ -28,7 +29,9 @@
     MASTER: "master",
     EDIT_TEXT: "edit-text",
     LAYOUT_RESET: "layout-reset",
-    COMMENT: "comment"
+    COMMENT: "comment",
+    /** Select a step of the path, or the component an element is part of (`data-i`: its layer). */
+    STEP: "step"
   });
   var INSTANCE_FIELD = Object.freeze({ VARIANT: "variant", SIZE: "size", PROP: "prop" });
   var EDIT_OP = Object.freeze({
@@ -81,11 +84,13 @@
     copiedRequest: "Copied. Paste it to the AI.",
     copyFailed: (text) => `Could not copy. Send the AI: ${text}`,
     sentLabel: "Sent · waiting for the AI",
+    answeredLabel: "Answered · your turn",
     receivedLabel: "Received by the AI",
     replyButton: "Reply",
     replyPlaceholder: "Your answer (sent to the AI at once)",
     agentWorking: (n) => `The AI is working on #${n}.`,
     agentFixed: (n) => `The AI fixed #${n}: please verify (Comments → To verify).`,
+    agentAnswered: (n) => `The AI answered #${n}: your turn (Comments → To verify).`,
     newRound: "New review round started.",
     screenNotOnPage: "That screen is not on any page.",
     frameNotVisible: "That frame is not visible (check breakpoints and States).",
@@ -98,6 +103,8 @@
       [STATUS.DISMISSED]: "Dismissed"
     }),
     resolveButton: "Looks right · resolve",
+    settlesButton: "That settles it · resolve",
+    settledInStudio: "The answer settles it.",
     reopenButton: "Not yet · reopen",
     dismissButton: "Dismiss",
     reopenAgainButton: "Reopen",
@@ -233,8 +240,16 @@
     layersNoSelection: "Select a frame or an element to see its layers.",
     layersLoading: "Loading layers…",
     layersNone: "No layers (add data-dfw-id to elements).",
+    /** A whole page, by the name of its shell. */
+    wholePage: (name) => name ? `${name}, the whole page` : "the whole page",
+    outOfSight: (name) => `${name} (scrolled out of sight)`,
+    commentOn: (name, within) => within ? `${name}, in ${within}` : name,
+    partOf: (name) => `part of ${name}`,
+    stackLabel: "Select",
+    selectIt: (name) => `Select ${name}`,
+    pathLabel: "Where the selection is",
     // Inspector (markup: the caller puts it in innerHTML as is)
-    inspectorHelpHtml: "Click a frame title to select a frame, click inside a frame to select an element. Double-click text to edit it. Press <kbd>?</kbd> for shortcuts.",
+    inspectorHelpHtml: "Click a frame title to select a frame, click inside a frame to select an element, a click on the empty ground selects nothing. Double-click text to edit it. Press <kbd>?</kbd> for shortcuts.",
     /** @type {(folder: string) => string} */
     systemFrameHtml: (folder) => `Generated from ${folder}/system/ and the tokens. Edit masters in <code>${folder}/system/components/</code>.`,
     /** @param {string} scopeHtml the breakpoint scope, already escaped, or '' */
@@ -339,7 +354,7 @@
     ZOOM: "dfw:zoom",
     /** to frame: select the layer at index `{ i }`. */
     LAYER_SELECT: "dfw:layer-select",
-    /** to frame: select an element `{ dfwId, selector }`. */
+    /** to frame: select an element `{ dfwId, selector, keep }`; `keep`: the one selected now while it is there, and nothing when it is gone. */
     SELECT_ID: "dfw:select-id",
     /** to frame: drop the selection. */
     CLEAR_SELECTION: "dfw:clear-selection",
@@ -347,9 +362,12 @@
     SOFT_RELOAD: "dfw:soft-reload",
     /** to frame: start editing the selected text. */
     EDIT: "dfw:edit",
-    /** to frame: move the selection `{ dir }`. */
-    NAV: "dfw:nav",
     // both ways
+    /**
+     * to frame: move the selection `{ dir, leave, tab }`; with `leave`, nothing is selected when there is no way on.
+     * To studio, after a `tab`: there is no sibling that way `{ dir }`, so the focus leaves the canvas.
+     */
+    NAV: "dfw:nav",
     /** to frame: send the layer tree; to studio: the tree `{ tree, selected }`. */
     LAYERS: "dfw:layers",
     /** to frame: where the agent is about to edit `{ dfwId | component, fallback }`; to studio: its box `{ rect, label }`. */
@@ -361,11 +379,13 @@
     SIZE: "dfw:size",
     /** to studio: what a soft reload changed `{ agent, count, items }`. */
     CHANGED: "dfw:changed",
-    /** to studio: the hovered element `{ rect, label, comp }`. */
+    /** to studio: the hovered element `{ rect, seen, label, comp }`; `seen` is the part of `rect` that is not scrolled or cut away (null: none). */
     HOVER: "dfw:hover",
-    /** to studio: an element was clicked `{ target, rect, own, comment, ... }`. */
+    /** to studio: an element was clicked `{ target, rect, seen, label, path, whole, own, comment, ... }`; `target` is null on the page's ground. */
     SELECT: "dfw:select",
-    /** to studio: the selected element moved `{ rect }`. */
+    /** to studio: a right click `{ x, y, items }`: the elements that lie over each other there, top first, by layer index. */
+    STACK: "dfw:stack",
+    /** to studio: the selected element moved `{ rect, seen, label }`. */
     SEL_RECT: "dfw:sel-rect",
     /** to studio: where the pins are drawn `{ pins }`. */
     PIN_RECTS: "dfw:pin-rects",

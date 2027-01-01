@@ -1,7 +1,8 @@
 //! When the page of an app is ready to be looked at. An app goes on after its load event: it loads
 //! a route with `import()`, asks for data, draws. It is ready when for a short time no request is
 //! under way and nothing in the document changes. "Network idle" alone would not do: a dev server
-//! keeps a socket or an event stream open for as long as the page lives.
+//! keeps a socket or an event stream open for as long as the page lives. And how a page comes to
+//! rest before it is measured: its transitions and animations at their end.
 
 use std::collections::HashMap;
 use std::fmt;
@@ -56,6 +57,38 @@ const STILL: &str = "(ms) => new Promise((done) => {
   };
   watch(document);
 })";
+
+/// Brings what moves to its end: a transition has its last value, an animation that ends has ended
+/// (with what it leaves on the element), one that never ends is taken off. The end of one can start
+/// the next, at once (an inherited colour) or in a handler, so it looks again after the next frame.
+/// What the author paused stays.
+const AT_REST: &str = "async () => {
+  const end = () => {
+    for (let round = 0; round < 50; round++) {
+      const moving = document.getAnimations().filter((a) => a.playState === 'running');
+      if (!moving.length) return round > 0;
+      for (const a of moving) {
+        const ends = a.effect ? a.effect.getComputedTiming().endTime : 0;
+        try {
+          if (Number.isFinite(ends)) a.finish();
+          else a.cancel();
+        } catch {
+          a.cancel();
+        }
+      }
+    }
+    return false;
+  };
+  const frame = () => new Promise((done) => { requestAnimationFrame(done); setTimeout(done, 100); });
+  for (let i = 0; i < 5 && end(); i++) await frame();
+}";
+
+/// Bring the page to the state a person sees once nothing moves any more. Before anything is measured
+/// or pictured, after the last change of its theme or state: a colour read in the middle of a
+/// transition is none the design has.
+pub fn at_rest(page: &Page) -> Result<(), DfwError> {
+    page.evaluate(AT_REST, None).map(|_| ())
+}
 
 /// How many open requests a message names.
 const NAMED: usize = 3;
@@ -263,6 +296,51 @@ impl Traffic {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A theme that changes a colour over ten seconds, an entrance from nothing that waits first, a
+    /// pulse without end, and an entrance the author paused.
+    const MOVING: &str = "<style>
+        button { background: #ffffff; transition: background 10s }
+        [data-theme=dark] button { background: #102030 }
+        @keyframes enter { from { opacity: 0 } }
+        @keyframes pulse { 50% { opacity: 0.25 } }
+        #late { animation: enter 10s 5s both }
+        #pulse { animation: pulse 2s infinite }
+        #held { opacity: 0.5; animation: enter 1s paused both }
+      </style><button>Save</button><p id=late>In</p><p id=pulse>Live</p><p id=held>Held</p>
+      <p id=next>Next</p><script>
+        late.addEventListener('animationend', () => next.animate({ opacity: [0, 1] }, 9000));
+      </script>";
+
+    /// What is measured is the state the page comes to, whatever moves when the theme changes.
+    #[test]
+    #[ignore = "needs Chrome"]
+    fn a_page_at_rest_shows_its_last_state() {
+        let dir = crate::core::util::test_dir("at-rest");
+        let file = dir.join("moving.html");
+        std::fs::write(&file, MOVING).unwrap();
+        let renderer = crate::browser::launch::open_renderer().unwrap();
+        let page = renderer.page(320, 200, 1.0).unwrap();
+        page.goto(&crate::core::paths::file_url(&file), 10_000)
+            .unwrap();
+        let look = || {
+            let looks = "() => [getComputedStyle(document.querySelector('button')).backgroundColor,
+              ...['late', 'pulse', 'held', 'next'].map((id) => getComputedStyle(window[id]).opacity)].join(' | ')";
+            let seen = page.evaluate(looks, None).unwrap();
+            seen.as_str().unwrap_or_default().to_string()
+        };
+        let dark = "() => { document.documentElement.dataset.theme = 'dark' }";
+        page.evaluate(dark, None).unwrap();
+        assert!(
+            look().starts_with("rgb(2"),
+            "the change is under way: {}",
+            look()
+        );
+        at_rest(&page).unwrap();
+        assert_eq!(look(), "rgb(16, 32, 48) | 1 | 1 | 0 | 1");
+        page.close();
+        renderer.close();
+    }
 
     const DOC: &str = "loader-1";
     const TOP: &str = "frame-1";

@@ -210,12 +210,10 @@
       }
     },
     {
-      "code": 0,
-      "stdout": "{\n  \"id\": \"fb_001\",\n  \"createdAt\": \"2026-01-02T03:04:05.678Z\",\n  \"designVersion\": \"v1\",\n  \"screen\": null,\n  \"variant\": null,\n  \"breakpoint\": null,\n  \"state\": null,\n  \"theme\": null,\n  \"file\": null,\n  \"target\": {\n    \"source\": null\n  },\n  \"comment\": \"x\",\n  \"screenshot\": null,\n  \"status\": \"open\",\n  \"thread\": [],\n  \"resolution\": null,\n  \"provider\": \"dfw-studio\"\n}\n",
-      "stderr": "",
-      "files": {
-        ".dfw/reviews/rv_<now>.json": "{\n  \"schema\": 1,\n  \"id\": \"rv_<now>\",\n  \"startedAt\": \"2026-01-02T03:04:05.678Z\",\n  \"designVersion\": \"v1\",\n  \"comments\": [\n    {\n      \"id\": \"fb_001\",\n      \"createdAt\": \"2026-01-02T03:04:05.678Z\",\n      \"designVersion\": \"v1\",\n      \"screen\": null,\n      \"variant\": null,\n      \"breakpoint\": null,\n      \"state\": null,\n      \"theme\": null,\n      \"file\": null,\n      \"target\": {\n        \"source\": null\n      },\n      \"comment\": \"x\",\n      \"screenshot\": null,\n      \"status\": \"open\",\n      \"thread\": [],\n      \"resolution\": null,\n      \"provider\": \"dfw-studio\"\n    }\n  ]\n}\n"
-      }
+      "code": 1,
+      "stdout": "",
+      "stderr": "No dfw workflow in <root>. Run \"dfw init\" first.\n",
+      "files": {}
     },
     {
       "code": 0,

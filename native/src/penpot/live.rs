@@ -51,7 +51,7 @@ pub fn thread_replies(root: &Path, file_id: &str) -> Result<Vec<Value>, DfwError
         let seq = js::num(js::str_to_number(number));
         let id = js::to_string(c.get(status::field::ID));
         let mut events: Vec<(String, String)> = Vec::new();
-        if status::of(c) == Some(Status::Acknowledged) {
+        if status::of(c) == Some(Status::Acknowledged) && !status::is_answered(c) {
             events.push((
                 // One "seen" per round: keyed by how often the comment was reopened, not by
                 // its last change (a reply would post it again).
@@ -77,6 +77,7 @@ pub fn thread_replies(root: &Path, file_id: &str) -> Result<Vec<Value>, DfwError
             let text = match status::of(e) {
                 Some(Status::Fixed) => format!("[dfw] {id} fixed: {message}\nUpdate the boards to see it. Resolve this thread to accept, or reply here to reopen."),
                 Some(Status::Dismissed) => format!("[dfw] {id} dismissed: {message}\nReply here to reopen."),
+                None if status::is_answered(c) => format!("[dfw] {id}: {message}\nResolve this thread if that settles it, or answer here."),
                 _ => format!("[dfw] {id}: {message}"),
             };
             let status = js::truthy_value(e.get(wire::line::STATUS))

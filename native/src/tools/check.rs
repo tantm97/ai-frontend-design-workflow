@@ -636,6 +636,12 @@ pub struct CheckOptions<'a> {
     pub tools: Option<&'a [&'a str]>,
 }
 
+/// The targets that are files or folders nobody finds, as they were typed.
+pub fn missing_files<'a>(root: &Path, targets: &'a [String]) -> Vec<&'a str> {
+    let missing = |t: &&String| !is_url(t) && !root.join(project_rel(root, t)).exists();
+    targets.iter().filter(missing).map(String::as_str).collect()
+}
+
 /// A target typed as `./design/x.html`, an absolute path or relative to the current directory, made
 /// project-relative.
 fn project_rel(root: &Path, target: &str) -> String {

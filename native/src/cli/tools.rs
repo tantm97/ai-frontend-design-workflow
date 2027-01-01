@@ -65,16 +65,16 @@ fn inspector(ctx: &Ctx) -> Result<i32, DfwError> {
         }
         out(&to_json_pretty(&plan));
     } else if !write {
-        out(&format_plan(&plan));
+        ctx.say(&format_plan(&plan));
     } else if written.is_empty() {
-        out(&format!("{PACKAGE}@{VERSION} is already set up."));
+        ctx.say(&format!("{PACKAGE}@{VERSION} is already set up."));
     } else {
         let pm = plan
             .get(plan_key::PACKAGE_MANAGER)
             .and_then(Value::as_str)
             .filter(|p| !p.is_empty())
             .unwrap_or("npm");
-        out(&format!(
+        ctx.say(&format!(
             "Wrote {} ({PACKAGE}@{VERSION}, dev-only). Now run: {pm} install, restart the dev server, then \"dfw review start --url <dev server>\".",
             written.join(", ")
         ));
@@ -130,7 +130,7 @@ fn setup(ctx: &Ctx) -> Result<i32, DfwError> {
             "marketplaceRepo",
             json!(repo),
         )?;
-        out(&format!("Recorded marketplace repo in {}", file.display()));
+        ctx.say(&format!("Recorded marketplace repo in {}", file.display()));
     } else {
         return Err(DfwError::new(
             "Usage: dfw setup --browser | --a11y | --binary | --marketplace-repo <path>",
@@ -165,7 +165,7 @@ fn doctor(ctx: &Ctx) -> Result<i32, DfwError> {
         true,
         &crate::telemetry::status_line(),
     ));
-    out(&lines.join("\n"));
+    ctx.say(&lines.join("\n"));
     Ok(0)
 }
 
@@ -206,7 +206,7 @@ fn mcp(ctx: &Ctx) -> Result<i32, DfwError> {
     let Some(tool) = a.pos(2).filter(|t| !t.is_empty()) else {
         return Err(DfwError::new(which_tool()));
     };
-    out(&mcp_install(
+    ctx.say(&mcp_install(
         tool,
         sub == word::sub::UNINSTALL,
         a.truthy("print"),
@@ -285,19 +285,19 @@ fn stack_set(ctx: &Ctx, root: &Project, file: &Path) -> Result<(), DfwError> {
     };
     let before = read_json(file, Some(Value::Null));
     write_json_inside(root, file, &data)?;
-    out(&format!("Stack written to {}.", rel::STACK));
+    ctx.say(&format!("Stack written to {}.", rel::STACK));
     if name.is_some() {
         if let Some(line) = replaced(before, &data) {
-            out(&line);
+            ctx.say(&line);
         }
-        out(&guide_note(framework_name(&data).unwrap_or_default()));
+        ctx.say(&guide_note(framework_name(&data).unwrap_or_default()));
     }
     // The stack is written; a state that cannot be read has its own commands to say so.
     if let Ok(Some(appr)) =
         load_state(root).and_then(|s| s.as_ref().map_or(Ok(None), current_approval))
     {
         if handoff_state(root, &appr, &data)? == Handoff::StackChanged {
-            out("The handoff names another stack: \"dfw handoff\" updates that line.");
+            ctx.say("The handoff names another stack: \"dfw handoff\" updates that line.");
         }
     }
     Ok(())
@@ -342,7 +342,7 @@ fn handoff_of_screens(ctx: &Ctx) -> Result<i32, DfwError> {
             .iter()
             .map(|s| format!("Wrote {} (design {}).", s.file, s.version))
             .collect();
-        out(&lines.join("\n"));
+        ctx.say(&lines.join("\n"));
     }
     Ok(0)
 }
@@ -353,7 +353,7 @@ fn handoff(ctx: &Ctx) -> Result<i32, DfwError> {
         return handoff_of_screens(ctx);
     }
     let named = ctx.args.pos(1).filter(|v| !v.is_empty());
-    out(&write_handoff(&ctx.design_project()?, named)?);
+    ctx.say(&write_handoff(&ctx.design_project()?, named)?);
     Ok(0)
 }
 

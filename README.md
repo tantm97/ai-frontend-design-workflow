@@ -72,7 +72,7 @@ gates: G1=approved DS=approved G2=approved G4=open
 https://github.com/user-attachments/assets/25d35995-956c-4aa4-859c-462ed0d3d287
 
 - **One canvas** has every screen, on every breakpoint and in every state. **P** shows them full-window, to click through.
-- **Click** on an element and see its component and its tokens. **Double-click** a text to change it: that is saved in the design file, and you can undo it.
+- **Click** on any element, also a small one inside a component, and see its component and its tokens. **Double-click** a text to change it: that is saved in the design file, and you can undo it.
 - **Comments** are drafts until you press **Send to AI**. The agent gets them at once, says when it has fixed them, and you decide whether that is right.
 
 [All of the Studio](guide/studio.md): shortcuts, dragging and resizing, screenshots, comments on the running app, and [Penpot](guide/studio.md#penpot) as another place to review.

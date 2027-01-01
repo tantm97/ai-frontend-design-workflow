@@ -8,6 +8,7 @@ use std::path::PathBuf;
 use serde_json::{json, Map, Value};
 
 use super::launch::{fonts_ready, open_renderer_with, LaunchOptions};
+use super::settle::at_rest;
 use crate::core::error::DfwError;
 use crate::core::js;
 use crate::core::paths::{in_design, inside, project_paths, resolve, to_posix, Place, Project};
@@ -235,6 +236,7 @@ pub fn extract_tokens_with(url: &str, launch: &LaunchOptions) -> Result<Value, D
         let page = renderer.page(1440, 900, 1.0)?;
         page.goto(url, 45_000)?;
         fonts_ready(&page, 3000)?;
+        at_rest(&page)?;
         page.evaluate(COLLECT.trim_end(), None)
     })();
     renderer.close();

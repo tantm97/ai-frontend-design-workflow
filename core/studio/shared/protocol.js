@@ -30,7 +30,7 @@ export const MSG = Object.freeze({
   ZOOM: 'dfw:zoom',
   /** to frame: select the layer at index `{ i }`. */
   LAYER_SELECT: 'dfw:layer-select',
-  /** to frame: select an element `{ dfwId, selector }`. */
+  /** to frame: select an element `{ dfwId, selector, keep }`; `keep`: the one selected now while it is there, and nothing when it is gone. */
   SELECT_ID: 'dfw:select-id',
   /** to frame: drop the selection. */
   CLEAR_SELECTION: 'dfw:clear-selection',
@@ -38,9 +38,12 @@ export const MSG = Object.freeze({
   SOFT_RELOAD: 'dfw:soft-reload',
   /** to frame: start editing the selected text. */
   EDIT: 'dfw:edit',
-  /** to frame: move the selection `{ dir }`. */
-  NAV: 'dfw:nav',
   // both ways
+  /**
+   * to frame: move the selection `{ dir, leave, tab }`; with `leave`, nothing is selected when there is no way on.
+   * To studio, after a `tab`: there is no sibling that way `{ dir }`, so the focus leaves the canvas.
+   */
+  NAV: 'dfw:nav',
   /** to frame: send the layer tree; to studio: the tree `{ tree, selected }`. */
   LAYERS: 'dfw:layers',
   /** to frame: where the agent is about to edit `{ dfwId | component, fallback }`; to studio: its box `{ rect, label }`. */
@@ -52,11 +55,13 @@ export const MSG = Object.freeze({
   SIZE: 'dfw:size',
   /** to studio: what a soft reload changed `{ agent, count, items }`. */
   CHANGED: 'dfw:changed',
-  /** to studio: the hovered element `{ rect, label, comp }`. */
+  /** to studio: the hovered element `{ rect, seen, label, comp }`; `seen` is the part of `rect` that is not scrolled or cut away (null: none). */
   HOVER: 'dfw:hover',
-  /** to studio: an element was clicked `{ target, rect, own, comment, ... }`. */
+  /** to studio: an element was clicked `{ target, rect, seen, label, path, whole, own, comment, ... }`; `target` is null on the page's ground. */
   SELECT: 'dfw:select',
-  /** to studio: the selected element moved `{ rect }`. */
+  /** to studio: a right click `{ x, y, items }`: the elements that lie over each other there, top first, by layer index. */
+  STACK: 'dfw:stack',
+  /** to studio: the selected element moved `{ rect, seen, label }`. */
   SEL_RECT: 'dfw:sel-rect',
   /** to studio: where the pins are drawn `{ pins }`. */
   PIN_RECTS: 'dfw:pin-rects',

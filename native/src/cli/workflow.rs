@@ -70,7 +70,7 @@ use crate::workflow::state::{
     approve_gate, approved_versions, arg_raw, arg_truthy, current_approval, design_lock, field,
     g4_can_be_approved, gate, gate_title, gate_words, load_gate_state, load_state, mode_name,
     new_state, push_history, refuse_removed, require_checked_state, require_state, save_state,
-    set_field, set_mode, set_phase, summarize, OpenPart, MODES, PHASES,
+    set_field, set_mode, set_phase, status_below, summarize, OpenPart, MODES, PHASES,
 };
 
 /// The commands of this group.
@@ -234,7 +234,7 @@ fn init(ctx: &Ctx) -> Result<i32, DfwError> {
     } else {
         format!("\n{product} was there and stays as it is: name the document in it.")
     };
-    out(&format!(
+    ctx.say(&format!(
         "Initialized dfw ({mode}) in {}\n{created}{}{canvas}{requirements}{stays}",
         root.display(),
         summarize(Some(&state))?
@@ -266,9 +266,10 @@ mod status_key {
     pub const STATE: &str = "state";
     /// The current approved design, `null` while the latest version is a draft.
     pub const APPROVED: &str = "approved";
-    /// `{ active, fixed, resolved }`: how many review comments are in each group.
+    /// `{ active, answered, fixed, resolved }`: how many review comments are in each group.
     pub const COMMENTS: &str = "comments";
     pub const ACTIVE: &str = "active";
+    pub const ANSWERED: &str = "answered";
     pub const FIXED: &str = "fixed";
     pub const RESOLVED: &str = "resolved";
     /// The running Studio's record, `null` when it does not run.
@@ -442,6 +443,30 @@ fn whatever_places(root: PathBuf) -> (Project, Option<DfwError>) {
     (root, trouble)
 }
 
+/// The review comments by whose turn it is.
+struct Counts {
+    /// They wait for the agent.
+    active: usize,
+    /// The agent answered: they wait for the user's word.
+    answered: usize,
+    /// They wait for the user's look.
+    fixed: usize,
+    resolved: usize,
+}
+
+impl Counts {
+    fn of(comments: &[Value]) -> Counts {
+        let count = |wanted: &dyn Fn(&Value) -> bool| comments.iter().filter(|c| wanted(c)).count();
+        let of = |wanted: Status| count(&|c| status::of(c) == Some(wanted));
+        Counts {
+            active: count(&status::waits_for_agent),
+            answered: count(&status::is_answered),
+            fixed: of(Status::Fixed),
+            resolved: of(Status::Resolved),
+        }
+    }
+}
+
 fn status(ctx: &Ctx) -> Result<i32, DfwError> {
     let a = &ctx.args;
     let (root, trouble) = whatever_places(ctx.design_root()?);
@@ -454,21 +479,14 @@ fn status(ctx: &Ctx) -> Result<i32, DfwError> {
     } else {
         None
     };
-    let comments = match &state {
-        Some(_) => all_comments(&root)?,
-        None => Vec::new(),
-    };
-    let count = |wanted: fn(Status) -> bool| {
-        comments
-            .iter()
-            .filter(|c| status::of(c).is_some_and(wanted))
-            .count()
-    };
-    let (active, fixed, resolved) = (
-        count(Status::is_active),
-        count(|s| s == Status::Fixed),
-        count(|s| s == Status::Resolved),
-    );
+    let comments = state.as_ref().map(|_| all_comments(&root)).transpose()?;
+    let counts = Counts::of(&comments.unwrap_or_default());
+    let Counts {
+        active,
+        answered,
+        fixed,
+        resolved,
+    } = counts;
     let studio = live_studio(&p)?;
     let stack = read_json(&p.stack, Some(Value::Null))?;
     let approved = match &state {
@@ -498,7 +516,7 @@ fn status(ctx: &Ctx) -> Result<i32, DfwError> {
                 ds: gate(gate::DS),
             },
             load_components(&root)?.len(),
-            (active, fixed),
+            &counts,
             handoff,
             canvas,
         ))
@@ -511,6 +529,7 @@ fn status(ctx: &Ctx) -> Result<i32, DfwError> {
                 None
             })
         });
+        let next = next.map(|n| ctx.runnable(&n));
         let mut all = contract(state.as_ref(), approved.is_some(), next);
         let own = json!({
             (status_key::ROOT): root.to_string_lossy(),
@@ -518,6 +537,7 @@ fn status(ctx: &Ctx) -> Result<i32, DfwError> {
             (status_key::APPROVED): approved,
             (status_key::COMMENTS): {
                 (status_key::ACTIVE): active,
+                (status_key::ANSWERED): answered,
                 (status_key::FIXED): fixed,
                 (status_key::RESOLVED): resolved,
             },
@@ -536,11 +556,14 @@ fn status(ctx: &Ctx) -> Result<i32, DfwError> {
         return print_json(&Value::Object(all));
     }
     let mut lines = vec![summarize(state.as_ref())?];
+    lines.extend(state.is_none().then(|| status_below(&root)).flatten());
     lines.extend(places_lines(&root.places, trouble.as_ref()));
     if let Some(state) = &state {
-        lines.push(format!(
-            "comments: {active} active, {fixed} awaiting user verification, {resolved} resolved"
-        ));
+        let answered = match answered {
+            0 => String::new(),
+            n => format!("{n} answered (the user's turn), "),
+        };
+        lines.push(format!("comments: {active} active, {answered}{fixed} awaiting user verification, {resolved} resolved"));
         lines.push(studio_line(&studio));
         if !studio.is_null() {
             let yes = if is_listening(&root) { "yes" } else { "no" };
@@ -562,7 +585,7 @@ fn status(ctx: &Ctx) -> Result<i32, DfwError> {
             .and_then(|s| s.get(field::GATES)?.get(gate::G4));
         lines.extend(tracking::report(&root.places, screens, js::truthy(gate)));
     }
-    out(&lines.join("\n"));
+    ctx.say(&lines.join("\n"));
     Ok(0)
 }
 
@@ -581,16 +604,20 @@ fn next_step(
     state: &Value,
     gates: Gates,
     components: usize,
-    comments: (usize, usize),
+    comments: &Counts,
     handoff: Option<Handoff>,
     canvas: Canvas,
 ) -> Option<String> {
-    let (active, fixed) = comments;
+    let (active, fixed, answered) = (comments.active, comments.fixed, comments.answered);
+    let settle = "have the user settle the answered comments (the Studio's \"To verify\" tab: resolve or reply)";
     if let Some(open) = OpenPart::of(state) {
-        let first = match active + fixed {
+        let mut first = match active + fixed {
             0 => String::new(),
             _ => format!("apply {active} open review comment(s), have the user verify {fixed} fixed one(s); "),
         };
+        if answered > 0 {
+            first += &format!("{settle}; ");
+        }
         let follow = catching_up(state);
         if !follow.is_empty() {
             return Some(first + &follow_step(&open, &follow));
@@ -609,6 +636,8 @@ fn next_step(
         "concepts" if active > 0 => return Some(format!("apply {active} open review comment(s)")),
         "concepts" if fixed > 0 && penpot => "ask the user to verify fixed comments in Penpot (resolving the thread accepts the fix)",
         "concepts" if fixed > 0 => "ask the user to verify fixed comments in the studio",
+        "concepts" if answered > 0 && penpot => "ask the user to settle the answered comments in Penpot (resolving the thread accepts the answer, a reply brings it back)",
+        "concepts" if answered > 0 => settle,
         "concepts" if handoff.is_some() => {
             let step = match handoff {
                 Some(Handoff::StackChanged) => "\"dfw handoff\" updates its stack line, then ",
@@ -652,7 +681,7 @@ fn mode(ctx: &Ctx) -> Result<i32, DfwError> {
     let mut state = require_checked_state(&root)?;
     let reason = arg_raw(&ctx.args, "reason");
     set_mode(&root, &mut state, ctx.args.pos(1), reason)?;
-    out(&summarize(Some(&state))?);
+    ctx.say(&summarize(Some(&state))?);
     Ok(0)
 }
 
@@ -667,7 +696,7 @@ fn phase(ctx: &Ctx) -> Result<i32, DfwError> {
         a.truthy(Override::Blockers.flag()),
         arg_raw(a, "reason"),
     )?;
-    out(&summarize(Some(&state))?);
+    ctx.say(&summarize(Some(&state))?);
     Ok(0)
 }
 
@@ -840,7 +869,8 @@ fn frozen_lines(frozen: Frozen) -> Vec<String> {
 /// Gate G2: git can hold the design; every check, the rendered accessibility check with states included, must pass (or
 /// the user accepts the findings, which is recorded); no review comment may be left open; then
 /// the design is frozen.
-fn approve_g2(root: &Project, a: &Args, state: &mut Value, note: Value) -> Result<i32, DfwError> {
+fn approve_g2(ctx: &Ctx, root: &Project, state: &mut Value, note: Value) -> Result<i32, DfwError> {
+    let a = &ctx.args;
     require_git_takes_design(root)?;
     let prune = prunes(a);
     if prune && OpenPart::of(state).is_some() {
@@ -925,7 +955,7 @@ fn approve_g2(root: &Project, a: &Args, state: &mut Value, note: Value) -> Resul
     lines.extend(unchosen.lines(prune));
     lines.extend(commit_reminder(root, state)?);
     lines.push(summarize(Some(state))?);
-    out(&lines.join("\n"));
+    ctx.say(&lines.join("\n"));
     Ok(0)
 }
 
@@ -954,17 +984,17 @@ fn approve(ctx: &Ctx) -> Result<i32, DfwError> {
         None
     };
     if gate == gate::G2 {
-        return approve_g2(&root, a, &mut state, note);
+        return approve_g2(ctx, &root, &mut state, note);
     }
     approve_gate(&root, &mut state, &gate, Some(note.clone()), Map::new())?;
     record_overrides(&root, &gate, &note, overridden)?;
-    out(&format!(
+    ctx.say(&format!(
         "{gate} approved: {}.\n{}",
         gate_title(&gate).unwrap_or_default(),
         summarize(Some(&state))?
     ));
     if let Some(warning) = warning {
-        out(&warning);
+        ctx.say(&warning);
     }
     Ok(0)
 }
@@ -1038,7 +1068,7 @@ fn reopen(ctx: &Ctx) -> Result<i32, DfwError> {
             format!("  {file}: {users}")
         }));
     }
-    out(&lines.join("\n"));
+    ctx.say(&lines.join("\n"));
     Ok(0)
 }
 
@@ -1075,7 +1105,7 @@ fn pause_resume(ctx: &Ctx) -> Result<i32, DfwError> {
             details: Vec::new(),
         },
     )?;
-    out(&format!(
+    ctx.say(&format!(
         "dfw {} for {}",
         if resume {
             "resumed"
@@ -1152,10 +1182,10 @@ fn config(ctx: &Ctx) -> Result<i32, DfwError> {
             } else {
                 (set_config_value(scope, &root, key, value)?, Vec::new())
             };
-            out(&format!("Set {key} in {}", file.display()));
-            notes.iter().for_each(|note| out(note));
+            ctx.say(&format!("Set {key} in {}", file.display()));
+            notes.iter().for_each(|note| ctx.say(note));
             if let Some(version) = locked_by(&root).filter(|_| opens_nothing(key)) {
-                out(&gate_message::stays_locked(&version));
+                ctx.say(&gate_message::stays_locked(&version));
             }
             Ok(0)
         }
@@ -1209,10 +1239,10 @@ fn verify_snapshot_cmd(ctx: &Ctx) -> Result<i32, DfwError> {
         let links = history.links(&source)?;
         let source = source.told(&root.places);
         if links.is_empty() {
-            out(&format!("Design {version} is intact: {source}.\n{files}"));
+            ctx.say(&format!("Design {version} is intact: {source}.\n{files}"));
             return Ok(0);
         }
-        out(&format!(
+        ctx.say(&format!(
             "Design {version} had links, and the approval does not cover what they lead to:\n{}\nEverything else is intact: {source}.\n{files}",
             listed(&links)
         ));
@@ -1220,14 +1250,14 @@ fn verify_snapshot_cmd(ctx: &Ctx) -> Result<i32, DfwError> {
     }
     let found = approved_differences(&root, &state)?.unwrap_or_default();
     if found.is_empty() {
-        out(&format!(
+        ctx.say(&format!(
             "Design {version} matches its lock.\n{}",
             files_in(&root)
         ));
         return Ok(0);
     }
     let lines: Vec<String> = found.iter().map(ToString::to_string).collect();
-    out(&format!(
+    ctx.say(&format!(
         "Design {version} is not as it was approved:\n{}\nRestore the approved files from git, or, if the user wants the change, run \"dfw reopen --reason <why>\".",
         lines.join("\n")
     ));
@@ -1236,7 +1266,7 @@ fn verify_snapshot_cmd(ctx: &Ctx) -> Result<i32, DfwError> {
 
 fn migrate(ctx: &Ctx) -> Result<i32, DfwError> {
     let root = ctx.project()?;
-    out(&advice(&root, &require_state(&root)?)?);
+    ctx.say(&advice(&root, &require_state(&root)?)?);
     Ok(0)
 }
 
@@ -1284,6 +1314,15 @@ mod tests {
 
     fn in_phase(phase: &str) -> Value {
         json!({ (field::PHASE): phase })
+    }
+
+    fn counts(active: usize, answered: usize, fixed: usize) -> Counts {
+        Counts {
+            active,
+            answered,
+            fixed,
+            resolved: 0,
+        }
     }
 
     const NO_GATES: Gates = Gates {
@@ -1361,7 +1400,7 @@ mod tests {
             &state,
             NO_GATES,
             3,
-            (1, 0),
+            &counts(1, 0, 0),
             None,
             Canvas::Studio,
         )
@@ -1456,7 +1495,7 @@ mod tests {
     fn a_design_open_in_part_is_not_pruned() {
         let (root, mut state) = open_for_one("reopen-prune");
         let asked = typed(&[command::APPROVE, gate::G2, "--prune"]);
-        let err = approve_g2(&root, &asked.args, &mut state, "ok".into()).unwrap_err();
+        let err = approve_g2(&asked, &root, &mut state, "ok".into()).unwrap_err();
         let says = "--prune deletes files of every screen";
         assert!(err.message().starts_with(says), "{}", err.message());
     }
@@ -1470,7 +1509,7 @@ mod tests {
             &system,
             NO_GATES,
             3,
-            (0, 0),
+            &counts(0, 0, 0),
             None,
             Canvas::Studio,
         )
@@ -1485,7 +1524,7 @@ mod tests {
             &in_phase("concepts"),
             NO_GATES,
             3,
-            (0, 0),
+            &counts(0, 0, 0),
             None,
             Canvas::Studio,
         )
@@ -1499,7 +1538,7 @@ mod tests {
             &system,
             NO_GATES,
             0,
-            (0, 0),
+            &counts(0, 0, 0),
             None,
             Canvas::Studio,
         )
@@ -1522,7 +1561,7 @@ mod tests {
             &concepts,
             NO_GATES,
             3,
-            (0, 0),
+            &counts(0, 0, 0),
             None,
             Canvas::Penpot,
         )
@@ -1541,7 +1580,7 @@ mod tests {
             &concepts,
             NO_GATES,
             3,
-            (0, 1),
+            &counts(0, 0, 1),
             None,
             Canvas::Penpot,
         )
@@ -1552,12 +1591,27 @@ mod tests {
             &concepts,
             NO_GATES,
             3,
-            (0, 0),
+            &counts(0, 0, 0),
             None,
             Canvas::Studio,
         )
         .unwrap();
         assert!(!studio.contains(PENPOT), "{studio}");
+        let asked = |canvas| {
+            let asked = counts(0, 1, 0);
+            next_step(
+                &Places::default(),
+                &concepts,
+                NO_GATES,
+                3,
+                &asked,
+                None,
+                canvas,
+            )
+            .unwrap()
+        };
+        assert!(asked(Canvas::Studio).contains("have the user settle"));
+        assert!(asked(Canvas::Penpot).contains("settle the answered comments in Penpot"));
         let system = in_phase("system");
         let ds = |canvas| {
             next_step(
@@ -1565,7 +1619,7 @@ mod tests {
                 &system,
                 NO_GATES,
                 3,
-                (0, 0),
+                &counts(0, 0, 0),
                 None,
                 canvas,
             )

@@ -1,5 +1,7 @@
 dfw - design-first workflow CLI
 
+A project command works on the project of the current folder. From elsewhere, name it: --root <path of the project>
+
 Workflow
   dfw init [--mode <mode>] [--product <name>] [--canvas studio|penpot]   Start the workflow; review in the Studio (default) or Penpot
            [--from <file>]                      (--from: the requirements are in this document already; dfw records where it is, copies nothing and changes nothing in it)
@@ -96,11 +98,11 @@ Design workspace
                                                 status, handoff and verify in a code repository: .dfw/link.json {"schema": 1, "design": "../<design project>"} leads to the design
 
 Feedback (contract: schemas/feedback.schema.json)
-  dfw comments [list] [--status open|fixed|...|active] [--json]
+  dfw comments [list] [--status open|fixed|...|active|answered] [--json]   active: they wait for you; answered: you replied, they wait for the user
   dfw comments show <id>
   dfw comments ack <id> [--message <m>] [--json]   One line: id, status, next step (--json: the comment)
   dfw comments fixed <id> --message <what changed> [--evidence <file>] [--json]   (--evidence: a screenshot that shows the fix)
-  dfw comments reply <id> --message <m>
+  dfw comments reply <id> --message <m>         (an answer or a question: the comment then waits for the user)
   dfw comments dismiss <id> --message <why>     (only when the user agreed)
   dfw comments resolve <id> --by user           (only when the user confirmed)
   dfw comments reopen <id> [--message <m>]      (when the user says a fix is not right)
