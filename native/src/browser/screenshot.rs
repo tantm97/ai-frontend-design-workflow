@@ -11,7 +11,7 @@ use serde_json::{json, Value};
 
 use super::cdp::{lock, Page, ShotOptions};
 use super::launch::{fonts_ready, open_renderer_with, LaunchOptions, Renderer};
-use super::settle::{Busy, Traffic};
+use super::settle::{at_rest, Busy, Traffic};
 use super::visit::{self, Answering, Given, Held, Step, Visit, Watch};
 use crate::core::error::DfwError;
 use crate::core::util::ensure_inside;
@@ -245,6 +245,7 @@ fn forget(job: &Job) {
 }
 
 fn capture(page: &Page, job: &Job) -> Result<(), DfwError> {
+    at_rest(page)?;
     let options = ShotOptions {
         path: Some(&job.out),
         inside: job.inside.as_deref(),
