@@ -1069,10 +1069,9 @@ try {
 
   // Ideas: side by side while there is something to choose, tried, chosen (the agent hears it at
   // once, past the drafts), and the Idea switch beside the Theme switch.
-  const ideasProject = path.join(tmp, 'ideas');
-  fs.mkdirSync(ideasProject);
+  const ideasProject = fs.mkdtempSync(path.join(os.tmpdir(), 'dfw-e2e-ideas-'));
   const inIdeas = (...a) => execFileSync(DFW, a, { cwd: ideasProject, env, encoding: 'utf8' });
-  inIdeas('init', '--product', 'E2E Ideas', '--root', '.');
+  inIdeas('init', '--product', 'E2E Ideas');
   for (const [id, more] of [
     ['shelf', []],
     ['letter', ['--recommended']],
@@ -1120,6 +1119,7 @@ try {
     if (shotsDir) await ip.screenshot({ path: path.join(shotsDir, 'studio-14-ideas-phone.png') });
   } finally {
     inIdeas('studio', 'stop');
+    fs.rmSync(ideasProject, { recursive: true, force: true });
   }
 
   assert.deepEqual(errors, [], `no page errors: ${errors.join('; ')}`);
