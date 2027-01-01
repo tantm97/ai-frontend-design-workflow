@@ -12,7 +12,7 @@ import { renderInspector } from './inspector.js';
 import { edit, layoutOp, layoutScopeOf } from './edits.js';
 import { closeComposer, loadComments, openComposer, setTab } from './comments.js';
 import { pinsFor, renderPins } from './pins.js';
-import { handleKey } from './keys.js';
+import { handleKey, leaveCanvas } from './keys.js';
 import { renderToolbar } from './toolbar.js';
 import { frameHeight } from './geometry.js';
 import { MSG, SSE } from '#studio/shared/protocol.js';
@@ -49,7 +49,7 @@ function onReady(/** @type {any} */ f) {
   if (f.pendingSelect) {
     post(f, { type: MSG.SELECT_ID, ...f.pendingSelect });
     f.pendingSelect = null;
-  } else if (S.sel?.key === f.key) post(f, { type: MSG.SELECT_ID, dfwId: S.sel.own?.id, selector: S.sel.target?.selector });
+  } else if (S.sel?.key === f.key) post(f, { type: MSG.SELECT_ID, dfwId: S.sel.own?.id, selector: S.sel.target?.selector, keep: true });
   if (S.selKey === f.key) post(f, { type: MSG.LAYERS });
 }
 
@@ -145,6 +145,7 @@ const ON = {
     updateHud();
   },
   [MSG.STACK]: openStack,
+  [MSG.NAV]: (f, d) => leaveCanvas(d.dir),
   [MSG.LAYERS]: setLayers,
   [MSG.PIN_RECTS]: (f, d) => {
     f.pinRects = d.pins;

@@ -4,11 +4,22 @@
 // interact and present tools links navigate the prototype.
 import { post, st } from './state.js';
 import { isTypingTarget } from './fields.js';
-import { boxOf, isUi, labelOf, meanings, pick, stackAt, wholePage } from './target.js';
+import { boxOf, isUi, labelOf, meaningsAt, pickAt, seenFirst, stackAt, wholePage } from './target.js';
 import { buildLayers } from './layers.js';
 import { endEdit, norm, startEdit } from './edit.js';
 import { reportPins, reportSelection, select } from './select.js';
-import { armDrag, canLayout, canMove, endDrag, endResize, moveDrag, moveResize, resetLayout, snapOptions, startResize } from './layout.js';
+import {
+  armDrag,
+  canLayout,
+  carrierOf,
+  endDrag,
+  endResize,
+  moveDrag,
+  moveResize,
+  resetLayout,
+  snapOptions,
+  startResize,
+} from './layout.js';
 import { MSG } from '#studio/shared/protocol.js';
 import { MODE, PHASE, KEY } from '#studio/shared/enums.js';
 
@@ -18,7 +29,7 @@ const inEdit = (/** @type {EventTarget} */ t) => st.editing && st.editing.el.con
 const exact = (/** @type {MouseEvent} */ e) => e.metaKey || e.ctrlKey || e.altKey;
 /** The element a click at a point takes, and a hover shows. A comment on the ground is about the whole page. */
 const takes = (/** @type {number} */ x, /** @type {number} */ y, /** @type {boolean} */ only) =>
-  pick(stackAt(x, y), only) || (st.mode === MODE.COMMENT ? wholePage() : null);
+  pickAt(x, y, only) || (st.mode === MODE.COMMENT ? wholePage() : null);
 
 /**
  * The element an event means. The resize edges (layout.js) take drags only: a click, a double click
@@ -88,7 +99,8 @@ function onMouseDown(/** @type {MouseEvent} */ e) {
     e.stopPropagation();
     return startResize(axis, e);
   }
-  if (st.selected && st.selected.contains(t) && canMove(st.selected) && !exact(e)) armDrag(e);
+  const carrier = st.selected?.contains(t) && !exact(e) ? carrierOf(st.selected) : null;
+  if (carrier) armDrag(carrier, e);
 }
 
 function onMouseUp(/** @type {MouseEvent} */ e) {
@@ -122,7 +134,7 @@ function onContextMenu(/** @type {MouseEvent} */ e) {
   e.preventDefault();
   e.stopPropagation();
   buildLayers();
-  const items = meanings(stackAt(e.clientX, e.clientY)).map((el) => ({ i: st.layerNode.get(el)?.node.i, label: labelOf(el) }));
+  const items = meaningsAt(e.clientX, e.clientY).map((el) => ({ i: st.layerNode.get(el)?.node.i, label: labelOf(el) }));
   post(MSG.STACK, { x: e.clientX, y: e.clientY, items: items.filter((it) => it.i != null) });
 }
 
@@ -133,9 +145,11 @@ function onDblClick(/** @type {MouseEvent} */ e) {
   const t = /** @type {HTMLElement} */ (targetOf(e));
   if (t.dataset && t.dataset.dfwHandle && canLayout(st.selected))
     return resetLayout(st.selected, snapOptions(st.selected, t.dataset.dfwHandle).prop);
-  if (t.nodeType === 1 && !t.children.length && norm(t.textContent)) {
-    select(t, { inspectIt: true });
-    startEdit(t);
+  // The text a person sees there: that of a button too, and under a decoration, as a click takes it.
+  const words = /** @type {HTMLElement | undefined} */ (seenFirst(stackAt(e.clientX, e.clientY)));
+  if (words && !words.children.length && norm(words.textContent)) {
+    select(words, { inspectIt: true });
+    startEdit(words);
   } else select(takes(e.clientX, e.clientY, false));
 }
 

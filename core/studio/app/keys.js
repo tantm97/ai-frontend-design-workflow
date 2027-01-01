@@ -70,6 +70,14 @@ function escape() {
   if (S.mode !== MODE.SELECT) setMode(MODE.SELECT);
 }
 
+/** Tab past the last sibling goes to the first control of the right panel, Shift+Tab before the first one to the Layers. */
+export function leaveCanvas(/** @type {string} */ dir) {
+  const control = 'button:not([disabled]), a[href], input, select, textarea, [tabindex="0"]';
+  const inside = $$('#panel .tabpane:not([hidden])').flatMap((pane) => [...pane.querySelectorAll(control)]);
+  const next = dir === NAV_DIR.LEFT ? $('#layers .row[tabindex="0"]') : inside.find((c) => c.getClientRects().length);
+  (next || $('#panel .ptabs [aria-selected="true"]')).focus();
+}
+
 /** A key from the Studio page or forwarded by a frame. */
 export function handleKey(/** @type {KeyInput} */ d) {
   const key = d.key;
@@ -137,7 +145,7 @@ export function handleKey(/** @type {KeyInput} */ d) {
       if (S.sel) post(S.frames.get(S.sel.key), { type: MSG.NAV, dir: key.slice(5).toLowerCase() });
       return;
     case KEY.TAB:
-      if (S.sel) post(S.frames.get(S.sel.key), { type: MSG.NAV, dir: d.shift ? NAV_DIR.LEFT : NAV_DIR.RIGHT });
+      if (S.sel) post(S.frames.get(S.sel.key), { type: MSG.NAV, dir: d.shift ? NAV_DIR.LEFT : NAV_DIR.RIGHT, tab: true });
       return;
     case KEY.ENTER:
       if (S.sel) post(S.frames.get(S.sel.key), S.sel.textEditable ? { type: MSG.EDIT } : { type: MSG.NAV, dir: NAV_DIR.DOWN });

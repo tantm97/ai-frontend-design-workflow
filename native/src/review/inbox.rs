@@ -220,12 +220,16 @@ pub fn comments_and_next(comments: &[Value], background: Option<&str>) -> (Strin
                 target
             };
             let inner = of_target(field::EXACT).and(word(field::SELECTOR));
-            let inner = inner.filter(|selector| !whole && *selector != target);
+            let inner = inner.filter(|_| !whole);
             let inner = inner.map_or(String::new(), |selector| {
                 let text = word(field::TEXT).map_or(String::new(), |text| {
                     format!(" \"{}\"", text.chars().take(TEXT_SHOWN).collect::<String>())
                 });
-                format!(", in it {selector}{text}")
+                match word(field::INSTANCE) {
+                    Some(nth) => format!(", instance {nth}, at {selector}{text}"),
+                    None if selector == target => text,
+                    None => format!(", in it {selector}{text}"),
+                }
             });
             let variant = word(field::VARIANT).map_or(String::new(), |v| format!("/{v}"));
             let last = last_of_thread(c);
@@ -687,6 +691,25 @@ mod tests {
         let open = Status::Open.as_str();
         let comment = json!({ "id": "fb_001", "status": open, "screen": "home", "target": target, "comment": "Red" });
         format_for_claude(&[comment], None)
+    }
+
+    /// Without an id anywhere around it the selector is the target: the words still tell which it is.
+    #[test]
+    fn an_element_known_by_its_selector_is_told_with_its_words() {
+        let path = "body > main > p:nth-of-type(2)";
+        let target = json!({ "dfwId": null, "exact": true, "selector": path, "text": "Second" });
+        let text = told(target);
+        assert!(text.contains(&format!("-> {path} \"Second\"")), "{text}");
+    }
+
+    /// The instances of a component share the ids of its master: the text says which one it is.
+    #[test]
+    fn an_element_with_a_shared_id_is_told_by_its_instance() {
+        let path = "body > article:nth-of-type(2) > h3";
+        let target = json!({ "dfwId": "card.title", "exact": true, "instance": "2 of 3", "selector": path, "text": "Tea" });
+        let text = told(target);
+        let want = format!("-> card.title, instance 2 of 3, at {path} \"Tea\"");
+        assert!(text.contains(&want), "{text}");
     }
 
     /// A part of a component has no id: the id alone would send the agent to the wrong element.

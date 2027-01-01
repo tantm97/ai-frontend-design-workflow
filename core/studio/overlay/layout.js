@@ -4,7 +4,7 @@
 // flex/grid container (or drops it into an empty one); resizing snaps to the grid (column span) or to
 // tokens / fixed percentages. The Studio writes the change to the screen source.
 import { post, st } from './state.js';
-import { isUi, seenOf } from './target.js';
+import { boxOf, isUi, seenOf } from './target.js';
 import { reportSelection } from './select.js';
 import { MSG } from '#studio/shared/protocol.js';
 import { MODE, EDIT_OP, LAYOUT_PROP, LAYOUT_KEY, DROP, KEY } from '#studio/shared/enums.js';
@@ -22,6 +22,11 @@ const idKids = (/** @type {Element} */ c) =>
 export const canLayout = (/** @type {HTMLElement | null} */ el) =>
   st.layoutCfg.enabled && st.mode === MODE.SELECT && !st.editing && el && el.isConnected && !!el.dataset.dfwId && el !== document.body;
 export const canMove = (/** @type {HTMLElement | null} */ el) => canLayout(el) && isFlow(el.parentElement);
+/** What a drag that begins on the selected element moves: it, or for a part without an id the nearest element with one. */
+export const carrierOf = (/** @type {HTMLElement} */ el) => {
+  const carrier = /** @type {HTMLElement | null} */ (el.closest('[data-dfw-id]'));
+  return canMove(carrier) ? carrier : null;
+};
 const PERCENTS = [25, 33.333, 50, 66.667, 75, 100];
 const HANDLE = 'background:#fff;border:0 solid #0d99ff;pointer-events:auto;';
 /**
@@ -332,9 +337,9 @@ function dropAt(x, y) {
   return { ref: k, position: before ? DROP.BEFORE : DROP.AFTER, vertical: horizontal, r };
 }
 
-/** Mousedown on the selected element: a drag starts once the pointer moved MOVE_START_PX. */
-export function armDrag(/** @type {MouseEvent} */ e) {
-  st.drag = { el: st.selected, x: e.clientX, y: e.clientY, active: false };
+/** Mousedown on the selected element: a drag of `el` starts once the pointer moved MOVE_START_PX. */
+export function armDrag(/** @type {HTMLElement} */ el, /** @type {MouseEvent} */ e) {
+  st.drag = { el, x: e.clientX, y: e.clientY, active: false };
 }
 
 export function moveDrag(/** @type {MouseEvent} */ e) {
@@ -348,7 +353,8 @@ export function moveDrag(/** @type {MouseEvent} */ e) {
     drag.el.style.opacity = '0.4';
     drag.el.style.pointerEvents = 'none';
     placeHandles();
-    post(MSG.HOVER, { rect: null });
+    // The outline of what moves, which can be more than what is selected.
+    post(MSG.HOVER, boxOf(drag.el));
   }
   const t = (drag.drop = dropAt(e.clientX, e.clientY));
   mountUi();
@@ -389,6 +395,8 @@ export function endDrag(/** @type {boolean} */ commit) {
   if (!g?.active) return placeHandles();
   g.el.style.opacity = g.prevOpacity;
   g.el.style.pointerEvents = g.prevPointer;
+  st.hoverEl = null;
+  post(MSG.HOVER, { rect: null });
   st.suppressClick = true; // the click that ends the drag must not re-select (reset on the next mousedown)
   const t = g.drop;
   if (commit && t && t.position === DROP.INSIDE) {

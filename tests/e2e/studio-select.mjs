@@ -40,6 +40,21 @@ const SOURCE = `<!doctype html><html lang="en"><head><meta charset="utf-8"><titl
 <div class="cards" data-dfw-id="pick.cards"><div data-dfw-id="pick.one">One</div><div data-dfw-id="pick.two">Two</div><div data-dfw-id="pick.three">Three</div></div>
 </dfw-use></body></html>`;
 
+/** Wait until the camera stands: a point measured while it glides is somewhere else a moment later. */
+export const still = (/** @type {import('playwright').Page} */ page) =>
+  page.evaluate(async () => {
+    const place = () => {
+      const r = document.querySelector('.page-canvas:not([hidden]) .frame-body').getBoundingClientRect();
+      return `${r.x} ${r.y} ${r.width}`;
+    };
+    for (let last = '', same = 0; same < 4;) {
+      await new Promise((next) => requestAnimationFrame(next));
+      const now = place();
+      same = now === last && !document.querySelector('#world').classList.contains('moving') ? same + 1 : 0;
+      last = now;
+    }
+  });
+
 /**
  * @param {import('playwright').Page} page a page that shows the Studio
  * @param {string} dir the project folder
@@ -71,6 +86,7 @@ export async function runSelectSteps(page, dir, { shotsDir, dfw }) {
   const frame = () => page.frame({ name: key });
   const el = (/** @type {string} */ css) => page.frameLocator(`.page-canvas:not([hidden]) iframe[name="${key}"]`).locator(css).first();
   const center = async (/** @type {string} */ css) => {
+    await still(page);
     const b = await el(css).boundingBox();
     assert.ok(b, css);
     return [b.x + b.width / 2, b.y + b.height / 2];
@@ -105,6 +121,7 @@ export async function runSelectSteps(page, dir, { shotsDir, dfw }) {
   };
   /** The marks of the selection that leave the device frame, both measured at one moment. */
   const inside = async (/** @type {string} */ what) => {
+    await still(page);
     const out = await page.evaluate((k) => {
       const f = document.querySelector(`.page-canvas:not([hidden]) .frame[data-key="${k}"] .frame-body`).getBoundingClientRect();
       return ['#sel-box', '#sel-box .tag', '#sel-box .dims']
@@ -173,8 +190,12 @@ export async function runSelectSteps(page, dir, { shotsDir, dfw }) {
   // The empty ground selects nothing, and a click there ends a selection.
   await click('.task-item__title');
   await selected('title');
-  const ground = await el('main').boundingBox();
-  await page.mouse.click(ground.x + ground.width / 2, ground.y + ground.height - 20);
+  const clickGround = async () => {
+    await still(page);
+    const ground = await el('main').boundingBox();
+    await page.mouse.click(ground.x + ground.width / 2, ground.y + ground.height - 20);
+  };
+  await clickGround();
   await selected(null);
   assert.equal(await page.isVisible('#sel-box'), false);
   await page.click('#layers .row >> nth=0');
@@ -193,13 +214,14 @@ export async function runSelectSteps(page, dir, { shotsDir, dfw }) {
 
   // A comment on a part carries what finds it again; one on the ground is about the whole page.
   await page.keyboard.press('c');
+  await page.waitForFunction(() => document.body.dataset.mode === 'comment');
   await click('.task-item__due-date');
   await page.waitForSelector('#composer:not([hidden])');
   assert.match(await page.textContent('#composer-target'), /→ due date, in task-item · overdue$/);
   await page.fill('#composer-text', 'Red when late');
   await page.click('#composer-save');
   await page.waitForFunction(() => document.querySelector('#composer').hidden);
-  await page.mouse.click(ground.x + ground.width / 2, ground.y + ground.height - 20);
+  await clickGround();
   await page.waitForSelector('#composer:not([hidden])');
   assert.match(await page.textContent('#composer-target'), /→ pick-shell, the whole page$/);
   await shot('5-comment-page');

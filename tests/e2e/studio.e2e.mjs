@@ -17,6 +17,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { STEPS as STEP_ZOOMS } from '../../core/studio/app/geometry.js';
 import { dragBench, runDragSteps } from './studio-drag.mjs';
 import { runSelectSteps } from './studio-select.mjs';
+import { runHardSelectSteps } from './studio-select-hard.mjs';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const DFW = process.env.DFW_BIN
@@ -1046,6 +1047,7 @@ try {
   try {
     await pick.goto(selectUrl);
     await runSelectSteps(pick, selectProject, { shotsDir, dfw: inSelect });
+    await runHardSelectSteps(pick, selectProject, { shotsDir, dfw: inSelect });
   } catch (e) {
     if (shotsDir) await pick.screenshot({ path: path.join(shotsDir, 'select-failure.png') }).catch(() => {});
     throw e;

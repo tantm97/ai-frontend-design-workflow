@@ -251,6 +251,7 @@
   // core/studio/overlay/target.js
   var NAMED = "[data-dfw-id],[data-dfw-component]";
   var CONTROL = 'button,a[href],summary,[role="button"],[role="link"],[role="tab"],[role="menuitem"],[role="option"],[role="switch"]';
+  var FIELD = "input,select,textarea";
   var WORDS = "span,b,i,em,strong,small,br,svg,svg *";
   var PLAIN = /* @__PURE__ */ new Set(["DIV", "SPAN", "B", "I", "EM", "STRONG", "SMALL"]);
   var CONTENT = /* @__PURE__ */ new Set([
@@ -301,13 +302,51 @@
       n
     ) : null;
   }
+  function isOpaque(el, top) {
+    let filled = false;
+    for (let n = (
+      /** @type {Element | null} */
+      el
+    ); n; n = n === top ? null : n.parentElement) {
+      const cs = getComputedStyle(n);
+      if (cs.opacity !== "1" || cs.mixBlendMode !== "normal") return false;
+      filled || (filled = !/^(transparent|rgba)|\//.test(cs.backgroundColor));
+    }
+    return filled;
+  }
+  var isLarge = (r) => r.width > 1 && r.height > 1;
+  function showsNothing(el) {
+    if (isPainted(el) || CONTENT.has(el.tagName) && el.tagName !== "BUTTON") return false;
+    const shown = (n) => {
+      const cs = getComputedStyle(n);
+      return cs.visibility === "visible" && cs.opacity !== "0" && cs.clipPath === "none" && isLarge(n.getBoundingClientRect());
+    };
+    const holds = (n) => [...n.children].some((c) => shown(c) && (CONTENT.has(c.tagName) || isPainted(c) || ownText(c) || holds(c)));
+    if (holds(el)) return false;
+    const box = el.getBoundingClientRect();
+    return [...el.childNodes].every((n) => {
+      if (n.nodeType !== 3 || !/\S/.test(n.nodeValue || "")) return true;
+      const range = document.createRange();
+      range.selectNode(n);
+      const r = range.getBoundingClientRect();
+      return !isLarge(r) || r.right <= box.left || r.left >= box.right || r.bottom <= box.top || r.top >= box.bottom;
+    });
+  }
+  function isStretched(el) {
+    if (!el.matches(CONTROL) || !el.parentElement || !OUT_OF_FLOW.test(getComputedStyle(el).position)) return false;
+    const [a, b] = [el, el.parentElement].map((n) => n.getBoundingClientRect());
+    return a.width >= b.width * 0.9 && a.height >= b.height * 0.9 && showsNothing(el);
+  }
   function isVeil(el, below) {
+    if (isStretched(el)) return below.some((b) => !!meant(b));
+    if (PLAIN.has(el.tagName) && !isLayer(el) && !controlOf(el))
+      return below.some((b) => !b.contains(el) && (CONTENT.has(b.tagName) || ownText(b) || isPainted(b)));
     const hidden = el.closest('[aria-hidden="true"]');
     const decoration = hidden && OUT_OF_FLOW.test(getComputedStyle(hidden).position) ? hidden : null;
     const empty = !el.childElementCount && !ownText(el) && !CONTENT.has(el.tagName) && !/** @type {any} */
     el.ownerSVGElement;
     const veil = decoration || (empty && !isNamed(el) ? el : null);
-    return !!veil && below.some((b) => !b.contains(veil) && !veil.contains(b));
+    return !!veil && !isOpaque(el, veil) && below.some((b) => !b.contains(veil) && !veil.contains(b));
   }
   var coversPage = (el) => {
     const r = el.getBoundingClientRect();
@@ -350,15 +389,37 @@
     return seenOf(el) || [Math.min(Math.max(0, x), innerWidth), Math.min(Math.max(0, y), innerHeight), 0, 0];
   };
   var stackAt = (x, y) => document.elementsFromPoint(x, y).filter((n) => !isUi(n) && !isPage(n));
-  function pick(stack, exact2) {
+  var meant = (el) => {
+    const layer = meaning(el);
+    return layer && !isGround(layer) ? layer : null;
+  };
+  var seenFirst = (stack) => stack.find((n, i) => !isVeil(n, stack.slice(i + 1)));
+  function mutedControl(root, x, y) {
+    const holds = (c) => {
+      const r = c.getBoundingClientRect();
+      if (x < r.left || x >= r.right || y < r.top || y >= r.bottom) return false;
+      const cs = getComputedStyle(c);
+      return cs.pointerEvents === "none" && cs.visibility === "visible" && cs.opacity !== "0";
+    };
+    return (
+      /** @type {HTMLElement | null} */
+      [...root.querySelectorAll(`${CONTROL},${FIELD}`)].findLast(holds) || null
+    );
+  }
+  function pickAt(x, y, exact2) {
+    const stack = stackAt(x, y);
     if (exact2) return (
       /** @type {HTMLElement | null} */
       stack[0] || null
     );
-    const el = meaning(stack.find((n, i) => !isVeil(n, stack.slice(i + 1))));
-    return el && !isGround(el) ? el : null;
+    const top = seenFirst(stack);
+    const el = top ? meant(top) : null;
+    return mutedControl(el || document.body, x, y) || el;
   }
-  var meanings = (stack) => [...new Set(stack.map(meaning).filter((el) => el !== null))];
+  function meaningsAt(x, y) {
+    const all = [mutedControl(document.body, x, y), ...stackAt(x, y).map(meaning)];
+    return [...new Set(all.filter((el) => el !== null))];
+  }
   var short = (s, max = 24) => s.length > max ? `${s.slice(0, max - 1).trimEnd()}…` : s;
   function labelOf(el) {
     if (el.dataset.dfwComponent) return `${el.dataset.dfwComponent}${el.dataset.dfwVariant ? ` · ${el.dataset.dfwVariant}` : ""}`;
@@ -376,28 +437,36 @@
     label: nameOf(el),
     comp: !!el.dataset.dfwComponent
   });
+  var byId = (id) => `[data-dfw-id="${id.replace(/["\\]/g, "\\$&")}"]`;
+  function onlyOne(selector) {
+    try {
+      const found = selector ? document.querySelectorAll(selector) : [];
+      return found.length === 1 ? (
+        /** @type {HTMLElement} */
+        found[0]
+      ) : null;
+    } catch {
+      return null;
+    }
+  }
+  function ownSelector(el) {
+    const ids = [el.dataset?.dfwId && byId(el.dataset.dfwId), el.id && `#${CSS.escape(el.id)}`];
+    return ids.find((s) => s && onlyOne(s) === el) || null;
+  }
   function cssPath(el) {
-    if (el.dataset && el.dataset.dfwId) return `[data-dfw-id="${el.dataset.dfwId}"]`;
-    if (el === document.body) return "body";
     const parts2 = [];
-    let n = el;
-    while (n && n.nodeType === 1 && n !== document.body) {
-      if (n.id) {
-        parts2.unshift(`#${CSS.escape(n.id)}`);
-        break;
-      }
-      const anc = n.parentElement && n.parentElement.closest("[data-dfw-id]");
-      let sel = n.tagName.toLowerCase();
-      const sibs = n.parentElement ? [...n.parentElement.children].filter((c) => c.tagName === n.tagName) : [];
-      if (sibs.length > 1) sel += `:nth-of-type(${sibs.indexOf(n) + 1})`;
-      parts2.unshift(sel);
-      if (anc && n.parentElement === anc) {
-        parts2.unshift(`[data-dfw-id="${anc.dataset.dfwId}"]`);
-        break;
-      }
-      n = n.parentElement;
+    for (let n = el; n; n = n.parentElement) {
+      const start = isPage(n) ? n.localName : ownSelector(n);
+      if (start) return [start, ...parts2].join(" > ");
+      const same = n.parentElement ? [...n.parentElement.children].filter((c) => c.localName === n.localName) : [];
+      parts2.unshift(CSS.escape(n.localName) + (same.length > 1 ? `:nth-of-type(${same.indexOf(n) + 1})` : ""));
     }
     return parts2.join(" > ");
+  }
+  function instanceOf(el) {
+    const named = el.closest("[data-dfw-id]");
+    const all = named ? [...document.querySelectorAll(byId(named.dataset.dfwId))] : [];
+    return all.length > 1 ? `${all.indexOf(named) + 1} of ${all.length}` : null;
   }
   var IMPLICIT_ROLE = {
     BUTTON: "button",
@@ -441,11 +510,13 @@
     const r = el.getBoundingClientRect();
     const cs = getComputedStyle(el);
     const instance = el.closest("[data-dfw-component]");
+    const selector = cssPath(el);
     return {
       dfwId: el.dataset?.dfwId || el.closest("[data-dfw-id]")?.dataset.dfwId || null,
-      exact: !el.dataset?.dfwId,
+      exact: !el.dataset?.dfwId || selector !== byId(el.dataset.dfwId),
+      instance: instanceOf(el),
       whole: isWhole(el),
-      selector: cssPath(el),
+      selector,
       tag: el.tagName.toLowerCase(),
       component: instance?.dataset.dfwComponent || null,
       variant: instance?.dataset.dfwVariant || null,
@@ -721,7 +792,7 @@
     ZOOM: "dfw:zoom",
     /** to frame: select the layer at index `{ i }`. */
     LAYER_SELECT: "dfw:layer-select",
-    /** to frame: select an element `{ dfwId, selector }`. */
+    /** to frame: select an element `{ dfwId, selector, keep }`; `keep`: the one selected now while it is there, and nothing when it is gone. */
     SELECT_ID: "dfw:select-id",
     /** to frame: drop the selection. */
     CLEAR_SELECTION: "dfw:clear-selection",
@@ -729,9 +800,12 @@
     SOFT_RELOAD: "dfw:soft-reload",
     /** to frame: start editing the selected text. */
     EDIT: "dfw:edit",
-    /** to frame: move the selection `{ dir, leave }`; with `leave`, nothing is selected when there is no way on. */
-    NAV: "dfw:nav",
     // both ways
+    /**
+     * to frame: move the selection `{ dir, leave, tab }`; with `leave`, nothing is selected when there is no way on.
+     * To studio, after a `tab`: there is no sibling that way `{ dir }`, so the focus leaves the canvas.
+     */
+    NAV: "dfw:nav",
     /** to frame: send the layer tree; to studio: the tree `{ tree, selected }`. */
     LAYERS: "dfw:layers",
     /** to frame: where the agent is about to edit `{ dfwId | component, fallback }`; to studio: its box `{ rect, label }`. */
@@ -825,11 +899,7 @@
   function reportPins() {
     const out = [];
     for (const p of st.pins) {
-      let el = null;
-      try {
-        el = p.selector && document.querySelector(p.selector) || p.dfwId && document.querySelector(`[data-dfw-id="${CSS.escape(p.dfwId)}"]`) || null;
-      } catch {
-      }
+      const el = onlyOne(p.selector) || (p.dfwId ? onlyOne(byId(p.dfwId)) : null);
       if (el && el.getClientRects().length) out.push({ id: p.id, rect: spotOf(el) });
     }
     post(MSG.PIN_RECTS, { pins: out });
@@ -851,6 +921,13 @@
   );
   var canLayout = (el) => st.layoutCfg.enabled && st.mode === MODE.SELECT && !st.editing && el && el.isConnected && !!el.dataset.dfwId && el !== document.body;
   var canMove = (el) => canLayout(el) && isFlow(el.parentElement);
+  var carrierOf = (el) => {
+    const carrier = (
+      /** @type {HTMLElement | null} */
+      el.closest("[data-dfw-id]")
+    );
+    return canMove(carrier) ? carrier : null;
+  };
   var PERCENTS = [25, 33.333, 50, 66.667, 75, 100];
   var HANDLE = "background:#fff;border:0 solid #0d99ff;pointer-events:auto;";
   var HANDLE_PX = 10;
@@ -1083,8 +1160,8 @@
     const before = horizontal ? x < r.left + r.width / 2 : y < r.top + r.height / 2;
     return { ref: k, position: before ? DROP.BEFORE : DROP.AFTER, vertical: horizontal, r };
   }
-  function armDrag(e) {
-    st.drag = { el: st.selected, x: e.clientX, y: e.clientY, active: false };
+  function armDrag(el, e) {
+    st.drag = { el, x: e.clientX, y: e.clientY, active: false };
   }
   function moveDrag(e) {
     const drag = st.drag;
@@ -1097,7 +1174,7 @@
       drag.el.style.opacity = "0.4";
       drag.el.style.pointerEvents = "none";
       placeHandles();
-      post(MSG.HOVER, { rect: null });
+      post(MSG.HOVER, boxOf(drag.el));
     }
     const t = drag.drop = dropAt(e.clientX, e.clientY);
     mountUi();
@@ -1135,6 +1212,8 @@
     if (!g?.active) return placeHandles();
     g.el.style.opacity = g.prevOpacity;
     g.el.style.pointerEvents = g.prevPointer;
+    st.hoverEl = null;
+    post(MSG.HOVER, { rect: null });
     st.suppressClick = true;
     const t = g.drop;
     if (commit && t && t.position === DROP.INSIDE) {
@@ -1263,7 +1342,7 @@
     t
   );
   var exact = (e) => e.metaKey || e.ctrlKey || e.altKey;
-  var takes = (x, y, only) => pick(stackAt(x, y), only) || (st.mode === MODE.COMMENT ? wholePage() : null);
+  var takes = (x, y, only) => pickAt(x, y, only) || (st.mode === MODE.COMMENT ? wholePage() : null);
   var targetOf = (e) => {
     const t = (
       /** @type {HTMLElement} */
@@ -1324,7 +1403,8 @@
       e.stopPropagation();
       return startResize(axis, e);
     }
-    if (st.selected && st.selected.contains(t) && canMove(st.selected) && !exact(e)) armDrag(e);
+    const carrier = st.selected?.contains(t) && !exact(e) ? carrierOf(st.selected) : null;
+    if (carrier) armDrag(carrier, e);
   }
   function onMouseUp(e) {
     if (st.midPan) {
@@ -1354,7 +1434,7 @@
     e.preventDefault();
     e.stopPropagation();
     buildLayers();
-    const items = meanings(stackAt(e.clientX, e.clientY)).map((el) => ({ i: st.layerNode.get(el)?.node.i, label: labelOf(el) }));
+    const items = meaningsAt(e.clientX, e.clientY).map((el) => ({ i: st.layerNode.get(el)?.node.i, label: labelOf(el) }));
     post(MSG.STACK, { x: e.clientX, y: e.clientY, items: items.filter((it) => it.i != null) });
   }
   function onDblClick(e) {
@@ -1367,9 +1447,13 @@
     );
     if (t.dataset && t.dataset.dfwHandle && canLayout(st.selected))
       return resetLayout(st.selected, snapOptions(st.selected, t.dataset.dfwHandle).prop);
-    if (t.nodeType === 1 && !t.children.length && norm(t.textContent)) {
-      select(t, { inspectIt: true });
-      startEdit(t);
+    const words = (
+      /** @type {HTMLElement | undefined} */
+      seenFirst(stackAt(e.clientX, e.clientY))
+    );
+    if (words && !words.children.length && norm(words.textContent)) {
+      select(words, { inspectIt: true });
+      startEdit(words);
     } else select(takes(e.clientX, e.clientY, false));
   }
   var fwd = (e, type) => post(MSG.KEY, { phase: type, key: e.key, code: e.code, meta: e.metaKey, ctrl: e.ctrlKey, shift: e.shiftKey, alt: e.altKey });
@@ -1473,15 +1557,15 @@
   }
 
   // core/studio/overlay/verify.js
-  function rulesOf(rules, pick2, out = []) {
+  function rulesOf(rules, pick, out = []) {
     for (
       const r of
       /** @type {any[]} */
       [...rules]
     ) {
       if (r.cssRules && !r.selectorText) {
-        if (!r.media || matchMedia(r.media.mediaText).matches) rulesOf(r.cssRules, pick2, out);
-      } else if (r.selectorText && pick2(r)) out.push(r);
+        if (!r.media || matchMedia(r.media.mediaText).matches) rulesOf(r.cssRules, pick, out);
+      } else if (r.selectorText && pick(r)) out.push(r);
     }
     return out;
   }
@@ -1725,13 +1809,11 @@
 
   // core/studio/overlay/messages.js
   var interactive2 = () => st.mode === MODE.SELECT || st.mode === MODE.COMMENT;
-  function find(d) {
-    try {
-      return d.dfwId && document.querySelector(`[data-dfw-id="${CSS.escape(d.dfwId)}"]`) || d.selector && document.querySelector(d.selector) || d.component && document.querySelector(`[data-dfw-component="${CSS.escape(d.component)}"]`) || null;
-    } catch {
-      return null;
-    }
-  }
+  var find = (d) => onlyOne(d.selector) || (d.dfwId ? onlyOne(byId(d.dfwId)) : null);
+  var placeOf = (d) => (
+    /** @type {HTMLElement | null} */
+    d.dfwId && document.querySelector(byId(d.dfwId)) || d.component && document.querySelector(`[data-dfw-component="${CSS.escape(d.component)}"]`) || null
+  );
   var ON = {
     [MSG.MODE]: (d) => {
       st.mode = d.mode;
@@ -1771,12 +1853,10 @@
     },
     [MSG.SELECT_ID]: (d) => {
       if (!st.layerEls.length) buildLayers();
-      const el = (
-        /** @type {HTMLElement | null} */
-        find({ dfwId: d.dfwId, selector: d.selector })
-      );
-      if (el) select(el, { scroll: !!d.scroll });
-      else if (d.required) post(MSG.TOAST, { message: TEXT.elementNotFound(d.dfwId || d.selector) });
+      const el = d.keep && st.selected?.isConnected && st.selected || find(d);
+      if (el) return select(el, { scroll: !!d.scroll });
+      if (d.required) post(MSG.TOAST, { message: TEXT.elementNotFound(d.dfwId || d.selector) });
+      if (d.keep) select(null);
     },
     [MSG.CLEAR_SELECTION]: () => {
       st.selected = null;
@@ -1785,10 +1865,7 @@
     },
     [MSG.SOFT_RELOAD]: softReload,
     [MSG.PRESENCE]: (d) => {
-      const el = (
-        /** @type {HTMLElement | null} */
-        find({ dfwId: d.dfwId, component: d.component })
-      );
+      const el = placeOf(d);
       post(
         MSG.PRESENCE,
         el && el.getClientRects().length ? { rect: rectOf(el), label: labelOf(el) } : { rect: null, fallback: !!d.fallback }
@@ -1798,10 +1875,11 @@
       if (st.selected) startEdit(st.selected);
     },
     [MSG.NAV]: (d) => {
-      if (!st.selected) return;
+      if (!st.selected?.isConnected) return select(null);
       const next = navLayer(d.dir);
       if (next) select(next, { scroll: true });
       else if (d.leave) select(null);
+      else if (d.tab) post(MSG.NAV, { dir: d.dir });
     }
   };
   function listenStudio() {

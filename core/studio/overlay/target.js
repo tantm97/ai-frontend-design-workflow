@@ -7,6 +7,7 @@ import { TEXT } from '#studio/shared/text.js';
 /** What a master or a screen names: an id or a component instance. */
 const NAMED = '[data-dfw-id],[data-dfw-component]';
 const CONTROL = 'button,a[href],summary,[role="button"],[role="link"],[role="tab"],[role="menuitem"],[role="option"],[role="switch"]';
+const FIELD = 'input,select,textarea';
 /** All a control holds when it is one thing to a person: words and icons. */
 const WORDS = 'span,b,i,em,strong,small,br,svg,svg *';
 /** Elements that say nothing by their tag: they mean something by a name, words of their own or paint. */
@@ -71,13 +72,60 @@ export function meaning(/** @type {any} */ el) {
   return n && !isPage(n) ? /** @type {HTMLElement} */ (n) : null;
 }
 
-/** An empty layer, or decoration (aria-hidden) out of the flow: nobody means it when content lies under it. */
+/** Painted so that nothing shows through, from `el` up to `top`. */
+function isOpaque(/** @type {Element} */ el, /** @type {Element} */ top) {
+  let filled = false;
+  for (let n = /** @type {Element | null} */ (el); n; n = n === top ? null : n.parentElement) {
+    const cs = getComputedStyle(n);
+    if (cs.opacity !== '1' || cs.mixBlendMode !== 'normal') return false;
+    filled ||= !/^(transparent|rgba)|\//.test(cs.backgroundColor);
+  }
+  return filled;
+}
+
+/** Larger than the one pixel that a text for screen readers only is given. */
+const isLarge = (/** @type {DOMRect} */ r) => r.width > 1 && r.height > 1;
+
+/** Does an element show nothing of its own: no paint, no picture, and no words but for screen readers? */
+function showsNothing(/** @type {Element} */ el) {
+  if (isPainted(el) || (CONTENT.has(el.tagName) && el.tagName !== 'BUTTON')) return false;
+  const shown = (/** @type {Element} */ n) => {
+    const cs = getComputedStyle(n);
+    return cs.visibility === 'visible' && cs.opacity !== '0' && cs.clipPath === 'none' && isLarge(n.getBoundingClientRect());
+  };
+  /** @param {Element} n @returns {boolean} */
+  const holds = (n) => [...n.children].some((c) => shown(c) && (CONTENT.has(c.tagName) || isPainted(c) || ownText(c) || holds(c)));
+  if (holds(el)) return false;
+  const box = el.getBoundingClientRect();
+  return [...el.childNodes].every((n) => {
+    if (n.nodeType !== 3 || !/\S/.test(n.nodeValue || '')) return true;
+    const range = document.createRange();
+    range.selectNode(n);
+    const r = range.getBoundingClientRect();
+    return !isLarge(r) || r.right <= box.left || r.left >= box.right || r.bottom <= box.top || r.top >= box.bottom;
+  });
+}
+
+/** A link or button laid over the whole of its parent so that all of that can be pressed, with nothing to see. */
+function isStretched(/** @type {Element} */ el) {
+  if (!el.matches(CONTROL) || !el.parentElement || !OUT_OF_FLOW.test(getComputedStyle(el).position)) return false;
+  const [a, b] = [el, el.parentElement].map((n) => n.getBoundingClientRect());
+  return a.width >= b.width * 0.9 && a.height >= b.height * 0.9 && showsNothing(el);
+}
+
+/**
+ * Does a person not mean this element, but what lies under it: an empty layer, decoration
+ * (aria-hidden) out of the flow, a link over a whole card, or a bare wrapper over a picture?
+ */
 function isVeil(/** @type {Element} */ el, /** @type {Element[]} */ below) {
+  if (isStretched(el)) return below.some((b) => !!meant(b));
+  if (PLAIN.has(el.tagName) && !isLayer(el) && !controlOf(el))
+    return below.some((b) => !b.contains(el) && (CONTENT.has(b.tagName) || ownText(b) || isPainted(b)));
   const hidden = el.closest('[aria-hidden="true"]');
   const decoration = hidden && OUT_OF_FLOW.test(getComputedStyle(hidden).position) ? hidden : null;
   const empty = !el.childElementCount && !ownText(el) && !CONTENT.has(el.tagName) && !(/** @type {any} */ (el).ownerSVGElement);
   const veil = decoration || (empty && !isNamed(el) ? el : null);
-  return !!veil && below.some((b) => !b.contains(veil) && !veil.contains(b));
+  return !!veil && !isOpaque(el, veil) && below.some((b) => !b.contains(veil) && !veil.contains(b));
 }
 
 /** As wide and as high as the page, and part of its flow (a dialog over the page is not its ground). */
@@ -141,21 +189,50 @@ export const spotOf = (/** @type {Element} */ el) => {
 export const stackAt = (/** @type {number} */ x, /** @type {number} */ y) =>
   document.elementsFromPoint(x, y).filter((n) => !isUi(n) && !isPage(n));
 
+/** What an element stands for, or null on the page's ground. */
+const meant = (/** @type {Element} */ el) => {
+  const layer = meaning(el);
+  return layer && !isGround(layer) ? layer : null;
+};
+
+/** The topmost of these elements (top first) that is no veil over the others. */
+export const seenFirst = (/** @type {Element[]} */ stack) => stack.find((n, i) => !isVeil(n, stack.slice(i + 1)));
+
 /**
- * The element a click or a hover means, of those under the pointer (top first): the innermost one a
- * person sees there, or with `exact` the DOM element itself. Null on the page's ground.
- * @param {Element[]} stack
+ * The control at a point that takes no pointer (`pointer-events: none`, as on a disabled button), so
+ * that the browser does not name it there: the last one inside `root`, or null.
+ */
+function mutedControl(/** @type {Element} */ root, /** @type {number} */ x, /** @type {number} */ y) {
+  const holds = (/** @type {Element} */ c) => {
+    const r = c.getBoundingClientRect();
+    if (x < r.left || x >= r.right || y < r.top || y >= r.bottom) return false;
+    const cs = getComputedStyle(c);
+    return cs.pointerEvents === 'none' && cs.visibility === 'visible' && cs.opacity !== '0';
+  };
+  return /** @type {HTMLElement | null} */ ([...root.querySelectorAll(`${CONTROL},${FIELD}`)].findLast(holds) || null);
+}
+
+/**
+ * The element a click or a hover at a point means: the innermost one a person sees there, or with
+ * `exact` the DOM element itself. Null on the page's ground.
+ * @param {number} x
+ * @param {number} y
  * @param {boolean} exact
  * @returns {HTMLElement | null}
  */
-export function pick(stack, exact) {
+export function pickAt(x, y, exact) {
+  const stack = stackAt(x, y);
   if (exact) return /** @type {HTMLElement | null} */ (stack[0] || null);
-  const el = meaning(stack.find((n, i) => !isVeil(n, stack.slice(i + 1))));
-  return el && !isGround(el) ? el : null;
+  const top = seenFirst(stack);
+  const el = top ? meant(top) : null;
+  return mutedControl(el || document.body, x, y) || el;
 }
 
-/** What lies under the pointer, top first: each element a click could mean there. */
-export const meanings = (/** @type {Element[]} */ stack) => [...new Set(stack.map(meaning).filter((el) => el !== null))];
+/** What lies at a point, top first: each element a click could mean there. */
+export function meaningsAt(/** @type {number} */ x, /** @type {number} */ y) {
+  const all = [mutedControl(document.body, x, y), ...stackAt(x, y).map(meaning)];
+  return [...new Set(all.filter((el) => el !== null))];
+}
 
 const short = (/** @type {string} */ s, max = 24) => (s.length > max ? `${s.slice(0, max - 1).trimEnd()}…` : s);
 
@@ -181,29 +258,42 @@ export const boxOf = (/** @type {HTMLElement} */ el) => ({
   comp: !!el.dataset.dfwComponent,
 });
 
-/** A selector for the element: its data-dfw-id, else a path from the nearest id. */
+/** The selector of a data-dfw-id. */
+export const byId = (/** @type {string} */ id) => `[data-dfw-id="${id.replace(/["\\]/g, '\\$&')}"]`;
+
+/** The one element a selector finds; null for none, for several (which of them is not known) and for a bad selector. */
+export function onlyOne(/** @type {string | null | undefined} */ selector) {
+  try {
+    const found = selector ? document.querySelectorAll(selector) : [];
+    return found.length === 1 ? /** @type {HTMLElement} */ (found[0]) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The selector of an element's own id when no other element has the same one, as the instances of a component do. */
+function ownSelector(/** @type {any} */ el) {
+  const ids = [el.dataset?.dfwId && byId(el.dataset.dfwId), el.id && `#${CSS.escape(el.id)}`];
+  return ids.find((s) => s && onlyOne(s) === el) || null;
+}
+
+/** A selector that finds this element only: its id, else a path from the nearest id, or from the body. */
 export function cssPath(/** @type {any} */ el) {
-  if (el.dataset && el.dataset.dfwId) return `[data-dfw-id="${el.dataset.dfwId}"]`;
-  if (el === document.body) return 'body';
   const parts = [];
-  let n = el;
-  while (n && n.nodeType === 1 && n !== document.body) {
-    if (n.id) {
-      parts.unshift(`#${CSS.escape(n.id)}`);
-      break;
-    }
-    const anc = n.parentElement && n.parentElement.closest('[data-dfw-id]');
-    let sel = n.tagName.toLowerCase();
-    const sibs = n.parentElement ? [...n.parentElement.children].filter((c) => c.tagName === n.tagName) : [];
-    if (sibs.length > 1) sel += `:nth-of-type(${sibs.indexOf(n) + 1})`;
-    parts.unshift(sel);
-    if (anc && n.parentElement === anc) {
-      parts.unshift(`[data-dfw-id="${anc.dataset.dfwId}"]`);
-      break;
-    }
-    n = n.parentElement;
+  for (let n = el; n; n = n.parentElement) {
+    const start = isPage(n) ? n.localName : ownSelector(n);
+    if (start) return [start, ...parts].join(' > ');
+    const same = n.parentElement ? [...n.parentElement.children].filter((c) => c.localName === n.localName) : [];
+    parts.unshift(CSS.escape(n.localName) + (same.length > 1 ? `:nth-of-type(${same.indexOf(n) + 1})` : ''));
   }
   return parts.join(' > ');
+}
+
+/** Which one of the elements with the same id this one is or is in ("2 of 3"); null for an id of one element. */
+function instanceOf(/** @type {any} */ el) {
+  const named = el.closest('[data-dfw-id]');
+  const all = named ? [...document.querySelectorAll(byId(named.dataset.dfwId))] : [];
+  return all.length > 1 ? `${all.indexOf(named) + 1} of ${all.length}` : null;
 }
 
 const IMPLICIT_ROLE = {
@@ -256,11 +346,13 @@ export function info(/** @type {any} */ el) {
   const r = el.getBoundingClientRect();
   const cs = getComputedStyle(el);
   const instance = el.closest('[data-dfw-component]');
+  const selector = cssPath(el);
   return {
     dfwId: el.dataset?.dfwId || el.closest('[data-dfw-id]')?.dataset.dfwId || null,
-    exact: !el.dataset?.dfwId,
+    exact: !el.dataset?.dfwId || selector !== byId(el.dataset.dfwId),
+    instance: instanceOf(el),
     whole: isWhole(el),
-    selector: cssPath(el),
+    selector,
     tag: el.tagName.toLowerCase(),
     component: instance?.dataset.dfwComponent || null,
     variant: instance?.dataset.dfwVariant || null,

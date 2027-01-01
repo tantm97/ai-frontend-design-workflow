@@ -2,7 +2,7 @@
 // Messages from the Studio (the parent window): tool, tokens, pins, layers, selection, layout keys,
 // soft updates and the agent's presence.
 import { post, st } from './state.js';
-import { boxOf, labelOf, rectOf } from './target.js';
+import { boxOf, byId, labelOf, onlyOne, rectOf } from './target.js';
 import { buildLayers, navLayer } from './layers.js';
 import { endEdit, startEdit } from './edit.js';
 import { reportPins, select } from './select.js';
@@ -16,19 +16,16 @@ import { TEXT } from '#studio/shared/text.js';
 
 const interactive = () => st.mode === MODE.SELECT || st.mode === MODE.COMMENT;
 
-/** The element with this data-dfw-id (or matching the selector), or null; a bad selector is no match. */
-function find(/** @type {{ dfwId?: string, selector?: string, component?: string }} */ d) {
-  try {
-    return (
-      (d.dfwId && document.querySelector(`[data-dfw-id="${CSS.escape(d.dfwId)}"]`)) ||
-      (d.selector && document.querySelector(d.selector)) ||
+/** The element a selector finds, else the one with this data-dfw-id; null when it is not one element. */
+const find = (/** @type {{ dfwId?: string, selector?: string }} */ d) => onlyOne(d.selector) || (d.dfwId ? onlyOne(byId(d.dfwId)) : null);
+
+/** Where the agent works: the first element with the id, else the first instance of the component. */
+const placeOf = (/** @type {{ dfwId?: string, component?: string }} */ d) =>
+  /** @type {HTMLElement | null} */ (
+    (d.dfwId && document.querySelector(byId(d.dfwId))) ||
       (d.component && document.querySelector(`[data-dfw-component="${CSS.escape(d.component)}"]`)) ||
       null
-    );
-  } catch {
-    return null;
-  }
-}
+  );
 
 /**
  * What each Studio message does, by type.
@@ -74,10 +71,11 @@ const ON = {
   },
   [MSG.SELECT_ID]: (d) => {
     if (!st.layerEls.length) buildLayers();
-    // A component name is not looked up here: only the id, else the selector.
-    const el = /** @type {HTMLElement | null} */ (find({ dfwId: d.dfwId, selector: d.selector }));
-    if (el) select(el, { scroll: !!d.scroll });
-    else if (d.required) post(MSG.TOAST, { message: TEXT.elementNotFound(d.dfwId || d.selector) });
+    const el = (d.keep && st.selected?.isConnected && st.selected) || find(d);
+    if (el) return select(el, { scroll: !!d.scroll });
+    if (d.required) post(MSG.TOAST, { message: TEXT.elementNotFound(d.dfwId || d.selector) });
+    // What the Studio shows as selected is gone, as after a reload without it: it forgets it.
+    if (d.keep) select(null);
   },
   [MSG.CLEAR_SELECTION]: () => {
     st.selected = null;
@@ -86,8 +84,7 @@ const ON = {
   },
   [MSG.SOFT_RELOAD]: softReload,
   [MSG.PRESENCE]: (d) => {
-    // The id, else the component (no selector).
-    const el = /** @type {HTMLElement | null} */ (find({ dfwId: d.dfwId, component: d.component }));
+    const el = placeOf(d);
     post(
       MSG.PRESENCE,
       el && el.getClientRects().length ? { rect: rectOf(el), label: labelOf(el) } : { rect: null, fallback: !!d.fallback },
@@ -97,10 +94,11 @@ const ON = {
     if (st.selected) startEdit(st.selected);
   },
   [MSG.NAV]: (d) => {
-    if (!st.selected) return;
+    if (!st.selected?.isConnected) return select(null);
     const next = navLayer(d.dir);
     if (next) select(next, { scroll: true });
     else if (d.leave) select(null);
+    else if (d.tab) post(MSG.NAV, { dir: d.dir });
   },
 };
 

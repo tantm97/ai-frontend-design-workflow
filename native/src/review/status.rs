@@ -163,7 +163,9 @@ pub mod field {
     /* inside [`TARGET`] */
     /// The `data-dfw-id` of the element.
     pub const DFW_ID: &str = "dfwId";
-    /// The element has no id of its own: `dfwId` is that of the one around it.
+    /// Which of the elements with the same [`DFW_ID`], as "2 of 3".
+    pub const INSTANCE: &str = "instance";
+    /// The element has no id of its own, or shares it: `dfwId` is then not enough to find it.
     pub const EXACT: &str = "exact";
     /// The element is the whole page: its shell or its body.
     pub const WHOLE: &str = "whole";

@@ -33,11 +33,12 @@
           "type": "object",
           "properties": {
             "dfwId": { "type": ["string", "null"], "description": "Stable element id (data-dfw-id)" },
-            "exact": { "type": "boolean", "description": "true when the element has no data-dfw-id of its own: dfwId is that of the nearest one around it, the selector finds the element itself" },
+            "exact": { "type": "boolean", "description": "true when the element has no data-dfw-id of its own, or shares it with other elements: dfwId is its own or that of the nearest one around it, the selector finds the element itself" },
+            "instance": { "type": ["string", "null"], "description": "Which of the elements with this dfwId it is or is in, as \"2 of 3\" (the instances of a component share the ids of its master); null when there is one" },
             "whole": { "type": "boolean", "description": "true when the comment is about the whole page (its shell or its body)" },
             "label": { "type": "string", "description": "Name of the element as the Studio showed it when the comment was written" },
             "variant": { "type": ["string", "null"], "description": "Variant of the component instance the element belongs to (Studio and live comments)" },
-            "selector": { "type": "string", "description": "CSS selector, anchored on the nearest data-dfw-id" },
+            "selector": { "type": "string", "description": "CSS selector that finds the element, anchored on the nearest id that only one element has, else on the body" },
             "source": { "type": ["string", "null"], "description": "file[:line[:col]] of the element in source: the design file line in the Studio; in the running app the project file from code-inspector-plugin's data-insp-path (null when the app has no inspector)" },
             "component": {
               "type": ["object", "string", "null"],
