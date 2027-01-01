@@ -5,7 +5,8 @@
 
 /** The mark on a canvas whose picture stands in for it: the number of its rule. */
 const LOST = 'data-dfw-lost';
-/** A figure that goes on is copied this often. */
+/** A figure is copied each time it draws; one that has drawn so often without a stop, only this often. */
+const COPIES = 120;
 const COPY_MS = 500;
 const DRAWS = [
   'clear',
@@ -17,7 +18,7 @@ const DRAWS = [
   'blitFramebuffer',
 ];
 
-/** @type {WeakMap<HTMLCanvasElement, { picture: HTMLCanvasElement, at: number, url: string, n: number }>} */
+/** @type {WeakMap<HTMLCanvasElement, { picture: HTMLCanvasElement, drew: number, copied: number, copies: number, due: boolean, url: string, n: number }>} */
 const figures = new WeakMap();
 const sheet = new CSSStyleSheet();
 let count = 0;
@@ -31,16 +32,21 @@ function drawn(/** @type {WebGLRenderingContext} */ context) {
   if (!(canvas instanceof HTMLCanvasElement) || context.isContextLost()) return;
   let figure = figures.get(canvas);
   if (!figure) {
-    figure = { picture: document.createElement('canvas'), at: -COPY_MS, url: '', n: ++count };
+    figure = { picture: document.createElement('canvas'), drew: 0, copied: 0, copies: 0, due: false, url: '', n: ++count };
     figures.set(canvas, figure);
     canvas.addEventListener('webglcontextlost', () => standIn(canvas));
     canvas.addEventListener('webglcontextrestored', () => canvas.removeAttribute(LOST));
   }
   const now = performance.now();
-  if (now - figure.at < COPY_MS) return;
-  figure.at = now;
+  if (now - figure.drew >= COPY_MS) figure.copies = 0; // it stood still meanwhile
+  figure.drew = now;
+  if (figure.due || (figure.copies >= COPIES && now - figure.copied < COPY_MS)) return;
+  figure.copies++;
+  figure.copied = now;
+  figure.due = true;
   const { picture } = figure;
   queueMicrotask(() => {
+    figure.due = false;
     if (context.isContextLost() || !canvas.width || !canvas.height) return;
     [picture.width, picture.height] = [canvas.width, canvas.height]; // empties it too
     picture.getContext('2d')?.drawImage(canvas, 0, 0);

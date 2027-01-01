@@ -2211,28 +2211,35 @@
   var RESIZE_MS = 600;
   var LOAD_MS = 6e3;
   var LOOK_MS = 1e3;
+  var SELDOM_MS = 5e3;
+  var SLOW_MS = 10;
   var LONG_MS = 1e4;
   var asked = false;
   var free = Infinity;
-  var paused = /* @__PURE__ */ new Set();
+  var held = /* @__PURE__ */ new Map();
+  var look = LOOK_MS;
   var next;
   function isEndless(a) {
-    if (a.playState !== "running" || a.timeline !== document.timeline) return false;
-    const end = Number(a.effect?.getComputedTiming().endTime ?? 0);
-    return end - Number(a.currentTime ?? 0) > LONG_MS;
+    const rate = a.playbackRate;
+    if (!rate || a.playState !== "running" || a.timeline !== document.timeline) return false;
+    const at = Number(a.currentTime ?? 0);
+    const way = rate > 0 ? Number(a.effect?.getComputedTiming().endTime ?? 0) - at : at;
+    return way / Math.abs(rate) > LONG_MS;
   }
   function stand() {
-    for (const a of paused) if (a.playState !== "paused") paused.delete(a);
-    for (const root of roots())
-      for (const a of root.getAnimations()) {
-        if (!isEndless(a)) continue;
-        a.pause();
-        paused.add(a);
-      }
+    for (const a of held.keys()) if (a.playbackRate !== 0 || a.playState === "idle") held.delete(a);
+    const from = performance.now();
+    const running = roots().flatMap((root) => root.getAnimations());
+    for (const a of running) {
+      if (held.has(a) || !isEndless(a)) continue;
+      held.set(a, a.playbackRate);
+      a.playbackRate = 0;
+    }
+    look = performance.now() - from > SLOW_MS ? SELDOM_MS : LOOK_MS;
   }
   function go() {
-    for (const a of paused) if (a.playState === "paused") a.play();
-    paused.clear();
+    for (const [a, rate] of held) if (a.playbackRate === 0 && a.playState !== "idle") a.playbackRate = rate;
+    held.clear();
   }
   function settle() {
     clearTimeout(next);
@@ -2248,7 +2255,7 @@
       }
     }
     if (asked) return;
-    if (!moves) next = setTimeout2(settle, LOOK_MS);
+    if (!moves) next = setTimeout2(settle, look);
     else if (left < Infinity) next = setTimeout2(settle, left);
   }
   function letMove(ms) {
