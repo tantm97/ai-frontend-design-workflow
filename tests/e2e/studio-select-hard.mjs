@@ -146,6 +146,14 @@ export async function runHardSelectSteps(page, dir, { shotsDir, dfw }) {
   for (const css of Object.keys(seen)) {
     const [x, y] = await at(css);
     await page.keyboard.press('Escape');
+    // The Studio passes it on as a message: a click that overtakes it would be followed by "the parent".
+    await page.frame({ name: KEY })?.evaluate(
+      () =>
+        new Promise((done) => {
+          addEventListener('message', (e) => e.data === 'after' && done(null));
+          postMessage('after', '*');
+        }),
+    );
     await page.mouse.move(x + 1, y);
     await page.mouse.click(x, y);
     await page.waitForFunction((w) => window.__dfwStudio.sel?.label === w, seen[css], { timeout: 2000 }).catch(() => {});
