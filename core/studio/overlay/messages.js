@@ -10,7 +10,7 @@ import { shiftHover } from './events.js';
 import { layoutKey, placeHandles } from './layout.js';
 import { verifyLayout } from './verify.js';
 import { softReload } from './update.js';
-import { placeMarks } from './media.js';
+import { placeMarks, shieldControls } from './media.js';
 import { MSG } from '#studio/shared/protocol.js';
 import { MODE } from '#studio/shared/enums.js';
 import { TEXT } from '#studio/shared/text.js';
@@ -38,6 +38,7 @@ function find(/** @type {{ dfwId?: string, selector?: string, component?: string
 const ON = {
   [MSG.MODE]: (d) => {
     st.mode = d.mode;
+    shieldControls(interactive());
     if (!interactive()) {
       st.hoverEl = null;
       post(MSG.HOVER, { rect: null });

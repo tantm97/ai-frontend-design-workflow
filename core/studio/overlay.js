@@ -1369,238 +1369,6 @@
     );
   }
 
-  // core/studio/shared/paths.js
-  var PATH = Object.freeze({
-    /** The Design System page shown in its own frame. */
-    SYSTEM_PAGE: "/__dfw/system.html",
-    /** Server-Sent Events: `design`, `presence`, `comments`. */
-    EVENTS: "/__dfw/events",
-    MANIFEST: "/__dfw/api/manifest",
-    STATE: "/__dfw/api/state",
-    TOKENS: "/__dfw/api/tokens",
-    COMPONENTS: "/__dfw/api/components",
-    /** The addresses of the design's moving pictures (GET). */
-    MOVING: "/__dfw/api/moving",
-    COMMENTS: "/__dfw/api/comments",
-    /** Hand every draft comment to the agent (POST). */
-    COMMENTS_SEND: "/__dfw/api/comments/send",
-    /** Whether a `dfw comments wait` listens for this project (GET). */
-    LISTENING: "/__dfw/api/listening",
-    SESSIONS: "/__dfw/api/sessions",
-    SHOOT: "/__dfw/api/shoot",
-    EDIT: "/__dfw/api/edit",
-    UNDO: "/__dfw/api/undo"
-  });
-  var METHOD = Object.freeze({ GET: "GET", POST: "POST", PATCH: "PATCH" });
-
-  // core/studio/overlay/media.js
-  var capture2 = { capture: true };
-  var SCRIPTED = /\bnew\s+(?:Audio|(?:webkit)?AudioContext)\b|\bspeechSynthesis\b/;
-  var CAN_MOVE = /\.(gif|a?png|webp|avif|svg)$/i;
-  var GAP = 6;
-  var layer = null;
-  var marks = [];
-  var moving = null;
-  var pathOf = (src) => {
-    try {
-      const url = new URL(src, location.href);
-      return url.origin === location.origin ? decodeURIComponent(url.pathname) : "";
-    } catch {
-      return "";
-    }
-  };
-  async function movingPictures() {
-    try {
-      const res = await fetch(PATH.MOVING, { cache: "no-store" });
-      return new Set(
-        /** @type {string[]} */
-        res.ok ? await res.json() : []
-      );
-    } catch {
-      return /* @__PURE__ */ new Set();
-    }
-  }
-  async function found() {
-    const out = [];
-    const seen = (el) => el.getClientRects().length > 0;
-    let hidden = [...document.scripts].some((s) => !s.src && SCRIPTED.test(s.textContent || ""));
-    for (const el of document.querySelectorAll("audio, video")) {
-      if (el.nodeName === "VIDEO" && seen(el)) out.push({ el, text: TEXT.media.film });
-      else if (seen(el)) out.push({ el, text: TEXT.media.sound });
-      else hidden = true;
-    }
-    if (hidden) out.push({ el: null, text: TEXT.media.sound });
-    const pictures = [...document.images].filter((i) => seen(i) && CAN_MOVE.test(pathOf(i.currentSrc || i.src)));
-    if (!pictures.length) return out;
-    const names = await (moving || (moving = movingPictures()));
-    for (const el of pictures) if (names.has(pathOf(el.currentSrc || el.src))) out.push({ el, text: TEXT.media.moving });
-    return out;
-  }
-  var firstFrames = /* @__PURE__ */ new Map();
-  var sheet = new CSSStyleSheet();
-  var STILL = "data-dfw-still";
-  function firstFrame(img) {
-    const r = img.getBoundingClientRect();
-    const sharp = img.naturalWidth > 1e3 ? 1 : 2;
-    const size = document.createElement("canvas");
-    size.width = (img.naturalWidth || r.width) * sharp;
-    size.height = (img.naturalHeight || r.height) * sharp;
-    size.getContext("2d")?.drawImage(img, 0, 0, size.width, size.height);
-    return `image-set(url("${size.toDataURL()}") ${sharp}x)`;
-  }
-  function hold(pictures) {
-    for (const svg of document.querySelectorAll("svg")) {
-      if (!svg.ownerSVGElement && svg.querySelector("animate, animateTransform, animateMotion, set")) svg.pauseAnimations();
-    }
-    for (
-      const img of
-      /** @type {HTMLImageElement[]} */
-      pictures
-    ) {
-      const src = img.currentSrc || img.src;
-      if (!img.complete) {
-        img.addEventListener("load", markMedia, { once: true });
-        continue;
-      }
-      try {
-        if (!firstFrames.has(src)) firstFrames.set(src, firstFrame(img));
-      } catch {
-        continue;
-      }
-      img.setAttribute(STILL, String([...firstFrames.keys()].indexOf(src)));
-    }
-    sheet.replaceSync([...firstFrames.values()].map((url, i) => `img[${STILL}="${i}"]{content:${url}!important}`).join("\n"));
-    if (firstFrames.size && !document.adoptedStyleSheets.includes(sheet)) document.adoptedStyleSheets.push(sheet);
-  }
-  function placeMarks() {
-    const scale = Math.min(1 / st.zoom, 2.5);
-    for (const { el, mark: mark2 } of marks) {
-      const r = el ? el.getBoundingClientRect() : null;
-      const at = r ? [r.left + GAP, r.top + GAP] : [GAP, GAP];
-      mark2.style.maxWidth = r ? `${Math.max(14, (r.width - GAP) / scale)}px` : "";
-      mark2.style.transform = `translate(${at[0]}px, ${at[1]}px) scale(${scale})`;
-    }
-  }
-  async function mark() {
-    const list = await found();
-    hold(list.filter((m) => m.text === TEXT.media.moving).flatMap((m) => m.el || []));
-    layer?.remove();
-    layer = null;
-    marks = [];
-    if (!list.length) return;
-    layer = document.createElement("div");
-    layer.setAttribute("data-dfw-ui", "");
-    layer.style.cssText = "position:fixed;inset:0;overflow:hidden;pointer-events:none;z-index:2147483645;";
-    for (const { el, text } of list) {
-      const m = document.createElement("div");
-      m.setAttribute("data-dfw-ui", "");
-      m.dataset.dfwMedia = text;
-      m.style.cssText = "position:fixed;left:0;top:0;transform-origin:0 0;padding:1px 6px;border-radius:4px;background:rgba(20,20,20,.82);color:#fff;font:600 11px/16px system-ui,sans-serif;letter-spacing:0;text-transform:none;white-space:nowrap;box-sizing:border-box;overflow:hidden;text-overflow:ellipsis;";
-      m.textContent = text;
-      layer.append(m);
-      marks.push({ el, mark: m });
-    }
-    document.documentElement.append(layer);
-    placeMarks();
-  }
-  var soon;
-  function markMedia() {
-    if (window.name === PRESENTER) return;
-    clearTimeout(soon);
-    soon = setTimeout(mark, 120);
-  }
-  function onAct(e) {
-    if (e.isTrusted && st.mode === MODE.PRESENT) window.__dfwQuiet?.acted();
-  }
-  function listenMedia() {
-    for (const type of ["pointerdown", "keydown"]) document.addEventListener(type, onAct, capture2);
-    addEventListener("scroll", () => marks.length && placeMarks(), true);
-    for (const type of ["load", "resize"]) addEventListener(type, markMedia);
-  }
-
-  // core/studio/overlay/verify.js
-  function rulesOf(rules, pick2, out = []) {
-    for (
-      const r of
-      /** @type {any[]} */
-      [...rules]
-    ) {
-      if (r.cssRules && !r.selectorText) {
-        if (!r.media || matchMedia(r.media.mediaText).matches) rulesOf(r.cssRules, pick2, out);
-      } else if (r.selectorText && pick2(r)) out.push(r);
-    }
-    return out;
-  }
-  function knownProp(prop) {
-    return Object.hasOwn(styleProp, prop);
-  }
-  function verifyLayout(d) {
-    const el = (
-      /** @type {HTMLElement | null} */
-      document.querySelector(`[data-dfw-id="${CSS.escape(d.id)}"]`)
-    );
-    const sheet2 = (
-      /** @type {HTMLStyleElement | null} */
-      document.querySelector("style[data-dfw-layout]")?.sheet
-    );
-    if (!el || !sheet2 || !knownProp(d.prop)) return;
-    const own = rulesOf(sheet2.cssRules, (r) => r.style.getPropertyValue(d.prop) && el.matches(r.selectorText));
-    if (!own.length) return;
-    const read = () => (d.prop === LAYOUT_PROP.GRID_COLUMN ? ["gridColumnStart", "gridColumnEnd"] : [styleProp[d.prop]]).map((k) => getComputedStyle(el)[k]).join(" / ");
-    const prev = el.style.getPropertyValue(d.prop);
-    const prevPrio = el.style.getPropertyPriority(d.prop);
-    const now = read();
-    el.style.setProperty(d.prop, own.at(-1).style.getPropertyValue(d.prop), "important");
-    const ideal = read();
-    el.style.setProperty(d.prop, prev, prevPrio);
-    if (now === ideal) return;
-    const by = conflictFor(el, d.prop, sheet2);
-    post(MSG.LAYOUT_CONFLICT, { id: d.id, prop: d.prop, selector: by });
-    post(MSG.TOAST, {
-      message: TEXT.layoutConflict(d.id, d.prop, by)
-    });
-  }
-  var LONGHANDS = {
-    [LAYOUT_PROP.GRID_COLUMN]: ["grid-column", "grid-column-start", "grid-column-end", "grid-area"],
-    [LAYOUT_PROP.WIDTH]: ["width"],
-    [LAYOUT_PROP.MIN_HEIGHT]: ["min-height"]
-  };
-  function specificity(sel) {
-    const s = sel.replace(/:where\([^)]*\)/g, "").replace(/:(?:not|is|has)\(/g, "(").replace(/"[^"]*"|'[^']*'/g, "");
-    return [
-      (s.match(/#[\w-]/g) || []).length,
-      (s.match(/\.[\w-]|\[|:(?!:)[\w-]/g) || []).length,
-      (s.replace(/[#.:][\w-]+|\[[^\]]*\]/g, " ").match(/(^|[\s>+~(,])[a-z][\w-]*/gi) || []).length
-    ];
-  }
-  function conflictFor(el, prop, dfwSheet) {
-    const names = LONGHANDS[prop];
-    if (names.some((n) => el.style.getPropertyValue(n))) return "style attribute";
-    const hits = [];
-    const matches = (x) => {
-      try {
-        return el.matches(x);
-      } catch {
-        return false;
-      }
-    };
-    for (const sh of document.styleSheets) {
-      if (sh === dfwSheet) continue;
-      let rules = [];
-      try {
-        rules = rulesOf(sh.cssRules, (r) => names.some((n) => r.style.getPropertyValue(n)));
-      } catch {
-      }
-      for (const r of rules) {
-        const sel = r.selectorText.split(",").map((x) => x.trim()).find(matches);
-        const n = names.find((x) => r.style.getPropertyValue(x));
-        if (sel) hits.push({ sel, imp: r.style.getPropertyPriority(n) === "important", sp: specificity(sel) });
-      }
-    }
-    hits.sort((a, b) => Number(b.imp) - Number(a.imp) || b.sp[0] - a.sp[0] || b.sp[1] - a.sp[1] || b.sp[2] - a.sp[2]);
-    return hits[0]?.sel || null;
-  }
-
   // core/studio/overlay/morph.js
   var keyOf = (n) => n.nodeType === 1 ? (
     /** @type {Element} */
@@ -1617,13 +1385,14 @@
   };
   var NO_NAMES = /* @__PURE__ */ new Set();
   var ROOT_OWNED = /* @__PURE__ */ new Set(["data-theme", "data-state", "style"]);
+  var STILL = "data-dfw-still";
   var hasScript = (n) => n.nodeType === 1 && (n.nodeName === "SCRIPT" || /** @type {Element} */
   n.querySelector("script"));
   function syncAttrs(from, to, changed, keepNames = NO_NAMES) {
     if (from.nodeName === "LINK" && sheetPath(from.getAttribute("href") || "") === sheetPath(to.getAttribute("href") || "")) return;
     let diff = false;
     for (const a of [...from.attributes]) {
-      if (a.name === "contenteditable" || keepNames.has(a.name) || to.hasAttribute(a.name)) continue;
+      if (a.name === "contenteditable" || a.name === STILL || keepNames.has(a.name) || to.hasAttribute(a.name)) continue;
       from.removeAttribute(a.name);
       diff = true;
     }
@@ -1705,6 +1474,417 @@
     }
   }
 
+  // core/studio/shared/paths.js
+  var PATH = Object.freeze({
+    /** The files of the design, its pages among them. */
+    DESIGN_BASE: "/design/",
+    /** The Design System page shown in its own frame. */
+    SYSTEM_PAGE: "/__dfw/system.html",
+    /** Server-Sent Events: `design`, `presence`, `comments`. */
+    EVENTS: "/__dfw/events",
+    MANIFEST: "/__dfw/api/manifest",
+    STATE: "/__dfw/api/state",
+    TOKENS: "/__dfw/api/tokens",
+    COMPONENTS: "/__dfw/api/components",
+    /** The addresses of the design's moving pictures (GET). */
+    MOVING: "/__dfw/api/moving",
+    COMMENTS: "/__dfw/api/comments",
+    /** Hand every draft comment to the agent (POST). */
+    COMMENTS_SEND: "/__dfw/api/comments/send",
+    /** Whether a `dfw comments wait` listens for this project (GET). */
+    LISTENING: "/__dfw/api/listening",
+    SESSIONS: "/__dfw/api/sessions",
+    SHOOT: "/__dfw/api/shoot",
+    EDIT: "/__dfw/api/edit",
+    UNDO: "/__dfw/api/undo"
+  });
+  var METHOD = Object.freeze({ GET: "GET", POST: "POST", PATCH: "PATCH" });
+
+  // core/studio/shared/still.js
+  var MOVES = "animate, animateTransform, animateMotion, animateColor, set";
+  var KEYFRAMES = /@(-webkit-)?keyframes\b/i;
+  var SVG = "http://www.w3.org/2000/svg";
+  var REACHED = /^\s*([+-]?[\d.:]+(h|min|s|ms)?|[\w-]+\.(begin|end)([+-][\d.]+(h|min|s|ms)?)?)\s*$/;
+  var ENDED = "*,*::before,*::after{animation-delay:-3600000s!important;animation-play-state:paused!important}";
+  function leave(el) {
+    const href = el.getAttribute("href") || el.getAttribute("xlink:href");
+    const target = (
+      /** @type {SVGElement | null} */
+      /** @type {Element | null} */
+      href ? el.ownerDocument.getElementById(href.slice(1)) : el.parentElement
+    );
+    const name = el.getAttribute("attributeName");
+    if (!target || !name || !(el.getAttribute("begin") || "0").split(";").some((b) => REACHED.test(b))) return;
+    const values = (el.getAttribute("values") || "").split(";").filter((v) => v.trim());
+    const endless = [el.getAttribute("repeatCount"), el.getAttribute("repeatDur")].includes("indefinite");
+    const stays = el.getAttribute("fill") === "freeze" || el.localName === "set" && !/\d/.test(el.getAttribute("dur") || "");
+    let value = null;
+    if (endless) value = el.getAttribute("from") ?? values[0];
+    else if (stays) value = el.getAttribute("to") ?? values.at(-1);
+    if (value == null) return;
+    value = value.trim();
+    if (el.localName === "animateTransform") {
+      value = `${el.getAttribute("type") || "translate"}(${value})`;
+      if (el.getAttribute("additive") === "sum") value = `${target.getAttribute(name) || ""} ${value}`.trim();
+    }
+    target.setAttribute(name, value);
+    target.style?.setProperty(name, value, "important");
+  }
+  function stillSvg(source, Parser = DOMParser) {
+    const doc = new Parser().parseFromString(source, "image/svg+xml");
+    const root = doc.documentElement;
+    if (!root || root.localName !== "svg" || doc.querySelector("parsererror")) return null;
+    const moves = [...doc.querySelectorAll(MOVES)];
+    const styled = KEYFRAMES.test(source);
+    if (!moves.length && !styled) return null;
+    for (const el of moves) leave(el);
+    for (const el of moves) el.remove();
+    if (styled) {
+      const style = doc.createElementNS(SVG, "style");
+      style.textContent = ENDED;
+      root.append(style);
+    }
+    return root.outerHTML;
+  }
+  function isOwnSvg(src) {
+    if (/^data:image\/svg/i.test(src)) return true;
+    try {
+      const url = new URL(src, location.href);
+      return url.origin === location.origin && /\.svg$/i.test(url.pathname);
+    } catch {
+      return false;
+    }
+  }
+  var textAt = (src) => new Promise((done) => {
+    const asked = new XMLHttpRequest();
+    asked.timeout = 2e3;
+    asked.onloadend = () => done(asked.status === 200 || asked.status === 0 ? asked.responseText || "" : "");
+    try {
+      asked.open(METHOD.GET, src);
+      asked.send();
+    } catch {
+      done("");
+    }
+  });
+  async function stillCopy(src) {
+    const still = stillSvg(await textAt(src));
+    if (!still) return null;
+    const url = URL.createObjectURL(new Blob([still], { type: "image/svg+xml" }));
+    const image = new Image();
+    image.src = url;
+    try {
+      await image.decode();
+      return url;
+    } catch {
+      URL.revokeObjectURL(url);
+      return null;
+    }
+  }
+  function endOf(el) {
+    try {
+      const all = el.getStartTime() + el.getSimpleDuration() * (Number(el.getAttribute("repeatCount") || "1") || 0);
+      return Number.isFinite(all) ? all : 0;
+    } catch {
+      return 0;
+    }
+  }
+  function endSvg(svg) {
+    if (!(svg instanceof SVGSVGElement) || svg.ownerSVGElement) return;
+    const moves = (
+      /** @type {SVGAnimationElement[]} */
+      [...svg.querySelectorAll(MOVES)]
+    );
+    if (!moves.length) return;
+    svg.pauseAnimations();
+    svg.setCurrentTime(Math.max(1e-3, svg.getCurrentTime(), ...moves.map(endOf)));
+    if (svg.getCurrentTime() === 0) moves.forEach(leave);
+  }
+
+  // core/studio/overlay/media.js
+  var capture2 = { capture: true };
+  var SCRIPTED = /\bnew\s+(?:Audio|(?:webkit)?AudioContext)\b|\bspeechSynthesis\b/;
+  var CAN_MOVE = /\.(gif|a?png|webp|avif|svg)$/i;
+  var GAP = 6;
+  var layer = null;
+  var marks = [];
+  var moving = null;
+  var pathOf = (src) => {
+    try {
+      const url = new URL(src, location.href);
+      return url.origin === location.origin ? decodeURIComponent(url.pathname) : "";
+    } catch {
+      return "";
+    }
+  };
+  async function movingPictures() {
+    try {
+      const res = await fetch(PATH.MOVING, { cache: "no-store" });
+      return new Set(
+        /** @type {string[]} */
+        res.ok ? await res.json() : []
+      );
+    } catch {
+      return /* @__PURE__ */ new Set();
+    }
+  }
+  var MEDIA = "img, svg, audio, video";
+  function everything(name) {
+    const roots = [document];
+    for (const root of roots) for (const el of root.querySelectorAll("*")) if (el.shadowRoot) roots.push(el.shadowRoot);
+    return roots.flatMap((root) => (
+      /** @type {any[]} */
+      [...root.querySelectorAll(name)]
+    ));
+  }
+  async function found() {
+    const out = [];
+    const seen = (el) => el.getClientRects().length > 0;
+    let hidden = [...document.scripts].some((s) => !s.src && SCRIPTED.test(s.textContent || ""));
+    for (const el of [...everything("video"), ...everything("audio")]) {
+      if (el.nodeName === "VIDEO" && seen(el)) out.push({ el, text: TEXT.media.film });
+      else if (seen(el)) out.push({ el, text: TEXT.media.sound });
+      else hidden = true;
+    }
+    if (hidden) out.push({ el: null, text: TEXT.media.sound });
+    const pictures = everything("img").filter((i) => seen(i) && CAN_MOVE.test(pathOf(i.currentSrc || i.src)));
+    if (!pictures.length) return out;
+    const names = await (moving || (moving = movingPictures()));
+    for (const el of pictures) if (names.has(pathOf(el.currentSrc || el.src))) out.push({ el, text: TEXT.media.moving });
+    return out;
+  }
+  var stills = /* @__PURE__ */ new Map();
+  var sheet = new CSSStyleSheet();
+  var count = 0;
+  async function firstFrame(img) {
+    const canvas = document.createElement("canvas");
+    [canvas.width, canvas.height] = [img.naturalWidth, img.naturalHeight];
+    canvas.getContext("2d")?.drawImage(img, 0, 0);
+    const blob = await new Promise((done) => canvas.toBlob(done));
+    if (!blob) return "";
+    const url = URL.createObjectURL(blob);
+    const ready2 = new Image();
+    ready2.src = url;
+    await ready2.decode();
+    return url;
+  }
+  function rules() {
+    const all = [...stills.values()].filter((still) => still.url);
+    sheet.replaceSync(all.map(({ n, url }) => `img[${STILL}="${n}"]{content:url("${url}")!important}`).join("\n"));
+  }
+  function tidy() {
+    const used = new Set(everything("img").map((img) => img.getAttribute(STILL)));
+    for (const [src, still] of stills) {
+      if (!still.url || used.has(String(still.n))) continue;
+      URL.revokeObjectURL(still.url);
+      stills.delete(src);
+    }
+    rules();
+  }
+  async function hold(pictures) {
+    for (const img of pictures) {
+      const src = img.currentSrc || img.src;
+      if (!img.complete || !img.naturalWidth) {
+        img.addEventListener("load", markMedia, { once: true });
+        continue;
+      }
+      const make = () => isOwnSvg(src) ? stillCopy(src) : firstFrame(img);
+      const still = stills.get(src) || { n: ++count, copy: make().then((url) => url || "", () => ""), url: "" };
+      stills.set(src, still);
+      still.url = await still.copy;
+      if (!still.url || (img.currentSrc || img.src) !== src) continue;
+      img.setAttribute(STILL, String(still.n));
+      const root = (
+        /** @type {Document | ShadowRoot} */
+        img.getRootNode()
+      );
+      if (!root.adoptedStyleSheets.includes(sheet)) root.adoptedStyleSheets.push(sheet);
+      rules();
+    }
+    tidy();
+  }
+  var SIGNS = {
+    [TEXT.media.sound]: "M3 6v4h2.5L9 13V3L5.5 6zM11 5.5a3.5 3.5 0 0 1 0 5z",
+    [TEXT.media.film]: "M4.5 2.5v11L13 8z",
+    [TEXT.media.moving]: "M2 4h9v8H2zM12 5.5h1V12h-1zM14 7h1v4h-1z"
+  };
+  var ROOM = { width: 160, height: 90 };
+  var SIGN = 14;
+  function placeMarks() {
+    const taken = [];
+    for (const m of marks) {
+      const r = m.el ? m.el.getBoundingClientRect() : null;
+      let scale = Math.min(1 / st.zoom, 2.5);
+      if (m.sign && r) scale = Math.min(scale, Math.max(0.7, Math.min(r.width, r.height) / 3 / SIGN));
+      const gap = m.sign ? 2 : GAP;
+      const box = new DOMRect((r?.left ?? 0) + gap, (r?.top ?? 0) + gap, m.width * scale, m.height * scale);
+      const meets = (o) => box.left < o.right && o.left < box.right && box.top < o.bottom && o.top < box.bottom;
+      for (let other = taken.find(meets); other; other = taken.find(meets)) box.x = other.right + 2;
+      taken.push(box);
+      m.mark.style.transform = `translate(${box.x}px, ${box.y}px) scale(${scale})`;
+    }
+  }
+  async function mark() {
+    for (const svg of everything("svg")) endSvg(svg);
+    const list = await found();
+    layer?.remove();
+    layer = null;
+    marks = [];
+    hold(
+      /** @type {HTMLImageElement[]} */
+      list.filter((m) => m.text === TEXT.media.moving).flatMap((m) => m.el || [])
+    );
+    if (!list.length) return;
+    layer = document.createElement("div");
+    layer.setAttribute("data-dfw-ui", "");
+    layer.style.cssText = "position:fixed;inset:0;overflow:hidden;pointer-events:none;z-index:2147483645;";
+    for (const { el, text } of list) {
+      const r = el?.getBoundingClientRect();
+      const sign = Boolean(!r || r.width < ROOM.width || r.height < ROOM.height);
+      const m = document.createElement("div");
+      m.setAttribute("data-dfw-ui", "");
+      m.dataset.dfwMedia = text;
+      m.title = text;
+      m.style.cssText = "position:fixed;left:0;top:0;transform-origin:0 0;border-radius:4px;background:rgba(20,20,20,.82);color:#fff;font:600 11px/16px system-ui,sans-serif;letter-spacing:0;text-transform:none;white-space:nowrap;" + // The title is for the pointer; what lies under a word stays in reach.
+      (sign ? `width:${SIGN}px;height:${SIGN}px;pointer-events:auto;` : "padding:1px 6px;");
+      if (sign)
+        m.innerHTML = `<svg viewBox="0 0 16 16" width="${SIGN}" height="${SIGN}" style="display:block"><path fill="currentColor" d="${SIGNS[text]}"/></svg>`;
+      else m.textContent = text;
+      layer.append(m);
+      marks.push({ el, mark: m, sign, width: 0, height: 0 });
+    }
+    document.documentElement.append(layer);
+    for (const m of marks) [m.width, m.height] = [m.mark.offsetWidth, m.mark.offsetHeight];
+    placeMarks();
+  }
+  var soon;
+  function markMedia() {
+    if (window.name === PRESENTER) return;
+    clearTimeout(soon);
+    soon = setTimeout(mark, 120);
+  }
+  function onChange(changes) {
+    const ours = (n) => n.nodeType !== 1 || /** @type {Element} */
+    n.hasAttribute("data-dfw-ui");
+    const plays = (n) => !ours(n) && /** @type {Element} */
+    n.matches(`${MEDIA}, :has(${MEDIA})`);
+    let again = false;
+    for (const { type, target, addedNodes } of changes) {
+      if (type === "childList") again || (again = [...addedNodes].some(plays));
+      else if (target.nodeName === "IMG" || target.nodeName === "SOURCE") {
+        const holder = (
+          /** @type {Element} */
+          target
+        );
+        (target.nodeName === "IMG" ? holder : holder.parentElement?.querySelector("img"))?.removeAttribute(STILL);
+        again = true;
+      }
+    }
+    if (again) markMedia();
+  }
+  var shield = new CSSStyleSheet();
+  function shieldControls(on) {
+    shield.replaceSync(on ? "::-webkit-media-controls{pointer-events:none!important}" : "");
+    if (!document.adoptedStyleSheets.includes(shield)) document.adoptedStyleSheets.push(shield);
+  }
+  function onAct(e) {
+    if (e.isTrusted && st.mode === MODE.PRESENT) window.__dfwQuiet?.acted();
+  }
+  function listenMedia() {
+    for (const type of ["pointerdown", "keydown"]) document.addEventListener(type, onAct, capture2);
+    addEventListener("scroll", () => marks.length && placeMarks(), true);
+    for (const type of ["load", "resize"]) addEventListener(type, markMedia);
+    if (window.name === PRESENTER) return;
+    new MutationObserver(onChange).observe(document, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      attributeFilter: ["src", "srcset"]
+    });
+  }
+
+  // core/studio/overlay/verify.js
+  function rulesOf(rules2, pick2, out = []) {
+    for (
+      const r of
+      /** @type {any[]} */
+      [...rules2]
+    ) {
+      if (r.cssRules && !r.selectorText) {
+        if (!r.media || matchMedia(r.media.mediaText).matches) rulesOf(r.cssRules, pick2, out);
+      } else if (r.selectorText && pick2(r)) out.push(r);
+    }
+    return out;
+  }
+  function knownProp(prop) {
+    return Object.hasOwn(styleProp, prop);
+  }
+  function verifyLayout(d) {
+    const el = (
+      /** @type {HTMLElement | null} */
+      document.querySelector(`[data-dfw-id="${CSS.escape(d.id)}"]`)
+    );
+    const sheet2 = (
+      /** @type {HTMLStyleElement | null} */
+      document.querySelector("style[data-dfw-layout]")?.sheet
+    );
+    if (!el || !sheet2 || !knownProp(d.prop)) return;
+    const own = rulesOf(sheet2.cssRules, (r) => r.style.getPropertyValue(d.prop) && el.matches(r.selectorText));
+    if (!own.length) return;
+    const read = () => (d.prop === LAYOUT_PROP.GRID_COLUMN ? ["gridColumnStart", "gridColumnEnd"] : [styleProp[d.prop]]).map((k) => getComputedStyle(el)[k]).join(" / ");
+    const prev = el.style.getPropertyValue(d.prop);
+    const prevPrio = el.style.getPropertyPriority(d.prop);
+    const now = read();
+    el.style.setProperty(d.prop, own.at(-1).style.getPropertyValue(d.prop), "important");
+    const ideal = read();
+    el.style.setProperty(d.prop, prev, prevPrio);
+    if (now === ideal) return;
+    const by = conflictFor(el, d.prop, sheet2);
+    post(MSG.LAYOUT_CONFLICT, { id: d.id, prop: d.prop, selector: by });
+    post(MSG.TOAST, {
+      message: TEXT.layoutConflict(d.id, d.prop, by)
+    });
+  }
+  var LONGHANDS = {
+    [LAYOUT_PROP.GRID_COLUMN]: ["grid-column", "grid-column-start", "grid-column-end", "grid-area"],
+    [LAYOUT_PROP.WIDTH]: ["width"],
+    [LAYOUT_PROP.MIN_HEIGHT]: ["min-height"]
+  };
+  function specificity(sel) {
+    const s = sel.replace(/:where\([^)]*\)/g, "").replace(/:(?:not|is|has)\(/g, "(").replace(/"[^"]*"|'[^']*'/g, "");
+    return [
+      (s.match(/#[\w-]/g) || []).length,
+      (s.match(/\.[\w-]|\[|:(?!:)[\w-]/g) || []).length,
+      (s.replace(/[#.:][\w-]+|\[[^\]]*\]/g, " ").match(/(^|[\s>+~(,])[a-z][\w-]*/gi) || []).length
+    ];
+  }
+  function conflictFor(el, prop, dfwSheet) {
+    const names = LONGHANDS[prop];
+    if (names.some((n) => el.style.getPropertyValue(n))) return "style attribute";
+    const hits = [];
+    const matches = (x) => {
+      try {
+        return el.matches(x);
+      } catch {
+        return false;
+      }
+    };
+    for (const sh of document.styleSheets) {
+      if (sh === dfwSheet) continue;
+      let rules2 = [];
+      try {
+        rules2 = rulesOf(sh.cssRules, (r) => names.some((n) => r.style.getPropertyValue(n)));
+      } catch {
+      }
+      for (const r of rules2) {
+        const sel = r.selectorText.split(",").map((x) => x.trim()).find(matches);
+        const n = names.find((x) => r.style.getPropertyValue(x));
+        if (sel) hits.push({ sel, imp: r.style.getPropertyPriority(n) === "important", sp: specificity(sel) });
+      }
+    }
+    hits.sort((a, b) => Number(b.imp) - Number(a.imp) || b.sp[0] - a.sp[0] || b.sp[1] - a.sp[1] || b.sp[2] - a.sp[2]);
+    return hits[0]?.sel || null;
+  }
+
   // core/studio/overlay/update.js
   var ready = (soft) => {
     reportSize();
@@ -1782,6 +1962,7 @@
   var ON = {
     [MSG.MODE]: (d) => {
       st.mode = d.mode;
+      shieldControls(interactive2());
       if (!interactive2()) {
         st.hoverEl = null;
         post(MSG.HOVER, { rect: null });

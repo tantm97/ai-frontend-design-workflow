@@ -297,6 +297,8 @@
 
   // core/studio/shared/paths.js
   var PATH = Object.freeze({
+    /** The files of the design, its pages among them. */
+    DESIGN_BASE: "/design/",
     /** The Design System page shown in its own frame. */
     SYSTEM_PAGE: "/__dfw/system.html",
     /** Server-Sent Events: `design`, `presence`, `comments`. */

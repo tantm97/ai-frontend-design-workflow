@@ -4,6 +4,8 @@
 // side of each route is native/src/studio/server.rs.
 
 export const PATH = Object.freeze({
+  /** The files of the design, its pages among them. */
+  DESIGN_BASE: '/design/',
   /** The Design System page shown in its own frame. */
   SYSTEM_PAGE: '/__dfw/system.html',
   /** Server-Sent Events: `design`, `presence`, `comments`. */

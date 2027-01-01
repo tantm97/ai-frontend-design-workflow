@@ -39,6 +39,7 @@ export default [
       'core/studio/overlay.js',
       'core/studio/live.js',
       'core/studio/quiet.js',
+      'core/studio/rest.js',
     ],
   },
   js.configs.recommended,

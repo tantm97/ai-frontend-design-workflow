@@ -84,15 +84,19 @@ const AT_REST: &str = "async () => {
 }";
 
 /// Sound and film at their start, a film with its poster, and what moves inside an `<svg>` of the page
-/// at its end. Animated picture files stand still by a switch of the browser (`launch.rs`).
-const MEDIA_AT_REST: &str = include_str!("media_rest.js");
+/// or an SVG file at its end. Other animated picture files stand still by a switch of the browser
+/// (`launch.rs`). The bundle of `core/studio/rest/`, whose value is `dfwRest`.
+const MEDIA_AT_REST: &str = "rest.js";
 
 /// Bring the page to the state a person sees once nothing moves any more. Before anything is measured
 /// or pictured, after the last change of its theme or state: a colour read in the middle of a
 /// transition is none the design has.
 pub fn at_rest(page: &Page) -> Result<(), DfwError> {
     page.evaluate(AT_REST, None)?;
-    page.evaluate(MEDIA_AT_REST.trim_end(), None).map(|_| ())
+    let rest = crate::assets::studio_text(MEDIA_AT_REST)
+        .ok_or_else(|| DfwError::internal(format!("core/studio/{MEDIA_AT_REST} is missing")))?;
+    let rest = format!("async () => {{ {rest}\nawait dfwRest.atRest(); }}");
+    page.evaluate(&rest, None).map(|_| ())
 }
 
 /// How many open requests a message names.
@@ -342,9 +346,11 @@ mod tests {
             let page = renderer.page(500, 400, 1.0).unwrap();
             page.goto(&crate::core::paths::file_url(&file), 10_000)
                 .unwrap();
-            page.wait_for_timeout(wait);
-            let moved = page.evaluate("() => bare.currentTime > 0", None).unwrap();
+            let plays = "() => new Promise((done) => { const look = () =>
+              bare.currentTime > 0 ? done(true) : setTimeout(look, 20); look(); })";
+            let moved = page.evaluate(plays, None).unwrap();
             assert_eq!(moved, Value::Bool(true), "the film plays before");
+            page.wait_for_timeout(wait);
             at_rest(&page).unwrap();
             let state =
                 "() => JSON.stringify([[film, bare, tone].map((m) => m.paused && m.currentTime),
@@ -364,6 +370,55 @@ mod tests {
         }
         renderer.close();
         assert!(pictures[0] == pictures[1], "the two pictures differ");
+    }
+
+    /// An entrance in an SVG file has arrived in the picture, also as a background, and a page that
+    /// then shows another file shows that one.
+    #[test]
+    #[ignore = "needs Chrome"]
+    fn a_drawing_that_enters_has_arrived() {
+        const ARRIVED: &str = "arrived.svg";
+        const SMIL: &str = "enter-smil.svg";
+        const CSS: &str = "enter-css.svg";
+        let fixtures =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures/media");
+        let dir = crate::core::util::test_dir("drawing-arrived");
+        crate::core::util::copy_dir(&fixtures, &dir, &[]).unwrap();
+        let renderer = crate::browser::launch::open_renderer().unwrap();
+        let picture = |smil: &str, css: &str, then: &str| {
+            let file = dir.join("page.html");
+            let html = format!(
+                "<style>div, p::before {{ display: block; width: 60px; height: 40px; content: ''; \
+                 background: url({smil}) }}</style><img id=a src={smil}><img src={css}><div></div><p></p>"
+            );
+            std::fs::write(&file, html).unwrap();
+            let page = renderer.page(300, 300, 1.0).unwrap();
+            page.goto(&crate::core::paths::file_url(&file), 10_000)
+                .unwrap();
+            at_rest(&page).unwrap();
+            if !then.is_empty() {
+                page.evaluate(then, None).unwrap();
+                at_rest(&page).unwrap();
+            }
+            let out = dir.join("out.png");
+            let options = super::super::cdp::ShotOptions {
+                path: Some(&out),
+                inside: None,
+                full_page: false,
+                selector: None,
+            };
+            page.screenshot(&options).unwrap();
+            page.close();
+            std::fs::read(&out).unwrap()
+        };
+        let arrived = picture(ARRIVED, ARRIVED, "");
+        let entered = picture(SMIL, CSS, "");
+        let swap = "async () => { a.src = 'poster.png'; await a.decode(); }";
+        let swapped = picture(SMIL, CSS, swap);
+        let other = picture(ARRIVED, ARRIVED, swap);
+        renderer.close();
+        assert!(entered == arrived, "the drawing is not at its end");
+        assert!(swapped == other, "the picture from before stayed");
     }
 
     /// What is measured is the state the page comes to, whatever moves when the theme changes.

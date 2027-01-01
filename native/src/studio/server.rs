@@ -423,6 +423,10 @@ impl Studio {
         }
         let reads = method::is_read_only(&method);
         if let Some(media) = reads.then(|| ranges::media(&self.root, &path)).flatten() {
+            if ranges::is_framed(&head) {
+                let page = ranges::page(head.target());
+                return reply(&mut stream, Response::send(status::OK, page, HTML));
+            }
             // A player that has what it wanted closes the connection.
             let _ = ranges::send(&mut stream, &head, media);
             return;
@@ -778,6 +782,28 @@ mod tests {
             std::os::unix::fs::symlink(root.join(OUTSIDE), media.join("link.mp4")).unwrap();
             let (code, _, body) = ask(GET, "/design/assets/media/link.mp4", "");
             assert_eq!(code, MISSING, "{body}");
+        }
+    }
+
+    /// A frame that names a film gets a page, which keeps it quiet; a player and a tab get the film.
+    #[test]
+    fn a_film_in_a_frame_comes_in_a_page() {
+        const FILM: &str = "film";
+        let root = fixture();
+        std::fs::write(root.join(rel::DESIGN).join("a \"b.mp4"), FILM).unwrap();
+        let (port, _studio) = start(&root);
+        let ask = |wanted: &str| {
+            let request = format!("GET /design/a%20%22b.mp4 HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nSec-Fetch-Dest: {wanted}\r\n\r\n");
+            call(port, &request)
+        };
+        for frame in ["iframe", "frame", "embed", "object"] {
+            let (code, page) = ask(frame);
+            assert_eq!(code, 200);
+            assert!(page.contains("quiet.js"), "{frame}: {page}");
+            assert!(page.contains("src=\"/design/a%20%22b.mp4\""), "{page}");
+        }
+        for player in ["video", "document"] {
+            assert_eq!(ask(player).1, FILM, "{player}");
         }
     }
 

@@ -9,7 +9,7 @@
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom, Write};
 
-use super::api::{extname, mime, safe_join};
+use super::api::{extname, mime, safe_join, QUIET_TAG};
 use super::http::{method, status, write_error, write_head, Head};
 use super::paths::DESIGN_BASE;
 use crate::core::paths::{project_paths, Project};
@@ -102,6 +102,18 @@ pub fn media(root: &Project, path: &str) -> Option<Media> {
         len,
         content_type,
     })
+}
+
+/// Whether `head` asks for what a frame shows: the browser would make a page of the file, and play it.
+pub fn is_framed(head: &Head) -> bool {
+    head.header("sec-fetch-dest")
+        .is_some_and(|wanted| ["iframe", "frame", "embed", "object"].contains(&wanted))
+}
+
+/// The page a frame gets in the place of the file at `target`: it can be kept quiet.
+pub fn page(target: &str) -> String {
+    let src = crate::design::html::escape_attr(target);
+    format!("<!doctype html><html><head>{QUIET_TAG}<meta charset=\"utf-8\"><style>html,body{{margin:0;height:100%}}video{{display:block;width:100%;height:100%}}</style></head><body><video controls src=\"{src}\"></video></body></html>")
 }
 
 /// Answer `head` with `media`.

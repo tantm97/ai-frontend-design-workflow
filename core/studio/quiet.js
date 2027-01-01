@@ -62,6 +62,32 @@
     TAB: "Tab"
   });
 
+  // core/studio/shared/paths.js
+  var PATH = Object.freeze({
+    /** The files of the design, its pages among them. */
+    DESIGN_BASE: "/design/",
+    /** The Design System page shown in its own frame. */
+    SYSTEM_PAGE: "/__dfw/system.html",
+    /** Server-Sent Events: `design`, `presence`, `comments`. */
+    EVENTS: "/__dfw/events",
+    MANIFEST: "/__dfw/api/manifest",
+    STATE: "/__dfw/api/state",
+    TOKENS: "/__dfw/api/tokens",
+    COMPONENTS: "/__dfw/api/components",
+    /** The addresses of the design's moving pictures (GET). */
+    MOVING: "/__dfw/api/moving",
+    COMMENTS: "/__dfw/api/comments",
+    /** Hand every draft comment to the agent (POST). */
+    COMMENTS_SEND: "/__dfw/api/comments/send",
+    /** Whether a `dfw comments wait` listens for this project (GET). */
+    LISTENING: "/__dfw/api/listening",
+    SESSIONS: "/__dfw/api/sessions",
+    SHOOT: "/__dfw/api/shoot",
+    EDIT: "/__dfw/api/edit",
+    UNDO: "/__dfw/api/undo"
+  });
+  var METHOD = Object.freeze({ GET: "GET", POST: "POST", PATCH: "PATCH" });
+
   // core/studio/quiet/main.js
   var AUTOPLAY = "autoplay";
   var presents = window.name === PRESENTER;
@@ -69,41 +95,92 @@
   var loud = () => presents && acted;
   var mayPlay = (el) => loud() || presents && (el.muted || el.volume === 0);
   var refused = () => Promise.reject(new DOMException("dfw Studio: nothing plays here before a click.", "NotAllowedError"));
-  function quietElements() {
-    const media = HTMLMediaElement.prototype;
-    const { play } = media;
-    media.play = function() {
-      return mayPlay(this) ? play.call(this) : refused();
-    };
-    const own = Object.getOwnPropertyDescriptor(media, AUTOPLAY);
-    Object.defineProperty(media, AUTOPLAY, {
-      ...own,
-      set(on) {
-        own?.set?.call(this, on && mayPlay(this));
-      }
-    });
-    const calm = (n) => {
-      if (n.nodeType !== 1) return;
-      const el = (
-        /** @type {Element} */
-        n
-      );
-      for (const m of [el, ...el.querySelectorAll("audio, video")])
-        if (m instanceof HTMLMediaElement && m.hasAttribute(AUTOPLAY) && !mayPlay(m)) m.removeAttribute(AUTOPLAY);
-    };
+  var known = /* @__PURE__ */ new WeakSet();
+  function stop(e) {
+    const el = (
+      /** @type {HTMLMediaElement} */
+      e.currentTarget
+    );
+    if (el.paused || mayPlay(el)) return;
+    el.pause();
+    if (!presents && el instanceof HTMLVideoElement) el.load();
+  }
+  function listen(el) {
+    if (known.has(el)) return;
+    known.add(el);
+    for (const type of ["play", "playing", "volumechange"]) el.addEventListener(type, stop);
+  }
+  function mayStart(el) {
+    if (!(el instanceof HTMLMediaElement)) return true;
+    listen(el);
+    return mayPlay(el);
+  }
+  function calm(n) {
+    if (n.nodeType !== 1 && n.nodeType !== 11) return;
+    const top = (
+      /** @type {Element} */
+      n
+    );
+    for (const el of [top, ...top.querySelectorAll("*")]) {
+      if (!mayStart(el) && el.hasAttribute(AUTOPLAY)) el.removeAttribute(AUTOPLAY);
+      if (el.shadowRoot) watch(el.shadowRoot);
+    }
+  }
+  function watch(root) {
+    if (known.has(root)) return;
+    known.add(root);
     new MutationObserver((changes) => {
       for (const c of changes) {
         if (c.type === "attributes") calm(c.target);
         else c.addedNodes.forEach(calm);
       }
-    }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: [AUTOPLAY] });
-    const stop = (e) => {
-      const el = e.target;
-      if (!(el instanceof HTMLMediaElement) || el.paused || mayPlay(el)) return;
-      el.pause();
-      if (!presents && el instanceof HTMLVideoElement) el.load();
+    }).observe(root, { subtree: true, childList: true, attributes: true, attributeFilter: [AUTOPLAY] });
+    if (root !== document) calm(root);
+  }
+  function quietElements() {
+    const media = HTMLMediaElement.prototype;
+    const element = Element.prototype;
+    const { play } = media;
+    const { setAttribute, toggleAttribute, attachShadow } = element;
+    const { cloneNode } = Node.prototype;
+    const isAutoplay = (name) => String(name).toLowerCase() === AUTOPLAY;
+    media.play = function() {
+      return mayStart(this) ? play.call(this) : refused();
     };
-    for (const type of ["play", "playing", "volumechange"]) document.addEventListener(type, stop, true);
+    const own = Object.getOwnPropertyDescriptor(media, AUTOPLAY);
+    Object.defineProperty(media, AUTOPLAY, {
+      ...own,
+      set(on) {
+        own?.set?.call(this, on && mayStart(this));
+      }
+    });
+    element.setAttribute = function(name, value) {
+      if (!isAutoplay(name) || mayStart(this)) setAttribute.call(this, name, value);
+    };
+    element.toggleAttribute = function(name, force) {
+      const adds = force ?? !this.hasAttribute(name);
+      if (isAutoplay(name) && adds && !mayStart(this)) return false;
+      return toggleAttribute.call(this, name, adds);
+    };
+    const inner = Object.getOwnPropertyDescriptor(element, "innerHTML");
+    Object.defineProperty(element, "innerHTML", {
+      ...inner,
+      set(html) {
+        inner?.set?.call(this, html);
+        calm(this);
+      }
+    });
+    Node.prototype.cloneNode = function(deep) {
+      const copy = cloneNode.call(this, deep);
+      calm(copy);
+      return copy;
+    };
+    element.attachShadow = function(init) {
+      const root = attachShadow.call(this, init);
+      watch(root);
+      return root;
+    };
+    watch(document);
   }
   var waiting = /* @__PURE__ */ new Set();
   var quiet = (Base) => class extends Base {
@@ -139,7 +216,15 @@
       if (loud()) speak(said);
     };
   }
-  if (window.parent !== window && !window.__dfwQuiet) {
+  function ownTab() {
+    if (window.parent === window) return true;
+    try {
+      return window.top?.location.pathname.startsWith(PATH.DESIGN_BASE);
+    } catch {
+      return false;
+    }
+  }
+  if (!ownTab() && !window.__dfwQuiet) {
     quietElements();
     quietContexts();
     window.__dfwQuiet = {

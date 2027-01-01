@@ -7,6 +7,7 @@
 // Opened in a tab of its own, a page is left to the browser.
 // Bundled into core/studio/quiet.js (one classic script) by scripts/build-overlay.mjs.
 import { PRESENTER } from '#studio/shared/enums.js';
+import { PATH } from '#studio/shared/paths.js';
 
 const AUTOPLAY = 'autoplay';
 const presents = window.name === PRESENTER;
@@ -18,40 +19,100 @@ const mayPlay = (/** @type {HTMLMediaElement} */ el) => loud() || (presents && (
 /** What the browser itself answers when a page may not play yet. */
 const refused = () => Promise.reject(new DOMException('dfw Studio: nothing plays here before a click.', 'NotAllowedError'));
 
-function quietElements() {
-  const media = HTMLMediaElement.prototype;
-  const { play } = media;
-  media.play = function () {
-    return mayPlay(this) ? play.call(this) : refused();
-  };
-  const own = Object.getOwnPropertyDescriptor(media, AUTOPLAY);
-  Object.defineProperty(media, AUTOPLAY, {
-    ...own,
-    set(/** @type {boolean} */ on) {
-      own?.set?.call(this, on && mayPlay(this));
-    },
-  });
-  const calm = (/** @type {Node} */ n) => {
-    if (n.nodeType !== 1) return;
-    const el = /** @type {Element} */ (n);
-    for (const m of [el, ...el.querySelectorAll('audio, video')])
-      if (m instanceof HTMLMediaElement && m.hasAttribute(AUTOPLAY) && !mayPlay(m)) m.removeAttribute(AUTOPLAY);
-  };
-  // Runs before the element has any data, so it has not begun.
+/** Elements that are listened to, and shadow roots that are watched. */
+const known = new WeakSet();
+
+/** What no call of the page starts: the browser's own controls, a silent film that is given its sound. */
+function stop(/** @type {Event} */ e) {
+  const el = /** @type {HTMLMediaElement} */ (e.currentTarget);
+  if (el.paused || mayPlay(el)) return;
+  el.pause();
+  if (!presents && el instanceof HTMLVideoElement) el.load(); // shows its poster again
+}
+
+/** Listen to `el` itself: one that is in no document, or in a shadow root, tells nobody else. */
+function listen(/** @type {HTMLMediaElement} */ el) {
+  if (known.has(el)) return;
+  known.add(el);
+  for (const type of ['play', 'playing', 'volumechange']) el.addEventListener(type, stop);
+}
+
+/** Whether `el` may be told to start by itself. */
+function mayStart(/** @type {Element} */ el) {
+  if (!(el instanceof HTMLMediaElement)) return true;
+  listen(el);
+  return mayPlay(el);
+}
+
+/** Quiet `n` and everything in it. */
+function calm(/** @type {Node} */ n) {
+  if (n.nodeType !== 1 && n.nodeType !== 11) return;
+  const top = /** @type {Element} */ (n);
+  for (const el of [top, ...top.querySelectorAll('*')]) {
+    if (!mayStart(el) && el.hasAttribute(AUTOPLAY)) el.removeAttribute(AUTOPLAY);
+    if (el.shadowRoot) watch(el.shadowRoot);
+  }
+}
+
+/** Quiet what comes into `root`: before it has any data, so it has not begun. */
+function watch(/** @type {Document | ShadowRoot} */ root) {
+  if (known.has(root)) return;
+  known.add(root);
   new MutationObserver((changes) => {
     for (const c of changes) {
       if (c.type === 'attributes') calm(c.target);
       else c.addedNodes.forEach(calm);
     }
-  }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: [AUTOPLAY] });
-  // The browser's own controls do not call play(), and a film that plays can be given its sound.
-  const stop = (/** @type {Event} */ e) => {
-    const el = e.target;
-    if (!(el instanceof HTMLMediaElement) || el.paused || mayPlay(el)) return;
-    el.pause();
-    if (!presents && el instanceof HTMLVideoElement) el.load(); // shows its poster again
+  }).observe(root, { subtree: true, childList: true, attributes: true, attributeFilter: [AUTOPLAY] });
+  if (root !== document) calm(root);
+}
+
+function quietElements() {
+  const media = HTMLMediaElement.prototype;
+  const element = Element.prototype;
+  const { play } = media;
+  const { setAttribute, toggleAttribute, attachShadow } = element;
+  const { cloneNode } = Node.prototype;
+  const isAutoplay = (/** @type {string} */ name) => String(name).toLowerCase() === AUTOPLAY;
+  media.play = function () {
+    return mayStart(this) ? play.call(this) : refused();
   };
-  for (const type of ['play', 'playing', 'volumechange']) document.addEventListener(type, stop, true);
+  const own = Object.getOwnPropertyDescriptor(media, AUTOPLAY);
+  Object.defineProperty(media, AUTOPLAY, {
+    ...own,
+    set(/** @type {boolean} */ on) {
+      own?.set?.call(this, on && mayStart(this));
+    },
+  });
+  element.setAttribute = function (name, value) {
+    if (!isAutoplay(name) || mayStart(this)) setAttribute.call(this, name, value);
+  };
+  element.toggleAttribute = function (name, force) {
+    const adds = force ?? !this.hasAttribute(name);
+    if (isAutoplay(name) && adds && !mayStart(this)) return false;
+    return toggleAttribute.call(this, name, adds);
+  };
+  // Made in one piece, and perhaps never put into the page.
+  const inner = Object.getOwnPropertyDescriptor(element, 'innerHTML');
+  Object.defineProperty(element, 'innerHTML', {
+    ...inner,
+    set(/** @type {string} */ html) {
+      inner?.set?.call(this, html);
+      calm(this);
+    },
+  });
+  Node.prototype.cloneNode = function (deep) {
+    const copy = cloneNode.call(this, deep);
+    calm(copy);
+    return copy;
+  };
+  // A closed one is seen here only.
+  element.attachShadow = function (init) {
+    const root = attachShadow.call(this, init);
+    watch(root);
+    return root;
+  };
+  watch(document);
 }
 
 /** @type {Set<AudioContext>} contexts that would sound now, were it allowed */
@@ -90,7 +151,17 @@ function quietContexts() {
   };
 }
 
-if (window.parent !== window && !window.__dfwQuiet) {
+/** Whether a tab of its own shows the page, or the one it is a frame of. */
+function ownTab() {
+  if (window.parent === window) return true;
+  try {
+    return window.top?.location.pathname.startsWith(PATH.DESIGN_BASE);
+  } catch {
+    return false;
+  }
+}
+
+if (!ownTab() && !window.__dfwQuiet) {
   quietElements();
   quietContexts();
   window.__dfwQuiet = {

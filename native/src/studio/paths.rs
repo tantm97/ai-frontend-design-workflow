@@ -170,6 +170,7 @@ mod tests {
         const TABLE: &str = "shared/paths.js";
         let js = crate::assets::studio_text(TABLE).expect(TABLE);
         let ours = [
+            ("DESIGN_BASE", super::DESIGN_BASE),
             ("SYSTEM_PAGE", super::SYSTEM_PAGE),
             ("EVENTS", super::EVENTS),
             ("MANIFEST", super::MANIFEST),
