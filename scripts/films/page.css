@@ -66,3 +66,6 @@ h2 { font-size: 54px; line-height: 1.12; font-weight: 700; letter-spacing: -.01e
 .card code { font: 400 1em/1.4 "JetBrains Mono", monospace; color: #fff; white-space: pre-wrap; }
 .keys { display: flex; gap: 14px; align-items: center; z-index: 5; }
 .keys .key { position: static; min-width: 84px; height: 84px; font-size: 38px; border-bottom-width: 11px; }
+.menu { z-index: 6; padding: 12px; border-radius: 14px; background: #fff; color: var(--ink); box-shadow: 0 24px 60px rgba(16, 26, 60, .45); font-size: 34px; font-weight: 600; transform-origin: 20% 0; }
+.menu div { padding: 8px 26px 11px; border-radius: 8px; white-space: nowrap; }
+.menu .on { background: #cfe6ff; }

@@ -148,7 +148,7 @@ export function start(film) {
 
   // The questions, and the project that dfw makes.
   const rows = [
-    [say('Which language?', 'Ngôn ngữ nào?'), say('English', 'Tiếng Việt')],
+    [say('Language', 'Ngôn ngữ'), say('The one you type in: English', 'Là thứ tiếng bạn gõ: tiếng Việt')],
     [say('Where do you review?', 'Xem thiết kế ở đâu?'), say('In the Studio of dfw', 'Trong Studio của dfw')],
     [say('Brand?', 'Thương hiệu?'), say('The name, no logo yet. Warm and plain.', 'Có tên, chưa có logo. Ấm áp, mộc mạc.')],
   ];
@@ -175,16 +175,14 @@ export function start(film) {
     `${step(6, say('Open the link', 'Mở liên kết'))}<div class="tag mono" id="address" style="${at(1190, 36, 'font-size:36px')}">http://127.0.0.1:4600</div>
      ${film.clip(
        'look-clip',
-       'review',
+       'ideas',
        [
-         [go, 'canvas'],
-         [t('look', 0, 1), 'move'],
-         [t('look', 1, 1, 1.4), 'fit', -0.2],
+         [go, 'open', 0.3],
+         [t('look', 0, 1), 'open', 1.4],
+         [t('look', 1, 0.3), 'cards'],
+         [t('look', 1, 1, 1.4), 'recommended', 1],
        ],
-       [
-         [go, 0.5, 0.5, 1],
-         [t('look', 0, 0.8), 0.45, 0.45, 0.72],
-       ],
+       [[go, 0.5, 0.5, 1]],
        at(240, 120, 'width:1440px;height:810px'),
      )}`,
     { from: 'up' },
@@ -211,7 +209,8 @@ export function start(film) {
   );
   film.rise('#claude-again', again + 1.4, 20);
 
-  // A new version.
+  // A new version, on a machine that has an older one.
+  const [removed] = some(texts.update, 'Removed the older dfw');
   film.scene(
     'update',
     `${step(8, say('Update', 'Cập nhật'))}
@@ -219,8 +218,9 @@ export function start(film) {
        film,
        'update-term',
        'terminal',
-       at(70, 200, 'width:1780px;height:250px;font-size:31px'),
-       command(film, 'update-line', install, t('update', 0, 0.05), 1.2),
+       at(70, 150, 'width:1780px;height:320px;font-size:31px'),
+       command(film, 'update-line', install, t('update', 0, 0.05), 1.2) +
+         printed(film, 'update-out', `…\n<s>${escape(removed)}</s>`, t('update', 1, 0.1)),
        '~',
      )}
      <div class="note" id="restart" style="${at(110, 500, 'width:1700px')}">${say('Then restart Claude Code.', 'Rồi khởi động lại Claude Code.')}</div>

@@ -13,6 +13,7 @@ import { stripVTControlCharacters } from 'node:util';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const REPO = path.resolve(HERE, '..', '..');
 const SHOP = path.join(HERE, 'shop');
+const IDEAS = path.join(HERE, 'ideas');
 const PRODUCT = 'Morning Loaf';
 const STYLE = 'warm-craft';
 const EXE = process.platform === 'win32' ? 'dfw.exe' : 'dfw';
@@ -23,6 +24,28 @@ const PALETTE = [
   ['dat-nung', 'crust'],
   ['lanh', 'flour'],
   ['oliu', 'sage'],
+];
+
+/** The three ideas for the first screen. The shelf is the screen that the bakery gets in the end. */
+const THREE = [
+  [
+    'shelf',
+    ...['--name', 'The shelf', '--kind', 'familiar', '--recommended'],
+    ...['--sentence', 'All breads of tomorrow in one list, like the shelf behind the counter.'],
+    ...['--special', 'Everything at one glance.', '--cost', 'Small. Nothing to learn.', '--fits', 'Guests who know what they want.'],
+  ],
+  [
+    'usual',
+    ...['--name', 'The usual', '--kind', 'different'],
+    ...['--sentence', 'Your last order is there already. One tap orders it again.'],
+    ...['--special', 'Ten seconds for a regular.', '--cost', 'A new guest still needs the list.', '--fits', 'Regulars.'],
+  ],
+  [
+    'counter',
+    ...['--name', 'The counter', '--kind', 'bold'],
+    ...['--sentence', 'One bread at a time, large, as if the baker held it up.'],
+    ...['--special', 'The bread sells itself.', '--cost', 'Slower with nine breads.', '--fits', 'New guests.'],
+  ],
 ];
 
 /** Playwright from this repository or $DFW_RUNTIME_DIR, as the Studio e2e test finds it. */
@@ -66,6 +89,20 @@ export function repeats(png) {
   return stdout.indexOf(stdout.subarray(0, 120 * width), width) > 0;
 }
 
+/** The projects whose folders are there. */
+const open = new Set();
+// The Studio and what start() starts are processes of their own: without this they would outlive
+// the script.
+for (const [signal, code] of /** @type {const} */ ([
+  ['SIGINT', 130],
+  ['SIGTERM', 143],
+])) {
+  process.once(signal, () => {
+    for (const project of open) project.remove();
+    process.exit(code);
+  });
+}
+
 export class Project {
   /** An empty folder with a home of its own: no setting of the machine changes the result. */
   constructor() {
@@ -88,17 +125,7 @@ export class Project {
       delete this.env[name];
     /** What start() started. */
     this.started = [];
-    // The Studio and what start() starts are processes of their own: without this they would outlive
-    // the script.
-    for (const [signal, code] of /** @type {const} */ ([
-      ['SIGINT', 130],
-      ['SIGTERM', 143],
-    ])) {
-      process.once(signal, () => {
-        this.remove();
-        process.exit(code);
-      });
-    }
+    open.add(this);
   }
 
   /** Run a dfw command in the project; its output, both streams. */
@@ -187,25 +214,27 @@ export class Project {
     throw new Error(`dfw shoot gave no whole picture of ${screen} in six runs`);
   }
 
-  /** The first screen in several styles, as the direction phase shows it. Before design() goes on. */
-  directions(...styles) {
-    const key = this.file('design', 'screens', '_directions', 'key.html');
-    fs.mkdirSync(path.dirname(key), { recursive: true });
-    fs.copyFileSync(this.file('design', 'screens', 'breads', 'a.html'), key);
-    edit(key, [' data-dfw-goto="pickup"', '']);
+  /** As design(), at the moment when only the first screen was drawn, as three ideas that wait for a choice. */
+  ideas() {
+    this.design();
     const file = this.file('design', 'design.json');
-    const before = fs.readFileSync(file, 'utf8');
-    const manifest = JSON.parse(before);
-    manifest.screens.push({ id: '_directions', title: 'Directions', variants: [{ id: 'key', file: 'screens/_directions/key.html' }] });
-    fs.writeFileSync(file, JSON.stringify(manifest, null, 2));
-    this.dfw('system', 'options', ...styles, '--fonts', 'latin');
-    const names = styles.map((s) => `_directions__key__mobile__opt-${s}`);
-    const shots = this.shoot('_directions', names, '--themes').map((shot) => fs.readFileSync(shot));
-    fs.writeFileSync(file, before);
-    for (const s of styles) fs.rmSync(this.file('design', 'tokens', 'themes', `opt-${s}.json`));
-    fs.rmSync(path.dirname(key), { recursive: true });
+    const manifest = JSON.parse(fs.readFileSync(file, 'utf8'));
+    fs.writeFileSync(file, JSON.stringify({ ...manifest, pages: [], screens: [] }, null, 2));
+    const shelf = fs.readFileSync(this.file('design', 'screens', 'breads', 'a.html'), 'utf8').replace(' data-dfw-goto="pickup"', '');
+    fs.rmSync(this.file('design', 'screens'), { recursive: true });
+    for (const [id, ...texts] of THREE) {
+      this.dfw('idea', 'add', id, ...texts);
+      const drawing = id === 'shelf' ? shelf : fs.readFileSync(path.join(IDEAS, `${id}.html`), 'utf8');
+      fs.writeFileSync(this.file('design', 'screens', '_directions', `${id}.html`), drawing);
+    }
     this.dfw('build');
-    return shots;
+  }
+
+  /** The chosen idea in several styles, as the direction phase shows it: a picture of each on the phone. */
+  directions(...styles) {
+    this.dfw('system', 'options', ...styles, '--fonts', 'latin');
+    const names = styles.map((s) => `_directions__shelf__mobile__opt-${s}`);
+    return this.shoot('_directions', names, '--themes').map((shot) => fs.readFileSync(shot));
   }
 
   /** What Claude Code shows before it runs a command that records the user's decision. */
@@ -264,5 +293,6 @@ export class Project {
       return;
     }
     fs.rmSync(this.temp, { recursive: true, force: true });
+    open.delete(this);
   }
 }

@@ -88,8 +88,8 @@
     ],
     "answer": [
       {
-        "en": "It asks you a few things: which language, where you want to review, and what the page doesn't say.",
-        "vi": "Nó hỏi bạn vài điều: dùng ngôn ngữ nào, xem thiết kế ở đâu, và những gì tài liệu chưa nói.",
+        "en": "It answers in the language you write in. Then it asks a few things: where you want to review, and what the page doesn't say.",
+        "vi": "Nó trả lời bằng chính ngôn ngữ bạn gõ. Rồi hỏi bạn vài điều: xem thiết kế ở đâu, và những gì tài liệu chưa nói.",
         "pause": 0.8
       },
       {
@@ -130,6 +130,11 @@
           "vi": "Muốn cập nhật đê ép vê kép, chạy lại dòng cài đặt. Khởi động lại Claude Code, rồi chạy đê ép vê kép doctor lần nữa."
         },
         "pause": 1.8
+      },
+      {
+        "en": "It also removes the older program, and tells you which one.",
+        "vi": "Nó cũng tự gỡ chương trình của bản cũ, và báo cho bạn đã gỡ bản nào.",
+        "pause": 1.4
       }
     ],
     "end": [
@@ -185,10 +190,22 @@
         "pause": 2.0
       }
     ],
+    "ideas": [
+      {
+        "en": "First come three ideas for the main screen. Each one works in its own way.",
+        "vi": "Đầu tiên là ba ý tưởng cho màn hình chính. Mỗi ý tưởng vận hành một kiểu.",
+        "pause": 0.7
+      },
+      {
+        "en": "You try them in the Studio, and choose one.",
+        "vi": "Bạn bấm thử trong Studio, rồi chọn một.",
+        "pause": 1.6
+      }
+    ],
     "directions": [
       {
-        "en": "First come three directions, on a real screen.",
-        "vi": "Đầu tiên là ba hướng thiết kế, trên một màn hình thật.",
+        "en": "Then that idea comes in three looks: colours, type and shape.",
+        "vi": "Rồi ý tưởng đó khoác lên ba diện mạo: màu sắc, kiểu chữ, hình khối.",
         "pause": 0.7
       },
       {
@@ -303,6 +320,160 @@
       }
     ]
   },
+  "ideas": {
+    "what": [
+      {
+        "en": "Ask three bakers for a loaf of bread, and you get three different loaves.",
+        "vi": "Nhờ ba người thợ làm một ổ bánh, bạn sẽ nhận về ba ổ bánh khác nhau.",
+        "pause": 0.5
+      },
+      {
+        "en": "dfw works the same way: three ideas first, and colours only after.",
+        "vi": "dfw cũng làm y như vậy: ba ý tưởng trước, màu sắc tính sau.",
+        "spoken": {
+          "vi": "đê ép vê kép cũng làm y như vậy: ba ý tưởng trước, màu sắc tính sau."
+        },
+        "pause": 0.8
+      }
+    ],
+    "need": [
+      {
+        "en": "We go on with the bakery of the first film. dfw is installed, and Claude Code has your page of requirements.",
+        "vi": "Ta tiếp tục với tiệm bánh ở phim đầu. dfw đã cài xong, và Claude Code đã có trang yêu cầu của bạn.",
+        "spoken": {
+          "vi": "Ta tiếp tục với tiệm bánh ở phim đầu. đê ép vê kép đã cài xong, và Claude Code đã có trang yêu cầu của bạn."
+        },
+        "pause": 1.2
+      }
+    ],
+    "far": [
+      {
+        "en": "Before it draws, it asks how far the ideas may go. We say: balanced.",
+        "vi": "Trước khi vẽ, nó hỏi ý tưởng được phép táo bạo tới đâu. Ta chọn: cân bằng.",
+        "pause": 1.6
+      }
+    ],
+    "open": [
+      {
+        "en": "Then it gives you a link. Open it, and the three ideas stand side by side.",
+        "vi": "Rồi nó đưa bạn một liên kết. Mở ra, ba ý tưởng đứng cạnh nhau.",
+        "pause": 1.0
+      }
+    ],
+    "cards": [
+      {
+        "en": "Each has a name, what is special about it, what it costs, and for whom it fits.",
+        "vi": "Mỗi ý tưởng có tên, có điểm đặc biệt, có cái giá phải trả, và hợp với ai.",
+        "pause": 0.8
+      },
+      {
+        "en": "One is recommended. But you decide.",
+        "vi": "Có một cái được gợi ý. Nhưng quyết định là của bạn.",
+        "pause": 1.0
+      }
+    ],
+    "try": [
+      {
+        "en": "Don't guess. Press Try it, and use the idea like a real app.",
+        "vi": "Đừng đoán. Bấm Try it, và dùng thử như một ứng dụng thật.",
+        "pause": 2.0
+      },
+      {
+        "en": "Escape brings you back.",
+        "vi": "Nhấn Escape để trở lại.",
+        "pause": 0.6
+      }
+    ],
+    "switch": [
+      {
+        "en": "The Idea menu at the top shows one idea alone, or all of them on the canvas.",
+        "vi": "Menu Idea phía trên cho bạn xem riêng một ý tưởng, hoặc tất cả trên khung vẽ.",
+        "pause": 1.2
+      },
+      {
+        "en": "Theme, right beside it, is still grey. Looks come after the idea.",
+        "vi": "Theme ngay bên cạnh vẫn còn mờ. Diện mạo đến sau ý tưởng.",
+        "pause": 1.0
+      }
+    ],
+    "choose": [
+      {
+        "en": "We take the shelf. Press Choose this one, add a word if you like, and send it.",
+        "vi": "Ta chọn Cái kệ. Bấm Choose this one, viết thêm đôi lời nếu muốn, rồi gửi.",
+        "pause": 2.0
+      },
+      {
+        "en": "The agent hears it at once.",
+        "vi": "Trợ lý nghe thấy ngay.",
+        "pause": 1.0
+      }
+    ],
+    "other": [
+      {
+        "en": "None of them? Ask for something else: mix two, or get three new ones.",
+        "vi": "Chưa ưng cái nào? Bấm Ask for something else: trộn hai ý tưởng, hoặc xin ba cái mới.",
+        "pause": 1.4
+      }
+    ],
+    "recorded": [
+      {
+        "en": "Your choice is written down as a decision. Nothing is approved yet.",
+        "vi": "Lựa chọn của bạn được ghi lại thành một quyết định. Chưa có gì được duyệt cả.",
+        "pause": 1.2
+      },
+      {
+        "en": "Where does each idea stand? Ask dfw idea list, in the folder of the project.",
+        "vi": "Từng ý tưởng đang ở đâu? Chạy dfw idea list, ngay trong thư mục dự án.",
+        "spoken": {
+          "vi": "Từng ý tưởng đang ở đâu? Chạy đê ép vê kép idea list, ngay trong thư mục dự án."
+        },
+        "pause": 2.0
+      }
+    ],
+    "themes": [
+      {
+        "en": "Now the looks. The same idea in three themes, and the Theme menu wakes up.",
+        "vi": "Giờ mới tới diện mạo. Cùng một ý tưởng trong ba theme, và menu Theme sáng lên.",
+        "pause": 1.0
+      },
+      {
+        "en": "Switch between them, and pick one.",
+        "vi": "Đổi qua đổi lại, rồi chọn một.",
+        "pause": 2.6
+      }
+    ],
+    "yes": [
+      {
+        "en": "The last word is yours, in the chat: which idea, and which look.",
+        "vi": "Lời cuối là của bạn, ngay trong khung chat: ý tưởng nào, diện mạo nào.",
+        "pause": 1.6
+      },
+      {
+        "en": "Claude Code asks before it records your decision. Say yes.",
+        "vi": "Claude Code hỏi lại trước khi ghi quyết định của bạn. Hãy trả lời Yes.",
+        "pause": 2.0
+      }
+    ],
+    "aside": [
+      {
+        "en": "The ideas you didn't take stay on the Explorations page. No check counts them any more.",
+        "vi": "Những ý tưởng không chọn vẫn nằm ở trang Explorations. Từ giờ không phép kiểm tra nào tính tới chúng nữa.",
+        "pause": 1.2
+      }
+    ],
+    "end": [
+      {
+        "en": "Here's all you type and press, in order.",
+        "vi": "Đây là mọi thứ bạn gõ và bấm, theo thứ tự.",
+        "pause": 3.2
+      },
+      {
+        "en": "First how it works. Then how it looks.",
+        "vi": "Chạy thế nào trước. Đẹp thế nào sau.",
+        "pause": 2.4
+      }
+    ]
+  },
   "studio": {
     "canvas": [
       {
@@ -335,6 +506,18 @@
         "pause": 1.2
       }
     ],
+    "system": [
+      {
+        "en": "One page holds the design system. Its contents stay on the left, and you find a component by name.",
+        "vi": "Có một trang dành riêng cho hệ thống thiết kế. Mục lục luôn nằm bên trái, và bạn tìm thành phần theo tên.",
+        "pause": 1.0
+      },
+      {
+        "en": "Each component is a card: examples first, then when to use it. The part for developers is folded below.",
+        "vi": "Mỗi thành phần là một thẻ: ví dụ trước, rồi khi nào nên dùng. Phần cho lập trình viên gấp gọn bên dưới.",
+        "pause": 1.2
+      }
+    ],
     "play": [
       {
         "en": "Press P, and click through it, like a real app.",
@@ -352,6 +535,16 @@
         "en": "Click on anything. You see which component it is, and which colours and sizes it uses.",
         "vi": "Bấm vào bất cứ đâu. Bạn thấy đó là thành phần nào, dùng màu và cỡ chữ nào.",
         "pause": 0.8
+      },
+      {
+        "en": "The click takes just what you see, even a small price inside a card.",
+        "vi": "Bấm trúng gì là chọn đúng cái đó, kể cả một dòng giá nhỏ xíu trong thẻ bánh.",
+        "pause": 0.8
+      },
+      {
+        "en": "The path at the top shows where you are. Escape goes up, Enter goes in, Tab goes to the one beside.",
+        "vi": "Dòng đường dẫn phía trên cho biết bạn đang ở đâu. Escape đi lên, Enter đi vào, Tab sang cái bên cạnh.",
+        "pause": 1.2
       }
     ],
     "edit": [
@@ -407,6 +600,16 @@
         "en": "It tells you what it did. You look, and you decide if it's right.",
         "vi": "Nó cho biết đã sửa gì. Bạn xem lại, và quyết định đã đúng chưa.",
         "pause": 1.2
+      },
+      {
+        "en": "Sometimes it only answers, or asks you back. Then the comment says: Answered, your turn.",
+        "vi": "Cũng có khi nó chỉ trả lời, hoặc hỏi lại bạn. Khi đó nhận xét ghi: Answered, your turn.",
+        "pause": 0.8
+      },
+      {
+        "en": "Settle it, or reply.",
+        "vi": "Bạn chốt luôn, hoặc trả lời tiếp.",
+        "pause": 1.2
       }
     ],
     "approve": [
@@ -432,6 +635,98 @@
       {
         "en": "Look, click, say it. That's the whole review.",
         "vi": "Nhìn, bấm, nói ra. Duyệt thiết kế chỉ có vậy.",
+        "pause": 2.4
+      }
+    ]
+  },
+  "flow": {
+    "what": [
+      {
+        "en": "Four screens of the bakery are approved. But how does a guest get from the bread to the thank-you?",
+        "vi": "Bốn màn hình của tiệm bánh đã duyệt xong. Nhưng khách đi từ ổ bánh tới lời cảm ơn bằng đường nào?",
+        "pause": 0.5
+      },
+      {
+        "en": "The Flow page draws that way, and you can walk it yourself.",
+        "vi": "Trang Flow vẽ ra con đường đó, và bạn tự đi thử được.",
+        "pause": 0.9
+      }
+    ],
+    "need": [
+      {
+        "en": "You need a project with screens; ours is the bakery. Start the Studio in its folder, and open the page Flow.",
+        "vi": "Bạn cần một dự án đã có màn hình; ở đây là tiệm bánh. Bật Studio trong thư mục dự án, rồi mở trang Flow.",
+        "pause": 2.0
+      }
+    ],
+    "map": [
+      {
+        "en": "The start stands on the left. Each arrow is a button that leads on, and a dashed line leads back.",
+        "vi": "Điểm bắt đầu nằm bên trái. Mỗi mũi tên là một nút dẫn đi tiếp, còn nét đứt là đường quay lại.",
+        "pause": 1.2
+      }
+    ],
+    "broken": [
+      {
+        "en": "Does a button lead nowhere? The page tells you, at the top right.",
+        "vi": "Có nút nào dẫn tới chỗ không tồn tại? Trang này báo ngay, ở góc trên bên phải.",
+        "pause": 1.2
+      }
+    ],
+    "play": [
+      {
+        "en": "Press Play. What leads on is marked: click it, and order like a guest.",
+        "vi": "Bấm Play. Chỗ nào dẫn đi tiếp đều được đánh dấu: bấm vào, và đặt bánh như một vị khách.",
+        "pause": 2.0
+      }
+    ],
+    "auto": [
+      {
+        "en": "Or press Walk by itself, and just watch.",
+        "vi": "Hoặc bấm Walk by itself, và chỉ ngồi xem.",
+        "pause": 2.4
+      },
+      {
+        "en": "Escape brings you back to the map. The way you took is lit.",
+        "vi": "Nhấn Escape để về bản đồ. Đoạn đường vừa đi sáng lên.",
+        "pause": 1.2
+      }
+    ],
+    "here": [
+      {
+        "en": "Want to start in the middle? Choose a screen, and press Play from here.",
+        "vi": "Muốn bắt đầu từ giữa chừng? Chọn một màn hình, rồi bấm Play from here.",
+        "pause": 2.0
+      }
+    ],
+    "media": [
+      {
+        "en": "Does a screen have a sound or a film? On the canvas it rests, with a small mark.",
+        "vi": "Màn hình có âm thanh hay đoạn phim? Trên khung vẽ nó nằm yên, kèm một nhãn nhỏ.",
+        "pause": 0.8
+      },
+      {
+        "en": "Press P for the full window. Sound plays after you click in the page.",
+        "vi": "Nhấn P để xem toàn cửa sổ. Âm thanh phát sau khi bạn bấm vào trang.",
+        "pause": 2.0
+      }
+    ],
+    "stop": [
+      {
+        "en": "When you're done, stop the Studio in the terminal.",
+        "vi": "Xem xong thì tắt Studio trong terminal.",
+        "pause": 1.6
+      }
+    ],
+    "end": [
+      {
+        "en": "Here are the buttons and the commands.",
+        "vi": "Đây là các nút bấm và các lệnh.",
+        "pause": 2.8
+      },
+      {
+        "en": "See the way, before anyone builds it.",
+        "vi": "Thấy rõ đường đi, trước khi bắt tay vào làm.",
         "pause": 2.4
       }
     ]

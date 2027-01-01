@@ -44,7 +44,17 @@ export class Film {
    * @param {string} footage the folder that footage.mjs wrote
    */
   constructor(language, lines, length, footage) {
-    Object.assign(this, { language, footage, scenes: [], moves: [], clips: [], captions: [], cue: new Map(), starts: new Map() });
+    Object.assign(this, {
+      language,
+      footage,
+      scenes: [],
+      moves: [],
+      clips: [],
+      captions: [],
+      sounds: [],
+      cue: new Map(),
+      starts: new Map(),
+    });
     this.texts = JSON.parse(fs.readFileSync(path.join(footage, 'texts.json'), 'utf8'));
     let now = LEAD;
     for (const [scene, all] of Object.entries(lines)) {
@@ -77,6 +87,19 @@ export class Film {
   };
 
   image = (name) => pathToFileURL(path.join(this.footage, name)).href;
+
+  /** Where an element was at a mark of a clip: its middle and its size, as shares of the picture. */
+  place(clip, box) {
+    const { boxes } = JSON.parse(fs.readFileSync(path.join(this.footage, clip, 'clip.json'), 'utf8'));
+    if (!boxes[box]) throw new Error(`the clip ${clip} has no place ${box}`);
+    const [x, y, width, height] = boxes[box];
+    return { x: x + width / 2, y: y + height / 2, width, height };
+  }
+
+  /** A sound of the footage that is heard at a moment of the film. */
+  hear(file, at) {
+    this.sounds.push({ file: path.join(this.footage, file), at });
+  }
 
   /** Move elements from one state to another; `from` and `to` are CSS properties. */
   move(what, at, seconds, from, to, easing = EASE.out) {

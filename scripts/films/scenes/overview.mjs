@@ -3,6 +3,7 @@ import { EASE, escape, whole } from '../kit.mjs';
 import {
   at,
   command,
+  direction,
   end,
   lines,
   lock,
@@ -22,7 +23,7 @@ import { prompt } from './start.mjs';
 
 /** What the user types at the gates. */
 const answers = ({ say }) => ({
-  direction: say('Warm craft, please.', 'Mình chọn Warm craft.'),
+  direction: direction({ say }),
   system: say('The design system is good. I approve it.', 'Hệ thống thiết kế ổn rồi. Mình duyệt.'),
   screens: say('The four screens are good. I approve them.', 'Bốn màn hình đều ổn. Mình duyệt.'),
   handoff: say('Write the handoff.', 'Viết bản bàn giao đi.'),
@@ -126,10 +127,39 @@ export function overview(film) {
   );
   rows.forEach((_, i) => film.rise(`#row${i}`, t('ask', 1, 0.12 + i * 0.3)));
 
-  // Three directions, rendered by "dfw system options" and "dfw shoot --themes".
+  // The three ideas in the Studio: try one, choose one.
+  const look = t('ideas', 0, 0, -0.3);
+  const tried = t('ideas', 1, 0);
+  const chosen = t('ideas', 1, 0.5);
+  film.scene(
+    'ideas',
+    `${step(2, say('Choose an idea', 'Chọn một ý tưởng'))}
+     ${film.clip(
+       'ideas-clip',
+       'ideas',
+       [
+         [look, 'open', 0.3],
+         [look + 1.2, 'open', 1.3],
+         [look + 2.6, 'cards'],
+         [tried - 0.4, 'recommended'],
+         [tried, 'try'],
+         [tried + 0.9, 'trying'],
+         [chosen - 0.1, 'tried', 0.6],
+         [chosen, 'choose', 0.1],
+         [chosen + 0.5, 'writing'],
+         [chosen + 1.6, 'sending'],
+         [t('ideas', 1, 1, 1.3), 'heard', 1],
+       ],
+       [[look, 0.5, 0.5, 1]],
+       at(240, 120, 'width:1440px;height:810px'),
+     )}`,
+    { blue: true, from: 'right' },
+  );
+
+  // Three looks, rendered by "dfw system options" and "dfw shoot --themes".
   film.scene(
     'directions',
-    `${step(2, say('Choose a direction', 'Chọn một hướng'))}
+    `${step(3, say('Choose a look', 'Chọn một diện mạo'))}
      ${[0, 1, 2].map((i) => phone(film, `d${i}`, `direction-${i}`, [220, 760, 1300][i], 120, 370)).join('')}
      <div class="stamp" id="picked" style="${at(690, 720)}">${say('This one', 'Hướng này')}</div><div class="pointer" id="d-pointer" style="${at(960, 640)}">${POINTER}</div>`,
     { from: 'up', blue: true },
@@ -144,16 +174,16 @@ export function overview(film) {
   film.pop('#picked', pick + 0.45, -4);
 
   const words = answers(film);
-  const chosen = phone(film, 'chosen', 'direction-0', 1420, 130, 360);
+  const picked = phone(film, 'chosen', 'direction-0', 1420, 130, 360);
   decision(
     film,
     'pick',
-    2,
-    say('Choose a direction', 'Chọn một hướng'),
+    3,
+    say('Say which one', 'Nói lựa chọn của bạn'),
     words.direction,
     texts.commands.direction,
     texts.asksDirection,
-    chosen,
+    picked,
   );
 
   // The Design System page of the Studio.
@@ -167,7 +197,9 @@ export function overview(film) {
       'tour',
       [
         [read, 'system', 0.4],
-        [seen, 'system', 9.2],
+        [t('system', 0, 0.5), 'system', 4.2],
+        [t('system', 0, 0.52), 'components'],
+        [seen, 'components', 5.5],
       ],
       [
         [read, 0.5, 0.5, 1],
@@ -182,7 +214,7 @@ export function overview(film) {
   decision(
     film,
     'agree',
-    3,
+    4,
     say('Approve the design system', 'Duyệt hệ thống thiết kế'),
     words.system,
     texts.commands.system,
@@ -234,7 +266,7 @@ export function overview(film) {
   decision(
     film,
     'approve',
-    4,
+    5,
     say('Look, comment, approve', 'Xem, góp ý, duyệt'),
     words.screens,
     texts.commands.screens,
@@ -262,7 +294,7 @@ export function overview(film) {
   const writes = t('handoff', 0, 0.05);
   film.scene(
     'handoff',
-    `${step(5, say('Hand it over', 'Bàn giao'))}
+    `${step(6, say('Hand it over', 'Bàn giao'))}
      ${panel(
        film,
        'handoff-window',
@@ -283,7 +315,7 @@ export function overview(film) {
   const status = t('commit', 1, 0.3);
   film.scene(
     'commit',
-    `${step(6, say('Commit', 'Commit'))}
+    `${step(7, say('Commit', 'Commit'))}
      ${panel(
        film,
        'commit-term',
@@ -300,7 +332,8 @@ export function overview(film) {
 
   const road = [
     say('Requirements', 'Yêu cầu'),
-    say('Direction', 'Hướng'),
+    say('Idea', 'Ý tưởng'),
+    say('Look', 'Diện mạo'),
     say('Design system', 'Hệ thống thiết kế'),
     say('Screens', 'Màn hình'),
     say('Locked', 'Khoá'),
@@ -309,7 +342,7 @@ export function overview(film) {
   const stacks = ['React', 'Vue', 'Svelte', 'Angular', 'HTML'];
   film.scene(
     'build',
-    `<div class="road" style="${at(160, 240)}">${road.map((r, i) => `${i ? `<i id="r${i}-line"></i>` : ''}<span id="r${i}" class="${i === 5 ? 'now' : ''}">${r}</span>`).join('')}</div>
+    `<div class="road" style="${at(160, 240)}">${road.map((r, i) => `${i ? `<i id="r${i}-line"></i>` : ''}<span id="r${i}" class="${i === road.length - 1 ? 'now' : ''}">${r}</span>`).join('')}</div>
      <div id="stacks" style="${at(160, 480, 'display:flex;gap:26px')}">${stacks.map((s, i) => `<h2 id="s${i}">${s}</h2>`).join('')}</div>`,
     { blue: true, from: 'left' },
   );
@@ -325,6 +358,10 @@ export function overview(film) {
     [
       ['terminal', 'cd morning-loaf && claude'],
       ['claude', prompt(film)],
+      [
+        '<span class="where studio">Studio</span>',
+        say('Try it · Choose this one, then Send to AI', 'Try it · Choose this one, rồi Send to AI'),
+      ],
       ['claude', `${words.direction}  (${yes})`],
       ['browser', 'http://127.0.0.1:4600'],
       ['claude', `${words.system}  (${yes})`],
@@ -334,6 +371,7 @@ export function overview(film) {
     ],
     'guide/design.md',
     say('Design first. Then code.', 'Thiết kế trước. Viết mã sau.'),
+    26,
   );
   return t('directions', 0, 1);
 }
