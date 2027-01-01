@@ -32,6 +32,7 @@ js_re!(
     r"(^|[^\w.#-])(\d*\.?\d+)([sld]?v(?:w|h|i|b|min|max))\b",
     "i"
 );
+js_re!(KEYFRAMES, r"@(?:-webkit-)?keyframes\b[^{};]*\{", "i");
 js_re!(FIXED, r"(?:^|;)\s*position\s*:\s*fixed\b", "i");
 
 /// One rule of a master that takes a size or a margin from the window.
@@ -110,10 +111,52 @@ fn names_variant(selector: &str, variants: &[String]) -> bool {
     })
 }
 
+/// The `@keyframes` of `css`, and `css` with them blanked (every place in it stays). Their steps are
+/// no rules of their own, and a second `@keyframes` of one name replaces the first on the whole page.
+fn without_keyframes(css: &str) -> (String, Vec<String>) {
+    let mut rest = css.to_string();
+    let mut found = Vec::new();
+    for head in KEYFRAMES.find_iter(css) {
+        let mut depth = 1;
+        let after = css[head.end()..].char_indices();
+        let end = after
+            .skip_while(|(_, c)| {
+                depth += match c {
+                    '{' => 1,
+                    '}' => -1,
+                    _ => 0,
+                };
+                depth > 0
+            })
+            .map(|(i, _)| head.end() + i + 1)
+            .next()
+            .unwrap_or(css.len());
+        let block = &css[head.start()..end];
+        let blank: String = block
+            .chars()
+            .flat_map(|c| std::iter::repeat_n(if c == '\n' { '\n' } else { ' ' }, c.len_utf8()))
+            .collect();
+        rest.replace_range(head.start()..end, &blank);
+        found.push(block.to_string());
+    }
+    (rest, found)
+}
+
+/// The `@keyframes` of `css` that follow the window, whole, with the heights of a fixed window.
+pub fn fixed_window_keyframes(css: &str) -> String {
+    let (_, frames) = without_keyframes(&blank_css_comments(css));
+    let frames: Vec<String> = frames
+        .iter()
+        .filter(|frames| WINDOW_UNIT.is_match(frames))
+        .map(|frames| with_fixed_window(frames, false))
+        .collect();
+    frames.join("\n")
+}
+
 /// The rules of `css` that take a size or a margin from the window, but those of the variants
 /// `screens` and of a layer fixed to the window (`position: fixed`).
 pub fn window_sizes(css: &str, screens: &[String]) -> Vec<WindowSize> {
-    let css = blank_css_comments(css);
+    let (css, _) = without_keyframes(&blank_css_comments(css));
     let mut out = Vec::new();
     for rule in RULE.captures_iter(&css) {
         let (Some(head), Some(body)) = (rule.get(1), rule.get(2)) else {
@@ -182,7 +225,7 @@ fn family(property: &str) -> &str {
 /// The rules of `css` that follow the window, with a window of a fixed size. Every rule for the
 /// same properties comes with them, so that they win over each other as before; the rest stays out.
 pub fn fixed_window_rules(css: &str, both: bool) -> String {
-    let css = blank_css_comments(css);
+    let (css, _) = without_keyframes(&blank_css_comments(css));
     let declarations = |body: &str| -> Vec<(String, String)> {
         body.split(';')
             .filter_map(|d| d.split_once(':'))
@@ -214,7 +257,7 @@ pub fn fixed_window_rules(css: &str, both: bool) -> String {
 /// Every constant expression of this file, for the test that compiles them.
 #[cfg(test)]
 pub(super) fn patterns() -> Vec<&'static regex::Regex> {
-    vec![&RULE, &SIZE_PROPERTY, &WINDOW_UNIT, &FIXED]
+    vec![&RULE, &SIZE_PROPERTY, &WINDOW_UNIT, &KEYFRAMES, &FIXED]
 }
 
 #[cfg(test)]
@@ -230,7 +273,7 @@ mod tests {
 
     #[test]
     fn patterns_compile() {
-        assert_eq!(patterns().len(), 4);
+        assert_eq!(patterns().len(), 5);
     }
 
     #[test]
@@ -275,6 +318,22 @@ mod tests {
         let css = ".room--page { height: 100vh } .room--page .room__view { width: 100vw } .room--page-wide { width: 100vw } .room { height: 90vh }";
         assert_eq!(found(css, &[PAGE]), ["width: 100vw", "height: 90vh"]);
         assert!(found("[data-dfw-variant=\"page\"]{height:100vh}", &[PAGE]).is_empty());
+    }
+
+    #[test]
+    fn an_animation_is_left_out_or_whole() {
+        let css = ".a{height:100vh;animation:in 1s both}\n@keyframes in{from{opacity:0}to{opacity:1}}\n@keyframes é{from{height:10vh;opacity:0}to{opacity:1}}\n.b{height:50vh}";
+        assert_eq!(
+            fixed_window_rules(css, false),
+            ".a{ height: 768px }\n.b{ height: 384px }"
+        );
+        assert_eq!(
+            fixed_window_keyframes(css),
+            "@keyframes é{from{height:76.8px;opacity:0}to{opacity:1}}"
+        );
+        let sizes = window_sizes(css, &[]);
+        assert_eq!(sizes.len(), 2);
+        assert!(css[sizes[1].at..].starts_with(".b{"));
     }
 
     #[test]
