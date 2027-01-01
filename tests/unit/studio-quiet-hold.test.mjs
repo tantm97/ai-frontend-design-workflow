@@ -11,6 +11,7 @@ const add = (work, at, every) => {
   return clock.last;
 };
 const window = {
+  performance: { now: () => clock.now },
   requestAnimationFrame: (work) => add(() => work(clock.now), (Math.floor(clock.now / 16) + 1) * 16),
   setTimeout: (work, ms = 0, ...args) => add(() => work(...args), clock.now + Math.max(1, ms)),
   setInterval: (work, ms = 0, ...args) => add(() => work(...args), clock.now + Math.max(1, ms), Math.max(1, ms)),
@@ -50,7 +51,7 @@ function turnsOf(start) {
     n++;
     return on;
   });
-  pass(5000);
+  pass(25_000); // its free turns are used
   const before = n;
   pass(10_000);
   const made = n - before;
@@ -92,7 +93,7 @@ test('hold: beside a loop, what is asked for once comes within a second', () => 
   let on = true;
   const loop = () => on && window.requestAnimationFrame(loop);
   loop();
-  pass(3000);
+  pass(5000);
   let came = false;
   window.requestAnimationFrame(() => (came = true));
   pass(1100);
@@ -110,6 +111,31 @@ test('hold: what is taken back does not come, also while it waits', () => {
   pass(3000);
   assert.equal(came.length, length);
   assert.ok(!came.includes('frame'));
+});
+
+test('hold: an entrance that begins at rest gets to its end, and again after the frame has moved', () => {
+  const gaps = (/** how many ms */ long) => {
+    const from = clock.now;
+    let last = from;
+    let widest = 0;
+    const step = (now) => {
+      widest = Math.max(widest, now - last);
+      last = now;
+      if (now - from < long) window.requestAnimationFrame(step);
+    };
+    window.requestAnimationFrame(step);
+    pass(long + 100);
+    return [widest, last - from >= long];
+  };
+  assert.deepEqual(gaps(2900), [16, true]);
+  assert.ok(gaps(9000)[0] > 500, 'what goes on is held');
+  hold(false);
+  hold(true);
+  assert.deepEqual(gaps(2900), [16, true]);
+  let typed = 0;
+  const id = window.setInterval(() => ++typed === 60 && window.clearInterval(id), 40);
+  pass(2500);
+  assert.equal(typed, 60);
 });
 
 test('hold: a frame that moves again goes on at once and at full speed', () => {

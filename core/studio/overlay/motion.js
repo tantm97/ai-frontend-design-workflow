@@ -14,6 +14,9 @@ const RESIZE_MS = 600;
 const LOAD_MS = 6000;
 /** How often a resting page is looked at for movement that a script began. */
 const LOOK_MS = 1000;
+/** And how often when one look takes longer than `SLOW_MS`. */
+const SELDOM_MS = 5000;
+const SLOW_MS = 10;
 /** Movement with more than this to go is not an entrance. */
 const LONG_MS = 10_000;
 
@@ -21,31 +24,41 @@ const LONG_MS = 10_000;
 let asked = false;
 /** The page may move until then (`performance.now()`). */
 let free = Infinity;
-/** @type {Set<Animation>} */
-const paused = new Set();
+/** @type {Map<Animation, number>} what stands still, and the speed it had */
+const held = new Map();
+let look = LOOK_MS;
 /** @type {any} */
 let next;
 
 /** Movement that runs by the clock (not by the scroll position) and does not come to an end soon. */
 function isEndless(/** @type {Animation} */ a) {
-  if (a.playState !== 'running' || a.timeline !== document.timeline) return false;
-  const end = Number(a.effect?.getComputedTiming().endTime ?? 0);
-  return end - Number(a.currentTime ?? 0) > LONG_MS;
+  const rate = a.playbackRate;
+  if (!rate || a.playState !== 'running' || a.timeline !== document.timeline) return false;
+  const at = Number(a.currentTime ?? 0);
+  const way = rate > 0 ? Number(a.effect?.getComputedTiming().endTime ?? 0) - at : at;
+  return way / Math.abs(rate) > LONG_MS;
 }
 
+/**
+ * Hold the movement by its speed: after `pause()` and `play()` by a script, the browser no longer
+ * follows `animation-play-state` of the page (a strip that stops under the pointer would run on).
+ */
 function stand() {
-  for (const a of paused) if (a.playState !== 'paused') paused.delete(a); // ended, or its element is gone
-  for (const root of roots())
-    for (const a of root.getAnimations()) {
-      if (!isEndless(a)) continue;
-      a.pause();
-      paused.add(a);
-    }
+  // Ended, its element is gone, or the page has given it another speed.
+  for (const a of held.keys()) if (a.playbackRate !== 0 || a.playState === 'idle') held.delete(a);
+  const from = performance.now();
+  const running = roots().flatMap((root) => root.getAnimations());
+  for (const a of running) {
+    if (held.has(a) || !isEndless(a)) continue;
+    held.set(a, a.playbackRate);
+    a.playbackRate = 0;
+  }
+  look = performance.now() - from > SLOW_MS ? SELDOM_MS : LOOK_MS;
 }
 
 function go() {
-  for (const a of paused) if (a.playState === 'paused') a.play();
-  paused.clear();
+  for (const [a, rate] of held) if (a.playbackRate === 0 && a.playState !== 'idle') a.playbackRate = rate;
+  held.clear();
 }
 
 /** Move or rest, as it is now, with the pages inside this one. */
@@ -62,7 +75,7 @@ function settle() {
     } catch {} // a page from another server
   }
   if (asked) return;
-  if (!moves) next = setTimeout(settle, LOOK_MS);
+  if (!moves) next = setTimeout(settle, look);
   else if (left < Infinity) next = setTimeout(settle, left);
 }
 

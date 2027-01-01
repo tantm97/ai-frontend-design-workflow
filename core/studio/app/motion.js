@@ -16,11 +16,18 @@ let pointed = null;
 let over = null;
 /** @type {ReturnType<typeof setTimeout> | undefined} */
 let soon;
+/** The interact tool keeps the frame that the pointer has left. */
+let kept = false;
 /** @type {Set<any>} the frames that were told to move */
 let moving = new Set();
 
 /** Tell the frames whose turn has changed. Cheap when none has: called on every redraw of the HUD. */
 export function updateMotion() {
+  // Another tool than interact, and the pointer has long left the page that was used.
+  if (kept && S.mode !== MODE.INTERACT) {
+    kept = false;
+    countSoon(null);
+  }
   const keys = P.open ? [] : [pointed, S.sel?.key, S.selKey];
   const now = new Set(keys.map((key) => S.frames.get(key)).filter(Boolean));
   for (const f of moving) if (!now.has(f)) post(f, { type: MSG.MOTION, on: false });
@@ -36,7 +43,12 @@ function point(/** @type {string | null} */ key) {
   over = key;
   clearTimeout(soon);
   // With the interact tool the page that was used last goes on.
-  if (!key && S.mode === MODE.INTERACT) return;
+  kept = !key && S.mode === MODE.INTERACT;
+  if (!kept) countSoon(key);
+}
+
+/** `key` counts as the frame under the pointer after a while, once the camera is still. */
+function countSoon(/** @type {string | null} */ key) {
   const count = () => {
     if (world.classList.contains('moving')) return void (soon = setTimeout(count, DWELL_MS));
     pointed = key;

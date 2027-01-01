@@ -111,6 +111,7 @@
 
   // core/studio/quiet/figures.js
   var LOST = "data-dfw-lost";
+  var COPIES = 120;
   var COPY_MS = 500;
   var DRAWS = [
     "clear",
@@ -129,16 +130,21 @@
     if (!(canvas instanceof HTMLCanvasElement) || context.isContextLost()) return;
     let figure = figures.get(canvas);
     if (!figure) {
-      figure = { picture: document.createElement("canvas"), at: -COPY_MS, url: "", n: ++count };
+      figure = { picture: document.createElement("canvas"), drew: 0, copied: 0, copies: 0, due: false, url: "", n: ++count };
       figures.set(canvas, figure);
       canvas.addEventListener("webglcontextlost", () => standIn(canvas));
       canvas.addEventListener("webglcontextrestored", () => canvas.removeAttribute(LOST));
     }
     const now = performance.now();
-    if (now - figure.at < COPY_MS) return;
-    figure.at = now;
+    if (now - figure.drew >= COPY_MS) figure.copies = 0;
+    figure.drew = now;
+    if (figure.due || figure.copies >= COPIES && now - figure.copied < COPY_MS) return;
+    figure.copies++;
+    figure.copied = now;
+    figure.due = true;
     const { picture } = figure;
     queueMicrotask(() => {
+      figure.due = false;
       if (context.isContextLost() || !canvas.width || !canvas.height) return;
       [picture.width, picture.height] = [canvas.width, canvas.height];
       picture.getContext("2d")?.drawImage(canvas, 0, 0);
@@ -183,8 +189,8 @@
   // core/studio/quiet/hold.js
   var EVERY_MS = 1e3;
   var SHORT_MS = 250;
-  var FRAMES = 4;
-  var TIMERS = 20;
+  var BURST = 180;
+  var BURST_MS = 3e3;
   var FIRST_ID = 2 ** 30;
   var own = {
     requestAnimationFrame: window.requestAnimationFrame?.bind(window),
@@ -203,13 +209,18 @@
       reportError(e);
     }
   }
-  function turns(most, again) {
-    let left = most;
+  function turns(again) {
+    let left = BURST;
+    let began = 0;
     let asked = false;
     let ticks = false;
+    const refill = () => {
+      left = BURST;
+      began = 0;
+    };
     const tick = () => {
       ticks = asked;
-      if (!asked) left = most;
+      if (!asked) refill();
       else {
         asked = false;
         own.setTimeout(tick, EVERY_MS);
@@ -217,6 +228,7 @@
       }
     };
     return {
+      refill,
       /** Whether the one who asks may go now. */
       take() {
         asked = true;
@@ -224,8 +236,10 @@
           ticks = true;
           own.setTimeout(tick, EVERY_MS);
         }
-        if (!left) return false;
-        left--;
+        const now = window.performance.now();
+        began || (began = now);
+        if (left) left--;
+        else if (now - began > BURST_MS) return false;
         return true;
       }
     };
@@ -235,7 +249,7 @@
   var draw = () => {
     if (frames.size) drawing || (drawing = own.requestAnimationFrame(onFrame));
   };
-  var frameTurns = turns(FRAMES, draw);
+  var frameTurns = turns(draw);
   function onFrame(now) {
     drawing = 0;
     for (const id of [...frames.keys()]) {
@@ -273,7 +287,7 @@
       run(t.work);
     }
   }
-  var timerTurns = turns(TIMERS, runDue);
+  var timerTurns = turns(runDue);
   var setter = (repeats) => function(work, delay, ...args) {
     if (typeof work !== "function" || Number(delay) >= SHORT_MS) return (repeats ? own.setInterval : own.setTimeout)(work, delay, ...args);
     const t = { id: ++lastId, work: () => work.apply(window, args), delay, repeats, timer: 0 };
@@ -306,6 +320,8 @@
       hold(on) {
         if (holding === on) return;
         holding = on;
+        frameTurns.refill();
+        timerTurns.refill();
         if (on) return;
         draw();
         runDue();

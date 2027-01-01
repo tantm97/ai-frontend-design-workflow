@@ -8,9 +8,13 @@
 const EVERY_MS = 1000;
 /** A timer shorter than this can be a loop that draws; a longer one is left alone. */
 const SHORT_MS = 250;
-/** Animation frames, and short timers, that a page has at once before they are held. */
-const FRAMES = 4;
-const TIMERS = 20;
+/**
+ * What a page has before its loops are held: so many turns, and no less than so long. An entrance that
+ * begins while the frame rests gets to its end; libraries count a gap as a small step, so one that is
+ * held half way would stay half way.
+ */
+const BURST = 180;
+const BURST_MS = 3000;
 /** Our numbers start above those the browser gives for the timers that are left to it. */
 const FIRST_ID = 2 ** 30;
 
@@ -37,18 +41,23 @@ function run(/** @type {() => void} */ work) {
 }
 
 /**
- * `most` turns at once; then none until a whole second went by without one asked for. Every second
- * in between, `again` runs what was held.
- * @param {number} most
+ * Free turns for a while, then none until a whole second went by without one asked for, or the page
+ * has moved again. Every second in between, `again` runs what was held.
  * @param {() => void} again
  */
-function turns(most, again) {
-  let left = most;
+function turns(again) {
+  let left = BURST;
+  /** When the first of the free turns was taken. */
+  let began = 0;
   let asked = false;
   let ticks = false;
+  const refill = () => {
+    left = BURST;
+    began = 0;
+  };
   const tick = () => {
     ticks = asked;
-    if (!asked) left = most;
+    if (!asked) refill();
     else {
       asked = false;
       own.setTimeout(tick, EVERY_MS);
@@ -56,6 +65,7 @@ function turns(most, again) {
     }
   };
   return {
+    refill,
     /** Whether the one who asks may go now. */
     take() {
       asked = true;
@@ -63,8 +73,10 @@ function turns(most, again) {
         ticks = true;
         own.setTimeout(tick, EVERY_MS);
       }
-      if (!left) return false;
-      left--;
+      const now = window.performance.now();
+      began ||= now;
+      if (left) left--;
+      else if (now - began > BURST_MS) return false;
       return true;
     },
   };
@@ -76,7 +88,7 @@ let drawing = 0;
 const draw = () => {
   if (frames.size) drawing ||= own.requestAnimationFrame(onFrame);
 };
-const frameTurns = turns(FRAMES, draw);
+const frameTurns = turns(draw);
 
 function onFrame(/** @type {number} */ now) {
   drawing = 0;
@@ -124,7 +136,7 @@ function runDue() {
     run(t.work);
   }
 }
-const timerTurns = turns(TIMERS, runDue);
+const timerTurns = turns(runDue);
 
 const setter = (/** @type {boolean} */ repeats) =>
   function (/** @type {any} */ work, /** @type {any} */ delay, /** @type {any[]} */ ...args) {
@@ -162,6 +174,8 @@ export function holdLoops() {
     hold(/** @type {boolean} */ on) {
       if (holding === on) return;
       holding = on;
+      frameTurns.refill();
+      timerTurns.refill();
       if (on) return;
       draw();
       runDue();

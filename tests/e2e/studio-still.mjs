@@ -31,6 +31,40 @@ h1 { animation: enter 1s }
 </script>${inside}</body></html>
 `;
 
+const ORDINARY = 'ordinary::a::desktop';
+/**
+ * What ordinary pages do: a strip that stops under the pointer, an entrance by a library that counts a
+ * long gap as a small step, text that is typed, and a figure that draws only when it is asked to.
+ */
+const ORDINARY_PAGE = `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Ordinary</title><style>
+body { margin: 0 }
+@keyframes slide { to { translate: -50% } }
+.strip { height: 300px; width: 200%; background: linear-gradient(90deg, #cc4400, #0044cc); animation: slide 40s linear infinite }
+.strip:hover { animation-play-state: paused }
+</style></head><body><main data-dfw-id="ordinary"><div class="strip"></div><canvas id="asked" width="600" height="400"></canvas></main><script>
+  window.enter = () => {
+    window.entered = 0;
+    let last = performance.now();
+    requestAnimationFrame(function step() {
+      const now = performance.now();
+      entered += now - last > 500 ? 33 : now - last;
+      last = now;
+      if (entered < 2500) requestAnimationFrame(step);
+    });
+  };
+  window.type = () => {
+    window.typed = '';
+    (function next() { typed += '.'; if (typed.length < 60) setTimeout(next, 30); })();
+  };
+  setTimeout(enter, 1500); // gets half way before the frame rests
+  const gl = document.getElementById('asked').getContext('webgl');
+  const fill = (...colour) => { gl.clearColor(...colour); gl.clear(gl.COLOR_BUFFER_BIT); };
+  fill(1, 0, 0, 1);
+  setTimeout(() => fill(0, 2 / 3, 7 / 15, 1), 100);
+</script></body></html>
+`;
+
 /** Put `total` such screens into the project in `dir`, and only them on its canvas. */
 export function writeScreens(dir, total, glOf = (n) => n % 10 !== 9) {
   const screens = [];
@@ -55,7 +89,7 @@ async function pace(page, frames, ms = 3000) {
         f.evaluate(() => ({
           ...window.count,
           at: performance.now(),
-          running: document.getAnimations().filter((a) => a.playState === 'running').length,
+          running: document.getAnimations().filter((a) => a.playState === 'running' && a.playbackRate !== 0).length,
         })),
       ),
     );
@@ -71,9 +105,74 @@ async function pace(page, frames, ms = 3000) {
 const rests = (p) => p.frames <= 2 && p.ticks <= 2 && p.running === 0;
 const moves = (p) => p.frames >= 10 && p.ticks >= 10 && p.running === 2;
 
+async function runOrdinarySteps(page) {
+  const wrong = [];
+  const check = (ok, what) => ok || wrong.push(what);
+  const frame = page.frames().find((f) => f.name() === ORDINARY);
+  const strip = () =>
+    frame.$eval('.strip', (el) =>
+      el
+        .getAnimations()
+        .map((a) => `${a.playState} ${a.playbackRate}`)
+        .join(),
+    );
+  check(await frame.evaluate(() => window.entered >= 2500), 'an entrance that was not done when the frame came to rest hangs');
+  // At rest: what begins gets to its end.
+  await frame.evaluate(() => window.enter());
+  await page.waitForTimeout(3500);
+  const entered = await frame.evaluate(() => window.entered);
+  check(entered >= 2500, `an entrance that begins at rest hangs at ${Math.round(entered / 25)} %`);
+  await page.waitForTimeout(1500);
+  await frame.evaluate(() => window.type());
+  await page.waitForTimeout(3000);
+  const typed = await frame.evaluate(() => window.typed.length);
+  check(typed === 60, `${typed} of 60 letters are typed`);
+  // After a rest the page still stops its own strip, and lets it go on.
+  const at = (x, y) =>
+    page.evaluate(
+      ([key, x, y]) => {
+        const r = window.__dfwStudio.frames.get(key).iframe.getBoundingClientRect();
+        return [r.x + x * window.__dfwStudio.cam.z, r.y + y * window.__dfwStudio.cam.z];
+      },
+      [ORDINARY, x, y],
+    );
+  await page.mouse.move(...(await at(700, 150)), { steps: 3 });
+  await page.waitForTimeout(600);
+  check((await strip()) === 'paused 1', `under the pointer the strip is ${await strip()}`);
+  await page.mouse.move(...(await at(900, 600)), { steps: 3 });
+  await page.waitForTimeout(600);
+  check((await strip()) === 'running 1', `beside the pointer the strip is ${await strip()}`);
+  await page.mouse.move(2, 2);
+  await page.waitForTimeout(1500);
+  check(/^paused|0$/.test(await strip()), `at rest the strip is ${await strip()}`);
+  // A figure whose context is gone shows what it drew last.
+  await frame.evaluate(async () => {
+    document.getElementById('asked').getContext('webgl').getExtension('WEBGL_lose_context')?.loseContext();
+    await new Promise((done) => setTimeout(done, 400));
+  });
+  const shows = await frame.$eval('#asked', async (canvas) => {
+    const url = getComputedStyle(canvas).backgroundImage.match(/blob:[^"]+/)?.[0];
+    if (!url) return 'nothing';
+    const image = new Image();
+    image.src = url;
+    await image.decode();
+    const context = Object.assign(document.createElement('canvas'), { width: 9, height: 9 }).getContext('2d');
+    context.drawImage(image, 0, 0, 9, 9);
+    return String(context.getImageData(4, 4, 1, 1).data);
+  });
+  check(shows === '0,170,119,255', `a figure that draws when it is asked shows ${shows}`);
+  assert.deepEqual(wrong, []);
+}
+
 export async function runStillSteps(page, dir, shot) {
   writeScreens(dir, SCREENS);
-  await page.waitForFunction((n) => window.__dfwStudio.manifest?.screens.length === n, SCREENS);
+  const manifestFile = path.join(dir, 'design/design.json');
+  const manifest = JSON.parse(fs.readFileSync(manifestFile, 'utf8'));
+  fs.mkdirSync(path.join(dir, 'design/screens/ordinary'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'design/screens/ordinary/a.html'), ORDINARY_PAGE);
+  manifest.screens.push({ id: 'ordinary', title: 'Ordinary', variants: [{ id: 'a', label: 'A', file: 'screens/ordinary/a.html' }] });
+  fs.writeFileSync(manifestFile, JSON.stringify(manifest, null, 2));
+  await page.waitForFunction((n) => window.__dfwStudio.manifest?.screens.length === n, SCREENS + 1);
   await page.evaluate(() => document.querySelector('#page-list [data-page="__all"]').click());
   await page.waitForFunction(() => window.__dfwStudio.page === '__all');
   for (const bp of ['Tablet', 'Mobile'])
@@ -86,12 +185,13 @@ export async function runStillSteps(page, dir, shot) {
   await page.keyboard.press('Shift+1');
   await page.waitForFunction(
     (keys) => keys.every((key) => window.__dfwStudio.frames.get(key)?.loaded),
-    Array.from({ length: SCREENS }, (_, n) => keyOf(n)),
+    [...Array.from({ length: SCREENS }, (_, n) => keyOf(n)), ORDINARY],
   );
   const frameOf = (n) => page.frames().find((f) => f.name() === keyOf(n) && !f.isDetached());
   const all = Array.from({ length: SCREENS }, (_, n) => frameOf(n));
   const inside = (f) => f.childFrames()[0];
-  await page.waitForTimeout(3500); // every frame has arrived
+  await page.waitForTimeout(6500); // every frame has arrived, and its loops have had their free turns
+  await runOrdinarySteps(page);
 
   // Nobody points at anything: all rest, and what they show is still there.
   const wrong = (list, good) => list.filter((p) => !good(p));
@@ -149,7 +249,7 @@ export async function runStillSteps(page, dir, shot) {
   assert.ok(moves(list[4]), `the frame under the pointer moves: ${JSON.stringify(list[4])}`);
   assert.deepEqual(wrong([...list.slice(0, 1), ...list.slice(2, 4), ...list.slice(5)], rests), [], 'the others rest');
   await page.mouse.move(2, 2);
-  await page.waitForTimeout(1500);
+  await page.waitForTimeout(5000);
   assert.ok(rests((await pace(page, [all[4]]))[0]), 'it rests again');
 
   // With the interact tool the page that is used goes on after the pointer has left it, and a page
@@ -163,10 +263,8 @@ export async function runStillSteps(page, dir, shot) {
   list = await pace(page, [last, inside(last), all[4]], 2000);
   assert.ok(moves(list[0]) && moves(list[1]) && rests(list[2]), `the page that is used moves: ${JSON.stringify(list)}`);
   await page.keyboard.press('v');
-  await pointAt(5);
-  await page.waitForTimeout(600);
-  await page.mouse.move(2, 2);
-  await page.waitForTimeout(1500);
+  await page.waitForTimeout(5000);
+  assert.ok(rests((await pace(page, [last], 2000))[0]), 'with another tool the page that was used rests');
 
   // A new size lets the page draw itself again at once.
   const drawn = await all[8].evaluate(async () => {
@@ -184,7 +282,7 @@ export async function runStillSteps(page, dir, shot) {
   assert.ok(moves(list[0]) && rests(list[1]), `the selected frame moves: ${JSON.stringify(list)}`);
   await page.keyboard.press('p');
   await page.waitForFunction(() => window.frames.__present?.count);
-  await page.waitForTimeout(3500);
+  await page.waitForTimeout(5000);
   const shown = page.frames().find((f) => f.name() === '__present');
   list = await pace(page, [shown, all[6]], 2000);
   assert.ok(moves(list[0]) && rests(list[1]), `Present moves, the canvas rests: ${JSON.stringify(list)}`);
