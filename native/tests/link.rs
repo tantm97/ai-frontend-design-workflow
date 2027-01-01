@@ -9,7 +9,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use serde_json::json;
+use serde_json::{json, Value};
 
 use dfw::testing::test_dir::TestDir;
 use dfw::testing::{layout, word};
@@ -26,6 +26,8 @@ const DESIGN: &str = "shop-design";
 const CODE: &str = "shop-web";
 const TO_DESIGN: &str = "../shop-design";
 const SCREEN: &str = "home";
+/// In `dfw status --json`: the next command.
+const NEXT: &str = "next";
 
 struct Ran {
     code: i32,
@@ -86,7 +88,13 @@ fn status_in_the_code_is_that_of_the_design_project() {
     let args = [command::STATUS, flag::JSON];
     let own = dfw(&top, &design, &args);
     let linked = dfw(&top, &src, &args);
-    assert_eq!((linked.code, &linked.stdout), (0, &own.stdout));
+    let read = |ran: &Ran| serde_json::from_str::<Value>(&ran.stdout).unwrap();
+    let (mut own_answer, mut answer) = (read(&own), read(&linked));
+    // The next command names the project: without it, it would work on the code repository.
+    let next = answer[NEXT].take();
+    assert!(next.as_str().unwrap().contains(flag::ROOT), "{next}");
+    own_answer[NEXT].take();
+    assert_eq!((linked.code, answer), (0, own_answer));
     assert!(own.stderr.is_empty(), "{}", own.stderr);
     assert_eq!(linked.stderr.lines().count(), 1, "{}", linked.stderr);
     for part in [DESIGN, file::LINK] {
@@ -109,7 +117,10 @@ fn handoff_and_verify_go_to_the_design_project() {
         let own = dfw(&top, &design, args);
         let linked = dfw(&top, &src, args);
         assert_eq!((own.code, linked.code), (1, 1), "{args:?}");
-        assert!(linked.stderr.ends_with(&own.stderr), "{}", linked.stderr);
+        // The same words; a command among them names the project (`"dfw init --root <design>"`).
+        for part in own.stderr.split('"') {
+            assert!(linked.stderr.contains(part), "{}", linked.stderr);
+        }
     }
 }
 

@@ -268,7 +268,7 @@ describe('history: reopen', { skip: skipReason() }, () => {
     };
     const r = runWith(nativeBinary(), [], REOPEN, { state, setup, env });
     assert.equal(r.code, 1, r.stdout);
-    assert.match(r.stderr, /\n {2}git add --renormalize design .*&& git commit\n/);
+    assert.match(r.stderr, /\n {2}git -C <root>\/web add --renormalize design .*&& git -C <root>\/web commit\n/);
     const works = (root) => {
       setup(root);
       git(at, '-C', 'web', 'add', '--renormalize', 'design');

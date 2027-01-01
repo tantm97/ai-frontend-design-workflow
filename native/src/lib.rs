@@ -63,7 +63,7 @@ pub fn run(argv: Vec<String>) -> i32 {
     let code = match dispatch(&ctx, &name) {
         Ok(code) => code,
         Err(err) => {
-            eprintln!("{}", err.report());
+            eprintln!("{}", ctx.runnable(&err.report()));
             err.exit_code()
         }
     };
@@ -92,7 +92,7 @@ fn dispatch(ctx: &Ctx, name: &str) -> Result<i32, DfwError> {
         .map(|(_, h)| h);
     match handler {
         Some(handler) => {
-            let done = handler(ctx);
+            let done = cli::check_project(ctx).and_then(|()| handler(ctx));
             // `init` refuses beside a link and names it.
             if name != command::INIT {
                 ctx.say_linked();

@@ -7,9 +7,9 @@ use std::{env, fs};
 use crate::core::copilot;
 use crate::core::host::id;
 use crate::core::marketplace::{Source, PLUGIN};
+use crate::core::process::quoted;
 use crate::core::shown::{is_unseen, shown};
 use crate::tools::binary::installer;
-use crate::workflow::gate_command::quoted;
 
 use super::{plugin_list, stays, MARKET, OLD_FOLDER};
 

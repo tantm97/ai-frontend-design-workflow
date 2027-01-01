@@ -5,13 +5,14 @@
 //! ([`state_field_error`]): a command exits with 1, a hook fails open.
 
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde_json::{json, Map, Value};
 
 use crate::core::error::DfwError;
 use crate::core::js;
 use crate::core::paths::{dfw_paths, rel, Project};
+use crate::core::process::typed;
 use crate::core::project::has_other_places;
 use crate::core::util::{
     append_jsonl_inside, now_iso, read_json, require_regular, write_json_inside, ArgValue, Args,
@@ -358,12 +359,58 @@ pub fn refuse_removed(kind: &str, word: &str) -> Result<(), DfwError> {
 
 /// The state, or the error that says to run `dfw init`.
 pub fn require_state(root: &Path) -> Result<Value, DfwError> {
-    load_state(root)?.ok_or_else(|| {
-        DfwError::new(format!(
-            "No dfw workflow in {}. Run \"dfw init\" first.",
-            root.display()
-        ))
-    })
+    load_state(root)?.ok_or_else(|| no_workflow(root))
+}
+
+/// The error of a command that needs the workflow in a folder without one: `dfw init`, or the
+/// project below that the command was meant for.
+pub fn no_workflow(root: &Path) -> DfwError {
+    let next = below_hint(root).unwrap_or_else(|| "Run \"dfw init\" first.".into());
+    DfwError::new(format!("No dfw workflow in {}. {next}", root.display()))
+}
+
+/// How many projects below a folder a hint names.
+const NAMED_BELOW: usize = 5;
+
+/// The projects directly below `root` and below the current folder, when that is in it: a command
+/// without `--root` starts there and may have gone up to the repository.
+pub fn projects_below(root: &Path) -> Vec<PathBuf> {
+    let here = std::env::current_dir().unwrap_or_default();
+    let mut found: Vec<PathBuf> = [root, &here]
+        .into_iter()
+        .filter(|dir| dir.starts_with(root))
+        .filter_map(|dir| std::fs::read_dir(dir).ok())
+        .flat_map(|entries| entries.flatten().map(|e| e.path()))
+        .filter(|dir| dir.join(rel::STATE).is_file())
+        .collect();
+    found.sort();
+    found.dedup();
+    found
+}
+
+/// What to do in a folder above the projects; `None` when none is directly below.
+fn below_hint(root: &Path) -> Option<String> {
+    let found = projects_below(root);
+    let roots: Vec<String> = found
+        .iter()
+        .take(NAMED_BELOW)
+        .map(|dir| format!("--root {}", typed(&dir.to_string_lossy())))
+        .collect();
+    match roots.as_slice() {
+        [] => None,
+        [one] => Some(format!(
+            "The folder below has one: run the command again with {one}"
+        )),
+        several => Some(format!(
+            "Folders below have one: run the command again with one of\n  {}",
+            several.join("\n  ")
+        )),
+    }
+}
+
+/// What `dfw status` adds in a folder without a workflow: the projects below it.
+pub fn status_below(root: &Path) -> Option<String> {
+    below_hint(root).map(|hint| format!("dfw: {hint}"))
 }
 
 /// The kinds [`check_state`] names in its error.

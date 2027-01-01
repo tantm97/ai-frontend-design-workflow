@@ -1,5 +1,7 @@
 dfw - design-first workflow CLI
 
+A project command works on the project of the current folder. From elsewhere, name it: --root <path of the project>
+
 Workflow
   dfw init [--mode <mode>] [--product <name>] [--canvas studio|penpot]   Start the workflow; review in the Studio (default) or Penpot
            [--from <file>]                      (--from: the requirements are in this document already; dfw records where it is, copies nothing and changes nothing in it)

@@ -17,7 +17,7 @@ use crate::core::lock;
 use crate::core::paths::{dfw_paths, file, rel, resolve, same_place, Project};
 use crate::core::process::{command_line, is_alive, kill, spawn_detached, Pid};
 use crate::core::project;
-use crate::core::util::{ensure_inside, now_iso, out, read_json, write_json_inside, Args};
+use crate::core::util::{ensure_inside, now_iso, read_json, write_json_inside, Args};
 use crate::design::pages::system_link;
 use crate::studio::live_proxy::{
     assert_local_target, configured_shortcut, live_info, start_live_server, LiveOptions,
@@ -139,7 +139,7 @@ fn studio(ctx: &Ctx) -> Result<i32, DfwError> {
     match sub {
         sub::STATUS => {
             let (info, state) = look()?;
-            out(&if state == State::Serves {
+            ctx.say(&if state == State::Serves {
                 format!(
                     "studio running: {} (pid {})\n{}",
                     text(&info, record::URL),
@@ -153,14 +153,14 @@ fn studio(ctx: &Ctx) -> Result<i32, DfwError> {
         }
         sub::STOP => {
             stop_server(&root, &p.studio, &STUDIO)?;
-            out("studio stopped");
+            ctx.say("studio stopped");
             return Ok(0);
         }
         sub::START => {}
         _ => return Err(DfwError::new("Usage: dfw studio start|stop|status")),
     }
     let already = |info: &Value| {
-        out(&format!(
+        ctx.say(&format!(
             "studio already running: {}\n{}",
             text(info, record::URL),
             system_line(&text(info, record::URL))
@@ -199,7 +199,7 @@ fn studio(ctx: &Ctx) -> Result<i32, DfwError> {
             log.display()
         )));
     }
-    out(&format!("studio running: {url}\n{}", system_line(&url)));
+    ctx.say(&format!("studio running: {url}\n{}", system_line(&url)));
     Ok(0)
 }
 
@@ -499,7 +499,7 @@ fn review(ctx: &Ctx) -> Result<i32, DfwError> {
     match sub {
         sub::STATUS => {
             let (info, state) = look()?;
-            out(&if state == State::Serves {
+            ctx.say(&if state == State::Serves {
                 format!(
                     "review running: {} -> {} (pid {})",
                     text(&info, record::URL),
@@ -513,7 +513,7 @@ fn review(ctx: &Ctx) -> Result<i32, DfwError> {
         }
         sub::STOP => {
             stop_server(&root, &file, &REVIEW)?;
-            out("review stopped");
+            ctx.say("review stopped");
             return Ok(0);
         }
         sub::START => {}
@@ -533,7 +533,7 @@ fn review(ctx: &Ctx) -> Result<i32, DfwError> {
         let same = info.get(record::TARGET).and_then(Value::as_str) == Some(target.as_str());
         if same {
             let url = text(info, record::URL);
-            out(&format!("review already running: {url} -> {target}"));
+            ctx.say(&format!("review already running: {url} -> {target}"));
         }
         same
     };
@@ -599,7 +599,7 @@ fn review(ctx: &Ctx) -> Result<i32, DfwError> {
         Some(base) => format!("{base}{}", t.pathname()),
         None => url.clone(),
     };
-    out(&format!("review running: {shown}  (proxy of {target})\nOpen it, click \"Comment\"{key}, click an element, write, Cmd/Ctrl+Enter. Comments arrive like Studio comments (dfw comments wait)."));
+    ctx.say(&format!("review running: {shown}  (proxy of {target})\nOpen it, click \"Comment\"{key}, click an element, write, Cmd/Ctrl+Enter. Comments arrive like Studio comments (dfw comments wait)."));
     Ok(0)
 }
 
@@ -649,7 +649,7 @@ fn review_server(ctx: &Ctx) -> Result<i32, DfwError> {
         shortcut: shortcut_flag(a),
     };
     let (server, mut listeners, url) = start_live_server(&opts, port)?;
-    out(&format!(
+    ctx.say(&format!(
         "dfw review: {url} -> {target}  (project: {})",
         root.display()
     ));
