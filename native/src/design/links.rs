@@ -49,7 +49,7 @@ pub enum Target {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Link {
     pub target: Target,
-    /// The text of the control, tags as spaces, at most [`LABEL_UNITS`] UTF-16 units.
+    /// The text of the control (or what names it), tags as spaces, at most [`LABEL_UNITS`] UTF-16 units.
     pub label: String,
     /// The byte offset in the file of the tag, or of the `<dfw-use>` the link comes from.
     pub at: usize,
@@ -124,10 +124,13 @@ pub fn linked_file(dir: &[&str], href: &str) -> Option<String> {
     Some(parts.join("/"))
 }
 
-/// The text of a link with tags turned into spaces, spaces collapsed, at most [`LABEL_UNITS`]
-/// UTF-16 units.
+/// The text of a link with tags turned into spaces, as [`shorten`] leaves it.
 fn link_label(inner: &str) -> String {
-    let text = html::decode_entities(&html::text_with_tags_as(inner, " "));
+    shorten(&html::decode_entities(&html::text_with_tags_as(inner, " ")))
+}
+
+/// A text with its spaces collapsed, at most [`LABEL_UNITS`] UTF-16 units.
+fn shorten(text: &str) -> String {
     let mut out = String::new();
     let mut space = false;
     for c in text.chars() {
@@ -150,6 +153,27 @@ fn link_label(inner: &str) -> String {
         .collect()
 }
 
+/// The text of a control, else what names it: its `aria-label`, its `title`, the `alt` of the
+/// image in it (a menu of icons). Play finds the name of a place in the same order.
+fn control_label(src: &str, tag: &Tag, inner: &str) -> String {
+    let named = |src: &str, tag: &Tag, name: &str| {
+        let value = html::attr_value(src, tag.attr(src, name)?);
+        Some(shorten(&value)).filter(|l| !l.is_empty())
+    };
+    let alt = || {
+        Tokenizer::new(inner).find_map(|t| match t {
+            Token::Open(img) if img.is(inner, "img") => named(inner, &img, "alt"),
+            _ => None,
+        })
+    };
+    Some(link_label(inner))
+        .filter(|l| !l.is_empty())
+        .or_else(|| named(src, tag, "aria-label"))
+        .or_else(|| named(src, tag, "title"))
+        .or_else(alt)
+        .unwrap_or_default()
+}
+
 /// The link of one opening tag of `src` (already composed), if it is one.
 fn link_of(src: &str, tag: &Tag, dir: &[&str]) -> Option<(Target, String)> {
     let target = match tag.attr(src, attr::GOTO) {
@@ -169,11 +193,10 @@ fn link_of(src: &str, tag: &Tag, dir: &[&str]) -> Option<(Target, String)> {
         }
         None => return None,
     };
-    let label = element_at(src, tag.range.start)
+    let inner = element_at(src, tag.range.start)
         .filter(|el| !el.unclosed)
-        .map(|el| link_label(&src[el.inner]))
-        .unwrap_or_default();
-    Some((target, label))
+        .map_or("", |el| &src[el.inner]);
+    Some((target, control_label(src, tag, inner)))
 }
 
 /// The `<dfw-use>` a composed page part comes from.
@@ -509,6 +532,20 @@ mod tests {
         // The quote of the first tag never closes: it is text, and the link after it is read.
         let html = format!("<a title=\"open>x<button data-dfw-goto=\"{TO}\">Real</button>");
         assert_eq!(read(&html), [plain(TO, "Real")]);
+    }
+
+    #[test]
+    fn a_control_without_text_is_named_by_its_attributes() {
+        let html = format!("<a data-dfw-goto=\"{TO}\" aria-label=\"My  orders\" title=\"x\"><svg></svg></a><a data-dfw-goto=\"{TO}\" title=\"Cart\"><i></i></a><a data-dfw-goto=\"{TO}\"><span><img src=\"h.svg\" alt=\"Home\"></span></a><a data-dfw-goto=\"{TO}\" aria-label=\"Read\">Text</a>");
+        assert_eq!(
+            read(&html),
+            [
+                plain(TO, "My orders"),
+                plain(TO, "Cart"),
+                plain(TO, "Home"),
+                plain(TO, "Text"),
+            ]
+        );
     }
 
     #[test]
