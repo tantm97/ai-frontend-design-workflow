@@ -35,4 +35,5 @@ Part of the design workspace format (`references/design-format.md` has the layou
 - `data-dfw-id` on every meaningful element and instance (`id` attribute on `<dfw-use>`): lowercase, dot-separated, unique per file, stable.
 - Semantic HTML, realistic content and edge cases (long Vietnamese names, zero/huge numbers, empty, errors, permissions).
 - States: wrap alternative content in `.when-<state>` / `.unless-<state>` blocks (Studio State menu sets `html[data-state]`), or `html[data-state="empty"] ...` layout rules.
+- Sound, film or a moving picture: `references/design-format-media.md` first.
 - No frameworks, no CDN scripts, no build step. Small inline JS only to demo interaction.
