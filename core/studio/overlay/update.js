@@ -6,6 +6,7 @@ import { isUi, labelOf, meaning, rectOf } from './target.js';
 import { reportPins, reportSelection, reportSize } from './select.js';
 import { ROOT_OWNED, morph, sheetPath, syncAttrs } from './morph.js';
 import { markMedia } from './media.js';
+import { updated } from './motion.js';
 import { MSG, PAGE_EVENT } from '#studio/shared/protocol.js';
 
 /** Tell the Studio the overlay is ready (soft: after an in-place update). */
@@ -59,6 +60,7 @@ export async function softReload(/** @type {{ files?: string[], agent?: boolean 
     st.tokenCache = null;
     if (st.selected && !st.selected.isConnected) st.selected = null;
     ready(true);
+    updated();
     // What changed, for the Studio to point at: the outermost changed elements that are on screen.
     const els = /** @type {HTMLElement[]} */ ([...changed]).filter(
       (el) =>

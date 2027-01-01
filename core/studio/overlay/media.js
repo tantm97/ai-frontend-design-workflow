@@ -3,11 +3,13 @@
 // studio/quiet/, drawings at their end and other pictures at their first frame by this file), so a
 // small mark says what each is; the presenter has no marks, and a click or a key in it is what lets
 // the page make a sound.
+import { clearTimeout, setTimeout } from './clock.js';
 import { st } from './state.js';
 import { seenOf } from './target.js';
 import { STILL } from './morph.js';
 import { MODE, PRESENTER } from '#studio/shared/enums.js';
 import { endSvg, isOwnSvg, stillCopy } from '#studio/shared/still.js';
+import { roots } from '#studio/shared/page.js';
 import { PATH } from '#studio/shared/paths.js';
 import { TEXT } from '#studio/shared/text.js';
 
@@ -54,10 +56,7 @@ const MEDIA = 'img, svg, audio, video';
  * @returns {(HTMLElementTagNameMap & SVGElementTagNameMap)[K][]}
  */
 function everything(name) {
-  /** @type {(Document | ShadowRoot)[]} */
-  const roots = [document];
-  for (const root of roots) for (const el of root.querySelectorAll('*')) if (el.shadowRoot) roots.push(el.shadowRoot);
-  return roots.flatMap((root) => /** @type {any[]} */ ([...root.querySelectorAll(name)]));
+  return roots().flatMap((root) => /** @type {any[]} */ ([...root.querySelectorAll(name)]));
 }
 
 /** What moves or sounds here: the element (none for a sound without a place on the page), and its word. */

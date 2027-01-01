@@ -50,6 +50,7 @@ A `.mov` is not served: save it as MP4. The limits are hints, no gate: git keeps
 ## What dfw does with it
 
 - **Nothing plays in the canvas.** Films show their poster, animated pictures their first frame, SVG drawings the end of their movement; a small mark says Sound, Film or Moving picture, or shows a sign for it. Tell the user to open **Present** (P) to hear and see it.
+- **Movement without an end rests in the canvas.** About two seconds after a frame has loaded, endless CSS animations stand still and the loops of its scripts go on about once a second; the frame the user points at or has selected moves. So draw by time, not by counting frames.
 - **In Present** a page inside the page (`<iframe>`) stays silent, so put the player into the screen itself. A muted film may start by itself; sound waits for a click in the page, as in a browser. `play()` is refused before that: handle it, and show the button as not started.
 - **Checks and pictures** (`dfw check`, `dfw shoot`, the comparison) show a film at its poster or first frame, a sound not started, the first frame of an animated picture, and the end of the movement of an SVG drawing. So the still state must look finished.
 - `dfw lint` warns about a file that is not there, a large one, a film without a poster and sound that starts by itself. The approval covers the files, and the handoff lists them with size and length.

@@ -2,6 +2,7 @@
 // Input in the frame: hover, click and double-click select (or comment), drags and handles edit the
 // layout, wheel and keys go to the Studio so the canvas pans and zooms over frames, and in the
 // interact and present tools links navigate the prototype.
+import { cancelAnimationFrame, requestAnimationFrame } from './clock.js';
 import { post, st } from './state.js';
 import { isTypingTarget } from './fields.js';
 import { boxOf, isTool, isUi, labelOf, meaningsAt, pickAt, rectOf, seenFirst, stackAt, wholePage } from './target.js';
@@ -20,10 +21,13 @@ import {
   snapOptions,
   startResize,
 } from './layout.js';
+import { isPlayer } from '#studio/shared/press.js';
 import { MSG } from '#studio/shared/protocol.js';
 import { MODE, PHASE, KEY } from '#studio/shared/enums.js';
 
 const capture = { capture: true };
+/** The keys of the browser's own controls: play, seek, sound. @type {string[]} */
+const PLAYER_KEYS = [KEY.SPACE, KEY.LEFT, KEY.RIGHT, KEY.UP, KEY.DOWN, KEY.HOME, KEY.END];
 const interactive = () => st.mode === MODE.SELECT || st.mode === MODE.COMMENT;
 const inEdit = (/** @type {EventTarget} */ t) => st.editing && st.editing.el.contains(/** @type {Node} */ (t));
 const exact = (/** @type {MouseEvent} */ e) => e.metaKey || e.ctrlKey || e.altKey;
@@ -194,6 +198,7 @@ function onKeyDown(/** @type {KeyboardEvent} */ e) {
   if (st.mode === MODE.PRESENT || st.mode === MODE.INTERACT) {
     // The page is live: keep its keyboard behaviour; only forward what the Studio needs.
     if (typing) return e.key === KEY.ESCAPE && fwd(e, PHASE.DOWN);
+    if (isPlayer(e) && PLAYER_KEYS.includes(e.key)) return;
     if (st.mode === MODE.PRESENT && (e.key === KEY.LEFT || e.key === KEY.RIGHT) && !e.metaKey && !e.ctrlKey) e.preventDefault();
     if (st.mode === MODE.INTERACT && e.key === KEY.SPACE) e.preventDefault();
     return fwd(e, PHASE.DOWN);

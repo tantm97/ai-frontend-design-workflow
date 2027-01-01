@@ -3,6 +3,7 @@
 // the page, and the marks on them. What a click does is events.js `prototypeClick`; the same rules
 // find the places here.
 import { post } from './state.js';
+import { pressed } from '#studio/shared/press.js';
 import { MSG } from '#studio/shared/protocol.js';
 
 /** The attribute of a marked place: empty, or "next" for the one a walk takes. */
@@ -48,6 +49,8 @@ export function sendPlaces() {
   document.addEventListener('click', () => setTimeout(sendPlaces, 250), { capture: true });
   // Somebody uses the page: a walk that runs by itself waits.
   for (const type of ['pointerdown', 'keydown']) document.addEventListener(type, () => post(MSG.TOUCHED, {}), { capture: true });
+  const onPlayer = (/** @type {Event} */ e) => pressed(/** @type {HTMLMediaElement} */ (e.target)) && post(MSG.TOUCHED, {});
+  for (const type of ['play', 'pause', 'volumechange']) document.addEventListener(type, onPlayer, { capture: true });
 }
 
 const STYLE = `[${MARK}]{outline:2px dashed #0d99ff!important;outline-offset:0!important}

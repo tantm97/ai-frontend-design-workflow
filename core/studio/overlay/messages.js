@@ -11,6 +11,7 @@ import { layoutKey, placeHandles } from './layout.js';
 import { verifyLayout } from './verify.js';
 import { softReload } from './update.js';
 import { placeMarks } from './media.js';
+import { ask } from './motion.js';
 import { markPlaces, sendPlaces, showPlace } from './places.js';
 import { MSG, PAGE_EVENT } from '#studio/shared/protocol.js';
 import { MODE } from '#studio/shared/enums.js';
@@ -59,6 +60,7 @@ const ON = {
     document.documentElement.style.cursor = st.mode === MODE.COMMENT ? 'crosshair' : '';
     placeHandles();
   },
+  [MSG.MOTION]: (d) => ask(!!d.on),
   [MSG.ZOOM]: (d) => {
     st.zoom = d.z > 0 ? d.z : 1;
     placeMarks();

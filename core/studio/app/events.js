@@ -6,6 +6,7 @@ import { $, P, S, post, store, toast } from './state.js';
 import { loadPresent, handleGoto, renderPresentBar } from './present.js';
 import { isShown, liveFrames, patchDone, queuePatches, rebuildKeepCam, schedulePositions, selectFrame, setPage } from './frames.js';
 import { endPan, movePan, onWheel, revealIn, revealSelection, startPan, tellView, zoomToSelection } from './canvas.js';
+import { sendMotion } from './motion.js';
 import { clearAgent, showAgent, updateHud } from './hud.js';
 import { openStack, setLayers, renderLayers } from './layers.js';
 import { renderInspector } from './inspector.js';
@@ -45,6 +46,7 @@ function onReady(/** @type {any} */ f) {
   tellView(f);
   post(f, { type: MSG.ZOOM, z: S.cam.z });
   post(f, { type: MSG.MODE, mode: S.mode });
+  sendMotion(f);
   post(f, { type: MSG.TOKENS, vars: S.tokens });
   post(f, { type: MSG.PINS, pins: pinsFor(f) });
   post(f, { type: MSG.LAYOUT, enabled: !f.system && !!f.file, scope: layoutScopeOf(f).scope });
