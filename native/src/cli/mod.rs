@@ -27,7 +27,7 @@ use std::path::{Path, PathBuf};
 use crate::core::error::DfwError;
 use crate::core::link::{self, Nearest};
 use crate::core::paths::project_paths;
-use crate::core::paths::{find_project_root, rel, search_start, Project};
+use crate::core::paths::{file, find_project_root, rel, search_start, Project};
 use crate::core::platform::{unreleased, PROGRAM_VERSION};
 use crate::core::project;
 use crate::core::util::{out, Args};
@@ -304,7 +304,7 @@ fn strict_form(args: &Args) -> Option<(&'static [&'static str], usize)> {
 /// The commands that would begin a project's records in a folder that is none.
 fn needs(args: &Args) -> Option<Need> {
     match (args.pos(0)?, args.pos(1)) {
-        (command::COMMENTS, _) => Some(Need::Workflow),
+        (command::COMMENTS, _) => Some(Need::Comments),
         (command::STUDIO | command::REVIEW, Some(sub::START))
         | (command::SYSTEM, Some(sub::INIT)) => Some(Need::NoneBelow),
         (command::LAYOUT, Some(sub::CHECK))
@@ -319,8 +319,8 @@ fn needs(args: &Args) -> Option<Need> {
 
 /// What [`needs`] says a command needs to be there.
 enum Need {
-    /// The state: these are its comments.
-    Workflow,
+    /// What holds comments: the state, a design, or a review that runs or ran there.
+    Comments,
     /// A design, with or without the state.
     Design,
     /// Any folder will do, but one above a project is there by mistake.
@@ -338,12 +338,18 @@ pub fn check_project(ctx: &Ctx) -> Result<(), DfwError> {
         return Ok(());
     }
     match need {
-        Need::Design | Need::NoneBelow if project_paths(&ctx.project()?).manifest.exists() => {
-            Ok(())
-        }
+        _ if project_paths(&ctx.project()?).manifest.exists() => Ok(()),
+        Need::Comments if reviewed(&root) => Ok(()),
         Need::NoneBelow if projects_below(&root).is_empty() => Ok(()),
         _ => Err(no_workflow(&root)),
     }
+}
+
+/// Whether a Studio or a review of the running app runs in `root`, or comments were written there.
+fn reviewed(root: &Path) -> bool {
+    let dfw = root.join(file::DFW);
+    let records = [file::STUDIO, file::REVIEW, file::REVIEWS];
+    records.iter().any(|name| dfw.join(name).exists())
 }
 
 /// The names of the flags as typed (`--k`, `--k=v`, `--k v`), read as `parse_args` reads them.

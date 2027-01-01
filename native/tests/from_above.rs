@@ -99,3 +99,26 @@ fn a_named_file_that_is_not_there_is_no_pass() {
         assert!(code == 1 && said, "{name}: {code} {text}");
     }
 }
+
+/// A review of a running app, and a Studio of a design without the workflow, tell the agent to run
+/// `dfw comments wait`: it works there.
+#[test]
+fn comments_are_waited_for_where_a_review_runs_without_a_workflow() {
+    let homes = TestDir::new("wait-homes");
+    for record in [layout::file::REVIEW, layout::file::STUDIO] {
+        let dir = TestDir::new("wait-review");
+        assert_eq!(dfw(&dir, &homes, &WAIT).0, 1, "nothing is there yet");
+        fs::create_dir_all(dir.join(layout::file::DFW)).unwrap();
+        fs::write(dir.join(layout::file::DFW).join(record), "{}").unwrap();
+        let (code, text) = dfw(&dir, &homes, &WAIT);
+        assert!(code == 0 && text.contains("No new comments"), "{text}");
+    }
+    let dir = TestDir::new("wait-design");
+    fs::create_dir_all(dir.join(layout::rel::DESIGN)).unwrap();
+    fs::write(
+        dir.join(layout::rel::DESIGN).join(layout::file::MANIFEST),
+        "{}",
+    )
+    .unwrap();
+    assert_eq!(dfw(&dir, &homes, &WAIT).0, 0);
+}
