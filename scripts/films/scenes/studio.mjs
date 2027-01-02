@@ -80,6 +80,37 @@ export function studio(film) {
   film.move('#zoom-keys', t('move', 0, 0.66), 0.2, { opacity: 1 }, { opacity: 0 });
   film.pop('#fit-keys', t('move', 0, 0.72));
 
+  // The page of the design system: its contents, a name, a card.
+  const b = t('system', 0, 0, -0.4);
+  const finds = t('system', 0, 0.62);
+  const card = t('system', 1, 0, -0.2);
+  const folded = t('system', 1, 0.62);
+  const contents = film.place('book', 'contents');
+  film.scene(
+    'system',
+    film.clip(
+      'system-clip',
+      'book',
+      [
+        [b, 'before', 0.2],
+        [b + 0.9, 'book', -1.2],
+        [b + 1.6, 'book'],
+        [finds, 'find'],
+        [t('system', 0, 1, 0.3), 'found'],
+        [card + 0.5, 'card'],
+        [folded - 0.5, 'rules'],
+        [folded, 'folded'],
+        [t('system', 1, 1, 0.9), 'unfolded', 1],
+      ],
+      [
+        [b, 0.5, 0.5, 1],
+        [finds - 0.6, contents.x + 0.12, 0.3, 0.55],
+        [card, film.place('book', 'card').x, 0.46, 0.66],
+      ],
+    ),
+    { from: 'left' },
+  );
+
   const p = t('play', 0, 0.1);
   film.scene(
     'play',
@@ -105,6 +136,8 @@ export function studio(film) {
   film.pop('#esc-key', t('play', 1, 0), -4);
 
   const i0 = t('inspect', 0);
+  const price = film.place('review', 'price');
+  const goes = [0.4, 0.58, 0.74].map((share) => t('inspect', 2, share));
   film.scene(
     'inspect',
     clip(
@@ -113,15 +146,26 @@ export function studio(film) {
         [i0 - 0.4, 'inspect'],
         [i0 + 0.9, 'inspected'],
         [t('inspect', 0, 1), 'inspected', 2],
+        [t('inspect', 1, 0.1), 'hover', -0.7],
+        [t('inspect', 1, 0.45), 'hover'],
+        [t('inspect', 1, 1, 0.5), 'price', 1.2],
+        [goes[0], 'Escape', -0.1],
+        [goes[1], 'Enter', -0.1],
+        [goes[2], 'Tab', -0.1],
+        [goes[2] + 1.6, 'Tab', 1],
       ],
       [
         [i0, 0.5, 0.5, 1],
         [t('inspect', 0, 0.3), 0.8, 0.72, 0.5],
         [t('inspect', 0, 0.68), 0.82, 0.8, 0.4],
+        [t('inspect', 1, 0), price.x + 0.06, price.y, 0.42],
+        [t('inspect', 1, 1, 0.2), 0.73, 0.32, 0.56],
       ],
-    ),
+    ) + ['Esc', 'Enter', 'Tab'].map((k, i) => key(`go${i}`, k, 24, 340 + i * 150)).join(''),
     { from: 'up' },
   );
+
+  goes.forEach((when, i) => film.pop(`#go${i}`, when, -4));
 
   const e = t('edit', 0, 0.45);
   film.scene(
@@ -155,7 +199,8 @@ export function studio(film) {
       [
         [c, 'comment', 0.05],
         [t('comment', 0, 0.7), 'writing'],
-        [t('comment', 1, 0.2), 'send', -0.9],
+        [t('comment', 1, 0), 'more', -0.5],
+        [send - 0.9, 'send', -0.5],
         [send - 0.5, 'send'],
         [send + 0.7, 'sent'],
         [send + 2.2, 'sent', 1],
@@ -223,11 +268,15 @@ export function studio(film) {
         [v - 0.4, 'fixed', -0.2],
         [v + 1.2, 'answered', -0.8],
         [t('verify', 0, 0.8), 'answered', 0.6],
-        [t('verify', 0, 1, 0.8), 'end', -0.6],
+        [t('verify', 0, 1, 0.8), 'reply', -0.5],
+        [t('verify', 1, 1), 'reply', 1.8],
+        [t('verify', 2, 0), 'settle', -0.1],
+        [t('verify', 2, 1, 1), 'end', -0.3],
       ],
       [
         [v - 0.4, 0.5, 0.5, 1],
-        [v + 0.6, 0.8, 0.32, 0.44],
+        [v + 0.6, 0.8, 0.6, 0.44],
+        [t('verify', 0, 1, 0.5), 0.8, 0.38, 0.44],
       ],
     ),
     { from: 'up' },
@@ -277,11 +326,19 @@ export function studio(film) {
       [studioTag, say('Shift 1  everything · P  try it, Esc  back', 'Shift 1  xem tất cả · P  bấm thử, Esc  trở lại')],
       [
         studioTag,
-        say('Click  inspect · double-click  edit a text · ⌘/Ctrl Z  undo', 'Bấm  xem chi tiết · bấm đúp  sửa chữ · ⌘/Ctrl Z  hoàn tác'),
+        say(
+          'Click  just what you see · Esc  up, Enter  in, Tab  beside',
+          'Bấm  chọn đúng cái bạn thấy · Esc  lên, Enter  vào, Tab  bên cạnh',
+        ),
+      ],
+      [studioTag, say('Double-click  edit a text · ⌘/Ctrl Z  undo', 'Bấm đúp  sửa chữ · ⌘/Ctrl Z  hoàn tác')],
+      [
+        studioTag,
+        say('Page Design System: Contents, Find by name, For developers', 'Trang Design System: Contents, Find by name, For developers'),
       ],
       [
         studioTag,
-        say('C  comment, then Send to AI · To verify: look, and resolve', 'C  nhận xét, rồi Send to AI · To verify: xem lại, rồi đóng'),
+        say('C  comment, then Send to AI · To verify: resolve, or Reply', 'C  nhận xét, rồi Send to AI · To verify: resolve, hoặc Reply'),
       ],
       ['claude', texts.request],
       ['claude', `${words}  (${say('then: Yes', 'rồi: Yes')})`],
@@ -289,6 +346,7 @@ export function studio(film) {
     ],
     'guide/studio.md',
     say('Look. Click. Say it.', 'Nhìn. Bấm. Nói ra.'),
+    26,
   );
   return t('inspect', 0, 0.62);
 }

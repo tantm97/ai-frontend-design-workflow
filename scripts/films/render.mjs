@@ -12,6 +12,8 @@ const FPS = 30;
 const PAGES = 4;
 const VOICE_LUFS = -16;
 const MUSIC_LUFS = -27;
+/** How much softer a sound of the footage is than its file: it stays below the voice. */
+const OWN_DB = -9;
 /** The part of the music between its silent start and its last notes, and how long its end and its start overlap when it repeats. */
 const MUSIC = { from: 2, to: 104, overlap: 4 };
 /** Smaller is better and larger; the first one that fits is taken. */
@@ -31,7 +33,7 @@ export function seconds(file) {
   return Number(found[1]) * 3600 + Number(found[2]) * 60 + Number(found[3]);
 }
 
-/** The lines at their cues, equally loud in every film, and the music, which gets softer under them. */
+/** The lines at their cues, equally loud in every film, the sounds of the footage, and the music, which gets softer under the lines. */
 export function sound(film, voices, music, target) {
   const cues = [...film.cue];
   const inputs = cues.flatMap(([name]) => ['-i', path.join(voices, `${name}.wav`)]);
@@ -41,7 +43,11 @@ export function sound(film, voices, music, target) {
   const end = film.seconds;
   const rounds = Math.max(2, Math.ceil(end / (MUSIC.to - MUSIC.from - MUSIC.overlap)));
   const songs = Array.from({ length: rounds }, () => ['-ss', `${MUSIC.from}`, '-to', `${MUSIC.to}`, '-i', music]).flat();
+  const own = film.sounds.flatMap(({ file }) => ['-i', file]);
+  const before = cues.length + rounds;
+  const heard = film.sounds.map((_, i) => `[o${i}]`).join('');
   const steps = [
+    ...film.sounds.map(({ at }, i) => `[${before + i}]${form},volume=${OWN_DB}dB,adelay=${Math.round(at * 1000)}:all=1[o${i}]`),
     ...cues.map(([, { at }], i) => `[${i}]${form},adelay=${Math.round(at * 1000)}:all=1[v${i}]`),
     `${cues.map((_, i) => `[v${i}]`).join('')}amix=inputs=${cues.length}:normalize=0,volume=${gain}dB,apad=whole_dur=${end},asplit[voice][key]`,
     ...Array.from({ length: rounds }, (_, i) => `[${cues.length + i}]${form}[m${i}]`),
@@ -51,9 +57,9 @@ export function sound(film, voices, music, target) {
     ),
     `[s${rounds - 1}]atrim=0:${end},loudnorm=I=${MUSIC_LUFS}:TP=-3,aresample=48000,afade=t=in:d=0.8,afade=t=out:st=${end - 2.4}:d=2.4[bed]`,
     '[bed][key]sidechaincompress=threshold=0.03:ratio=4:attack=80:release=800[low]',
-    `[voice][low]amix=inputs=2:normalize=0,alimiter=limit=0.8:level=false,atrim=0:${end}[out]`,
+    `[voice][low]${heard}amix=inputs=${2 + film.sounds.length}:normalize=0,alimiter=limit=0.8:level=false,atrim=0:${end}[out]`,
   ];
-  ffmpeg('-v', 'error', ...inputs, ...songs, '-filter_complex', steps.join(';'), '-map', '[out]', target);
+  ffmpeg('-v', 'error', ...inputs, ...songs, ...own, '-filter_complex', steps.join(';'), '-map', '[out]', target);
 }
 
 /**

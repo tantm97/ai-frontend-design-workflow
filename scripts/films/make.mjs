@@ -3,7 +3,7 @@
 //
 //   node scripts/films/make.mjs [<film>[.<language>] ...] --voice DIR --out DIR [options]
 //
-// A film is one MP4, <film>.<language>.mp4: start, overview, studio and after, in English (en) for the
+// A film is one MP4, <film>.<language>.mp4: start, overview, ideas, studio, flow and after, in English (en) for the
 // README and in Vietnamese (vi). The films are not in git, because GitHub plays a video only when it
 // was attached to a comment or a description: attach it there, and put its address on a line of its
 // own in the README. After a change of the Studio or of a command that a film shows, make them again,
@@ -20,7 +20,7 @@
 //
 // Files: lines.json (what is said), scenes/ (what is seen, a file a film), kit.mjs and page.css (the page of a
 // film), footage.mjs, hand.mjs and project.mjs (the recordings, made with the real dfw), render.mjs,
-// speak.py, shop/ (the example, an invented bakery).
+// speak.py, shop/ and ideas/ (the example, an invented bakery), bell.mjs (the sound that it makes).
 //
 // From outside, nothing of it is in this repository:
 // - Claude Code and GitHub Copilot CLI, git and Python 3: the first film installs dfw with the line of the

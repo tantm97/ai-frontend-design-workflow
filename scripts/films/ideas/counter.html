@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>The counter - Morning Loaf</title>
+  <meta name="description" content="One bread at a time, large, as if the baker held it up.">
+  <dfw-head></dfw-head>
+  <style>
+    .show { display: grid; gap: var(--space-5); max-width: 560px; margin: 0 auto; text-align: center; }
+    .show img { width: 100%; height: auto; display: block; border-radius: var(--radius-lg); background: var(--color-brand-soft); }
+    .name { margin: 0; font: var(--font-weight-medium) var(--font-size-3xl) / var(--font-leading-tight) var(--font-family-display); color: var(--color-ink); }
+    .what { margin: 0; font: var(--font-weight-regular) var(--font-size-md) / var(--font-leading-snug) var(--font-family-body); color: var(--color-muted); }
+    .pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); }
+  </style>
+</head>
+<body>
+  <dfw-use c="app-shell" variant="guest" day="For Saturday" id="shell">
+    <div class="show" data-dfw-id="counter" aria-live="polite">
+      <img src="../../assets/sourdough.svg" alt="" width="160" height="160" id="picture" data-dfw-id="counter.picture">
+      <h1 class="name" id="name" data-dfw-id="counter.name">Sourdough</h1>
+      <p class="what" id="what" data-dfw-id="counter.what">1 of 5 · €5.80 · 9 left</p>
+      <div class="pair" data-dfw-id="counter.pair">
+        <dfw-use c="button" variant="secondary" size="lg" id="counter.next">Next bread</dfw-use>
+        <dfw-use c="button" variant="primary" size="lg" id="counter.take">Take one</dfw-use>
+      </div>
+    </div>
+  </dfw-use>
+  <script>
+    const breads = [
+      ['sourdough', 'Sourdough', '€5.80 · 9 left'],
+      ['baguette', 'Baguette', '€2.40 · 31 left'],
+      ['rye', 'Dark rye', '€6.20 · 6 left'],
+      ['roll', 'Breakfast roll', '€0.90 · 40 left'],
+      ['knot', 'Cinnamon knot', 'Sold out'],
+    ];
+    let now = 0;
+    document.querySelector('[data-dfw-id="counter.next"]').addEventListener('click', () => {
+      now = (now + 1) % breads.length;
+      const [picture, name, what] = breads[now];
+      document.getElementById('picture').src = `../../assets/${picture}.svg`;
+      document.getElementById('name').textContent = name;
+      document.getElementById('what').textContent = `${now + 1} of ${breads.length} · ${what}`;
+    });
+  </script>
+</body>
+</html>

@@ -159,9 +159,11 @@ export function after(film) {
          command(film, 'verify-command', verify, t('verify', 0, 0.7), 1.2) +
          printed(film, 'verify-out', pictures.map((l) => (l.includes('%') ? `<s>${escape(l)}</s>` : escape(l))).join('\n'), shot + 0.4),
      )}
+     <div class="tag" id="verify-more" style="${at(560, 46, 'font-size:28px')}">${say('Behind a sign-in: add --session &lt;file&gt; · other states: --steps &lt;file&gt; · guide/versions.md', 'Trang sau đăng nhập: thêm --session &lt;file&gt; · trạng thái khác: --steps &lt;file&gt; · guide/versions.md')}</div>
      <div id="flash" style="inset:0;background:#fff"></div>`,
     { blue: true, from: 'up' },
   );
+  film.pop('#verify-more', shot + 1.2);
   film.move('#flash', shot, 0.12, { opacity: 0 }, { opacity: 0.9 }, EASE.line);
   film.move('#flash', shot + 0.12, 0.4, { opacity: 0.9 }, { opacity: 0 }, EASE.line);
 

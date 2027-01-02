@@ -7,6 +7,9 @@ export const TICK =
 export const POINTER =
   '<svg viewBox="0 0 24 24"><path d="M3 2l17 9-7.4 2L9 20z" fill="#e5484d" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg>';
 const REPOSITORY = 'github.com/tantm97/ai-frontend-design-workflow';
+/** What the user types when the idea and its look are chosen. */
+export const direction = ({ say }) =>
+  say('The shelf, in Warm craft. I approve the direction.', 'Mình chọn Cái kệ, kiểu Warm craft. Mình duyệt hướng này.');
 export const PHONES = ['breads', 'pickup', 'confirmed', 'baking'];
 
 export const at = (left, top, more = '') => `left:${left}px;top:${top}px;${more}`;
@@ -57,6 +60,10 @@ export function question(film, id, text, moment, yes) {
   film.move(`#${id}-yes`, yes, 0.2, { background: 'rgba(126,224,165,0)' }, { background: 'rgba(126,224,165,.32)' }, EASE.line);
   return `<div class="question" id="${id}">${whole(text)}\n\nDo you want to proceed?\n<b id="${id}-yes">❯ 1. Yes </b>\n  2. No</div>`;
 }
+
+/** A list that a control opens, in the place of the one that the system draws: it is in no picture of a page. */
+export const menu = (id, options, left, top, chosen) =>
+  `<div class="menu" id="${id}" style="${at(left, top)}">${options.map((o) => `<div class="${o === chosen ? 'on' : ''}">${escape(o)}</div>`).join('')}</div>`;
 
 /** A number and what this part of the film is about, above everything else. */
 export const step = (number, text) => `<div class="step"><b>${number}</b>${text}</div>`;
