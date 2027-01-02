@@ -8,7 +8,7 @@ Khi agent dựng màn hình thẳng từ yêu cầu, mỗi màn hình trông m�
 
 dfw là plugin cho **Claude Code** và **GitHub Copilot**. OpenCode, Codex và Cursor dùng được qua MCP, với [ít bảo đảm hơn](guide/install.md#opencode-codex-and-cursor).
 
-https://github.com/user-attachments/assets/c8f7b8ee-e4fe-44ae-b8c3-c682d939647f
+https://github.com/user-attachments/assets/4f12d463-3906-405c-8bf1-89f7415b3ed2
 
 *GitHub mở phim ở chế độ tắt tiếng: bấm vào biểu tượng loa để nghe.*
 
@@ -23,11 +23,15 @@ https://github.com/user-attachments/assets/c8f7b8ee-e4fe-44ae-b8c3-c682d939647f
 | **Bàn giao** | dfw ghi ra những gì lập trình viên hoặc agent cần để làm | Code theo cách của dự án bạn |
 | **So sánh** (G4) | Bất cứ lúc nào về sau, dfw đặt app đang chạy cạnh các màn hình đã duyệt | Xem, và quyết định |
 
+Hướng thiết kế, từ ba ý tưởng tới một phong cách:
+
+https://github.com/user-attachments/assets/76d3b90b-bcba-42e7-b53c-819c4cc032ee
+
 **dfw không dẫn dắt việc code.** Nó không có stack hay giai đoạn lập trình, và không chặn code viết trước khi thiết kế được duyệt: quy trình của dự án bạn quyết định điều đó.
 
 ## Lần chạy đầu tiên
 
-https://github.com/user-attachments/assets/54879671-d653-416e-87db-770bf9bb4f15
+https://github.com/user-attachments/assets/afa45d2e-a9e7-49ce-bcaa-17f54e6760a9
 
 Phim đi qua các bước này với một tiệm bánh tưởng tượng, Morning Loaf. Muốn làm lại y như phim, hãy dùng [trang yêu cầu của tiệm](scripts/films/shop/docs/prd.md) làm `docs/prd.md` của bạn.
 
@@ -69,7 +73,7 @@ gates: G1=approved DS=approved G2=approved G4=open
 
 ## Xem và góp ý trong Studio
 
-https://github.com/user-attachments/assets/b8194797-c974-44a4-acbb-0dbb81580b12
+https://github.com/user-attachments/assets/8dab0bd0-5f3f-42db-be94-18f2da5a1d21
 
 - **Một khung vẽ** có mọi màn hình, ở mọi breakpoint và mọi trạng thái. **P** mở chúng toàn cửa sổ để bấm thử như app thật.
 - **Các ý tưởng** cho một màn hình đứng cạnh nhau, mỗi ý nói rõ nó có gì riêng, tốn công gì và hợp với ai. Thử, rồi chọn một.
@@ -78,11 +82,15 @@ https://github.com/user-attachments/assets/b8194797-c974-44a4-acbb-0dbb81580b12
 - **Bấm** vào bất kỳ phần tử nào, cả phần tử nhỏ nằm trong một component, để thấy component và các token của nó. **Bấm đúp** vào chữ để sửa: thay đổi được lưu vào file thiết kế, và bạn hoàn tác được.
 - **Góp ý** là bản nháp cho tới khi bạn nhấn **Send to AI**. Agent nhận được ngay, báo lại khi đã sửa hoặc đã trả lời, và bạn quyết định vậy đã đúng chưa.
 
+Trang Flow, và một lần đi thử qua bản thiết kế:
+
+https://github.com/user-attachments/assets/eb4aa1e9-8072-4871-bfdd-0052b831e0d3
+
 [Toàn bộ về Studio](guide/studio.md): phím tắt, kéo và đổi kích thước, chụp màn hình, góp ý trên app đang chạy, và [Penpot](guide/studio.md#penpot) như một nơi khác để xem thiết kế.
 
 ## Sau khi duyệt
 
-https://github.com/user-attachments/assets/4977ba67-4497-4b2b-87ea-9a8fe14d20f5
+https://github.com/user-attachments/assets/a989e1b6-f7f5-4ace-a617-3922fe119b03
 
 Khoá giúp tránh sửa nhầm; nó không chặn được một agent cố tình: [những gì vượt qua được khoá](guide/locks.md).
 
